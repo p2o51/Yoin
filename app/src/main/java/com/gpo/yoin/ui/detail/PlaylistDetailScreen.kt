@@ -1346,9 +1346,10 @@ private fun PlaylistHeroDetails(
         Spacer(modifier = Modifier.height(28.dp))
         if (content.songs.isNotEmpty()) {
             // Flowing track titles — each title is its own clickable link that
-            // plays just that song. Intentionally NOT truncated: it flows down
-            // behind the toolbar and past the bottom safe area (Album parity);
-            // pull up for the full list.
+            // plays just that song. Not clipped: it flows down behind the
+            // toolbar and past the bottom safe area (Album parity); pull up for
+            // the full list. Only the first PlaylistHeroTitleCap titles are laid
+            // out, more than ever reach the bottom edge.
             Text(
                 text = buildPlaylistTrackTitles(
                     songs = content.songs,
@@ -1825,27 +1826,43 @@ private fun buildPlaylistTrackTitles(
 ): AnnotatedString {
     val primary = MaterialTheme.colorScheme.onSurface
     val variant = MaterialTheme.colorScheme.onSurfaceVariant
-    return buildAnnotatedString {
-        fun appendTitle(index: Int, song: PlaylistSong) {
-            val tone = if (flowingTitleUsesPrimaryTone(index)) primary else variant
-            withStyle(SpanStyle(color = tone)) { append(flowingTitle(song.title)) }
-        }
-        songs.forEachIndexed { index, song ->
-            if (index > 0) append(FlowingTitleGap)
-            if (onSongClick != null) {
-                withLink(
-                    LinkAnnotation.Clickable(
-                        tag = song.id,
-                        styles = PlaylistTitleLinkStyles,
-                        linkInteractionListener = { onSongClick(song.id) },
-                    ),
-                ) { appendTitle(index, song) }
-            } else {
-                appendTitle(index, song)
+    val clickable = onSongClick != null
+    val latestClick = rememberUpdatedState(onSongClick)
+    // Built once per list / tone / clickability, not on every frame of the pull-up (it reads `expand`).
+    return remember(songs, primary, variant, clickable) {
+        buildAnnotatedString {
+            fun appendTitle(index: Int, song: PlaylistSong) {
+                val tone = if (flowingTitleUsesPrimaryTone(index)) primary else variant
+                withStyle(SpanStyle(color = tone)) { append(flowingTitle(song.title)) }
+            }
+            // Only the head of the list: the titles flow past the bottom of the first screen anyway, and laying
+            // out every title of a 700-song playlist (each its own link) janked the hero (ticket 42dd1115).
+            playlistHeroTitles(songs).forEachIndexed { index, song ->
+                if (index > 0) append(FlowingTitleGap)
+                if (clickable) {
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            tag = song.id,
+                            styles = PlaylistTitleLinkStyles,
+                            linkInteractionListener = { latestClick.value?.invoke(song.id) },
+                        ),
+                    ) { appendTitle(index, song) }
+                } else {
+                    appendTitle(index, song)
+                }
             }
         }
     }
 }
+
+/**
+ * The most titles the hero's flowing text lays out. More than any screen shows before the text runs past its
+ * bottom edge (the widest layout fits a few dozen), so the cut is never seen; the full list is one pull up.
+ */
+internal const val PlaylistHeroTitleCap = 120
+
+/** The songs whose titles the hero lays out: the first [PlaylistHeroTitleCap]. */
+internal fun <T> playlistHeroTitles(songs: List<T>): List<T> = songs.take(PlaylistHeroTitleCap)
 
 @Preview(showBackground = true, backgroundColor = 0xFF1C1B1F)
 @Composable

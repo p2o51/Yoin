@@ -16,12 +16,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -243,7 +245,7 @@ internal fun resourceSpineLabels(resources: Resources): SpineLabels = object : S
 }
 
 /** How long a fact rests before the next one comes in. */
-private const val SpineDwellMs = 9_000L
+internal const val SpineDwellMs = 9_000L
 
 /** A fact longer than the band waits this long, then pans along it at [SpinePanDpPerSecond]. */
 private const val SpinePanDelayMs = 1_200L
@@ -278,6 +280,8 @@ internal fun NowPlayingSpine(
     length: Dp,
     thickness: Dp,
     modifier: Modifier = Modifier,
+    /** The fact it shows now, as it turns; null when it leaves (the one-line ticker steps around it). */
+    onCurrent: (Int?) -> Unit = {},
 ) {
     if (items.isEmpty()) return
     val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
@@ -285,6 +289,9 @@ internal fun NowPlayingSpine(
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     var index by remember(songKey) { mutableIntStateOf(0) }
     val current = index.mod(items.size)
+    val report by rememberUpdatedState(onCurrent)
+    LaunchedEffect(current) { report(current) }
+    DisposableEffect(Unit) { onDispose { report(null) } }
     var dragging by remember { mutableStateOf(false) }
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -381,7 +388,8 @@ internal fun spineFit(
 private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, bandLines: Int, onPanMs: (Long) -> Unit) {
     val density = LocalDensity.current
     val lengthPx = with(density) { (length - SpineFadeEdge * 2).toPx() }
-    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    // over Focus's pool the pool's own tone, continuous with the stage like the title's (YOI-47)
+    val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
     fun fact(separator: String) = buildAnnotatedString {
         if (item.label.isNotEmpty()) {
             withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontWeight = FontWeight.Normal)) {

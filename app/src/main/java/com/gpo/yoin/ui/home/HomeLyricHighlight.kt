@@ -547,7 +547,7 @@ internal fun NanoTestLog(lines: List<String>, withTitle: Boolean, modifier: Modi
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Nano test",
+                    text = "Nano test", // i18n-allow: BuildConfig.NANO_TEST diagnostic header
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )

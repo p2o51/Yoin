@@ -34,6 +34,7 @@ import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
 import com.gpo.yoin.ui.nowplaying.NowPlayingAccessories
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
+import com.gpo.yoin.ui.nowplaying.ProvideBarTransport
 import com.gpo.yoin.ui.nowplaying.ProvideBesidePanelWindowInfo
 import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
@@ -232,6 +233,8 @@ class AlbumDetailActivity : ComponentActivity() {
                 }
 
                 DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
+                // The bar's playback keys (centred bar, Medium and Expanded windows).
+                ProvideBarTransport(nowPlayingViewModel, app.container.playbackManager) {
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                 AlbumDetailScreen(
                     uiState = uiState,
@@ -333,6 +336,7 @@ class AlbumDetailActivity : ComponentActivity() {
                         .fillMaxSize()
                         .pageBesideNowPlayingPanel(nowPlayingPanel),
                 )
+                }
                 }
 
                 NowPlayingOverlayHost(

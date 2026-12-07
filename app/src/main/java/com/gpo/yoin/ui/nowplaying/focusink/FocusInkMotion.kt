@@ -1,0 +1,893 @@
+package com.gpo.yoin.ui.nowplaying.focusink
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/*
+ * Focus v15's timing, as the prototype's `frame()` pass 1, `trStep()` and the per-track seeds do it,
+ * with the prototype's fixed 4.6 s lines replaced by the song's own line timestamps. Pure Kotlin,
+ * JVM-tested (FocusInkMotionTest).
+ */
+
+/** The prototype's `ease`: cubic ease-out on 0..1. */
+fun focusEase(x: Double): Double = if (x <= 0) 0.0 else if (x >= 1) 1.0 else 1 - (1 - x).pow(3)
+
+/** The prototype's `sstep` (smoothstep). */
+fun sstep(a: Double, b: Double, x: Double): Double {
+    val t = ((x - a) / (b - a)).coerceIn(0.0, 1.0)
+    return t * t * (3 - 2 * t)
+}
+
+/** The prototype's seeded LCG (`rnd`). */
+class FocusRandom(seed: Int) {
+    private var s: Long = seed.toLong() and 0xFFFFFFFFL
+
+    fun next(): Double {
+        s = (s * 1664525L + 1013904223L) and 0xFFFFFFFFL
+        return s / 4294967296.0
+    }
+}
+
+/** The prototype's `hashStr` (FNV-1a over code points). */
+fun focusHash(s: String): Int {
+    var h = 2166136261L.toInt()
+    var i = 0
+    while (i < s.length) {
+        val cp = s.codePointAt(i)
+        h = h xor cp
+        h *= 16777619
+        i += Character.charCount(cp)
+    }
+    return h
+}
+
+/** The cover edge's own shape for one track (`edgeVar`), already folded with [FocusInkParams.EdgeVar]. */
+data class FocusEdgeShape(
+    val seedX: Float,
+    val seedY: Float,
+    val undulation: Float,
+    val tendrils: Float,
+    val depth: Float,
+) {
+    companion object {
+        fun of(trackKey: String): FocusEdgeShape {
+            val r = FocusRandom(focusHash("$trackKey:edge:0"))
+            val sx = r.next() * 900
+            val sy = r.next() * 900
+            val und = 0.55 + r.next() * 1.1
+            val ten = 0.5 + r.next() * 1.1
+            val depth = 0.8 + r.next() * 0.45
+            val v = FocusInkParams.EdgeVar
+            return FocusEdgeShape(
+                seedX = sx.toFloat(),
+                seedY = sy.toFloat(),
+                undulation = (und * v + (1 - v)).toFloat(),
+                tendrils = ((ten * v + (1 - v)) * FocusInkParams.EdgeTen).toFloat(),
+                depth = (depth * v + (1 - v)).toFloat(),
+            )
+        }
+    }
+}
+
+/** The pool's own seed: stable across track changes in one focus session (`G.seed.s`). */
+fun focusPoolSeed(trackKey: String): Pair<Float, Float> {
+    val r = FocusRandom(focusHash("$trackKey:0"))
+    return (r.next() * 40).toFloat() to (r.next() * 40).toFloat()
+}
+
+/** One lyric block's size in dp at the CURRENT line's type size ([FocusInkParams.FsActive]). */
+data class FocusLineMetric(val heightDp: Float, val widthDp: Float)
+
+/** Where the lyric window sits (dp, screen coordinates). */
+data class FocusLyricFrame(
+    /** Top of the window: the line just sung rests here. */
+    val winTop: Float,
+    /** Bottom of the window (just above the title). */
+    val winBottom: Float,
+    /** Top of the PAUSE row: a line is shown once its top rises above this (+ [FocusInkParams.Emerge]). */
+    val row1: Float,
+    val lyricX: Float,
+    val lyricWidth: Float,
+    /** +1: the pool turns clockwise (phone), so loose ink drifts right. */
+    val dir: Float = 1f,
+    /**
+     * 0..1: the tall two-column window's soft edges — far lines fade by distance ([focusTone]) and the
+     * window's top edge fades out (the bottom one is the transport cut).
+     */
+    val edgeFade: Float = 0f,
+    /**
+     * How many upcoming lines show (beyond the current one); all that fit by default.
+     */
+    val ahead: Int = Int.MAX_VALUE,
+    /**
+     * Where an upcoming line may show down to (its top above this, dp); NaN = the PAUSE row ([row1] +
+     * [FocusInkParams.Emerge]). The big-cover layouts run on down to the title (round 7c, 51: "as many
+     * lines as fit"); the transport's cut still clears the controls while they show.
+     */
+    val emergeAt: Float = Float.NaN,
+)
+
+/** The song's clock for the lyrics: which line is current and when every line started. */
+interface FocusSongClock {
+    val lineCount: Int
+
+    /** Start of line [i] in seconds on the song clock (lines are sorted by start). */
+    fun startSec(i: Int): Double
+}
+
+/** One line's state for this frame — everything its shader pass needs. */
+data class FocusLineState(
+    val index: Int,
+    val rel: Int,
+    /** 0 rest .. 1 current (bold, size, colour). */
+    val cur: Float,
+    /** Draw scale relative to the current size: fsRest/fsActive .. 1. */
+    val scale: Float,
+    val y: Float,
+    val yCenter: Float,
+    val soak: Float,
+    val start: Float,
+    val entry: Float,
+    val opacityIn: Float,
+    val advX: Float,
+    val advY: Float,
+    val exitOn: Boolean,
+    val trackEntry: Boolean,
+    /** R3 flat: how far the ink takes the field's colour (distance hierarchy). */
+    val tone: Float,
+    val pos: Float,
+    /** The line is between two places (a scroll, its exit glide, its entry): not snapped to device pixels. */
+    val moving: Boolean = false,
+    /** Entering Focus: how far this line has surfaced out of the ink (1 = settled; [focusEntryLines]). */
+    val entryOp: Float = 1f,
+    /** 0: the song's own lines (its glyph atlas); 1: the song before's, leaving in a track change ([FocusLyricSwap]). */
+    val set: Int = 0,
+)
+
+/**
+ * R3's tone by distance [d] from the line after the current one, as the prototype's steps (.05 up to
+ * one line away, .09 at two, .30 from three) but joined linearly between them so a line moving past a
+ * step doesn't pop; faded out as the line becomes current ([cur]).
+ */
+fun focusTone(d: Float, cur: Float, farFade: Float = 0f): Float {
+    val t = when {
+        d <= 1f -> 0.05f
+        d <= 2f -> 0.05f + (0.09f - 0.05f) * (d - 1f)
+        d <= 3f -> 0.09f + (0.30f - 0.09f) * (d - 2f)
+        // the tall two-column window (Rebecca's review, YOI-31): far lines keep fading into the pool,
+        // near bright, far faint (linear, so a line moving past doesn't pop)
+        else -> 0.30f + (FarTone - 0.30f) * farFade * ((d - 3f) / FarToneSpan).coerceAtMost(1f)
+    }
+    return t * (1f - cur.coerceIn(0f, 1f))
+}
+
+/** Where [focusTone]'s far fade ends (tone) and over how many lines past the third it gets there. */
+const val FarTone = 0.78f
+const val FarToneSpan = 4f
+
+/** A leaving line's swell in the pool (`uStir`), in dp. */
+data class FocusStir(
+    val cx: Float,
+    val cy: Float,
+    val rx: Float,
+    val ry: Float,
+    val amp: Float,
+    val soak: Float,
+    val seed: Float,
+)
+
+/** What a track change contributes to the line pass (`trOld` / `trNew` / `trM`). */
+data class FocusTrackPhase(val old: Boolean = false, val new: Boolean = false, val m: Float = 0f) {
+    companion object {
+        val None = FocusTrackPhase()
+    }
+}
+
+/** Index of the line playing at [nowSec] (−1 before the first). */
+fun FocusSongClock.lineAt(nowSec: Double): Int {
+    var lo = 0
+    var hi = lineCount - 1
+    var ans = -1
+    while (lo <= hi) {
+        val mid = (lo + hi) / 2
+        if (startSec(mid) <= nowSec) {
+            ans = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return ans
+}
+
+/**
+ * The prototype's pass 1: where every lyric line sits and what it is doing at song time [nowSec].
+ * [metrics] per line; [reducedMotion] = a static frame (no glides, every exit already gone).
+ */
+fun focusLineStates(
+    clock: FocusSongClock,
+    metrics: List<FocusLineMetric>,
+    frame: FocusLyricFrame,
+    nowSec: Double,
+    reducedMotion: Boolean = false,
+    track: FocusTrackPhase = FocusTrackPhase.None,
+): List<FocusLineState> {
+    val n = clock.lineCount
+    if (n == 0 || metrics.size < n) return emptyList()
+    val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
+    val g = FocusInkParams.Gap.toFloat()
+    val oneRow = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat()
+    fun hdp(i: Int) = if (i in 0 until n) metrics[i].heightDp else oneRow
+    // tops of lines c−2 .. c+12 when line c is current (NaN = not in the window); a few float
+    // arrays per frame instead of boxed maps, memoised per c (the entry lookback asks again)
+    val memo = HashMap<Int, FloatArray>(8)
+    val shifts = HashMap<Int, Float>(8)
+    fun stackAt(c: Int): FloatArray = memo.getOrPut(c) {
+        val out = FloatArray(StackSpan) { Float.NaN }
+        val y0 = frame.winTop
+        fun h(i: Int) = hdp(i) * if (i == c) 1f else sR
+        var y = y0
+        out[1] = y
+        y += h(c - 1) + g
+        var i = c
+        while (i <= c + 12 && y < frame.winBottom + 60) {
+            out[i - c + 2] = y
+            y += h(i) + g
+            i++
+        }
+        out[0] = y0 - g - h(c - 2)
+        // YOI-47 (51): the end of the song as Now Playing's list ends it (lyricsEndClampScrollOffsetPx): once
+        // the last line is in the window the lines stop where it ends, and the sung line walks on down
+        val endK = n - 1 - c + 2
+        if (endK in 2 until StackSpan && !out[endK].isNaN() && !out[2].isNaN()) {
+            // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above
+            // its list's bottom fade)
+            // (and where the controls sit over the column, above them: whole whether they show or not)
+            val fadeAt = focusLyricCutLine(frame).let { it[0] - it[2] }
+            val aboveControls = if (frame.edgeFade > 0f) Float.MAX_VALUE else frame.row1 - (FocusInkParams.LyricCutGap + FocusInkParams.LyricCutFade).toFloat()
+            val winEnd = minOf(fadeAt, frame.winBottom - FocusEndTail, aboveControls).coerceAtLeast(frame.winTop + oneRow)
+            var shift = focusEndShift(frame.winTop, winEnd, out[2], out[endK] + h(n - 1))
+            // and never lower than the song's first line sits at its start (a list can't scroll above its top)
+            val firstK = 0 - c + 2
+            if (firstK in 0 until StackSpan && !out[firstK].isNaN()) {
+                val natural = frame.winTop + oneRow * sR + g
+                shift = minOf(shift, (natural - out[firstK]).coerceAtLeast(0f))
+            }
+            if (shift > 0f) for (k in out.indices) if (!out[k].isNaN()) out[k] += shift
+            shifts[c] = shift.coerceAtLeast(0f)
+        }
+        out
+    }
+    fun shiftAt(c: Int): Float {
+        stackAt(c)
+        return shifts[c] ?: 0f
+    }
+    fun FloatArray.at(c: Int, i: Int): Float {
+        val k = i - c + 2
+        return if (k in 0 until StackSpan) this[k] else Float.NaN
+    }
+    val idx = clock.lineAt(nowSec)
+    fun since(k: Int): Double = if (k < 0) nowSec + 1e3 else nowSec - clock.startSec(k.coerceAtMost(n - 1))
+    val into = max(0.0, since(idx))
+    val e = if (reducedMotion) 1.0 else focusEase(into / FocusInkParams.ScrollSec)
+    val a = stackAt(idx - 1)
+    val b = stackAt(idx)
+    val ca = idx - 1
+    val xd = FocusInkParams.ExitDur
+    val emerge = if (frame.emergeAt.isNaN()) frame.row1 + FocusInkParams.Emerge.toFloat() else frame.emergeAt
+    val out = ArrayList<FocusLineState>(16)
+    // the oldest line still soaking: lines leave when the line two after them starts
+    var first = idx - 2
+    while (first - 1 >= 0 && since(first + 1) < xd && idx - first < 12) first--
+    for (i in first..idx + 12) {
+        if (i < 0 || i >= n) continue
+        val rel = i - idx
+        var ya = a.at(ca, i)
+        var yb = b.at(idx, i)
+        val tsince = if (rel <= -2) since(i + 2) else 0.0
+        if (rel <= -3) {
+            if (tsince >= xd) continue
+            // (above the window's lines as they sit — lower at the song's end, where they have stopped)
+            val glide = if (reducedMotion) 1.0 else sstep(0.0, 1.0, into / FocusInkParams.LeaveGlideSec)
+            val sh = shiftAt(idx - 1) + (shiftAt(idx) - shiftAt(idx - 1)) * glide.toFloat()
+            val rest = frame.winTop + sh - g - hdp(i) * sR
+            ya = rest
+            yb = rest
+        }
+        if (ya.isNaN() && yb.isNaN()) continue
+        val cur = when (rel) {
+            0 -> e
+            -1 -> 1 - e
+            else -> 0.0
+        }
+        val sc = sR + (1 - sR) * cur
+        var y = when {
+            ya.isNaN() -> yb + 30 * (1 - e)
+            yb.isNaN() -> ya - 30 * e
+            else -> ya + (yb - ya) * e
+        }.toFloat()
+        if (rel == -2 && !ya.isNaN() && !yb.isNaN()) {
+            val x = if (reducedMotion) 1.0 else min(1.0, into / FocusInkParams.LeaveGlideSec)
+            y = (ya + (yb - ya) * (1 - (1 - x) * (1 - x))).toFloat()
+        }
+        var enP = 0.0
+        var opIn = 1.0
+        if (rel > frame.ahead) continue
+        if (rel >= 1) {
+            val inNow = !yb.isNaN() && yb < emerge
+            val wasIn = !ya.isNaN() && ya < emerge
+            if (!inNow) continue
+            var age = Double.POSITIVE_INFINITY
+            if (!wasIn) {
+                age = into
+            } else {
+                for (m in 1..2) {
+                    val sb = stackAt(idx - m).at(idx - m, i)
+                    val sa = stackAt(idx - m - 1).at(idx - m - 1, i)
+                    if (!sb.isNaN() && sb < emerge && !(!sa.isNaN() && sa < emerge)) {
+                        age = since(idx - m)
+                        break
+                    }
+                }
+            }
+            if (!reducedMotion && age < FocusInkParams.EnDur) {
+                val x = age / FocusInkParams.EnDur
+                enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
+                opIn = sstep(0.0, 0.25, x)
+            }
+        } else if (rel == 0 && frame.ahead == 0 && idx >= 1 && !reducedMotion && into < FocusInkParams.EnDur) {
+            // no line waits below: the new current one gathers out of the pool as it becomes current
+            // (the prototype's entry, which otherwise runs while a line is still upcoming)
+            val x = into / FocusInkParams.EnDur
+            enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
+            opIn = sstep(0.0, 0.25, x)
+        }
+        var soak = if (rel <= -2) (if (reducedMotion) 1.0 else min(1.0, tsince / xd)) else 0.0
+        var start = if (rel <= -2) (if (reducedMotion) 1.0 else sstep(0.0, 0.16, tsince)) else 0.0
+        var exitOn = rel <= -2
+        var trEn = false
+        val stg = ((rel + 1) * 0.09).coerceIn(0.0, 0.45)
+        val trM = track.m.toDouble()
+        if (track.old && trM > 0) {
+            soak = max(soak, sstep(stg, stg + 0.55, trM))
+            start = max(start, sstep(0.0, 0.12, trM))
+            exitOn = true
+        } else if (track.new && rel >= -1) {
+            enP = max(enP, sstep(0.0, 1 - stg, trM).pow(1.2))
+            opIn = min(opIn, 1 - sstep(0.3, 1.0, trM))
+            trEn = true
+        }
+        var advX = 0.0
+        var advY = 0.0
+        if (exitOn && !reducedMotion) {
+            advX = frame.dir * FocusInkParams.ExitDrift * (1 - (1 - soak) * (1 - soak))
+            advY = 10 * soak
+        }
+        if (enP > 0) {
+            advX = frame.dir * FocusInkParams.EnDrift * enP
+            advY = 16 * enP
+        }
+        val yc = y + hdp(i) * sc.toFloat() / 2
+        val pos = (i - (idx - 1 + e)).toFloat()
+        val tone = focusTone(abs(pos - 1), cur.toFloat(), frame.edgeFade)
+        val moving = e < 1.0 || (rel == -2 && into < FocusInkParams.LeaveGlideSec) || enP > 0 || ya.isNaN() != yb.isNaN()
+        if (y > frame.winBottom + 10) continue
+        out += FocusLineState(
+            index = i, rel = rel, cur = cur.toFloat(), scale = sc.toFloat(), y = y, yCenter = yc,
+            soak = soak.toFloat(), start = start.toFloat(), entry = enP.toFloat(), opacityIn = opIn.toFloat(),
+            advX = advX.toFloat(), advY = advY.toFloat(), exitOn = exitOn, trackEntry = trEn, tone = tone, pos = pos,
+            moving = moving && !reducedMotion,
+        )
+    }
+    return out
+}
+
+/** The swells the leaving lines stir in the pool (up to three; two while a track change stirs the third). */
+fun focusStirs(
+    lines: List<FocusLineState>,
+    metrics: List<FocusLineMetric>,
+    frame: FocusLyricFrame,
+    trackOn: Boolean,
+): List<FocusStir> {
+    val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
+    val leaving = lines.filter { it.rel <= -2 }.takeLast(if (trackOn) 2 else 3)
+    val size = FocusInkParams.StirSize.toFloat()
+    return leaving.map { l ->
+        val m = metrics[l.index]
+        val hw = max(60f, m.widthDp * sR / 2)
+        FocusStir(
+            cx = frame.lyricX + hw + l.advX * 0.6f,
+            cy = l.yCenter + l.advY,
+            rx = (hw + 30) * size,
+            ry = (m.heightDp * sR / 2 + 34) * size,
+            amp = (FocusInkParams.Stir * sstep(0.0, 0.12, l.soak.toDouble()) * (1.0 - l.soak).pow(1.4)).toFloat(),
+            soak = l.soak,
+            seed = (((l.index % 97) + 97) % 97) * 3.7f,
+        )
+    }
+}
+
+/**
+ * R3's line box (dp, screen): the glyph block padded by [FocusInkParams.Pad]. A line at rest sits on
+ * whole device pixels (crisp, like normal text); a moving one is not snapped, so it glides without
+ * one-pixel steps.
+ */
+fun focusLineBox(line: FocusLineState, metric: FocusLineMetric, frame: FocusLyricFrame, density: Float): FloatArray {
+    val pad = FocusInkParams.Pad.toFloat()
+    val s = line.scale
+    val x = frame.lyricX - pad * s
+    val y = line.yCenter - metric.heightDp * s / 2 - pad * s
+    val bx = if (line.moving) x else (x * density).roundToInt() / density
+    val by = if (line.moving) y else (y * density).roundToInt() / density
+    return floatArrayOf(bx, by, (frame.lyricWidth + 2 * pad) * s, (metric.heightDp + 2 * pad) * s)
+}
+
+/**
+ * The quad a line draws in. A wet line: its padded box grown on the side its loose ink drifts to. A
+ * still line: just its text (a few dp of margin), not the padded box — the glyphs are all there is.
+ */
+fun focusLineQuad(box: FloatArray, line: FocusLineState, metric: FocusLineMetric? = null, frame: FocusLyricFrame? = null): FloatArray {
+    if (!(line.exitOn || line.entry > 0f)) {
+        if (metric == null || frame == null) return box
+        val s = line.scale
+        val pad = FocusInkParams.Pad.toFloat() * s
+        val w = (kotlin.math.min(metric.widthDp, frame.lyricWidth) + 8f) * s
+        return floatArrayOf(box[0] + pad - 4f * s, box[1] + pad - 6f * s, w, metric.heightDp * s + 12f * s)
+    }
+    val advL = max(0f, -line.advX) * 1.55f + if (line.advX < 0) 48f else 0f
+    val advR = max(0f, line.advX) * 1.55f
+    return floatArrayOf(box[0] - 10 - advL, box[1] - 26, box[2] + 10 + advL + advR + 48, box[3] + 56)
+}
+
+/**
+ * A track change in focus (`TR`, `trStep`): nothing is a timeline, everything chases. The covers
+ * sink / rise over [FocusInkParams.TrDur] (the words and the inks change hands at
+ * [FocusInkParams.SwapAt]); the old cover's colours linger in the pool for
+ * [FocusInkParams.TrLinger]; the pool is stirred by a critically damped spin.
+ */
+class FocusTrackChange {
+    var on = false
+        private set
+    var m = 0.0
+        private set
+    var swapped = false
+        private set
+
+    /** Seconds since the inks changed hands (the old colours' linger clock). */
+    var linger = 0.0
+        private set
+    var lingerOn = false
+        private set
+    var spin = 0.0
+        private set
+    private var spinTarget = 0.0
+    private var spinV = 0.0
+    private var queued = false
+    private var slow = false
+
+    /** A change toward a new track was asked for ([dir] +1 next, −1 previous). */
+    fun request(dir: Int) {
+        spinTarget += dir.coerceIn(-1, 1) * FocusInkParams.TrSpin
+    }
+
+    /** The new track is ready: start (or hurry the running change and follow it). Reduced motion cuts. */
+    fun begin(reducedMotion: Boolean, slowly: Boolean = false): Boolean {
+        if (on) {
+            queued = true
+            return false
+        }
+        slow = slowly
+        if (reducedMotion) {
+            on = false
+            swapped = false
+            m = 0.0
+            return true
+        }
+        on = true
+        m = 0.0
+        swapped = false
+        return true
+    }
+
+    /** Advances [dt] seconds; returns true on the frame the words and inks change hands. */
+    fun step(dt: Double): Boolean {
+        var swappedNow = false
+        if (lingerOn) {
+            linger += dt
+            if (linger >= FocusInkParams.TrLinger) lingerOn = false
+        }
+        if (on) {
+            m += dt / (FocusInkParams.TrDur * (if (slow) 2.4 else 1.0) * (if (queued) 0.35 else 1.0))
+            if (!swapped && m >= FocusInkParams.SwapAt) {
+                swapped = true
+                swappedNow = true
+                linger = 0.0
+                lingerOn = true
+            }
+            if (m >= 1) {
+                on = false
+                m = 0.0
+                swapped = false
+                queued = false
+            }
+        }
+        val k = 12.0
+        spinV += (k * (spinTarget - spin) - 2 * sqrt(k) * spinV) * dt
+        spin += spinV * dt
+        return swappedNow
+    }
+
+    /** Cut straight to the end (reduced motion, or leaving focus). */
+    fun settle() {
+        on = false
+        m = 0.0
+        swapped = false
+        queued = false
+        lingerOn = false
+    }
+
+    /** The phase the line pass reads. */
+    val phase: FocusTrackPhase
+        get() = when {
+            !on -> FocusTrackPhase.None
+            !swapped -> FocusTrackPhase(old = true, m = min(1.0, m / FocusInkParams.SwapAt).toFloat())
+            else -> {
+                val rest = (m - FocusInkParams.SwapAt) / (1 - FocusInkParams.SwapAt)
+                FocusTrackPhase(new = true, m = (1 - rest).toFloat())
+            }
+        }
+
+    /**
+     * How far the new inks have spread through the pool (`uPalMix.x`): most of it in the first
+     * second or so, pockets of the old colours to the end; 2 = done.
+     */
+    val paletteSpread: Float
+        get() {
+            if (!lingerOn) return 2f
+            val x = min(1.0, linger / FocusInkParams.TrLinger)
+            return (-0.15 + 1.3 * if (x < 0.16) x / 0.16 * 0.66 else 0.66 + (x - 0.16) / 0.84 * 0.34).toFloat()
+        }
+
+    /** The cover's sinking stir in the pool (`uStirK[2].x`). */
+    val waveAmp: Float get() = if (on) (FocusInkParams.TrWave * sin(PI * m)).toFloat() else 0f
+}
+
+/** The six layers' turn so far (`uNatA`), wrapped to 2π: first warp, second warp, bands, lightness. */
+fun focusNaturalAngles(fieldTimeSec: Double, spin: Double, dir: Float): FloatArray {
+    val th = ((2 * PI / FocusInkParams.NatRev) * fieldTimeSec + spin) * dir
+    val d = FocusInkParams.NatDiff
+    fun w(x: Double) = (x % (2 * PI)).toFloat()
+    return floatArrayOf(w(th * (1 - 0.45 * d)), w(th * (1 + 0.35 * d)), w(th), w(th * (1 - 0.25 * d)))
+}
+
+/** Exponential chase toward a target over [tau] seconds (the paper / text colours on a track change). */
+fun chase(dt: Double, tau: Double): Double = 1 - exp(-dt / tau)
+
+/** Slots in one stack: lines c−2 .. c+12. */
+private const val StackSpan = 15
+
+/** Where the song's last line rests above the window's bottom (dp): clear of the long fade's faintest part. */
+const val FocusEndTail = 56f
+
+/**
+ * How far down (dp) the window's lines go so the song's last row ends at [winEnd] — Now Playing's end clamp
+ * ([com.gpo.yoin.ui.nowplaying.lyricsEndClampScrollOffsetPx]) in the stage's terms: the current row's top
+ * [rowTop] seated below [winTop], the last row's bottom at [endBottom]. 0 while the song runs on below.
+ */
+fun focusEndShift(winTop: Float, winEnd: Float, rowTop: Float, endBottom: Float): Float {
+    val k = 100f
+    val seat = -((rowTop - winTop) * k).roundToInt()
+    val clamp = com.gpo.yoin.ui.nowplaying.lyricsEndClampScrollOffsetPx(
+        viewportPx = ((winEnd - winTop) * k).roundToInt(),
+        contentPaddingTopPx = 0,
+        targetToEndBottomPx = ((endBottom - rowTop) * k).roundToInt(),
+        endTailPx = 0,
+    )
+    return (seat - minOf(seat, clamp)) / k
+}
+
+/**
+ * The focus transition, all on the STAGE's progress [e] (0 rest → 1 focus; see [FocusInkHandoff]),
+ * so it turns round mid-way without a seam (docs/FOCUS-V15.md, "Enter and exit"):
+ *  - the cover is the shared element: it moves from the app cover's resting rect to its focus rect
+ *    along e, a card (the app's 16 dp corners) until it meets the screen edges (e .6 → .98);
+ *  - the pool bleeds out of the cover's rect with an inky front between e .04 and .88 (draining back
+ *    the same way on exit);
+ *  - the cover's edge melts into the pool between e .2 and .85;
+ *  - the app's lyric list steps aside at once (e 0 → .06, two or three frames: its own focus pose —
+ *    the enlarged list — never shows) and the ink lyrics come in between e .35 and 1, at the focus
+ *    list's top.
+ */
+/**
+ * Entering Focus, script A of the focus-entry prototype (压水 → 浸边 → 沉底 → 字聚; owner 51: "the paper
+ * starts to sink to the bottom and melt in"). Every phase is a function of the one reversible progress e,
+ * so turning round mid-way has no seam; the times are the script's seconds at its 1.65 s reference
+ * (tau = e × 1.65), and the exit runs the same script backward, faster ([FocusInkHandoff]).
+ *  0. 0–.16 s: touching the water — the card yields ~1.8 % inward and ~3.5 dp down; it never scales up.
+ *     The app's chrome goes by .30 s, its lyric list by .28 s.
+ *  1. .08–.45 s: no bright rim; a darker translucent damp front spreads from the cover's edges (the room
+ *     dampens first); the melt runs over e .05–.65, ahead of the geometry; the corners lose their hard
+ *     edge (.08–.45 s, feathered, not torn).
+ *  2. .18–1.05 s: the cover sinks to its Focus place on a heavy S (no fast start); a soak wave passes
+ *     through it (.20–.72 s); the colour ink surfaces ~.2 s behind the damp front; a slow vortex pulse
+ *     and one stir at the cover's dissolving edge.
+ *  3. .30–1.65 s: the lines condense out of the ink with the gather (uEn 1 → 0), the current one first,
+ *     the neighbours .105 s apart, each only once the colour ink has reached it.
+ */
+data class FocusEntry(
+    val e: Float,
+    val tau: Float,
+    val reduced: Boolean,
+    val chrome: Float,
+    val oldLyrics: Float,
+    val sink: Float,
+    val fray: Float,
+    val melt: Float,
+    val damp: Float,
+    val geo: Float,
+    val soak: Float,
+    val ink: Float,
+    val spin: Float,
+    val stir: Float,
+    /** Leaving Focus (its own curve: no press, fray or soak; the pool stays under the cover until it drains). */
+    val outward: Boolean = false,
+) {
+    /** Under way (the settled Focus and the app at rest draw nothing of it). */
+    val on: Boolean get() = e < 0.9999f
+
+    /** How far line [rank] (|rel|) has condensed: current first, then its neighbours (~55 ms apart). */
+    fun lyr(rank: Int): Float = sstep(0.18 + 0.06 * rank, 0.66 + 0.06 * rank, e.toDouble()).toFloat()
+}
+
+/** The script's own time scale (s): [FocusEntry.tau] is e × this (round 7c: one ~0.9 s clock). */
+const val FocusEntryRefSec = 0.9
+
+/** Entry / exit / reduced-motion durations (s). */
+const val FocusEntrySec = 0.9
+const val FocusExitSec = 0.5
+const val FocusReducedSec = 0.35
+
+/** quintic smootherstep */
+fun smoother(x: Float): Float = x * x * x * (x * (x * 6f - 15f) + 10f)
+
+/**
+ * The phases for progress [e]. Round 7c (Rebecca's review): one ~0.9 s clock, every phase a single ease
+ * placed on e and overlapping its neighbours (no double S, no dead plateau): the cover sinks over e .04–.80
+ * while the melt, the damp and the colour ink run with it and the lines condense over .25–.75 (the app's
+ * list leaving over .10–.45, so the two cross). [outward]: leaving — the cover starts home on the first
+ * frame on an ease-out (e³), and the press, the fray and the soak wave never replay.
+ */
+fun focusEntry(e: Float, reduced: Boolean = false, outward: Boolean = false): FocusEntry {
+    val x = e.coerceIn(0f, 1f)
+    fun s(a: Double, b: Double) = sstep(a, b, x.toDouble()).toFloat()
+    return FocusEntry(
+        e = x,
+        tau = (x * FocusEntryRefSec).toFloat(),
+        reduced = reduced,
+        chrome = s(0.0, 0.33),
+        oldLyrics = s(0.12, 0.50),
+        sink = if (outward) 0f else s(0.0, 0.12) * (1f - s(0.14, 0.45)),
+        fray = if (outward) 0f else s(0.02, 0.35),
+        melt = s(0.03, 0.55),
+        damp = s(0.03, 0.75),
+        geo = if (outward) x * x * x else s(0.08, 0.82),
+        soak = if (outward) 0f else kotlin.math.sin(Math.PI * s(0.10, 0.60)).toFloat(),
+        ink = s(0.10, 0.92),
+        spin = (0.22 * (s(0.15, 0.95) - 1f)).toFloat(),
+        stir = kotlin.math.sin(Math.PI * s(0.20, 0.95)).toFloat(),
+        outward = outward,
+    )
+}
+
+/** The cover's rect now (dp, x y w h): the card, pressed in a little, then sinking along the heavy S. */
+fun focusEntryRect(rest: FloatArray, full: FloatArray, en: FocusEntry): FloatArray {
+    val g = if (en.reduced) 1f else en.geo
+    var x = rest[0] + (full[0] - rest[0]) * g
+    var y = rest[1] + (full[1] - rest[1]) * g
+    var w = rest[2] + (full[2] - rest[2]) * g
+    var h = rest[3] + (full[3] - rest[3]) * g
+    if (!en.reduced) {
+        // touching the water: it yields inward and down — it never scales up first
+        val k = 1f - 0.018f * en.sink
+        x += w * (1f - k) / 2f
+        y += h * (1f - k) / 2f + 3.5f * en.sink
+        w *= k
+        h *= k
+    }
+    return floatArrayOf(x, y, w, h)
+}
+
+/**
+ * The two fronts (dp from the cover's rect): the damp one and the colour ink ~.2 s behind it, each going
+ * as far as the farthest screen corner (+120 dp). [poolIn] holds the ink back while the pool's first
+ * texture is still on its way.
+ */
+fun focusEntryFronts(en: FocusEntry, coverNow: FloatArray, widthDp: Float, heightDp: Float, poolIn: Float = 1f): FloatArray {
+    // the shader's distance: from the cover's rect, rounded toward a bloom from its centre (round 7b)
+    val cx = coverNow[0] + coverNow[2] / 2f
+    val cy = coverNow[1] + coverNow[3] / 2f
+    var dMax = 0f
+    for ((px, py) in arrayOf(0f to 0f, widthDp to 0f, 0f to heightDp, widthDp to heightDp)) {
+        val dx = maxOf(coverNow[0] - px, 0f, px - coverNow[0] - coverNow[2])
+        val dy = maxOf(coverNow[1] - py, 0f, py - coverNow[1] - coverNow[3])
+        val qRect = kotlin.math.hypot(dx, dy)
+        val qRound = kotlin.math.hypot(px - cx, py - cy) - 0.5f * maxOf(coverNow[2], coverNow[3])
+        dMax = maxOf(dMax, qRect + (maxOf(qRect, qRound) - qRect) * 0.65f)
+    }
+    // past the farthest corner by the front's own feather and its lobes' widest swing
+    dMax += 120f + 190f
+    return floatArrayOf(-40f + en.damp * dMax, -80f + en.ink * poolIn * (dMax + 40f))
+}
+
+/**
+ * Entering Focus, the lines: they don't fade in as a block — each condenses out of the ink, the current
+ * line first, its neighbours ~.1 s apart; lines already leaving at the top come in late. Nothing surfaces
+ * before the colour ink has reached it ([inkFront], dp below the cover's foot): the words come out of the
+ * ink, not out of the dry room. Reduced motion: all of them with e.
+ */
+fun focusEntryLines(lines: List<FocusLineState>, en: FocusEntry, coverNow: FloatArray, inkFront: Float, dir: Float): List<FocusLineState> {
+    if (!en.on) return lines
+    val foot = coverNow[1] + coverNow[3]
+    return lines.map { l ->
+        when {
+            en.reduced -> l.copy(entryOp = en.e)
+            l.exitOn || l.rel <= -2 -> l.copy(entryOp = sstep(0.55, 0.9, en.e.toDouble()).toFloat())
+            else -> {
+                val g = en.lyr(kotlin.math.abs(l.rel))
+                val gather = (1f - g).toDouble().pow(1.2).toFloat()
+                val dl = maxOf(0f, l.yCenter - foot)
+                // the front delays a line only a little: past e .25–.42 it comes up wherever it is
+                val reached = maxOf(sstep((dl - 90f).toDouble(), (dl + 40f).toDouble(), inkFront.toDouble()), sstep(0.25, 0.42, en.e.toDouble())).toFloat()
+                val op = sstep(0.0, 0.3, g.toDouble()).toFloat() * reached
+                if (gather > l.entry) {
+                    l.copy(
+                        entry = gather,
+                        advX = dir * FocusInkParams.EnDrift.toFloat() * gather,
+                        advY = 16f * gather,
+                        trackEntry = true,
+                        moving = true,
+                        entryOp = op,
+                    )
+                } else {
+                    l.copy(entryOp = op)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The stage's own progress. The app's focus spring is fast (~¼ s) and moves the app's own layout to
+ * its focus pose; the stage follows the spring's DIRECTION on a slower, velocity-continuous spring
+ * (critically damped, settles in ~0.6 s), so the cover, the ink and the lyrics have time to move
+ * while the app's controls and title keep their spring. A reversal mid-way turns the stage round
+ * from where it is. It also latches what the transition runs between: the app cover's resting rect
+ * (taken while the app is at rest) and the focus list's top (taken while the app is in focus), so
+ * the app's own in-between poses never show through.
+ */
+class FocusInkHandoff {
+    var e = 0f
+        private set
+    private var v = 0f
+    private var target = 0f
+    private var lastApp = 0f
+    private var scrubbed = false
+    private var settleBack = false
+
+    /** The app cover's rect at rest (dp, x y w h), the stage's start and end. */
+    var restCover: FloatArray? = null
+        private set
+
+    /** The app list's top in focus (dp), where the ink lyrics hand off. */
+    var focusLyricsTop = Float.NaN
+        private set
+
+    val active: Boolean get() = e > 0.001f || target > 0f
+
+    /** Heading into Focus (or staying there). */
+    val inward: Boolean get() = target >= 1f
+
+    /**
+     * One frame: [appFocus] the app's focus progress; returns the stage's. [scrub] (0..1, NaN = none): a
+     * predictive back gesture holds the exit there (YOI-47) — the stage follows the finger on the exit's
+     * own curve; let go, the app's request decides (commit: on out from where it is; cancel: back in).
+     */
+    fun step(
+        appFocus: Float,
+        dt: Double,
+        reduced: Boolean,
+        appCover: FloatArray?,
+        appLyricsTop: Float,
+        scrub: Float = Float.NaN,
+    ): Float {
+        val a = appFocus.coerceIn(0f, 1f)
+        if (!scrub.isNaN() && a >= 0.999f && e > 0f) {
+            target = 0f
+            lastApp = a
+            scrubbed = true
+            val to = 1f - scrub.coerceIn(0f, 1f) * FocusBackScrubDepth
+            val h = dt.toFloat().coerceIn(0f, 0.05f)
+            e += (to - e) * (1f - kotlin.math.exp(-h / 0.035f))
+            v = 0f
+            return e
+        }
+        if (scrub.isNaN() && target <= 0f && a >= 0.999f) {
+            // a cancelled back gesture: settle back in on a short, light return (not the whole entry)
+            target = 1f
+            settleBack = scrubbed
+        }
+        scrubbed = false
+        target = when {
+            a >= 0.999f -> 1f
+            a <= 0.001f -> 0f
+            a > lastApp + 1e-4f -> 1f
+            a < lastApp - 1e-4f -> 0f
+            else -> target
+        }
+        lastApp = a
+        // latched only where the app's own layout is settled: at rest before the stage moves, in focus once
+        // it has arrived (the app's layout now rides the stage's clock, so in between it moves)
+        if (a <= 0.001f && e <= 0f && appCover != null) restCover = appCover.copyOf()
+        if (a >= 0.999f && e >= 1f && !appLyricsTop.isNaN()) focusLyricsTop = appLyricsTop
+        // focus-entry: the progress runs at the script's own pace — 1.65 s in, 0.8 s out (lighter, back to
+        // dry air), 0.35 s with reduced motion — and eases in and turns round smoothly (no fast-start spring)
+        val sign = if (target > e) 1f else if (target < e) -1f else 0f
+        val dur = if (reduced) FocusReducedSec else if (sign > 0f) (if (settleBack) FocusBackSettleSec else FocusEntrySec) else FocusExitSec
+        val rate = sign / dur.toFloat()
+        val h = dt.toFloat().coerceIn(0f, 0.05f)
+        v += (rate - v) * (1f - kotlin.math.exp(-h / 0.06f))
+        e += v * h
+        if (e >= 1f && target >= 1f) {
+            e = 1f
+            v = 0f
+            settleBack = false
+        } else if (e <= 0f && target <= 0f) {
+            e = 0f
+            v = 0f
+        }
+        e = e.coerceIn(0f, 1f)
+        return e
+    }
+
+}
+
+/** A cancelled predictive back gesture settles back into Focus over this (s, at full depth): light, quick. */
+const val FocusBackSettleSec = 0.32
+
+/** How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). */
+const val FocusBackScrubDepth = 0.85f
+
+/** Who draws what on one frame: the stage, or the app's own cover and lyric list. */
+data class FocusHandover(val drawing: Boolean, val coverOwned: Float, val lyricsOwned: Float, val poolActive: Boolean)
+
+/**
+ * The hand-over for stage progress [e]: from the first frame the stage moves it draws, and owns the
+ * cover (if its art is ready — it is prepared at rest) and the lyric list (as the transition says);
+ * at rest the app draws its own.
+ */
+fun focusHandover(
+    e: Float,
+    artReady: Boolean,
+    hasLyrics: Boolean,
+    glyphsFailed: Boolean,
+    poolReady: Boolean,
+    reduced: Boolean = false,
+): FocusHandover {
+    val drawing = e > 1e-5f && artReady
+    // focus-entry: the app's lyric list leaves cleanly over the script's first .28 s while the ink lines
+    // condense out of the ink behind it ([focusEntryLines]); reduced motion: a plain cross-fade with e
+    val list = 1f - if (reduced) e.coerceIn(0f, 1f) else focusEntry(e).oldLyrics
+    return FocusHandover(
+        drawing = drawing,
+        coverOwned = if (drawing) 1f else 0f,
+        lyricsOwned = if (drawing && hasLyrics && !glyphsFailed) 1f - list else 0f,
+        poolActive = drawing && poolReady,
+    )
+}

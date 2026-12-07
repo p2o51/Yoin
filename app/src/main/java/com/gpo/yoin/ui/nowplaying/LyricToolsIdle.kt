@@ -14,8 +14,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -107,11 +109,16 @@ internal class LyricToolsIdleState(
         shownAlpha = alpha
     }
 
-    suspend fun track(eligible: Boolean, idleMs: Long = LyricToolsIdleMs) {
+    /**
+     * Counts [idleMs] without an interaction while [eligible]; the very first count is [firstIdleMs]
+     * (shorter: entering Focus by tapping the cover hides the controls with the entry), every count
+     * after an interaction is the full [idleMs].
+     */
+    suspend fun track(eligible: Boolean, idleMs: Long = LyricToolsIdleMs, firstIdleMs: Long = idleMs) {
         idle = false
         // Long.MAX_VALUE: a screen reader explores by touch ([rememberLyricToolsIdleMs]).
         if (!eligible || idleMs == Long.MAX_VALUE) return
-        lastInteractionMs = clock()
+        lastInteractionMs = clock() - (idleMs - firstIdleMs.coerceIn(0L, idleMs))
         while (true) {
             if (focusHeld) lastInteractionMs = clock()
             val elapsed = clock() - lastInteractionMs
@@ -138,10 +145,45 @@ internal fun LyricToolsIdleEffect(
     state: LyricToolsIdleState,
     eligible: Boolean,
     idleMs: Long = LyricToolsIdleMs,
+    firstIdleMs: () -> Long = { idleMs },
 ) {
     val accessibleIdleMs = rememberLyricToolsIdleMs(idleMs)
-    LaunchedEffect(state, eligible, accessibleIdleMs) { state.track(eligible, accessibleIdleMs) }
+    val first by rememberUpdatedState(firstIdleMs)
+    LaunchedEffect(state, eligible, accessibleIdleMs) {
+        // the first count stretches with the accessibility settings by the same factor
+        val firstMs = if (accessibleIdleMs == Long.MAX_VALUE || idleMs <= 0L) {
+            accessibleIdleMs
+        } else {
+            (first().toDouble() * accessibleIdleMs / idleMs).toLong()
+        }
+        state.track(eligible, accessibleIdleMs, firstMs)
+    }
 }
+
+/**
+ * The first idle count for Focus at ease: [enterIdleMs] when the count starts because Focus was just
+ * entered (tapping the cover hides the controls with the entry motion), else [idleMs] (a pause and
+ * resume inside Focus, lyrics arriving). Rebecca's review (YOI-31): a tap inside Focus that brings the
+ * controls back keeps them the full [idleMs], reset by every touch or scrub.
+ */
+@Composable
+internal fun rememberFocusEntryIdle(inFocus: Boolean, idleMs: Long, enterIdleMs: Long): () -> Long {
+    val enteredAt = remember { longArrayOf(Long.MIN_VALUE) }
+    val was = remember { booleanArrayOf(inFocus) }
+    if (inFocus != was[0]) {
+        was[0] = inFocus
+        if (inFocus) enteredAt[0] = SystemClock.uptimeMillis()
+    }
+    return remember(idleMs, enterIdleMs) {
+        {
+            val since = SystemClock.uptimeMillis() - enteredAt[0]
+            if (enteredAt[0] != Long.MIN_VALUE && since in 0..FocusEntryWindowMs) enterIdleMs else idleMs
+        }
+    }
+}
+
+/** A count starting this soon after Focus was entered is the entry's own. */
+private const val FocusEntryWindowMs = 1_500L
 
 /**
  * [baseMs] as the user's accessibility settings want it. TalkBack and other
@@ -250,18 +292,24 @@ internal fun Modifier.lyricToolsWakeGuard(
  * footprint: once they are gone the first tap there only brings them back
  * (while they still show, the tap is the key's).
  */
-internal fun Modifier.lyricToolsInPlaceWakeGuard(state: LyricToolsIdleState): Modifier =
+internal fun Modifier.lyricToolsInPlaceWakeGuard(
+    state: LyricToolsIdleState,
+    // a down here (this node's px) is never swallowed: Focus's cover always takes its own taps (YOI-47)
+    exempt: (Offset) -> Boolean = { false },
+): Modifier =
     pointerInput(state) {
-        guardWakeTaps(state) { size.height.toFloat() }
+        guardWakeTaps(state, exempt) { size.height.toFloat() }
     }
 
 /** Swallows each tap that lands in the bottom [bandPx] of this node while the tools are gone (see [lyricToolsWakeTapSwallowed]). */
 private suspend fun PointerInputScope.guardWakeTaps(
     state: LyricToolsIdleState,
+    exempt: (Offset) -> Boolean = { false },
     bandPx: PointerInputScope.() -> Float,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (exempt(down.position)) return@awaitEachGesture
         val swallow = lyricToolsWakeTapSwallowed(
             toolsHidden = state.hidden,
             downY = down.position.y,
