@@ -392,8 +392,11 @@ Layered back, all gated on `expanded` (+ layout mode):
   reshape (detail 1→0) runs through the reconcile effect — the single settle
   owner — while the scale springs home. CANCEL just springs the scale back.
 - **Compact (or Wide) → dismiss**: progress drives a capped slide-down —
-  target = `progress × 1200px` through a spatial `animateFloatAsState` (the
-  "cap + chase" preview: partial travel, spring chasing the finger). It
+  target = `nowPlayingBackPreviewTravelPx(progress, windowHeight)` = progress ×
+  min(1200px, 20% of the window height) through a spatial
+  `animateFloatAsState` (the "cap + chase" preview: partial travel, spring
+  chasing the finger). The flat 1200px dropped the player ~45% of a tablet
+  and cut PAUSE off (YOI-65). It
   shares one visual channel with drag-to-dismiss via
   `dismissFraction = max(dragProgress, backProgress)` — one controller, per
   doctrine.

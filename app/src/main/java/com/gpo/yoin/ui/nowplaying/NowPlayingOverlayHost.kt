@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -312,8 +313,11 @@ fun NowPlayingOverlayHost(
     // 1.0 (which would re-trigger the cover-flight flash); fast so a released
     // back gesture reads as a continuation rather than a slow snap.
     val stageAnimationSpec = YoinMotion.stageSettleSpring<Float>()
+    // The close preview only shows the start of the exit (the owner's 20% rule, YOI-65): a fifth of the
+    // window's height at full progress, never the old flat 1200px (nearly half a tablet; PAUSE went off-screen).
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
     val overlayOffsetPx by animateFloatAsState(
-        targetValue = predictiveBackProgress * 1200f,
+        targetValue = nowPlayingBackPreviewTravelPx(predictiveBackProgress, windowHeightPx),
         animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
         label = "overlayOffsetPx",
     )
@@ -1015,8 +1019,22 @@ private class PlayerTravel {
     }
 }
 
-/** The panel's back preview travels a third of the phone's 1200px chase. */
+/** The panel's back preview travels about a third of the full-window player's chase. */
 private const val PanelBackTravelFraction = 0.35f
+
+/** How much of the window's height the close preview travels at full back progress (the 20% rule, YOI-65). */
+internal const val NowPlayingBackPreviewFraction = 0.2f
+
+/** The close preview's travel at most, whatever the window (the old flat chase). */
+internal const val NowPlayingBackPreviewMaxPx = 1200f
+
+/**
+ * Where the closing player sits at back [progress] (0..1) in a window [windowHeightPx] tall: a capped preview
+ * of the slide down — the release plays the rest.
+ */
+internal fun nowPlayingBackPreviewTravelPx(progress: Float, windowHeightPx: Float): Float =
+    progress.coerceIn(0f, 1f) *
+        minOf(NowPlayingBackPreviewMaxPx, windowHeightPx.coerceAtLeast(0f) * NowPlayingBackPreviewFraction)
 
 /**
  * The Add-to-Playlist sheet + its snackbar, bound to a [NowPlayingViewModel].
