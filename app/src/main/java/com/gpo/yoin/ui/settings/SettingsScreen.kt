@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.settings
 
+import com.gpo.yoin.ui.navigation.DetailNav3Transitions
+import com.gpo.yoin.ui.navigation.DetailTransitionStyle
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ClipData
 import android.content.Intent
@@ -1830,29 +1832,67 @@ internal fun AppearancePageContent() {
                     },
                 )
             }
-            item(key = "nav3_detail_slide_transitions") {
-                val haptics = rememberYoinHaptics()
-                val enabled = com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled
-                SettingsItem(
-                    icon = YoinSymbols.Sparkle,
-                    title = stringResource(R.string.settings_motion_nav3_transitions_title),
-                    summary = stringResource(R.string.settings_motion_nav3_transitions_summary),
-                    onClick = {
-                        haptics.performContextClick()
-                        com.gpo.yoin.ui.navigation.DetailNav3Transitions.setEnabled(context, !enabled)
-                    },
-                    checked = enabled,
-                    trailing = {
-                        androidx.compose.material3.Switch(
-                            checked = enabled,
-                            onCheckedChange = null,
-                            modifier = Modifier.handPointer(),
-                        )
-                    },
-                )
+            item(key = "detail_transition_style") {
+                PageTransitionsItem()
             }
         }
     }
+}
+
+/**
+ * Settings › Appearance › Page transitions: how album, artist and playlist pages open
+ * (DetailTransitionStyle — Zoom, the default; Slide; Standard). The row names the current
+ * one and says what it does; a tap lists the three.
+ */
+@Composable
+private fun PageTransitionsItem() {
+    val context = LocalContext.current
+    val haptics = rememberYoinHaptics()
+    val style = DetailNav3Transitions.style
+    var menuOpen by remember { mutableStateOf(false) }
+    SettingsItem(
+        icon = YoinSymbols.Sparkle,
+        title = stringResource(R.string.settings_motion_page_transitions_title),
+        summary = stringResource(style.nameRes()),
+        summaryDetail = stringResource(style.summaryRes()),
+        onClick = {
+            haptics.performTick()
+            menuOpen = true
+        },
+        trailing = {
+            Box {
+                YoinDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DetailTransitionStyle.entries.forEach { option ->
+                        YoinDropdownMenuItem(
+                            text = stringResource(option.nameRes()),
+                            onClick = {
+                                haptics.performContextClick()
+                                menuOpen = false
+                                DetailNav3Transitions.setStyle(context, option)
+                            },
+                            trailingIcon = if (option == style) {
+                                { Icon(imageVector = YoinSymbols.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+private fun DetailTransitionStyle.nameRes(): Int = when (this) {
+    DetailTransitionStyle.Zoom -> R.string.settings_motion_page_transitions_zoom
+    DetailTransitionStyle.Slide -> R.string.settings_motion_page_transitions_slide
+    DetailTransitionStyle.Standard -> R.string.settings_motion_page_transitions_standard
+}
+
+private fun DetailTransitionStyle.summaryRes(): Int = when (this) {
+    DetailTransitionStyle.Zoom -> R.string.settings_motion_page_transitions_zoom_summary
+    DetailTransitionStyle.Slide -> R.string.settings_motion_page_transitions_slide_summary
+    DetailTransitionStyle.Standard -> R.string.settings_motion_page_transitions_standard_summary
 }
 
 /** Settings › Appearance › Screen corners: opens its page (ScreenCornersPage). Android only. */
