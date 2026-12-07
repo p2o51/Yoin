@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
+import com.gpo.yoin.ui.nowplaying.focusink.focusDismissFade
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.gpo.yoin.ui.component.shownAlbumName
@@ -462,6 +464,7 @@ fun NowPlayingScreen(
             null
         }
     }
+    SideEffect { focusInkHost.dismissProgress = dismissFraction }
     // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
     val focusBandOverlay = remember { FocusBandOverlay() }
 
@@ -639,7 +642,9 @@ fun NowPlayingScreen(
                     focusPoolOwned = { focusInkHost.poolActive },
                     // the dots burst as the stage's band opens (round 7c: they spent their burst unseen)
                     bandBirthAt = { if (focusInkHost.drivesFocus) 0.5f else 0.02f },
-                    focusPoolOpaque = { focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f },
+                    focusPoolOpaque = {
+                        focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f && focusInkHost.dismissProgress() <= 0f
+                    },
                     bandOverlay = focusBandOverlay,
                     darkRoom = darkRoom,
                     lightRoom = lightRoom,
@@ -652,8 +657,8 @@ fun NowPlayingScreen(
                     // The current lyric line is drawn in primary.
                     lyricColor = scheme.primary,
                 )
-                // focus-interact: a tap on an ink lyric line seeks to it (before anything under it sees the tap)
-                .focusInkTaps(focusInkHost) { seekToMsSettled },
+                // focus-interact: a tap on the lyrics stirs the ink (before anything under it sees the tap)
+                .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot },
         ) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
@@ -661,6 +666,8 @@ fun NowPlayingScreen(
                   Modifier
                       .fillMaxSize()
                       .backPreviewTransform(backPreview)
+                      // YOI-47: pulled down, Focus fades with the pull (the app's own cover flies on)
+                      .graphicsLayer { alpha = 1f - focusDismissFade(dismissFraction()) }
                       .then(if (focusInkHost.eligible) Modifier.testTag(FocusInkStageTag) else Modifier),
               ) {
                 FocusInkStage(
@@ -1597,7 +1604,7 @@ private fun CompactPlayingContent(
             .fillMaxSize()
             .voteHighFrameRate(stageMoving)
             // Focus at ease: the first tap anywhere only brings the controls back.
-            .lyricToolsInPlaceWakeGuard(focusIdle)
+            .focusIdleWakeGuard(focusIdle, stageMode == NowPlayingStageMode.Immersive)
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle)
             .padding(stageColumnInsets()),
@@ -1625,21 +1632,26 @@ private fun CompactPlayingContent(
         // tappable line (the 16:9 gate, §3.1), and only then shrink the cover.
         val lastLyricFrame = remember { arrayOfNulls<LyricFrame>(1) }
         val firstMetrics = rememberStageColumnMetrics(stageMaxWidth, stageControlSize)
-        // No lyrics (none found, or an instrumental): focus is the cover alone (layout v4).
-        val hasLyrics = state.lyrics.isNotEmpty() || state.lyricsLoading
-        val firstBudget = remember(maxWidth, maxHeight, firstMetrics, column, hasLyrics) {
-            resolveStageColumnBudget(maxWidth, maxHeight, firstMetrics, column, lastLyricFrame[0], hasLyrics)
+        // No lyrics (none found, or an instrumental): focus is the cover alone (layout v4). Lyrics that turn
+        // up late (or turn out to be none) shift the focus pose between the two, never pop (YOI-47).
+        val lyricsLaid = rememberFocusLyricsLaid(state.songId, state.lyrics.isNotEmpty(), state.lyricsLoading)
+        val firstBudget = remember(maxWidth, maxHeight, firstMetrics, column) {
+            resolveStageColumnBudget(maxWidth, maxHeight, firstMetrics, column, lastLyricFrame[0], true)
         }
         // A height-bound enlarged cover pulls the stage in with it, which can
         // move the time labels under the wave: measure again at that width.
         val metrics = rememberStageColumnMetrics(firstBudget.stageWidth, stageControlSize)
-        val budget = if (metrics == firstMetrics) {
+        val lyricBudget = if (metrics == firstMetrics) {
             firstBudget
         } else {
-            remember(maxWidth, maxHeight, metrics, column, hasLyrics) {
-                resolveStageColumnBudget(maxWidth, maxHeight, metrics, column, lastLyricFrame[0], hasLyrics)
+            remember(maxWidth, maxHeight, metrics, column) {
+                resolveStageColumnBudget(maxWidth, maxHeight, metrics, column, lastLyricFrame[0], true)
             }
         }
+        val noLyricBudget = remember(maxWidth, maxHeight, metrics, column) {
+            resolveStageColumnBudget(maxWidth, maxHeight, metrics, column, lastLyricFrame[0], false)
+        }
+        val budget = blendStageColumnBudget(noLyricBudget, lyricBudget, lyricsLaid)
         SideEffect { lastLyricFrame[0] = budget.rest.lyricFrame }
         val restPose = budget.rest
         // Focus (tap the cover) exists wherever there is a cover; without one
@@ -1671,12 +1683,14 @@ private fun CompactPlayingContent(
         val focusInkEligible = focusInkHost != null && focusOffered
         // Where the ink lyrics run: the focus column's text column (static per window, so the
         // stage never re-lays its lines mid-transition), lined up with the app's own list.
-        val inkColumnLeft = ((maxWidth - budget.focusStageWidth) / 2 + horizontalPadding).value
-        val inkColumnWidth = (budget.focusStageWidth - horizontalPadding * 2).value
+        // (the lyric layout's, also while the composition shifts: a moving column would re-lay the lines)
+        val inkColumnLeft = ((maxWidth - lyricBudget.focusStageWidth) / 2 + horizontalPadding).value
+        val inkColumnWidth = (lyricBudget.focusStageWidth - horizontalPadding * 2).value
         SideEffect {
             if (focusInkHost != null) {
                 focusInkHost.eligible = focusInkEligible
                 focusInkHost.twoColumn = false
+                focusInkHost.lyricsLaid = lyricsLaid
                 val c = focusInkHost.lyricColumn
                 if (c.first != inkColumnLeft || c.second != inkColumnWidth) {
                     focusInkHost.lyricColumn = inkColumnLeft to inkColumnWidth
@@ -1702,7 +1716,7 @@ private fun CompactPlayingContent(
         // lyrics narrow to the centred cover, their dotted lines running on
         // under the transport (drawn over them) before they fade.
         val compactFocusProgress = if (budget.compactFocus) {
-            (immersiveProgress * (1f - detailProgress)).coerceIn(0f, 1f)
+            (immersiveProgress * (1f - detailProgress) * lyricsLaid).coerceIn(0f, 1f)
         } else {
             0f
         }
@@ -2004,6 +2018,8 @@ private fun CompactPlayingContent(
                         ) {
                             val coverClickSource = remember { MutableInteractionSource() }
                             val coverMenu = rememberCoverMenuState()
+                            // YOI-47: in Focus a double tap on the cover likes the song (a single tap exits)
+                            val focusLike = rememberFocusLike(state, onToggleFavorite, focusInkHost)
                             // Always a square: size by the slot HEIGHT (AlbumCover adds
                             // aspectRatio(1f)) instead of weighting the WIDTH. On wide
                             // viewports a width-weighted box exceeded the height-capped
@@ -2081,6 +2097,8 @@ private fun CompactPlayingContent(
                                             } else {
                                                 null
                                             },
+                                            onDoubleClick = focusLike.takeIf { stageMode == NowPlayingStageMode.Immersive },
+                                            likeLabel = stringResource(R.string.np_focus_like),
                                         )
                                         .reportFocusCover()
                                         .testTag(StageCoverTag),
@@ -2465,7 +2483,9 @@ private fun CompactPlayingContent(
                                 .wrapContentHeight(align = Alignment.Top, unbounded = true)
                                 .graphicsLayer {
                                     translationY = 48.dp.toPx() * detailProgress
-                                },
+                                }
+                                // Focus: taps here are the controls', never a lyric line's (YOI-47)
+                                .onGloballyPositioned { c -> focusInkHost?.controlsRect = c.boundsInRoot() },
                         )
                     }
 
@@ -2922,6 +2942,7 @@ private fun TwoColumnPlayingContent(
     val artistRoute = state.artistId?.let { id -> rememberNowPlayingRouteInteraction(onNavigate = { onArtistClick(id) }) }
     val coverInteraction = remember { MutableInteractionSource() }
     val coverMenu = rememberCoverMenuState()
+    val focusLike = rememberFocusLike(state, onToggleFavorite, LocalFocusInkHost.current)
     val density = LocalDensity.current
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     val dualMetrics = rememberDualPaneMetrics(navBottom = navBottom)
@@ -2999,7 +3020,10 @@ private fun TwoColumnPlayingContent(
             modifier = coverModifier
                 // Focus v15 draws its own cover over this one's place.
                 .graphicsLayer { alpha = 1f - (focusInkHost?.coverOwned ?: 0f) }
+                // YOI-47: in Focus a double tap on the cover likes the song (a single tap exits)
                 .nowPlayingCoverGestures(
+                    onDoubleClick = focusLike.takeIf { inFocus },
+                    likeLabel = stringResource(R.string.np_focus_like),
                     interactionSource = coverInteraction,
                     menu = coverMenu,
                     onClickLabel = if (inFocus) {
@@ -3138,7 +3162,8 @@ private fun TwoColumnPlayingContent(
             prevToTopRow = if (dense) 1f else 0f,
             progressFirst = dense,
             atEase = if (form == TwoColumnForm.Hinge) 0f else atEase,
-            modifier = transportModifier,
+            // Focus: taps here are the controls', never a lyric line's (YOI-47)
+            modifier = transportModifier.onGloballyPositioned { c -> focusInkHost?.controlsRect = c.boundsInRoot() },
         )
     }
     val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
@@ -3409,7 +3434,7 @@ private fun TwoColumnPlayingContent(
         modifier = modifier
             .fillMaxSize()
             // Focus at ease: the first tap anywhere only brings the controls back.
-            .lyricToolsInPlaceWakeGuard(focusIdle)
+            .focusIdleWakeGuard(focusIdle, stageMode == NowPlayingStageMode.Immersive)
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle),
     ) {
@@ -3431,18 +3456,21 @@ private fun TwoColumnPlayingContent(
                 // height the measured stack leaves, never the stack's width.
                 // No lyrics (none found, or an instrumental): focus centres the left stack in the
                 // window, the empty page stepping away (layout v4).
-                val hasLyrics = state.lyrics.isNotEmpty() || state.lyricsLoading
-                val budget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide, hasLyrics) {
-                    resolveDualPaneBudget(
-                        rowWidth = contentWidth - sideInsets - WideFramePadding * 2,
-                        contentHeight = maxHeight - topInset,
-                        barHeight = WideTopBarHeight,
-                        metrics = dualMetrics,
-                        wide = wide,
-                        lyrics = hasLyrics,
-                        shelf = true,
-                    )
-                }
+                // Lyrics that turn up late (or turn out to be none) shift between the two, never pop (YOI-47).
+                val lyricsLaid = rememberFocusLyricsLaid(state.songId, state.lyrics.isNotEmpty(), state.lyricsLoading)
+                fun dualBudget(lyrics: Boolean) = resolveDualPaneBudget(
+                    rowWidth = contentWidth - sideInsets - WideFramePadding * 2,
+                    contentHeight = maxHeight - topInset,
+                    barHeight = WideTopBarHeight,
+                    metrics = dualMetrics,
+                    wide = wide,
+                    lyrics = lyrics,
+                    shelf = true,
+                )
+                val lyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(true) }
+                val noLyricBudget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide) { dualBudget(false) }
+                val budget = lyricBudget.copy(focusLift = lerpDp(noLyricBudget.focusLift, lyricBudget.focusLift, lyricsLaid))
+                SideEffect { focusInkHost?.lyricsLaid = lyricsLaid }
                 val shelf = budget.shelf
                 pageSync(shelf != null)
                 // No shelf here (a window too short for it): About and Notes stay tabs beside the lyrics,
@@ -3458,7 +3486,7 @@ private fun TwoColumnPlayingContent(
                 val leftPageNow: () -> Float = {
                     if (shelf != null) resolvedStageProgress.detail.coerceIn(0f, 1f) else 0f
                 }
-                val centred = if (hasLyrics) 0f else focus
+                val centred = (1f - lyricsLaid) * focus
                 val centredNow by rememberUpdatedState(centred)
                 val restPose = budget.rest
                 val focusPose = budget.focus
@@ -6658,7 +6686,8 @@ private fun FocusInkSpine(host: FocusInkHost, state: NowPlayingUiState.Playing, 
             .size(width = rect[2].dp, height = rect[3].dp)
             .graphicsLayer {
                 val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
-                alpha = if (host.poolActive) p * p * (3f - 2f * p) else 0f
+                // the centred composition (no lyrics) has no spine beside its cover (YOI-47)
+                alpha = if (host.poolActive) p * p * (3f - 2f * p) * host.lyricsLaid else 0f
             },
     )
 }
@@ -6691,14 +6720,18 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
             page = (page + 1) % pages
         }
     }
-    val ink = host.textDim.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant }
+    // YOI-47: the same continuous tone as the title and artist over the pool (rememberFocusTextColor): the
+    // values in the title's ink, their labels in the artist's
+    val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false)
+    val quiet = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
     Box(
         modifier = Modifier
             .offset { IntOffset((rect[0].dp - FocusWetPad).roundToPx(), (rect[1].dp - FocusWetPadV).roundToPx()) }
             .width(rect[2].dp + FocusWetPad * 2)
             .graphicsLayer {
                 val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
-                alpha = p * p * (3f - 2f * p) * host.aboutShown
+                // the centred composition (no lyrics) keeps the cover and the title alone (YOI-47)
+                alpha = p * p * (3f - 2f * p) * host.aboutShown * host.lyricsLaid
             },
     ) {
         Crossfade(targetState = page.coerceIn(0, pages - 1), animationSpec = tween(FocusAboutFadeMs), label = "focusAbout") { pg ->
@@ -6707,7 +6740,7 @@ private fun FocusInkAbout(host: FocusInkHost, state: NowPlayingUiState.Playing, 
                     FocusWetText(
                         text = buildAnnotatedString {
                             if (item.label.isNotEmpty()) {
-                                withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontWeight = FontWeight.Normal)) { append(item.label) }
+                                withStyle(SpanStyle(color = quiet, fontWeight = FontWeight.Normal)) { append(item.label) }
                                 append("  ")
                             }
                             append(item.value)
@@ -6763,17 +6796,20 @@ private val FocusWetPad = 8.dp
 private val FocusWetPadV = 3.dp
 
 /**
- * focus-interact: in Focus, a tap on an ink lyric line seeks to that line (only synced lines are drawn,
- * so only they answer), and a tap on the current line gives the ink a small push. The tap's lift is
- * consumed on the way in, so the app's own (hidden) lyric list underneath doesn't also act on it; the
- * down and any drag pass through untouched (dismiss, swipes, predictive back). Like every touch in Focus,
- * it also brings the controls back (the focus-at-ease rule). Any other tap on the stage, when it brings
- * the controls back, parts the ink from the finger.
+ * Focus's taps on the stage (YOI-47, 51): a tap on the lyrics no longer seeks — like a tap anywhere it
+ * brings the controls back, and it stirs the ink a little where it landed. Its lift is consumed on the way
+ * in, so the app's own (hidden) lyric list underneath doesn't also act on it; the down and any drag pass
+ * through untouched (the pull-down, swipes, predictive back). Taps on the controls (and round them, while
+ * they show) are always theirs. Any other tap on the stage, when it brings the controls back, parts the
+ * ink from the finger.
  */
-private fun Modifier.focusInkTaps(host: FocusInkHost, onSeekToMs: () -> (Long) -> Unit): Modifier = pointerInput(host) {
+private fun Modifier.focusInkTaps(host: FocusInkHost, coverRoot: () -> Rect?): Modifier = pointerInput(host) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (!host.poolActive || host.stageProgress < 0.999f) return@awaitEachGesture
+        // the controls first (YOI-47: on a Fold's cover screen PLAY's taps landed on the line above it)
+        val margin = FocusControlsTapMargin.toPx()
+        if (host.onControls(down.position.x, down.position.y, margin)) return@awaitEachGesture
         val wasHidden = host.controlsShown < 0.5f
         val start = down.position
         var lift: androidx.compose.ui.input.pointer.PointerInputChange? = null
@@ -6788,17 +6824,40 @@ private fun Modifier.focusInkTaps(host: FocusInkHost, onSeekToMs: () -> (Long) -
         }
         val up = lift ?: return@awaitEachGesture
         if (up.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
-        val slot = host.hitLine(up.position.x, up.position.y)
-        if (slot >= 0 && host.lyricsOwned > 0.99f) {
-            up.consume()
-            host.seekTap = floatArrayOf(up.position.x, up.position.y)
-            host.seekRequest = host.lineHitIndex[slot]
-            onSeekToMs()(host.lineHitStartMs[slot])
-        } else if (wasHidden) {
+        // (never the cover's: its own taps exit, its double tap likes — the big cover's lines run over its foot)
+        val onLyrics = !host.onControls(up.position.x, up.position.y, margin) &&
+            coverRoot()?.contains(up.position) != true &&
+            host.onLyrics(up.position.x, up.position.y) && host.lyricsOwned > 0.99f
+        if (onLyrics) up.consume()
+        if (wasHidden) {
             host.summonRequest = floatArrayOf(up.position.x, up.position.y)
+        } else if (onLyrics) {
+            host.stirRequest = floatArrayOf(up.position.x, up.position.y)
         }
     }
 }
+
+/**
+ * Focus at ease: the first tap anywhere only brings the controls back — except on the cover, which always
+ * takes its own taps (YOI-47: its single tap exits, its double tap likes; at ease the first tap of a double
+ * tap was swallowed and the second one exited).
+ */
+@Composable
+private fun Modifier.focusIdleWakeGuard(state: LyricToolsIdleState, inFocus: Boolean): Modifier {
+    val signal = LocalNowPlayingTransportSignal.current
+    val coords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val focusNow by rememberUpdatedState(inFocus)
+    return this
+        .onGloballyPositioned { coords[0] = it }
+        .lyricToolsInPlaceWakeGuard(state) { p ->
+            val c = coords[0]
+            val cover = signal?.focusCoverRoot
+            focusNow && c != null && c.isAttached && cover != null && cover.contains(c.localToRoot(p))
+        }
+}
+
+/** Round the transport, while it shows, a tap is the controls' (YOI-47). */
+private val FocusControlsTapMargin = 16.dp
 
 /** The system bars' insets whether they show or not: Focus at ease hides the status bar without moving the frame. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
