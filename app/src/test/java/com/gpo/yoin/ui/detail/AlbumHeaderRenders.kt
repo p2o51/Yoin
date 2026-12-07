@@ -10,12 +10,15 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -35,8 +38,9 @@ class AlbumHeaderRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("AlbumHeader")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "w393dp-h852dp-notnight")
     @Test fun phoneLightEn() = render("phone-393", 393, 852, "light", "en")
 
@@ -46,6 +50,7 @@ class AlbumHeaderRenders {
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun phoneLightZh() = render("phone-393", 393, 852, "light", "zh")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-night")
     @Test fun phoneDarkZh() = render("phone-393", 393, 852, "dark", "zh")
 
@@ -55,6 +60,7 @@ class AlbumHeaderRenders {
     @Config(qualifiers = "w800dp-h1280dp-night")
     @Test fun tabletDarkEn() = render("tablet-800", 800, 1280, "dark", "en")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight")
     @Test fun tabletLightZh() = render("tablet-800", 800, 1280, "light", "zh")
 
@@ -69,7 +75,7 @@ class AlbumHeaderRenders {
 
     private fun render(size: String, widthDp: Int, heightDp: Int, theme: String, lang: String) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         val zh = lang == "zh"
         rule.mainClock.autoAdvance = false
@@ -93,7 +99,7 @@ class AlbumHeaderRenders {
         }
         rule.mainClock.advanceTimeBy(4_000L)
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "$size-$theme-$lang.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Goldens.saveRender(bitmap, File(dir, "$size-$theme-$lang.png"), "AlbumHeader/$size-$theme-$lang")
     }
 
     private fun content(zh: Boolean) = AlbumDetailUiState.Content(
@@ -118,7 +124,8 @@ class AlbumHeaderRenders {
         ),
         averageTrackRating = 10f,
         ratedTrackCount = 1,
-        lastPlayedAt = System.currentTimeMillis() - 3_600_000L,
+        // A golden can't follow the clock: a fixed day long past (the header then shows its date and time).
+        lastPlayedAt = if (Goldens.active) Goldens.FixedNow else System.currentTimeMillis() - 3_600_000L,
         userReview = if (zh) "我爱它" else "Still the one.",
     )
 }
