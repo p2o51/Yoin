@@ -220,6 +220,22 @@ class OpenInCoordinatorTest {
     }
 
     @Test
+    fun should_openAtOnceWithoutTheCard_when_theShareSheetAsksToOpenInYoin() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
+        val playlist = YoinMusicLinkParser.parse("https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d")!!
+
+        openIn.requests.test {
+            openIn.openUrl(playlist.canonicalUrl)
+            assertEquals(OpenInRequest.OpenHit(playlist, OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)), awaitItem())
+            assertNull(openIn.prompt.value)
+
+            // Text with no link: Library search, as the old share target did.
+            openIn.openShared("  a band I heard  ")
+            assertEquals(OpenInRequest.SearchLibrary("a band I heard"), awaitItem())
+        }
+    }
+
+    @Test
     fun should_showPromptCardWithAccounts_when_sharedLinkMatchesActiveAccount() = runTest(UnconfinedTestDispatcher()) {
         val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("am", MediaId.PROVIDER_APPLE_MUSIC))
         val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "am")

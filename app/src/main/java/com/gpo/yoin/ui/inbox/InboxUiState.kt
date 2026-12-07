@@ -47,12 +47,20 @@ data class InboxRowUi(
     val origin: InboxOrigin,
     val originService: String?,
     val listedAt: Long,
-    /** The account in use first. */
+    /** The account in use first. Empty for an entry not looked for per account (a playlist, a link not read yet). */
     val accounts: List<InboxAccountUi>,
+    /** The link it was shared from, when it was (opens it in Yoin). */
+    val linkUrl: String? = null,
+    /** Kept from a link not read yet: the row says "<service> link · Will match later". */
+    val pending: Boolean = false,
 ) {
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
         get() = accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
+
+    /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
+    val opensFromLink: Boolean
+        get() = linkUrl != null && accounts.isEmpty()
 }
 
 @Immutable
@@ -131,6 +139,8 @@ internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = Inb
     originService = entry.originService,
     listedAt = entry.listedAt,
     accounts = emptyList(),
+    linkUrl = entry.linkUrl,
+    pending = entry.pending,
 )
 
 internal fun inboxRows(
@@ -152,7 +162,10 @@ internal fun inboxRows(
             origin = item.entry.origin,
             originService = item.entry.originService,
             listedAt = item.entry.listedAt,
-            accounts = ordered.map { profile ->
+            linkUrl = item.entry.linkUrl,
+            pending = item.entry.pending,
+            // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
+            accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]
                 val state = when {
                     InboxSearchKey(item.entry.id, profile.id) in searching || match == null -> InboxAccountState.Searching

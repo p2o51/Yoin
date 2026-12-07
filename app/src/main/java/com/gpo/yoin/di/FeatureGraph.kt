@@ -355,6 +355,19 @@ internal class FeatureGraph(
         )
     }
 
+    /** Share to Yoin: a shared link kept in the Inbox, then read (YOI-46). */
+    val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox by lazy {
+        com.gpo.yoin.data.inbox.ShareToInbox(
+            scope = scope,
+            repository = inboxRepository,
+            coordinator = inboxCoordinator,
+            lookup = network.musicLinkLookup,
+            serviceName = { service -> context.getString(com.gpo.yoin.ui.openin.serviceNameRes(service)) },
+            serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
+            scheduleRetry = { com.gpo.yoin.data.inbox.ShareToInboxWork.schedule(context) },
+        )
+    }
+
     /** The Open in Yoin card's 加入收件箱. */
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox by lazy {
         com.gpo.yoin.data.inbox.OpenInInbox(scope, inboxCoordinator)

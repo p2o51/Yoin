@@ -51,6 +51,10 @@ class InboxViewModel internal constructor(
     private val notices: AppNotices,
     private val archiveNoteSeen: () -> Boolean = { true },
     private val markArchiveNoteSeen: () -> Unit = {},
+    /** Opens a shared entry's link in Yoin (Open in Yoin's routing, no card). */
+    private val openLink: (String) -> Unit = {},
+    /** Reads the shared links not read yet ([com.gpo.yoin.data.inbox.ShareToInbox.enrichPending]). */
+    private val readPendingLinks: () -> Unit = {},
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -62,6 +66,8 @@ class InboxViewModel internal constructor(
         notices = container.appNotices,
         archiveNoteSeen = container.inboxEntitlement::archiveNoteSeen,
         markArchiveNoteSeen = container.inboxEntitlement::markArchiveNoteSeen,
+        openLink = container.openInCoordinator::openUrl,
+        readPendingLinks = { container.shareToInbox.enrichPending() },
     )
 
     private val archiveNote = MutableStateFlow(false)
@@ -77,7 +83,11 @@ class InboxViewModel internal constructor(
     ) { items, accounts, active, searching, source ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
-        if (items.any { item -> accounts.any { it.id !in item.matches } }) coordinator.matchMissing(items)
+        if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
+            coordinator.matchMissing(items)
+        }
+        // Links shared in while they couldn't be read (offline): read now, at most once a minute each.
+        if (items.any { it.entry.pending }) readPendingLinks()
         InboxUiState(
             rows = inboxRows(items, accounts, active, searching) { coverUrl(it, active, source) },
             loaded = true,
@@ -121,6 +131,13 @@ class InboxViewModel internal constructor(
             coordinator.addToLibrary(id, profileId).onFailure {
                 notices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
             }
+        }
+    }
+
+    /** Opens a shared entry from its link: on its service's account in use, else searched there. */
+    fun open(id: String) {
+        viewModelScope.launch {
+            coordinator.repository.entry(id)?.linkUrl?.let(openLink)
         }
     }
 

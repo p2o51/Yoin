@@ -267,6 +267,7 @@ class AppContainer(private val context: Context) {
     val inboxCoordinator: com.gpo.yoin.data.inbox.InboxCoordinator get() = featureGraph.inboxCoordinator
     val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore get() = featureGraph.inboxEntitlement
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox get() = featureGraph.openInInbox
+    val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox get() = featureGraph.shareToInbox
     val inboxBarcodes: com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient get() = featureGraph.barcodeClient
     val albumMemoryTitleResolver: AlbumMemoryTitleResolver get() = featureGraph.albumMemoryTitleResolver
     val mentionResolver: MentionResolver get() = featureGraph.mentionResolver
