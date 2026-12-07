@@ -1,11 +1,9 @@
 package com.gpo.yoin.wear.ui.nowplaying
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -24,12 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,9 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.FilledTonalButton
@@ -72,7 +65,6 @@ import com.gpo.yoin.wear.ui.components.CoverBackdrop
 import com.gpo.yoin.wear.ui.components.ProblemChip
 import com.gpo.yoin.wear.ui.components.StatusChip
 import com.gpo.yoin.wear.ui.components.outputIcon
-import kotlinx.coroutines.delay
 
 /** Callbacks of the playback page; the crown (volume) is the host's, see [NowPlayingPage]'s `volumeShown`. */
 class NowPlayingActions(
@@ -105,7 +97,8 @@ fun NowPlayingPage(
     volumeShown: Boolean,
     actions: NowPlayingActions,
     modifier: Modifier = Modifier,
-    nowMs: (() -> Long)? = null,
+    /** The player's clock ([rememberPlaybackNow]), shared with the progress at the top of the dial. */
+    now: State<Long> = rememberPlaybackNow(card.state),
     place: PlaceInfo = PlaceInfo(WearPlace.PHONE, canChoose = false, watch = null),
 ) {
     val np = card.state
@@ -124,14 +117,21 @@ fun NowPlayingPage(
         label = "volume",
     )
     CoverBackdrop(card.cover, modifier) {
-        ProgressRing(np, nowMs, Modifier.graphicsLayer { alpha = 1f - volumeAlpha })
+        ProgressRing(np, now, Modifier.graphicsLayer { alpha = 1f - volumeAlpha })
+        // The play key sits on the dial's centre: the title above and the keys below get bands of equal height.
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 28.dp, start = 26.dp, end = 26.dp)
+                .padding(horizontal = 26.dp)
                 .graphicsLayer { alpha = pageAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            Column(
+                modifier = Modifier.height(SideBand),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+            ) {
             val line = when {
                 notice != null || !connected -> StatusLine.Status
                 problem != null -> StatusLine.Problem
@@ -166,12 +166,15 @@ fun NowPlayingPage(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
             Spacer(Modifier.height(6.dp))
             Transport(np, connected, actions)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (place.canChoose) PlaceKey(np, onWatch, actions.onChoosePlace) else OutputKey(np, actions.onShowVolume)
-                if (np.canFavorite) Heart(np.favorite, actions.onToggleFavorite)
+            Box(Modifier.height(SideBand), contentAlignment = Alignment.TopCenter) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (place.canChoose) PlaceKey(np, onWatch, actions.onChoosePlace) else OutputKey(np, actions.onShowVolume)
+                    if (np.canFavorite) Heart(np.favorite, actions.onToggleFavorite)
+                }
             }
         }
         if (volume != null) VolumeOverlay(volume, np, onWatch, Modifier.graphicsLayer { alpha = volumeAlpha })
@@ -310,57 +313,29 @@ private fun Heart(favorite: Boolean, onToggle: () -> Unit) {
 }
 
 /**
- * The song's progress round the screen's edge, run by the watch from the phone's last snapshot
- * ([WearClock]): one tick a second, only while playing and the app is resumed (never in ambient or behind
- * another app), smoothed between ticks; a jump (seek, new song) springs instead.
+ * The song's progress round the screen's edge, on the player's clock ([rememberPlaybackNow]). Wear's indicator
+ * eases each change of its progress by itself — here the clock's step a second — so the value goes to it as is: an
+ * animated value would restart that easing every frame and hold the ring back. A jump (another song, a seek) is
+ * no step: a fresh indicator starts where the song now is instead of sweeping there.
  */
 @Composable
-private fun ProgressRing(np: WearNowPlaying, nowMs: (() -> Long)?, modifier: Modifier = Modifier) {
-    val clock = nowMs ?: System::currentTimeMillis
-    var now by remember { mutableLongStateOf(clock()) }
-    val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(np, lifecycle) {
-        now = clock()
-        if (!np.playing || np.connecting || nowMs != null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                now = clock()
-                delay(TICK_MS)
-            }
-        }
+private fun ProgressRing(np: WearNowPlaying, now: State<Long>, modifier: Modifier = Modifier) {
+    val course = remember { PlaybackProgress.Course() }
+    val jumps = remember(np) { course.follow(np, now.value) }
+    key(jumps) {
+        CircularProgressIndicator(
+            progress = { WearClock.progressAt(np, now.value) },
+            modifier = modifier
+                .fillMaxSize()
+                .padding(2.dp),
+            strokeWidth = 5.dp,
+            colors = ProgressIndicatorDefaults.colors(
+                indicatorColor = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+            ),
+        )
     }
-    val target = WearClock.progressAt(np, now)
-    // The clock running on glides a second at a time; anything else (a seek, a new song) springs.
-    val previous = remember { FloatArray(1) { target } }
-    val running = np.playing && target >= previous[0] && target - previous[0] < RUNNING_STEP
-    SideEffect { previous[0] = target }
-    val progress by animateFloatAsState(
-        targetValue = target,
-        animationSpec = if (running) {
-            tween(
-                TICK_MS.toInt(),
-                easing = LinearEasing
-            )
-        } else {
-            spring(stiffness = Spring.StiffnessLow)
-        },
-        label = "progress",
-    )
-    CircularProgressIndicator(
-        progress = { progress },
-        modifier = modifier
-            .fillMaxSize()
-            .padding(2.dp),
-        strokeWidth = 5.dp,
-        colors = ProgressIndicatorDefaults.colors(
-            indicatorColor = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-        ),
-    )
 }
-
-private const val TICK_MS = 1_000L
-private const val RUNNING_STEP = 0.05f
 
 /** The crown's volume (mock 4): the number in the middle, the output under it, the level on the edge. */
 @Composable
@@ -401,3 +376,6 @@ private fun VolumeOverlay(volume: VolumeLevel, np: WearNowPlaying, onWatch: Bool
         }
     }
 }
+
+/** The height of the title band above the transport and the keys band below it (equal, so the play key is centred). */
+private val SideBand = 52.dp
