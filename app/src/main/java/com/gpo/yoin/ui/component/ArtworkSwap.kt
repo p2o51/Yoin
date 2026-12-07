@@ -25,7 +25,10 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.asPainter
 import coil3.compose.AsyncImagePainter
 import coil3.decode.DataSource
 import coil3.request.ImageRequest
@@ -48,10 +51,17 @@ internal fun ArtworkSwap(
     // A retry after a failure: the first image reveals over the fallback icon
     // instead of snapping in, and [onRevealed] reports when it covers it.
     revealFirstLoad: Boolean = false,
-    onRevealed: () -> Unit = {}
+    onRevealed: () -> Unit = {},
+    // A cover already in memory for the same picture (the card a page zoomed out of): shown
+    // at once under this request, which then reveals over it — never a blank frame.
+    placeholderModel: String? = null,
 ) {
     val context = LocalContext.current
-    var settled by remember { mutableStateOf<Painter?>(null) }
+    var settled by remember {
+        mutableStateOf<Painter?>(
+            placeholderModel?.let { cachedArtworkPainter(context, listOf(model, it)) },
+        )
+    }
     val effectSpec = if (reveal == ArtworkReveal.DotDissolve) {
         YoinMotion.artworkDissolveSpring()
     } else {
@@ -178,4 +188,18 @@ private class InterruptedArtworkPainter(
             with(over) { draw(size, alpha = progress) }
         }
     }
+}
+
+/**
+ * The largest picture the memory cache holds for any of [models] (any request size:
+ * `model` or `model#size` keys, ArtworkSwap's), as a painter; null when none is cached.
+ */
+private fun cachedArtworkPainter(context: Context, models: List<String>): Painter? {
+    val cache = SingletonImageLoader.get(context).memoryCache ?: return null
+    val image = cache.keys
+        .filter { key -> models.any { model -> key.key == model || key.key.startsWith("$model#") } }
+        .mapNotNull { key -> cache[key]?.image }
+        .maxByOrNull { it.width }
+        ?: return null
+    return image.asPainter(context)
 }

@@ -57,6 +57,7 @@ import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerState
 import com.gpo.yoin.ui.detail.rememberDetailShare
 import com.gpo.yoin.ui.detail.rememberDetailWebLink
 import com.gpo.yoin.ui.detail.rememberOfflineToggle
+import com.gpo.yoin.ui.detail.seededFor
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
@@ -234,7 +235,8 @@ internal fun Nav3AlbumDetailEntry(
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                     AlbumDetailScreen(
-                        uiState = uiState,
+                        // Zoomed out of a card and still loading: the card's seed in the real layout.
+                        uiState = uiState.seededFor(albumId),
                         onBackClick = onBack,
                         onLeavePage = onBack,
                         onSongClick = { songId -> playSong(songId) },
@@ -426,7 +428,7 @@ internal fun Nav3ArtistDetailEntry(
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                     ArtistDetailScreen(
-                        uiState = uiState,
+                        uiState = uiState.seededFor(artistId),
                         onBackClick = onBack,
                         onLeavePage = onBack,
                         onAlbumClick = { albumId ->
@@ -623,7 +625,7 @@ internal fun Nav3PlaylistDetailEntry(
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                     PlaylistDetailScreen(
-                        uiState = uiState,
+                        uiState = uiState.seededFor(playlistId),
                         onBackClick = onBack,
                         onLeavePage = onBack,
                         leavePageRequests = viewModel.deleted,

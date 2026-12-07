@@ -1,5 +1,10 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.detail.DetailPageKind
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
+import com.gpo.yoin.ui.navigation.zoom.tapThen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -409,10 +414,17 @@ private fun MemoryRatedAlbumCard(
     // The ledger knows no release kind; Apple Music names its EPs and singles (" - EP"), as Home reads elsewhere.
     val type = memoryAlbumReleaseType(album)
     val label = memoryRatedBandLabel(coverKindTag(type), score)
+    // The album page zooms out of the cover and its band, as Home's other album cards do (ui/navigation/zoom).
+    val zoom = LocalDetailZoom.current
+    val zoomKey = DetailZoomKey(DetailZoomSurface.HomeMemories, DetailPageKind.Album, album.albumId)
     Column(
         modifier = modifier
             .width(cover)
-            .noRippleClickable(interactionSource = interactionSource, enabled = homeEditInteractive(), onClick = onClick)
+            .noRippleClickable(
+                interactionSource = interactionSource,
+                enabled = homeEditInteractive(),
+                onClick = { zoom.tapThen(zoomKey, coverUrl, album.name, album.artist, onClick) },
+            )
             .elasticPress(interactionSource),
     ) {
         WidgetBackdropArtwork(
@@ -423,6 +435,7 @@ private fun MemoryRatedAlbumCard(
             interactionSource = interactionSource,
             modifier = Modifier.size(cover),
             kindTag = label,
+            zoomKey = zoomKey,
         )
         Spacer(Modifier.height(6.dp))
         Text(

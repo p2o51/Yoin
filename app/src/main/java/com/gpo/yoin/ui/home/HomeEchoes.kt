@@ -1,5 +1,10 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.detail.DetailPageKind
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
+import com.gpo.yoin.ui.navigation.zoom.tapThen
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -139,6 +144,8 @@ internal data class EchoTileModel(
     val song: Boolean,
     val score: Float?,
     val scoreKind: ScoreEmblemKind,
+    // The album the tile opens (its page zooms out of the tile: ui/navigation/zoom); null = none.
+    val zoomAlbumId: String? = null,
 )
 
 @Composable
@@ -179,7 +186,11 @@ internal fun EchoesSection(
         )
         EchoesHomeMode.Row -> {
             val day = requireNotNull(echoes)
-            val tiles = remember(day) { day.copy.row.map { it.tile(day.coverUrls[it.key]) } }
+            val tiles = remember(day) {
+                day.copy.row.map {
+                    it.tile(day.coverUrls[it.key]).copy(zoomAlbumId = it.openable(day.activeProfileId)?.toString())
+                }
+            }
             val byKey = remember(day) { day.copy.row.associateBy { it.key } }
             Column(modifier = modifier) {
                 EchoesTitleRow(title = title, date = date)
@@ -195,7 +206,11 @@ internal fun EchoesSection(
             }
         }
         EchoesHomeMode.Fallback -> {
-            val tiles = remember(fallback, nowMillis, resources) { fallback.map { it.echoTile(nowMillis, resources) } }
+            val tiles = remember(fallback, nowMillis, resources) {
+                fallback.map { item ->
+                    item.echoTile(nowMillis, resources).copy(zoomAlbumId = item.albumId.toString().takeIf { item.song == null })
+                }
+            }
             val byKey = remember(fallback) { fallback.associateBy { it.shelfKey } }
             Column(modifier = modifier) {
                 EchoesTitleRow(title = title, date = null)
@@ -269,7 +284,11 @@ private fun EchoesCardsLayout(
             } else {
                 Spacer(Modifier.height(HomeGridTokens.Gap))
             }
-            val tiles = remember(echoes) { row.map { it.tile(echoes.coverUrls[it.key]) } }
+            val tiles = remember(echoes) {
+                row.map {
+                    it.tile(echoes.coverUrls[it.key]).copy(zoomAlbumId = it.openable(echoes.activeProfileId)?.toString())
+                }
+            }
             val byKey = remember(echoes) { row.associateBy { it.key } }
             EchoesRow(
                 tiles = tiles,
@@ -430,6 +449,7 @@ private fun EchoesPager(
                     form = form,
                     quoteLines = lines,
                     openable = card.openable(echoes.activeProfileId) != null,
+                    zoomAlbumId = card.openable(echoes.activeProfileId)?.toString(),
                     extractBackdropColors = extractBackdropColors,
                     onClick = { onCardClick(card) },
                     modifier = Modifier
@@ -456,9 +476,14 @@ private fun EchoBigCard(
     extractBackdropColors: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // The album the card opens: its page zooms out of the cover (ui/navigation/zoom).
+    zoomAlbumId: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val colors = rememberActivityCardColors(coverUrl, extractBackdropColors)
+    val zoom = LocalDetailZoom.current
+    val zoomKey = zoomAlbumId?.let { DetailZoomKey(DetailZoomSurface.HomeEchoes, DetailPageKind.Album, it) }
+    val open = { zoom.tapThen(zoomKey, coverUrl, card.title, card.byline, onClick) }
     val kind = if (card.song) WidgetShapeKind.Song else WidgetShapeKind.Album
     val tile: @Composable (Dp) -> Unit = { size ->
         Box(Modifier.size(size)) {
@@ -469,6 +494,7 @@ private fun EchoBigCard(
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interaction,
                 modifier = Modifier.fillMaxSize(),
+                zoomKey = zoomKey,
             )
             // A review's or note's score: the emblem on the shape's band, at its end (as on the row's tiles).
             card.score?.let { score ->
@@ -495,7 +521,7 @@ private fun EchoBigCard(
         val clickable = Modifier.noRippleClickable(
             interactionSource = interaction,
             enabled = homeEditInteractive(),
-            onClick = onClick,
+            onClick = open,
         )
         val words = card.words?.takeIf { it.isNotBlank() }
         val showQuote = quoteLines > 0 && words != null
@@ -513,7 +539,7 @@ private fun EchoBigCard(
                     EchoQuote(words, quoteStyle(form), quoteLines, colors.content)
                 }
                 Spacer(Modifier.height(16.dp))
-                EchoCardFooter(card, colors, openable, compact = false, onClick = onClick)
+                EchoCardFooter(card, colors, openable, compact = false, onClick = open)
             }
             EchoCardForm.SideBySide -> Row(
                 modifier = clickable.padding(EchoCardTokens.SidePadding),
@@ -528,7 +554,7 @@ private fun EchoBigCard(
                         EchoQuote(words, quoteStyle(form), quoteLines, colors.content)
                     }
                     Spacer(Modifier.height(16.dp))
-                    EchoCardFooter(card, colors, openable, compact = false, onClick = onClick)
+                    EchoCardFooter(card, colors, openable, compact = false, onClick = open)
                 }
             }
             EchoCardForm.Compact -> Row(
@@ -542,7 +568,7 @@ private fun EchoBigCard(
                     if (showQuote) {
                         EchoQuote(words, quoteStyle(form), EchoCardTokens.CompactQuoteLines, colors.content, exact = false)
                     }
-                    EchoCardFooter(card, colors, openable, compact = true, onClick = onClick)
+                    EchoCardFooter(card, colors, openable, compact = true, onClick = open)
                 }
             }
         }
@@ -766,6 +792,9 @@ private fun EchoTile(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    // The album the tile opens zooms out of its cover (ui/navigation/zoom).
+    val zoom = LocalDetailZoom.current
+    val zoomKey = tile.zoomAlbumId?.let { DetailZoomKey(DetailZoomSurface.HomeEchoes, DetailPageKind.Album, it) }
     // The same read the backdrop makes (cached): the shape's colour, which the band label is faded off.
     val backdrop = rememberExpressiveBackdropColors(
         model = tile.coverUrl,
@@ -779,7 +808,11 @@ private fun EchoTile(
     Column(
         modifier = modifier
             .width(size)
-            .noRippleClickable(interactionSource = interaction, enabled = homeEditInteractive(), onClick = onClick)
+            .noRippleClickable(
+                interactionSource = interaction,
+                enabled = homeEditInteractive(),
+                onClick = { zoom.tapThen(zoomKey, tile.coverUrl, tile.title, tile.subtitle, onClick) },
+            )
             .elasticPress(interaction),
     ) {
         Box(modifier = Modifier.size(size)) {
@@ -790,6 +823,7 @@ private fun EchoTile(
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interaction,
                 modifier = Modifier.fillMaxSize(),
+                zoomKey = zoomKey,
             )
             EchoBandLabel(
                 text = tile.band,
