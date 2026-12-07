@@ -74,6 +74,12 @@ class SpotifyPlaylistFieldsTest {
     }
 
     @Test
+    fun playlistIndexFilterCoversEveryDecodedField() {
+        val page = SpotifyPagingObject.serializer(SpotifyPlaylistIndexItem.serializer()).descriptor
+        assertCovers(page, parse(SpotifyApiClient.PLAYLIST_INDEX_FIELDS), "")
+    }
+
+    @Test
     fun parserReadsNesting() {
         assertEquals(mapOf("a" to emptyMap<String, Any>(), "b" to mapOf("c" to emptyMap<String, Any>())), parse("a,b(c)"))
     }

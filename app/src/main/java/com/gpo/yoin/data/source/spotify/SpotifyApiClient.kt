@@ -187,6 +187,20 @@ class SpotifyApiClient(
                 .build()
         }
 
+    /**
+     * A playlist's entries as Add to playlist's Saved in scan needs them: each entry's uri and
+     * `added_at`, nothing else (`fields` keeps a 50-entry page to a few kilobytes), up to [limit].
+     */
+    suspend fun getPlaylistIndex(id: String, limit: Int): List<SpotifyPlaylistIndexItem> =
+        fetchOffsetPages(SpotifyPlaylistIndexItem.serializer(), maxItems = limit) { offset ->
+            apiUrl("v1", "playlists", id, "items").newBuilder()
+                .addQueryParameter("limit", PAGE_LIMIT.toString())
+                .addQueryParameter("additional_types", "track")
+                .addQueryParameter("fields", PLAYLIST_INDEX_FIELDS)
+                .addOffset(offset)
+                .build()
+        }
+
     suspend fun search(
         query: String,
         limitPerType: Int = DEFAULT_SEARCH_LIMIT,
@@ -458,8 +472,10 @@ class SpotifyApiClient(
                 "release_date_precision,album_type)"
         internal const val PLAYLIST_ITEMS_FIELDS =
             "total,limit,offset,next,items(item($PLAYLIST_TRACK_FIELDS),track($PLAYLIST_TRACK_FIELDS))"
+        internal const val PLAYLIST_INDEX_FIELDS =
+            "total,limit,offset,next,items(added_at,item(uri),track(uri))"
         internal const val PLAYLIST_FIELDS =
-            "id,name,uri,description,images,owner(id,display_name),public,snapshot_id," +
+            "id,name,uri,description,images,owner(id,display_name),public,collaborative,snapshot_id," +
                 "items($PLAYLIST_ITEMS_FIELDS),tracks($PLAYLIST_ITEMS_FIELDS)"
 
         /** Maximum URIs accepted by a single `GET /v1/me/library/contains` request. */
