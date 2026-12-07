@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
+import androidx.activity.compose.PredictiveBackHandler
+import com.gpo.yoin.ui.nowplaying.focusink.focusDismissFade
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -463,6 +465,24 @@ fun NowPlayingScreen(
             null
         }
     }
+    SideEffect { focusInkHost.dismissProgress = dismissFraction }
+    // YOI-47 (51): predictive back scrubs Focus's exit — the stage (and the app's pose, on its clock) follow
+    // the finger on the exit's own curve; let go, Focus leaves from there; cancelled, it settles back in.
+    // Older systems: a plain back (the gesture's progress never comes, the exit runs as before).
+    PredictiveBackHandler(enabled = stageMode == NowPlayingStageMode.Immersive && focusInkHost.drivesFocus) { progress ->
+        var committed = false
+        try {
+            progress.collect { event ->
+                focusInkHost.backScrub = YoinMotion.backGestureEasing.transform(event.progress)
+            }
+            committed = true
+            focusInkHost.backCommitted = true
+            if (!onStageBack()) onStageModeChange(NowPlayingStageMode.Compact)
+        } finally {
+            // committed: the stage lets go of the scrub once the exit request reaches it
+            if (!committed) focusInkHost.backScrub = Float.NaN
+        }
+    }
     // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
     val focusBandOverlay = remember { FocusBandOverlay() }
 
@@ -640,7 +660,9 @@ fun NowPlayingScreen(
                     focusPoolOwned = { focusInkHost.poolActive },
                     // the dots burst as the stage's band opens (round 7c: they spent their burst unseen)
                     bandBirthAt = { if (focusInkHost.drivesFocus) 0.5f else 0.02f },
-                    focusPoolOpaque = { focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f },
+                    focusPoolOpaque = {
+                        focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f && focusInkHost.dismissProgress() <= 0f
+                    },
                     bandOverlay = focusBandOverlay,
                     darkRoom = darkRoom,
                     lightRoom = lightRoom,
@@ -653,8 +675,8 @@ fun NowPlayingScreen(
                     // The current lyric line is drawn in primary.
                     lyricColor = scheme.primary,
                 )
-                // focus-interact: a tap on an ink lyric line seeks to it (before anything under it sees the tap)
-                .focusInkTaps(focusInkHost) { seekToMsSettled },
+                // focus-interact: a tap on the lyrics stirs the ink (before anything under it sees the tap)
+                .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot },
         ) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
@@ -662,6 +684,8 @@ fun NowPlayingScreen(
                   Modifier
                       .fillMaxSize()
                       .backPreviewTransform(backPreview)
+                      // YOI-47: pulled down, Focus fades with the pull (the app's own cover flies on)
+                      .graphicsLayer { alpha = 1f - focusDismissFade(dismissFraction()) }
                       .then(if (focusInkHost.eligible) Modifier.testTag(FocusInkStageTag) else Modifier),
               ) {
                 FocusInkStage(
@@ -6790,14 +6814,14 @@ private val FocusWetPad = 8.dp
 private val FocusWetPadV = 3.dp
 
 /**
- * focus-interact: in Focus, a tap on an ink lyric line seeks to that line (only synced lines are drawn,
- * so only they answer), and a tap on the current line gives the ink a small push. The tap's lift is
- * consumed on the way in, so the app's own (hidden) lyric list underneath doesn't also act on it; the
- * down and any drag pass through untouched (dismiss, swipes, predictive back). Like every touch in Focus,
- * it also brings the controls back (the focus-at-ease rule). Any other tap on the stage, when it brings
- * the controls back, parts the ink from the finger.
+ * Focus's taps on the stage (YOI-47, 51): a tap on the lyrics no longer seeks — like a tap anywhere it
+ * brings the controls back, and it stirs the ink a little where it landed. Its lift is consumed on the way
+ * in, so the app's own (hidden) lyric list underneath doesn't also act on it; the down and any drag pass
+ * through untouched (the pull-down, swipes, predictive back). Taps on the controls (and round them, while
+ * they show) are always theirs. Any other tap on the stage, when it brings the controls back, parts the
+ * ink from the finger.
  */
-private fun Modifier.focusInkTaps(host: FocusInkHost, onSeekToMs: () -> (Long) -> Unit): Modifier = pointerInput(host) {
+private fun Modifier.focusInkTaps(host: FocusInkHost, coverRoot: () -> Rect?): Modifier = pointerInput(host) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (!host.poolActive || host.stageProgress < 0.999f) return@awaitEachGesture
@@ -6818,14 +6842,15 @@ private fun Modifier.focusInkTaps(host: FocusInkHost, onSeekToMs: () -> (Long) -
         }
         val up = lift ?: return@awaitEachGesture
         if (up.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
-        val slot = if (host.onControls(up.position.x, up.position.y, margin)) -1 else host.hitLine(up.position.x, up.position.y)
-        if (slot >= 0 && host.lyricsOwned > 0.99f) {
-            up.consume()
-            host.seekTap = floatArrayOf(up.position.x, up.position.y)
-            host.seekRequest = host.lineHitIndex[slot]
-            onSeekToMs()(host.lineHitStartMs[slot])
-        } else if (wasHidden) {
+        // (never the cover's: its own taps exit, its double tap likes — the big cover's lines run over its foot)
+        val onLyrics = !host.onControls(up.position.x, up.position.y, margin) &&
+            coverRoot()?.contains(up.position) != true &&
+            host.onLyrics(up.position.x, up.position.y) && host.lyricsOwned > 0.99f
+        if (onLyrics) up.consume()
+        if (wasHidden) {
             host.summonRequest = floatArrayOf(up.position.x, up.position.y)
+        } else if (onLyrics) {
+            host.stirRequest = floatArrayOf(up.position.x, up.position.y)
         }
     }
 }

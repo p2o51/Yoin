@@ -373,7 +373,7 @@ half4 main(float2 fc) {
 """
 
     /** Max lyric lines the composite draws in one frame. */
-    const val MaxLines = 12
+    const val MaxLines = 16
 
     /** Every composite uniform (the layer route's single pass declares them all). */
     private const val COMPOSITE_HEAD = """
@@ -405,7 +405,8 @@ uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, sq
 uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
-uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
+uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
+uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
@@ -439,13 +440,13 @@ uniform vec3 uColInv;
 uniform float uAdapt;
 uniform float uPale;
 uniform float uZoneT;
-uniform vec4 uLBox[12];
-uniform vec4 uLQuad[12];
-uniform vec4 uLUvR[12];
-uniform vec4 uLUvB[12];
-uniform vec4 uLA[12];
-uniform vec4 uLB[12];
-uniform vec4 uLC[12];
+uniform vec4 uLBox[16];
+uniform vec4 uLQuad[16];
+uniform vec4 uLUvR[16];
+uniform vec4 uLUvB[16];
+uniform vec4 uLA[16];
+uniform vec4 uLB[16];
+uniform vec4 uLC[16];
 """
 
     private const val FN_COVER_SHARP = """
@@ -1060,7 +1061,8 @@ uniform float uQuality;
 uniform float uLyrAlpha;
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
-uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
+uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
+uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEntA;
 uniform vec4 uEntR;
 uniform vec4 uEntR2;
@@ -1076,7 +1078,8 @@ uniform vec4 uLC4;
 half4 main(float2 fc) {
   vec4 o = linePass(fc, uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4);
   if (o.a <= 0.) return half4(0.);
-  float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y);
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y)) *
+    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, fc.y));
   // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
   return half4(giveWay(o, cut) * (uLyrAlpha * max(smoothstep(.2, .75, entMask(fc).x), uLyrInk)));
 }
@@ -1098,7 +1101,7 @@ half4 main(float2 fc) {
 uniform shader uField;
 """ + COMPOSITE_HEAD + """
 vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
-""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + """
+""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
   vec2 P = fc;
   vec3 fld = fieldAt(fc);
@@ -1113,6 +1116,7 @@ half4 main(float2 fc) {
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
   col = applyDens(col, P);
+  col = likeInk(col, P);
   vec3 em = entMask(P);
   float rev = em.x;
   vec4 wet = uDampC * em.y;
@@ -1124,9 +1128,10 @@ half4 main(float2 fc) {
     col = cv.rgb + col * (1. - cv.a);
     alpha = cv.a + alpha * (1. - cv.a);
   }
-  float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y);
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y)) *
+    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, P.y));
   if (uLyrAlpha > .002 && P.y >= uLyrY.x && P.y <= uLyrY.y) {
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < 16; i++) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;

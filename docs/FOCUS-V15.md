@@ -462,7 +462,32 @@ Renders: `focus-v15-android/round7d/strip-entry-wide-dark.jpg` (1280 × 800 at 0
   - The base now reads the pool through a cubic B-spline, which is smooth and has no texel grid. It costs four bilinear taps per texture instead of one, and only one texture is read outside a cross-fade.
   - The cover pass and the line pass keep the plain read: they only use the pool's colour under them, never its edges.
   - Renders are in `scratchpad/yoi47-jag/`: the mechanism at 9 px texels, and before / after crops of the real pool.
-- **Double-tap the cover to like:** not built. It waits on 51's choice from the prototype (`artifacts/focus-like/`).
+- **Double-tap the cover to like (51's pick: the prototype's A + C).** In Focus a double tap on the cover likes the song through the ♡ button's own `onToggleFavorite`. A liked song is never unliked (`FocusLikeGate`); the heart plays again.
+  - The stage draws a small heart of accent ink. It blooms at the tap (~0.45 s), holds, then its edge loosens and it dissolves into the cover or pool colours (to ~3.8 s).
+  - One accent ring rides the pool's play ripple. Reduced motion: a still heart fading in and out, no ring.
+  - A single tap still exits, once the system's double-tap timeout has passed. Where the service has no favourites there is no double tap and no wait.
+  - TalkBack offers "Like" / "喜欢" as a custom action on the cover.
+  - Focus at ease no longer swallows taps on the cover: the first tap of a double tap only woke the controls and the second exited.
+
+### Round 2 (51 on device)
+
+- **Predictive back** scrubs Focus's exit. The stage, and the app's pose on its clock, follow the finger on the exit's own curve, up to `FocusBackScrubDepth` of it.
+  - Let go and Focus goes on out from there; the scrub holds until the exit request reaches the stage, so there is no bump back in. Cancelled, it settles back in.
+  - Older systems keep the plain back.
+- **The lyric column** runs on down to just above the title in every layout and fades out toward it.
+  - The fade starts no higher than the controls' top, so the lines above them stay whole. A window of two lines (the big square cover) keeps its short fade.
+  - While the controls show over the column, the lines under them dim further (`FocusControlsDim`).
+- **No seek on tap.** A tap on the lyrics brings the controls back like a tap anywhere and stirs the ink a little where it landed.
+- **The end of the song** follows Now Playing's list (`lyricsEndClampScrollOffsetPx`, reused through `focusEndShift`): once the last line is in the window the lines stop, and the sung line walks on down. The last line rests above the column's fade.
+- **Track change, lyrics:** Now Playing's own lyric track change (`LyricsTrackTransition`, reused through `FocusLyricSwap`).
+  - The finished song's lines drift up a quarter of the window and dissolve, on the slow fade. The next song's rise in from a quarter below, on the same expressive springs, reversed for a step back.
+  - The old lines keep their own glyph atlas, which is bound per line draw.
+  - Skips no longer ripple (play / pause still does).
+- **The same cover** (consecutive tracks of one album): no sink or rise. Only the lyrics change hands.
+- **The pull-down in Focus.** The surface follows the finger as the sheet does, and the stage fades with the pull (`focusDismissFade`).
+  - The cover is handed back to the app's own cover, which is the one Now Playing's collapse flies to the mini player.
+  - Past the threshold it collapses. Short of it, it springs back into Focus.
+- **Reopening** after a collapse from Focus shows the resting player (`resetFocusForOpen`, on a re-open only). A rotation, or a pull-down that springs back, keeps Focus.
 
 Renders (in `focus-v15-android/yoi47/`):
 - `strip-late-wide-dark.jpg` and `strip-late-wide-light.jpg`: 1280 × 800 at 0.05 s steps, the centred composition and then the lyrics arriving.

@@ -129,6 +129,30 @@ class FocusInkRenderDumpTest {
                 Scene("lime", false, owner, 11.2, "like-%.2f".format(at), interact = "like", at = at),
                 Scene("stvincent", true, owner, 11.2, "like-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "like", at = at),
             )
+        } + listOf(0.0, 0.08, 0.16, 0.25, 0.4, 0.6, 0.9).flatMap { at ->
+            // YOI-47 round 2: the lyrics' own track change (Now Playing's): the old song's lines drift up and
+            // dissolve, the next song's rise in from below
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at, controlsShown = 0f),
+                Scene("lime", false, owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at),
+                Scene("stvincent", true, owner, 11.2, "swap-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "swap", at = at),
+            )
+        } + listOf(36.0, 37.5, 39.5, 41.6, 42.8, 44.5).flatMap { t ->
+            // YOI-47 round 2: the song's end (lines 8, 9 the last): the lines stop, the sung one walks down
+            listOf(
+                Scene("stvincent", true, owner, t, "end"),
+                Scene("stvincent", true, owner, t, "end-portrait", w = 800f, h = 1280f),
+                Scene("stvincent", true, owner, t, "end-wide", w = 1280f, h = 800f, twoColumn = true),
+            )
+        } + listOf(0f, 1f).flatMap { cs ->
+            // YOI-47 round 2: the column down to the title, fading; the controls shown dim the lines under them
+            val tag = if (cs > 0f) "controls" else "ease"
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "col-$tag", controlsShown = cs),
+                Scene("lime", false, owner, 11.2, "col-$tag", controlsShown = cs),
+                Scene("stvincent", true, owner, 11.2, "col-portrait-$tag", w = 800f, h = 1280f, controlsShown = cs),
+                Scene("stvincent", true, owner, 11.2, "col-wide-$tag", w = 1280f, h = 800f, twoColumn = true, controlsShown = cs),
+            )
         } + listOf(0.1, 0.5, 1.0, 1.3).map { at ->
             Scene("lime", false, owner, 11.2, "like-still-%.2f".format(at), interact = "likeStill", at = at)
         } + listOf(1, 3).flatMap { lvl ->
@@ -287,7 +311,7 @@ class FocusInkRenderDumpTest {
             when (s.interact) {
                 "pause" -> ix.ripple(62f, 720f, "pause")
                 "like" -> likeAt.let { ix.ripple(it[0], it[1], "play") }
-                "likeStill" -> Unit
+                "likeStill", "swap" -> Unit
                 "next" -> ix.ripple(128f, 720f, "next")
                 else -> {
                     val to = idx0 + seekBy
@@ -305,10 +329,39 @@ class FocusInkRenderDumpTest {
             (lines.minOf { it.index })..(lines.maxOf { it.index })
         }
         val bold = if (seekBy > 0) (idx - 1).coerceAtLeast(0)..(idx0 + seekBy + 2).coerceAtMost(clock.lineCount - 1) else focusBoldWindow(idx, clock.lineCount)
-        val (regImg, regSlots) = atlas(layouts, regular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
-        val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
+        // YOI-47 round 2, a lyric track change: the next song (harbor) is this song's set; the old (owner, frozen
+        // at its playhead) the leaving set, each on its own glyph atlas
+        val swapOn = s.interact == "swap"
+        val inLayouts = if (swapOn) focusLayoutLines(harbor, frame.lyricWidth, fsA, measure) else layouts
+        val inClock = object : FocusSongClock {
+            override val lineCount = inLayouts.size
+            override fun startSec(i: Int) = i * 4.6
+        }
+        val inMetrics = inLayouts.map { it.metric }
+        val travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.Travel
+        val swapLines = if (!swapOn) {
+            emptyList()
+        } else {
+            val drop = travel * FocusLyricSwap.inDropAt(s.at)
+            val ina = FocusLyricSwap.inAlphaAt(s.at)
+            val lift = travel * FocusLyricSwap.outLiftAt(s.at)
+            val outa = FocusLyricSwap.outAlphaAt(s.at)
+            focusLineStates(inClock, inMetrics, frame, 0.3 + s.at).map { it.copy(y = it.y + drop, yCenter = it.yCenter + drop, entryOp = ina) } +
+                lines.map { it.copy(y = it.y - lift, yCenter = it.yCenter - lift, entryOp = it.entryOp * outa, set = 1) }
+        }
+        val curLayouts = if (swapOn) inLayouts else layouts
+        val curRegular = if (swapOn) 0..minOf(inLayouts.size - 1, 8) else regular
+        val curBold = if (swapOn) 0..2 else bold
+        val (regImg, regSlots) = atlas(curLayouts, curRegular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
+        val (boldImg, boldSlots) = atlas(curLayouts, curBold, 1f, true, frame.lyricWidth)
         ImageIO.write(regImg, "png", File(dir, "atlasR.png"))
         ImageIO.write(boldImg, "png", File(dir, "atlasB.png"))
+        val (oldRegImg, oldRegSlots) = atlas(layouts, regular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
+        val (oldBoldImg, oldBoldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
+        if (swapOn) {
+            ImageIO.write(oldRegImg, "png", File(dir, "atlasR2.png"))
+            ImageIO.write(oldBoldImg, "png", File(dir, "atlasB2.png"))
+        }
         fun small(argb: IntArray) = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, 32, 32, argb, 0, 32) }
         ImageIO.write(small(pal.small), "png", File(dir, "small.png"))
         ImageIO.write(small(pal.band), "png", File(dir, "band.png"))
@@ -324,8 +377,10 @@ class FocusInkRenderDumpTest {
             coverSizeA = img.width.toFloat() to img.height.toFloat(),
             coverSizeB = (imgB ?: img).width.toFloat() to (imgB ?: img).height.toFloat(),
             edge = FocusEdgeShape.of(if (swapped) s.toKey!! else s.key), coverTopLuminance = source.topLuminance, track = track, trackSeed = 11f,
-            frame = frame, lines = ls, metrics = metrics,
+            frame = frame, lines = if (swapOn) swapLines else ls, metrics = if (swapOn) inMetrics else metrics,
             slots = { i -> regSlots[i]?.let { r -> FocusAtlasSlot(r, boldSlots[i]) } },
+            metricsOld = metrics,
+            slotsOld = { i -> oldRegSlots[i]?.let { r -> FocusAtlasSlot(r, oldBoldSlots[i]) } },
             stirs = focusStirs(ls, metrics, frame, false).let { base ->
                 if (!en.on || en.stir <= 0.001f) {
                     base
@@ -373,7 +428,7 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"about":[${geo.about?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"density":$density}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"about":[${geo.about?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"density":$density,"lineSets":[${u.lineSets.joinToString(",")}]}""",
         )
     }
 

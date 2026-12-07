@@ -100,6 +100,20 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
+ * Runs [onReopen] when the player opens again after it was closed — never when it is recreated while open
+ * (a rotation, a configuration change): the last state is saved with the composition.
+ */
+@Composable
+internal fun NowPlayingReopenEffect(expanded: Boolean, onReopen: () -> Unit) {
+    var wasExpanded by rememberSaveable { mutableStateOf(expanded) }
+    val latest by rememberUpdatedState(onReopen)
+    LaunchedEffect(expanded) {
+        if (expanded && !wasExpanded) latest()
+        wasExpanded = expanded
+    }
+}
+
+/**
  * The complete Now Playing overlay — scrim, slide-up visibility, drag-to-
  * dismiss, stage reshape ownership, layered (predictive) back handling — as a
  * host-agnostic composable. The shell mounts it over the nav content; the
@@ -260,7 +274,12 @@ fun NowPlayingOverlayHost(
             )
         }
     }
-    var wasExpanded by rememberSaveable { mutableStateOf(expanded) }
+    // A re-open (not a recreation while open: rotation keeps everything) starts full window, or in the
+    // panel where the user keeps it, and on the resting player — not in Focus (YOI-47).
+    NowPlayingReopenEffect(expanded) {
+        viewModel.resetFullscreenForOpen()
+        viewModel.resetFocusForOpen()
+    }
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
     var predictiveBackProgress by remember { mutableStateOf(0f) }
@@ -280,8 +299,6 @@ fun NowPlayingOverlayHost(
     // resolves the other state for its first frames.) A re-open
     // during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
-        if (expanded && !wasExpanded) viewModel.resetFullscreenForOpen()
-        wasExpanded = expanded
         if (expanded) {
             predictiveBackProgress = 0f
             if (dismissDragPx != 0f) {
@@ -557,7 +574,10 @@ fun NowPlayingOverlayHost(
             onDispose {
                 dismissDragPx = 0f
                 predictiveBackProgress = 0f
-                if (!expandedNow) viewModel.resetFullscreenForOpen()
+                if (!expandedNow) {
+                    viewModel.resetFullscreenForOpen()
+                    viewModel.resetFocusForOpen()
+                }
             }
         }
         // The 4Hz playhead is collected HERE (not in the host body) and
