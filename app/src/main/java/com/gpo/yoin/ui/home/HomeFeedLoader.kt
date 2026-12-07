@@ -146,7 +146,6 @@ internal class HomeFeedLoader(
     private var localActivities: List<ActivityEvent>? = null
     private var remoteFeedIn = !spotify
     private var remoteFeed: List<ActivityEvent>? = null
-    private var recentlyPlayedRead: List<Album>? = null
     private var footnotePending = false
 
     private var signals: MemorySignals? = null
@@ -301,12 +300,10 @@ internal class HomeFeedLoader(
         }
     }
 
+    // Kept whole: the feed leaves out what Activities pictures, at the width it knows (HomeEditorialContent, YOI-53).
     private fun spliceRecentlyPlayed(read: Result<List<Album>>) {
         val albums = read.getOrNull()?.distinctBy { it.id } ?: return failed()
-        recentlyPlayedRead = albums
-        splice(filled = HomeNetworkBlock.RecentlyPlayed) { latest ->
-            latest.copy(recentlyPlayed = albums.notShownIn(latest.activities))
-        }
+        splice(filled = HomeNetworkBlock.RecentlyPlayed) { latest -> latest.copy(recentlyPlayed = albums) }
     }
 
     private fun failed() {
@@ -343,7 +340,6 @@ internal class HomeFeedLoader(
                     activityHeroMinutes = latest.activityHeroMinutes.takeUnless { heroChanged },
                     activityHeroVersion = latest.activityHeroVersion.takeUnless { heroChanged },
                     activityHeroExplicit = latest.activityHeroExplicit && !heroChanged,
-                    recentlyPlayed = recentlyPlayedRead?.notShownIn(activities) ?: latest.recentlyPlayed,
                 ),
             )
         }
@@ -554,9 +550,15 @@ internal suspend fun loadActivityHeroFootnote(
     )
 }
 
-/** Drops albums already pictured as album cards in [activities]. */
-internal fun List<Album>.notShownIn(activities: List<ActivityEvent>): List<Album> {
-    val shown = homeActivityAlbumCards(activities)
+/**
+ * Drops the albums [activities]' bento can picture as album cards when it seats up to [bentoEntries] entries
+ * ([homeActivityAlbumCards]). Pure.
+ */
+internal fun List<Album>.notShownIn(
+    activities: List<ActivityEvent>,
+    bentoEntries: Int = ActivityBentoUnitsXlEntries,
+): List<Album> {
+    val shown = homeActivityAlbumCards(activities, bentoEntries)
     return filterNot { album -> album.id.rawId in shown }
 }
 
