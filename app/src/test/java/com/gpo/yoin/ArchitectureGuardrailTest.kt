@@ -29,6 +29,7 @@ class ArchitectureGuardrailTest {
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.POST_PROMOTED_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO", // Inbox song recognition (ShazamKit / YOI-8)
         "android.permission.VIBRATE",
     )
 
