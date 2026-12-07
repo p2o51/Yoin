@@ -865,6 +865,42 @@ uniform shader uPoolB;
 uniform float uPoolMix;
 uniform vec2 uPoolScale;
 vec3 fieldAt(vec2 fc) { return mix(uPoolA.eval(fc * uPoolScale).rgb, uPoolB.eval(fc * uPoolScale).rgb, uPoolMix); }
+// YOI-47 (51's 锯齿感): the pool is ~0.35 px per dp, so on screen one pool texel is ~7 px. Bilinear magnifies
+// an edge sharper than a texel (the ink bands' fronts) into a staircase of texel-tall steps. The base reads it
+// through a cubic B-spline instead (C2-smooth, no texel grid), as four bilinear taps per texture.
+vec2 bsW(vec2 p, out vec2 h0, out vec2 h1, out vec2 g0) {
+  vec2 t = p - .5;
+  vec2 i = floor(t);
+  vec2 f = t - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = (1. - 3. * f + 3. * f2 - f3) / 6.;
+  vec2 w1 = (4. - 6. * f2 + 3. * f3) / 6.;
+  vec2 w2 = (1. + 3. * f + 3. * f2 - 3. * f3) / 6.;
+  vec2 w3 = f3 / 6.;
+  g0 = w0 + w1;
+  h0 = i - .5 + w1 / g0;
+  h1 = i + 1.5 + w3 / (w2 + w3);
+  return 1. - g0;
+}
+vec3 poolSmoothA(vec2 p) {
+  vec2 h0; vec2 h1; vec2 g0;
+  vec2 g1 = bsW(p, h0, h1, g0);
+  return g0.y * (g0.x * uPoolA.eval(h0).rgb + g1.x * uPoolA.eval(vec2(h1.x, h0.y)).rgb) +
+    g1.y * (g0.x * uPoolA.eval(vec2(h0.x, h1.y)).rgb + g1.x * uPoolA.eval(h1).rgb);
+}
+vec3 poolSmoothB(vec2 p) {
+  vec2 h0; vec2 h1; vec2 g0;
+  vec2 g1 = bsW(p, h0, h1, g0);
+  return g0.y * (g0.x * uPoolB.eval(h0).rgb + g1.x * uPoolB.eval(vec2(h1.x, h0.y)).rgb) +
+    g1.y * (g0.x * uPoolB.eval(vec2(h0.x, h1.y)).rgb + g1.x * uPoolB.eval(h1).rgb);
+}
+vec3 fieldSmooth(vec2 fc) {
+  vec2 p = fc * uPoolScale;
+  if (uPoolMix <= .001) return poolSmoothA(p);
+  if (uPoolMix >= .999) return poolSmoothB(p);
+  return mix(poolSmoothA(p), poolSmoothB(p), uPoolMix);
+}
 """
 
     /**
@@ -890,7 +926,7 @@ uniform vec4 uImpB[6];
 uniform vec4 uDens;
 """ + FN_ENTRY + FN_DENS + """
 half4 main(float2 fc) {
-  vec3 fld = fieldAt(fc);
+  vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec3 col = fld + gr * uGrain;
   if (uGran > 0.) {

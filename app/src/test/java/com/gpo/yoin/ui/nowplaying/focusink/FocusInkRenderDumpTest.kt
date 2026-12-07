@@ -122,6 +122,16 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "nolyr-entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, laid = 0f, floatCover = WideFloat),
                 Scene("stvincent", true, owner, 11.2, "nolyr-entry-phone-%.2f".format(sec), e = e, laid = 0f, floatCover = PhoneFloat),
             )
+        } + listOf(1, 3).flatMap { lvl ->
+            // YOI-47 (51's 锯齿感): the pool's band edges on a phone-wide window, at the normal and the lowest
+            // pool resolution (0.35 / 0.25 px per dp), light and dark
+            listOf(
+                Scene("lime", false, owner, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("harbor", false, harbor, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("stvincent", false, owner, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("dusk", true, owner, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("lime", false, owner, 10.0, "jag-wide-l$lvl", w = 1280f, h = 800f, twoColumn = true, poolLevel = lvl),
+            )
         } + listOf(
             Scene("lime", false, owner, 10.0, "nolyr-square-673x800", w = 673f, h = 800f, laid = 0f, floatCover = floatArrayOf(96f, 40f, 481f, 481f)),
             Scene("stvincent", true, owner, 10.0, "nolyr-square-673x800", w = 673f, h = 800f, laid = 0f, floatCover = floatArrayOf(96f, 40f, 481f, 481f)),
@@ -156,6 +166,8 @@ class FocusInkRenderDumpTest {
         /** YOI-47: lyrics turned up this far into their gather (0..1); NaN: they were there all along. */
         val arrive: Float = Float.NaN,
         val floatCover: FloatArray? = null,
+        /** The quality ladder's rung for the pool's resolution ([FocusInkLevels]). */
+        val poolLevel: Int = FocusInkTier.Normal.startLevel,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -290,7 +302,7 @@ class FocusInkRenderDumpTest {
         if (track == null) ImageIO.write(small(pal.small), "png", File(dir, "smallB.png"))
         val full = geo.coverFull
         val cover = coverNow
-        val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[FocusInkTier.Normal.startLevel].poolPx)
+        val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[s.poolLevel].poolPx)
         fun inputOf(ft: Double, ls: List<FocusLineState>, ixx: FocusInkInteractions?, fk: Float) = FocusInkFrameInput(
             widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
             fieldTime = ft, spin = (track?.spin ?: 0.0) + if (en.on) en.spin else 0f, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),

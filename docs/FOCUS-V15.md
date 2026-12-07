@@ -458,6 +458,10 @@ Renders: `focus-v15-android/round7d/strip-entry-wide-dark.jpg` (1280 × 800 at 0
   - The flash: the app's list showed its lines for a few frames before the ink took them. In Focus the stage now owns the lyric area whether there are lines, none, or lyrics still loading. Unsynced text alone stays the app's.
 - **Tapping the cover to exit, songs without lyrics (inner screen).** No gesture layer was eating the tap. The tap went to the app's own invisible cover, which the no-lyrics layout had moved to the centre, while the stage still drew its cover top-left. With the stage following the layout, the cover you see is the cover you tap. Focus at ease never swallows taps without synced lyrics.
 - **About readability.** The About facts under the cover, the shelf's ticker and the spine now take the pool's text tones with the same continuous `rememberFocusTextColor` as the title and the artist: the values in the title's tone, the labels in the artist's.
+- **A staircase on the ink bands' edges (51's 锯齿感, foldable portrait).** The pool is rendered at 0.25–0.35 px per dp, so on screen one pool texel is 7–10 px. The base pass read it bilinearly. A band front sharper than a texel (the palette bands' edges) then shows the texel grid as a staircase of texel-tall steps.
+  - The base now reads the pool through a cubic B-spline, which is smooth and has no texel grid. It costs four bilinear taps per texture instead of one, and only one texture is read outside a cross-fade.
+  - The cover pass and the line pass keep the plain read: they only use the pool's colour under them, never its edges.
+  - Renders are in `scratchpad/yoi47-jag/`: the mechanism at 9 px texels, and before / after crops of the real pool.
 - **Double-tap the cover to like:** not built. It waits on 51's choice from the prototype (`artifacts/focus-like/`).
 
 Renders (in `focus-v15-android/yoi47/`):
