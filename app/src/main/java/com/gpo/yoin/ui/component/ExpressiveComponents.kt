@@ -200,6 +200,9 @@ internal fun ExpressiveMediaArtwork(
     requestSizePx: Int? = null,
     reveal: ArtworkReveal = ArtworkReveal.Crossfade,
     revealDirection: Int = 1,
+    // Another url of the same picture that may already be in memory (the card a detail page
+    // zoomed out of, DetailZoomHero): shown at once while [model] loads.
+    placeholderModel: String? = null,
 ) {
     val artworkModifier = if (interactionSource != null) {
         modifier.elasticPress(interactionSource)
@@ -271,6 +274,7 @@ internal fun ExpressiveMediaArtwork(
                     onError = { error -> retry = retry.failed(error) },
                     revealFirstLoad = retry.fallbackUnder,
                     onRevealed = { if (retry.fallbackUnder) retry = retry.revealed() },
+                    placeholderModel = placeholderModel,
                 )
             } else if (artworkModel != null) {
                 // Bytes that made no image are already gone from the disk cache:
