@@ -50,6 +50,6 @@ struct SourceGuardrailTests {
                 }
             }
         }
-        #expect(violations.isEmpty, violations.joined(separator: "\n"))
+        #expect(violations.isEmpty, Comment(rawValue: violations.joined(separator: "\n")))
     }
 }

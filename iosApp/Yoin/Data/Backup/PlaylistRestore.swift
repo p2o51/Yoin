@@ -456,6 +456,20 @@ final class PlaylistRestoreModel {
         withAnimation(Yoin.spatial) { sheetOpen = false }
     }
 
+    /// Drops the review and goes back to the account list, the sheet staying up (Android
+    /// `chooseAnotherTarget`, YOI-54: the review sheet has no Cancel, so this is the way to restore elsewhere).
+    /// Not while the playlist is being written.
+    func chooseAnotherTarget() {
+        if case .writing = phase { return }
+        job?.cancel()
+        job = nil
+        progress?.clear()
+        closeSearch()
+        release()
+        interruption = nil
+        withAnimation(Yoin.spatial) { phase = .choosing }
+    }
+
     // MARK: Search
 
     /// Opens the search for the song at [position] on the restore's target, starting from its title and artist.

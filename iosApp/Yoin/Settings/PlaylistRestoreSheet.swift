@@ -191,7 +191,21 @@ struct PlaylistRestoreSheet: View {
         let count = RestoreReview.shared.trackIdsToWrite(rows: rows).count
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                title(String(localized: "Restore to \(t.label)"))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    title(String(localized: "Restore to \(t.label)"))
+                    // Cancel's old escape (restoring to a different account), now that there is no Cancel
+                    // (Android `chooseAnotherTarget`, YOI-54); not while the playlist is being written.
+                    Button("Change account") {
+                        tick += 1
+                        model.chooseAnotherTarget()
+                    }
+                    .font(.gsf(15, .medium))
+                    .foregroundStyle(s.primary)
+                    .frame(minHeight: 40)
+                    .buttonStyle(PressScale()).pointerHighlight()
+                    .disabled(writing)
+                    .opacity(writing ? 0.38 : 1)
+                }
                 SummaryBar(summary: summary, scheme: s)
                 HStack(spacing: 8) {
                     filterChip(.all, "All", rows.count)
@@ -215,45 +229,44 @@ struct PlaylistRestoreSheet: View {
                 .padding(.bottom, 16)
                 .animation(Yoin.spatial, value: shown.map(\.position))
             }
-            HStack(spacing: 8) {
-                Button("Cancel") { model.cancel() }
-                    .font(.gsf(16, .medium))
-                    .foregroundStyle(s.primary)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 56)
-                    .disabled(writing)
-                Button {
-                    tick += 1
-                    model.create()
-                } label: {
-                    HStack(spacing: 8) {
-                        if writing { ProgressView().tint(s.onPrimary) }
-                        Text(writing ? String(localized: "Creating") : String(localized: "Create playlist")).yoinRole(Tokens.type.titleMedium)
-                        if !writing {
-                            Text("\(count)")
-                                .yoinRole(Tokens.type.labelLarge)
-                                .foregroundStyle(s.primary)
-                                .padding(.horizontal, 8)
-                                .frame(minWidth: 24, minHeight: 24)
-                                .background(s.onPrimary, in: .capsule)
-                                .contentTransition(.numericText())
-                        }
-                    }
-                    .foregroundStyle(s.onPrimary)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(s.primary, in: .capsule)
-                    .contentShape(.capsule)
+            // Create floats in the pill and the songs scroll on under it (Android YOI-54). No Cancel: a swipe
+            // down or a tap outside closes the sheet and keeps the review for later.
+            .safeAreaBar(edge: .bottom) {
+                FloatingActionsBar {
+                    createButton(writing: writing, count: count)
                 }
-                .buttonStyle(PressScale())
-                .disabled(writing || count == 0)
-                .opacity(count == 0 && !writing ? 0.38 : 1)
+                .animation(Yoin.effects, value: count)
+                .animation(Yoin.effects, value: writing)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .animation(Yoin.effects, value: count)
-            .animation(Yoin.effects, value: writing)
         }
+    }
+
+    private func createButton(writing: Bool, count: Int) -> some View {
+        Button {
+            tick += 1
+            model.create()
+        } label: {
+            HStack(spacing: 8) {
+                if writing { ProgressView().tint(s.onPrimary) }
+                Text(writing ? String(localized: "Creating") : String(localized: "Create playlist")).yoinRole(Tokens.type.titleMedium)
+                if !writing {
+                    Text("\(count)")
+                        .yoinRole(Tokens.type.labelLarge)
+                        .foregroundStyle(s.primary)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .background(s.onPrimary, in: .capsule)
+                        .contentTransition(.numericText())
+                }
+            }
+            .foregroundStyle(s.onPrimary)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(s.primary, in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(PressScale())
+        .disabled(writing || count == 0)
+        .opacity(count == 0 && !writing ? 0.38 : 1)
     }
 
     private func filterChip(_ f: Filter, _ label: String, _ n: Int) -> some View {

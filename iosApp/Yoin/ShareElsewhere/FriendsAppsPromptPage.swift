@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 魔法链接与魔法分享 as a page of its own (新功能; Android FriendsAppsPromptPage): after the update, once, for
 /// listeners who went through the landing before it asked (docs/share-elsewhere.md). Both directions, the friends'
-/// apps question on the second. Done saves the picks; Skip (or Escape) leaves them empty. Either way it doesn't
+/// apps question on the second. Done saves the picks (none picked: it skips); Escape leaves them empty. Either way it doesn't
 /// come back; Settings › Smart assist › Magic links & sharing keeps the same choice.
 struct FriendsAppsPromptPage: View {
     var onDone: ([OpenInLink.Service]) -> Void
@@ -47,44 +47,34 @@ struct FriendsAppsPromptPage: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
-            // Inside the safe area, as Android's safeDrawing column: nothing scrolls under the status bar.
+            // Done floats in the pill and the page scrolls on under it (Android YOI-54). No Skip: Escape skips, and
+            // Done with nothing picked skips too.
+            .safeAreaBar(edge: .bottom) {
+                FloatingActionsBar {
+                    Button { picked.isEmpty ? onSkip() : onDone(picked) } label: {
+                        Text("Done")
+                            .yoinRole(Tokens.type.labelLarge)
+                            .foregroundStyle(scheme.onPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(scheme.primary, in: .capsule)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(PressScale())
+                    .pointerHighlight()
+                    .demoTarget("friendsPromptDone")
+                }
+                .frame(maxWidth: Self.maxWidth)
+            }
+            // Inside the top safe area, as Android's safeDrawing column: nothing scrolls under the status bar.
             .clipped()
+            .background {
+                // Escape still skips (the hardware keyboard's back; Skip is gone from the page).
+                Button("", action: onSkip).keyboardShortcut(.cancelAction).hidden().accessibilityHidden(true)
+            }
             #if DEBUG
             // `-friendsPromptScrollBottom YES` (QA shots): the page opens at its end, the chips in view.
             .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "friendsPromptScrollBottom") ? .bottom : nil)
             #endif
-            HStack {
-                Button(action: onSkip) {
-                    Text("Skip")
-                        .yoinRole(Tokens.type.labelLarge)
-                        .foregroundStyle(scheme.primary)
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(PressScale())
-                .pointerHighlight()
-                .keyboardShortcut(.cancelAction)
-                .demoTarget("friendsPromptSkip")
-                Spacer()
-                Button { onDone(picked) } label: {
-                    Text("Done")
-                        .yoinRole(Tokens.type.labelLarge)
-                        .foregroundStyle(picked.isEmpty ? scheme.onSurface.opacity(0.38) : scheme.onPrimary)
-                        .padding(.horizontal, 24)
-                        .frame(height: 48)
-                        .background(picked.isEmpty ? scheme.onSurface.opacity(0.12) : scheme.primary, in: .capsule)
-                        .contentShape(.capsule)
-                        .animation(Yoin.effects, value: picked.isEmpty)
-                }
-                .buttonStyle(PressScale())
-                .pointerHighlight()
-                .disabled(picked.isEmpty)
-                .demoTarget("friendsPromptDone")
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
-            .frame(maxWidth: Self.maxWidth)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(scheme.surface.ignoresSafeArea())
