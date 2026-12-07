@@ -77,7 +77,7 @@ data class AppleMusicSong(
         const val EXTRA_CATALOG_ID = "appleMusicCatalogId"
 
         /** [catalogUnavailable]: the song can't play, though its catalog id still names it. */
-        const val EXTRA_CATALOG_UNAVAILABLE = "appleMusicCatalogUnavailable"
+        const val EXTRA_CATALOG_UNAVAILABLE = Track.EXTRA_CATALOG_UNAVAILABLE
 
         /**
          * "true" when the album load confirmed the row's library membership (the song's own `library`

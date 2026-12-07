@@ -506,9 +506,15 @@ private fun InboxArchivedHeader(count: Int, open: Boolean, onOpenChange: (Boolea
         Icon(YoinSymbols.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Text(
-            "${stringResource(R.string.inbox_archived)} · $count",
+            stringResource(R.string.inbox_archived),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
             modifier = Modifier.weight(1f),
         )
         Icon(
@@ -805,7 +811,7 @@ private fun bylineOf(row: InboxRowUi) = buildAnnotatedString {
     val second = if (kindWord != null) row.artist else row.album
     if (!second.isNullOrBlank()) {
         withStyle(SpanStyle(color = quieter)) {
-            append(" · ")
+            append("   ")
             append(second)
         }
     }
@@ -818,14 +824,26 @@ private fun InboxMarkLine(row: InboxRowUi, now: Long) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
         Icon(originIcon(row.origin), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
-        Text(
-            text = "${originLabel(row.origin, row.originService)} · ${ageLabel(((now - row.listedAt) / MINUTE_MS).toInt())}",
-            style = MaterialTheme.typography.labelSmall,
-            color = muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f, fill = false),
-        )
+        ) {
+            Text(
+                text = originLabel(row.origin, row.originService),
+                style = MaterialTheme.typography.labelSmall,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = ageLabel(((now - row.listedAt) / MINUTE_MS).toInt()),
+                style = MaterialTheme.typography.labelSmall,
+                color = muted.copy(alpha = 0.72f),
+                maxLines = 1,
+            )
+        }
         Spacer(Modifier.width(8.dp))
         row.accounts.forEach { account ->
             val found = account.state is InboxAccountState.Found

@@ -127,7 +127,6 @@ import com.gpo.yoin.data.model.Track
 // VisualizerData intentionally removed: LibraryScreen consumes a
 // pre-smoothed playbackSignal from AudioVisualizerManager instead.
 import com.gpo.yoin.symbols.YoinSymbols
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -2079,14 +2078,12 @@ private fun SearchResultsContent(
     }
 }
 
-/** The All page's tile columns: Home's three on a phone, the Library grid's count wider. */
+/** The All page's tile columns: Home's three on a phone, the container's cover columns wider. */
 @Composable
 private fun searchTileColumns(): Int {
     val windowInfo = LocalYoinWindowInfo.current
     if (windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight) return 3
-    val width = LocalConfiguration.current.screenWidthDp.dp
-    val minimum = if (windowInfo.isCompactHeight) LibraryGridLandscapeMinSize else LibraryGridMinSize
-    return ((width - 32.dp + 12.dp) / (minimum + 12.dp)).toInt().coerceIn(3, 8)
+    return windowInfo.feedCoverColumns.coerceIn(3, 8)
 }
 
 /**

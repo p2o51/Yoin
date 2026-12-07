@@ -450,7 +450,7 @@ struct ServiceSetupView: View {
                                 .foregroundStyle(isSelected ? app.primary : app.onSurface)
                             Spacer()
                             if isSelected {
-                                Image(systemName: "checkmark")
+                                YoinIcon("check", size: 18)
                                     .foregroundStyle(app.primary)
                             }
                         }
@@ -499,8 +499,7 @@ struct ServiceSetupView: View {
                 }
                 Spacer(minLength: 0)
                 if showChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
+                    YoinIcon("chevron_right", size: 20)
                         .foregroundStyle(app.onSurfaceVariant)
                 }
             }

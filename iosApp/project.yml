@@ -160,6 +160,8 @@ targets:
         NSPhotoLibraryAddUsageDescription: Yoin saves your lyric, About, and note images to your photo library.
         # MusicKit's authorization prompt (Apple Music library, catalog and playback).
         NSAppleMusicUsageDescription: Yoin plays and shows your Apple Music library.
+        # The Inbox's "Scan album barcode" (VisionKit DataScannerViewController reads an EAN / UPC; nothing is kept).
+        NSCameraUsageDescription: Yoin uses the camera to read an album's barcode for your Inbox.
         # Cloud sync's Google sign-in (Config/GoogleSignIn.xcconfig).
         GIDClientID: $(YOIN_GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:
