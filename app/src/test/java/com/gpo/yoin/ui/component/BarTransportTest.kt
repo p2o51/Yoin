@@ -6,8 +6,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The bar's playback keys (owner 2026-12-03): whole in the centred bar's nav and merged poses, gone in
- * the detail pose and on the phone's portrait bar; the times only on an Expanded window's full pill.
+ * The bar's playback keys (owner 2026-12-03, trimmed 2026-12-07 by YOI-52): whole in the centred bar's
+ * nav and merged poses on Medium and Expanded windows alike, gone in the detail pose and on the phone's
+ * portrait bar.
  */
 class BarTransportTest {
 
@@ -30,40 +31,38 @@ class BarTransportTest {
     }
 
     @Test
-    fun should_showKeysAndTimes_when_anExpandedWindowsNavPose() {
-        // 1280 landscape: the 600dp bar less its 10dp row padding each side.
-        val reveal = barTransportReveal(pill(580.dp), centered = true, wide = true, hasTrack = true)
+    fun should_showTheKeys_when_theNavPose() {
+        // 1280 landscape and 800 portrait alike: the 600dp bar less its 10dp row padding each side.
+        val reveal = barTransportReveal(pill(580.dp), centered = true, hasTrack = true)
         assertEquals(1f, reveal.keys, 0f)
-        assertEquals(1f, reveal.times, 0f)
     }
 
     @Test
-    fun should_showKeysWithoutTimes_when_aMediumWindow() {
-        // 800 portrait: the same 600dp bar, a Medium window.
-        val reveal = barTransportReveal(pill(580.dp), centered = true, wide = false, hasTrack = true)
-        assertEquals(1f, reveal.keys, 0f)
-        assertEquals(0f, reveal.times, 0f)
+    fun should_leaveTheTitleRoom_when_theKeysAreWhole() {
+        // The merged pose's pill is the narrowest that keeps them; the title keeps 100dp past the cover.
+        val merged = pill(700.dp, pane = 1f)
+        val titleRoom = merged - 20.dp - BarKeysWidth - 44.dp
+        assert(titleRoom >= 100.dp) { "title squeezed to $titleRoom" }
     }
 
     @Test
     fun should_keepTheKeys_when_theBarSpansTheDetailColumn() {
         // The merged pose's 720dp bar: Home, Library, the pill, Play ▾ and Shuffle.
-        val reveal = barTransportReveal(pill(700.dp, pane = 1f), centered = true, wide = true, hasTrack = true)
+        val reveal = barTransportReveal(pill(700.dp, pane = 1f), centered = true, hasTrack = true)
         assertEquals(1f, reveal.keys, 0f)
-        assertEquals(0f, reveal.times, 0f)
     }
 
     @Test
     fun should_dropTheKeys_when_theDetailPosesFixedPill() {
         val detail = pill(580.dp, morph = 1f, promoted = 2)
         assertEquals(200f, detail.value, 0.5f)
-        assertEquals(BarTransportReveal.None, barTransportReveal(detail, centered = true, wide = true, hasTrack = true))
+        assertEquals(BarTransportReveal.None, barTransportReveal(detail, centered = true, hasTrack = true))
     }
 
     @Test
     fun should_neverShowTheKeys_when_thePhonesPortraitBarOrNothingPlays() {
-        assertEquals(BarTransportReveal.None, barTransportReveal(600.dp, centered = false, wide = false, hasTrack = true))
-        assertEquals(BarTransportReveal.None, barTransportReveal(600.dp, centered = true, wide = true, hasTrack = false))
+        assertEquals(BarTransportReveal.None, barTransportReveal(600.dp, centered = false, hasTrack = true))
+        assertEquals(BarTransportReveal.None, barTransportReveal(600.dp, centered = true, hasTrack = false))
     }
 
     @Test
@@ -71,9 +70,8 @@ class BarTransportTest {
         var last = 0f
         var width = 200.dp
         while (width <= 460.dp) {
-            val reveal = barTransportReveal(width, centered = true, wide = true, hasTrack = true)
+            val reveal = barTransportReveal(width, centered = true, hasTrack = true)
             assert(reveal.keys >= last) { "keys shrank at $width" }
-            assert(reveal.times <= reveal.keys) { "times ahead of the keys at $width" }
             last = reveal.keys
             width += 5.dp
         }
