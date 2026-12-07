@@ -831,6 +831,51 @@ vec3 entMask(vec2 P) {
      * where it stretches it the paper shows through; a push thins where it parts and piles at its rim. Applied
      * on screen (never fed back into the pool's history). uDens: the paper (sRGB) and the strength.
      */
+    /**
+     * YOI-47, the like (51's pick: the prototype's A + C): a small heart of accent ink blooms where the cover
+     * was double-tapped and slowly dissolves into what is under it, while one ring of accent rides out with
+     * the pool's own ripple (same speed). Reduced motion: the heart fades in and out, still; no ring.
+     */
+    private const val FN_LIKE = """
+uniform vec4 uLike;       // px: tap x, y; s since the like (< 0: none); 1 = reduced motion
+uniform vec3 uLikeAcc;    // the accent ink (sRGB)
+float likeDot2(vec2 v) { return dot(v, v); }
+// iq's heart: the tip at the origin, the lobes up to y ~ 1.1, x within ~ .6
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.) return sqrt(likeDot2(p - vec2(.25, .75))) - .35355;
+  return sqrt(min(likeDot2(p - vec2(0., 1.)), likeDot2(p - .5 * max(p.x + p.y, 0.)))) * sign(p.x - p.y);
+}
+vec3 likeInk(vec3 under, vec2 P) {
+  float t = uLike.z;
+  if (t < 0.) return under;
+  vec2 d = (P - uLike.xy) / uPx;
+  bool still = uLike.w > .5;
+  vec3 c = under;
+  if (!still) {
+    // one ring of accent on the pool's ripple front (FocusInteractParams.RipSpeed), thinning as it goes
+    float r = length(d);
+    float ra = (r - 240. * t) / 15.;
+    c = mix(c, uLikeAcc, .5 * exp(-t / .75) * exp(-ra * ra) * smoothstep(12., 54., r));
+  }
+  // the drop: blooms in ~.45 s, holds, then from ~.9 s its edge loosens and it runs into the colours under it
+  float bloom = still ? 1. : .35 + .65 * (1. - pow(1. - clamp(t / .45, 0., 1.), 3.));
+  float m = still ? 0. : smoothstep(.9, 3.6, t);
+  float S = 40. * bloom * (1. + .22 * m);
+  vec2 w = d + (vec2(vn(d / 9. + t * .3), vn(d / 9. + 7.1 - t * .25)) - .5) * (3. + 24. * m);
+  float sd = sdHeart(vec2(w.x, -w.y) / S + vec2(0., .55)) * S;
+  float edge = 1.4 + 7. * m;
+  float inside = 1. - smoothstep(-edge, edge, sd);
+  float a = still ? smoothstep(0., .15, t) * (1. - smoothstep(.9, 1.4, t)) : smoothstep(0., .07, t) * (1. - m);
+  if (inside * a <= .002) return c;
+  // wet ink: paler inside, a little more pigment where the front dried
+  float rim = exp(-pow(max(-sd, 0.) / (3. + 3. * m), 2.));
+  vec3 ink = mix(mix(uLikeAcc, under, .25), uLikeAcc * .8, rim);
+  ink = mix(ink, under, .55 * m);
+  return mix(c, ink, inside * a * .94);
+}
+"""
+
     private const val FN_DENS = """
 float inkDens(vec2 dp) {
   float dn = 0.;
@@ -924,7 +969,7 @@ uniform vec4 uDampC;
 uniform vec4 uImpA[6];
 uniform vec4 uImpB[6];
 uniform vec4 uDens;
-""" + FN_ENTRY + FN_DENS + """
+""" + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
   vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
@@ -940,6 +985,7 @@ half4 main(float2 fc) {
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
   col = applyDens(col, fc);
+  col = likeInk(col, fc);
   // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
   // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
   vec3 em = entMask(fc);
@@ -977,10 +1023,13 @@ uniform float uFlowK;
 uniform vec2 uCovShape;
 uniform vec3 uEntC;
 uniform float uT;
-""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + """
+""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
-  return half4(coverPass(fc, gr));
+  vec4 o = coverPass(fc, gr);
+  // the like's heart and ring over the cover where it shows (the base draws them where it doesn't)
+  if (uLike.z >= 0. && o.a > .002) o.rgb = likeInk(o.rgb / o.a, fc) * o.a;
+  return half4(o);
 }
 """
 

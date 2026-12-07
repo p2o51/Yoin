@@ -172,6 +172,8 @@ class FocusInkFrameInput(
      * ([FocusInkParams.LyricCutGap] / [FocusInkParams.LyricCutFade]), and run on into it once it hides.
      */
     val controlsShown: Float = 0f,
+    /** YOI-47, the like: tap x, y (dp), seconds since it, 1 for reduced motion; null when none shows. */
+    val like: FloatArray? = null,
 )
 
 /**
@@ -352,6 +354,15 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uLyrInk", input.entry?.let { if (it.on) sstep(0.25, 0.42, it.e.toDouble()).toFloat() else 1f } ?: 1f)
     val cut = focusLyricCutLine(input.frame, input.controlsShown)
     comp.f3("uLyrCut", cut[0] * dn, cut[2] * dn, cut[1])
+    val lk = input.like
+    if (lk != null) comp.f4("uLike", lk[0] * dn, lk[1] * dn, lk[2], lk[3]) else comp.f4("uLike", 0f, 0f, -1f, 0f)
+    run {
+        // the accent, deep enough to read as ink on the paper (light enough on the dark one)
+        val acc = shown.accent.copyOf()
+        acc[0] = if (dark) maxOf(acc[0], 0.66) else minOf(acc[0], 0.56)
+        val rgb = labToRgb(acc)
+        comp.f3("uLikeAcc", rgb[0].toFloat(), rgb[1].toFloat(), rgb[2].toFloat())
+    }
     comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
     comp.f4("uCovR", c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
     val covX = focusCoverReach(c, lay, (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather, input.melt)

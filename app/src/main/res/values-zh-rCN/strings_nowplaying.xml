@@ -33,6 +33,7 @@
     <string name="np_cd_focus_artwork">聚焦封面</string>
     <string name="np_cd_focus_artwork_wide">聚焦封面</string>
     <string name="np_cd_show_lyrics_rating">显示歌词与评分</string>
+    <string name="np_focus_like">喜欢</string>
     <string name="np_cd_show_lyrics_rating_wide">显示歌词与评分</string>
     <string name="np_cd_add_favorite">加入收藏</string>
     <string name="np_cd_remove_favorite">取消收藏</string>

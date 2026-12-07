@@ -1598,7 +1598,7 @@ private fun CompactPlayingContent(
             .fillMaxSize()
             .voteHighFrameRate(stageMoving)
             // Focus at ease: the first tap anywhere only brings the controls back.
-            .lyricToolsInPlaceWakeGuard(focusIdle)
+            .focusIdleWakeGuard(focusIdle, stageMode == NowPlayingStageMode.Immersive)
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle)
             .padding(stageColumnInsets()),
@@ -2012,6 +2012,8 @@ private fun CompactPlayingContent(
                         ) {
                             val coverClickSource = remember { MutableInteractionSource() }
                             val coverMenu = rememberCoverMenuState()
+                            // YOI-47: in Focus a double tap on the cover likes the song (a single tap exits)
+                            val focusLike = rememberFocusLike(state, onToggleFavorite, focusInkHost)
                             // Always a square: size by the slot HEIGHT (AlbumCover adds
                             // aspectRatio(1f)) instead of weighting the WIDTH. On wide
                             // viewports a width-weighted box exceeded the height-capped
@@ -2089,6 +2091,8 @@ private fun CompactPlayingContent(
                                             } else {
                                                 null
                                             },
+                                            onDoubleClick = focusLike.takeIf { stageMode == NowPlayingStageMode.Immersive },
+                                            likeLabel = stringResource(R.string.np_focus_like),
                                         )
                                         .reportFocusCover()
                                         .testTag(StageCoverTag),
@@ -2932,6 +2936,7 @@ private fun TwoColumnPlayingContent(
     val artistRoute = state.artistId?.let { id -> rememberNowPlayingRouteInteraction(onNavigate = { onArtistClick(id) }) }
     val coverInteraction = remember { MutableInteractionSource() }
     val coverMenu = rememberCoverMenuState()
+    val focusLike = rememberFocusLike(state, onToggleFavorite, LocalFocusInkHost.current)
     val density = LocalDensity.current
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     val dualMetrics = rememberDualPaneMetrics(navBottom = navBottom)
@@ -3009,7 +3014,10 @@ private fun TwoColumnPlayingContent(
             modifier = coverModifier
                 // Focus v15 draws its own cover over this one's place.
                 .graphicsLayer { alpha = 1f - (focusInkHost?.coverOwned ?: 0f) }
+                // YOI-47: in Focus a double tap on the cover likes the song (a single tap exits)
                 .nowPlayingCoverGestures(
+                    onDoubleClick = focusLike.takeIf { inFocus },
+                    likeLabel = stringResource(R.string.np_focus_like),
                     interactionSource = coverInteraction,
                     menu = coverMenu,
                     onClickLabel = if (inFocus) {
@@ -3420,7 +3428,7 @@ private fun TwoColumnPlayingContent(
         modifier = modifier
             .fillMaxSize()
             // Focus at ease: the first tap anywhere only brings the controls back.
-            .lyricToolsInPlaceWakeGuard(focusIdle)
+            .focusIdleWakeGuard(focusIdle, stageMode == NowPlayingStageMode.Immersive)
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle),
     ) {
@@ -6820,6 +6828,25 @@ private fun Modifier.focusInkTaps(host: FocusInkHost, onSeekToMs: () -> (Long) -
             host.summonRequest = floatArrayOf(up.position.x, up.position.y)
         }
     }
+}
+
+/**
+ * Focus at ease: the first tap anywhere only brings the controls back — except on the cover, which always
+ * takes its own taps (YOI-47: its single tap exits, its double tap likes; at ease the first tap of a double
+ * tap was swallowed and the second one exited).
+ */
+@Composable
+private fun Modifier.focusIdleWakeGuard(state: LyricToolsIdleState, inFocus: Boolean): Modifier {
+    val signal = LocalNowPlayingTransportSignal.current
+    val coords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val focusNow by rememberUpdatedState(inFocus)
+    return this
+        .onGloballyPositioned { coords[0] = it }
+        .lyricToolsInPlaceWakeGuard(state) { p ->
+            val c = coords[0]
+            val cover = signal?.focusCoverRoot
+            focusNow && c != null && c.isAttached && cover != null && cover.contains(c.localToRoot(p))
+        }
 }
 
 /** Round the transport, while it shows, a tap is the controls' (YOI-47). */

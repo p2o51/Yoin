@@ -107,6 +107,10 @@ import kotlinx.coroutines.withContext
  * own cover and lyric list. Reduced motion: one still frame, plain cuts.
  */
 
+/** YOI-47, the like: how long the heart and its ring take (s): bloom, hold, dissolve; reduced motion's still fade. */
+const val FocusLikeSec = 3.8
+const val FocusLikeStillSec = 1.5
+
 /** The controls' tap priority in Focus (YOI-47): while they show (or fade), their rect and a margin round it. */
 fun focusTapOnControls(x: Float, y: Float, controls: Rect?, shown: Float, marginPx: Float): Boolean {
     val r = controls ?: return false
@@ -179,6 +183,9 @@ class FocusInkHost {
     var seekRequest = -1
     var seekTap: FloatArray? = null
     var summonRequest: FloatArray? = null
+
+    /** YOI-47: a double tap on the cover liked the song here (root px): the heart and the ring, next frame. */
+    var likeRequest: FloatArray? = null
 
     /** A tap at ([x], [y]) root px is the transport's: it shows, and the tap is on it or within [marginPx] of it. */
     fun onControls(x: Float, y: Float, marginPx: Float): Boolean = focusTapOnControls(x, y, controlsRect, controlsShown, marginPx)
@@ -930,6 +937,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     // lyrics turning up late, gathering out of the ink as in the entry
     private var floatLatch: FloatArray? = null
     private var floatLatchWin = 0f to 0f
+    // YOI-47: the like's heart and ring (stage dp, its clock in s; NaN = none)
+    private var likeX = 0f
+    private var likeY = 0f
+    private var likeT = Double.NaN
+    private var likeStill = false
     private var arriveFor: List<FocusLineLayout>? = null
     private var arriveT = Double.NaN
 
@@ -1370,6 +1382,22 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 ix.push(fr.lyricX + fr.lyricWidth * 0.35f, fr.row1 + 28f, FocusInteractParams.Summon * 0.6, 120f, 0.7)
             }
         }
+        val likeReq = host.likeRequest
+        if (likeReq != null) {
+            host.likeRequest = null
+            if (e > 0.5f) {
+                likeX = (likeReq[0] - origin.x) / densityPx
+                likeY = (likeReq[1] - origin.y) / densityPx
+                likeT = 0.0
+                likeStill = reduced
+                // the ring rides on the pool's own ripple (the play key's); reduced motion: the heart alone
+                if (!reduced && !layerRoute) ix.ripple(likeX, likeY, "play")
+            }
+        }
+        if (!likeT.isNaN()) {
+            likeT += dt
+            if (likeT > (if (likeStill) FocusLikeStillSec else FocusLikeSec) || e < 1e-5f) likeT = Double.NaN
+        }
         val seekReq = host.seekRequest
         if (seekReq >= 0) {
             host.seekRequest = -1
@@ -1468,7 +1496,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
 
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
         val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
-            (absent > 0f && absent < 1f) || !arriveT.isNaN() ||
+            (absent > 0f && absent < 1f) || !arriveT.isNaN() || !likeT.isNaN() ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
             uncapped -> 0L
@@ -1478,8 +1506,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val poolDue = nowNanos - lastPoolRequest >= periodNs
         if (nowNanos - lastDraw < gap && !(poolDue && !drawNow)) return false
         val controlsShown = host.controlsShown
-        val sig = signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 +
-            controlsShown.toBits()
+        val sig = (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 +
+            controlsShown.toBits()) * 31 + likeT.hashCode()
         if (sig == lastSig && !poolDue) return false
 
         val coverA = (if (change.on) oldArt else a) ?: a
@@ -1509,6 +1537,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             melt = melt,
             lyricsAlpha = 1f,
             controlsShown = controlsShown,
+            like = if (likeT.isNaN()) null else floatArrayOf(likeX, likeY, likeT.toFloat(), if (likeStill) 1f else 0f),
         )
         focusInkUniforms(input, uniforms)
         val old = oldArt ?: a

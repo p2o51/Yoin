@@ -122,6 +122,15 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "nolyr-entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, laid = 0f, floatCover = WideFloat),
                 Scene("stvincent", true, owner, 11.2, "nolyr-entry-phone-%.2f".format(sec), e = e, laid = 0f, floatCover = PhoneFloat),
             )
+        } + listOf(0.1, 0.25, 0.45, 0.7, 1.2, 2.0, 2.8, 3.5).flatMap { at ->
+            // YOI-47, the like: the heart and its accent ring at [at] s after the double tap (cover at its centre)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "like-%.2f".format(at), interact = "like", at = at),
+                Scene("lime", false, owner, 11.2, "like-%.2f".format(at), interact = "like", at = at),
+                Scene("stvincent", true, owner, 11.2, "like-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "like", at = at),
+            )
+        } + listOf(0.1, 0.5, 1.0, 1.3).map { at ->
+            Scene("lime", false, owner, 11.2, "like-still-%.2f".format(at), interact = "likeStill", at = at)
         } + listOf(1, 3).flatMap { lvl ->
             // YOI-47 (51's 锯齿感): the pool's band edges on a phone-wide window, at the normal and the lowest
             // pool resolution (0.35 / 0.25 px per dp), light and dark
@@ -263,6 +272,8 @@ class FocusInkRenderDumpTest {
         }
         // focus-interact: run the interaction from sim 0 to s.at (the pool at 20 Hz, carrying its history)
         val ix = FocusInkInteractions()
+        // YOI-47: where the double tap landed: the cover's centre, a little above (stage dp)
+        val likeAt = geo.coverFull.let { floatArrayOf(it[0] + it[2] * 0.55f, it[1] + it[3] * 0.45f) }
         var finalLines = lines
         var finalSong = songT
         var flowFt = t
@@ -275,6 +286,8 @@ class FocusInkRenderDumpTest {
         if (s.interact != null) {
             when (s.interact) {
                 "pause" -> ix.ripple(62f, 720f, "pause")
+                "like" -> likeAt.let { ix.ripple(it[0], it[1], "play") }
+                "likeStill" -> Unit
                 "next" -> ix.ripple(128f, 720f, "next")
                 else -> {
                     val to = idx0 + seekBy
@@ -325,6 +338,11 @@ class FocusInkRenderDumpTest {
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
             controlsShown = s.controlsShown,
             interactions = ixx, advDt = 0.05f, flowK = fk,
+            like = if (s.interact == "like" || s.interact == "likeStill") {
+                floatArrayOf(likeAt[0], likeAt[1], s.at.toFloat(), if (s.interact == "likeStill") 1f else 0f)
+            } else {
+                null
+            },
         )
         val poolSeq = ArrayList<String>()
         fun json0(m: Map<String, FloatArray>) = m.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":[${v.joinToString(",")}]" }

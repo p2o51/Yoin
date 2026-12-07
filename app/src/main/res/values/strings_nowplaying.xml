@@ -41,6 +41,7 @@
     <string name="np_cd_focus_artwork">Focus artwork</string>
     <string name="np_cd_focus_artwork_wide">Focus artwork</string>
     <string name="np_cd_show_lyrics_rating">Show lyrics and rating</string>
+    <string name="np_focus_like">Like</string>
     <string name="np_cd_show_lyrics_rating_wide">Show lyrics and rating</string>
     <string name="np_cd_add_favorite">Add to favorites</string>
     <string name="np_cd_remove_favorite">Remove from favorites</string>
