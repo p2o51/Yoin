@@ -21,10 +21,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -71,7 +72,9 @@ class ShareToInboxTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        // Wait for the coordinator's in-flight jobs (a lookup still saving its match) before closing the database:
+        // a job writing after close throws "connection pool has been closed", uncaught, and fails the NEXT test.
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         database.close()
     }
 
