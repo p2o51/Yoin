@@ -10,6 +10,12 @@ sealed interface AlbumDetailUiState {
 
     data class Content(
         val albumId: String,
+        /**
+         * Not the album yet: what the tapped card showed (its cover, title, artist), drawn by the
+         * real page layout while the album loads under a zoom (DetailZoomSeeding), so the page's hero
+         * is where it will stay from the first frame. Empty states stay quiet while it is shown.
+         */
+        val isSeed: Boolean = false,
         val albumName: String,
         /**
          * The release's version as the server names it ("全景声"): the header

@@ -147,6 +147,8 @@ data class FocusLineState(
     val moving: Boolean = false,
     /** Entering Focus: how far this line has surfaced out of the ink (1 = settled; [focusEntryLines]). */
     val entryOp: Float = 1f,
+    /** 0: the song's own lines (its glyph atlas); 1: the song before's, leaving in a track change ([FocusLyricSwap]). */
+    val set: Int = 0,
 )
 
 /**
@@ -226,6 +228,7 @@ fun focusLineStates(
     // tops of lines c−2 .. c+12 when line c is current (NaN = not in the window); a few float
     // arrays per frame instead of boxed maps, memoised per c (the entry lookback asks again)
     val memo = HashMap<Int, FloatArray>(8)
+    val shifts = HashMap<Int, Float>(8)
     fun stackAt(c: Int): FloatArray = memo.getOrPut(c) {
         val out = FloatArray(StackSpan) { Float.NaN }
         val y0 = frame.winTop
@@ -240,7 +243,31 @@ fun focusLineStates(
             i++
         }
         out[0] = y0 - g - h(c - 2)
+        // YOI-47 (51): the end of the song as Now Playing's list ends it (lyricsEndClampScrollOffsetPx): once
+        // the last line is in the window the lines stop where it ends, and the sung line walks on down
+        val endK = n - 1 - c + 2
+        if (endK in 2 until StackSpan && !out[endK].isNaN() && !out[2].isNaN()) {
+            // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above
+            // its list's bottom fade)
+            // (and where the controls sit over the column, above them: whole whether they show or not)
+            val fadeAt = focusLyricCutLine(frame).let { it[0] - it[2] }
+            val aboveControls = if (frame.edgeFade > 0f) Float.MAX_VALUE else frame.row1 - (FocusInkParams.LyricCutGap + FocusInkParams.LyricCutFade).toFloat()
+            val winEnd = minOf(fadeAt, frame.winBottom - FocusEndTail, aboveControls).coerceAtLeast(frame.winTop + oneRow)
+            var shift = focusEndShift(frame.winTop, winEnd, out[2], out[endK] + h(n - 1))
+            // and never lower than the song's first line sits at its start (a list can't scroll above its top)
+            val firstK = 0 - c + 2
+            if (firstK in 0 until StackSpan && !out[firstK].isNaN()) {
+                val natural = frame.winTop + oneRow * sR + g
+                shift = minOf(shift, (natural - out[firstK]).coerceAtLeast(0f))
+            }
+            if (shift > 0f) for (k in out.indices) if (!out[k].isNaN()) out[k] += shift
+            shifts[c] = shift.coerceAtLeast(0f)
+        }
         out
+    }
+    fun shiftAt(c: Int): Float {
+        stackAt(c)
+        return shifts[c] ?: 0f
     }
     fun FloatArray.at(c: Int, i: Int): Float {
         val k = i - c + 2
@@ -267,7 +294,10 @@ fun focusLineStates(
         val tsince = if (rel <= -2) since(i + 2) else 0.0
         if (rel <= -3) {
             if (tsince >= xd) continue
-            val rest = frame.winTop - g - hdp(i) * sR
+            // (above the window's lines as they sit — lower at the song's end, where they have stopped)
+            val glide = if (reducedMotion) 1.0 else sstep(0.0, 1.0, into / FocusInkParams.LeaveGlideSec)
+            val sh = shiftAt(idx - 1) + (shiftAt(idx) - shiftAt(idx - 1)) * glide.toFloat()
+            val rest = frame.winTop + sh - g - hdp(i) * sR
             ya = rest
             yb = rest
         }
@@ -543,6 +573,26 @@ fun chase(dt: Double, tau: Double): Double = 1 - exp(-dt / tau)
 /** Slots in one stack: lines c−2 .. c+12. */
 private const val StackSpan = 15
 
+/** Where the song's last line rests above the window's bottom (dp): clear of the long fade's faintest part. */
+const val FocusEndTail = 56f
+
+/**
+ * How far down (dp) the window's lines go so the song's last row ends at [winEnd] — Now Playing's end clamp
+ * ([com.gpo.yoin.ui.nowplaying.lyricsEndClampScrollOffsetPx]) in the stage's terms: the current row's top
+ * [rowTop] seated below [winTop], the last row's bottom at [endBottom]. 0 while the song runs on below.
+ */
+fun focusEndShift(winTop: Float, winEnd: Float, rowTop: Float, endBottom: Float): Float {
+    val k = 100f
+    val seat = -((rowTop - winTop) * k).roundToInt()
+    val clamp = com.gpo.yoin.ui.nowplaying.lyricsEndClampScrollOffsetPx(
+        viewportPx = ((winEnd - winTop) * k).roundToInt(),
+        contentPaddingTopPx = 0,
+        targetToEndBottomPx = ((endBottom - rowTop) * k).roundToInt(),
+        endTailPx = 0,
+    )
+    return (seat - minOf(seat, clamp)) / k
+}
+
 /**
  * The focus transition, all on the STAGE's progress [e] (0 rest → 1 focus; see [FocusInkHandoff]),
  * so it turns round mid-way without a seam (docs/FOCUS-V15.md, "Enter and exit"):
@@ -728,6 +778,8 @@ class FocusInkHandoff {
     private var v = 0f
     private var target = 0f
     private var lastApp = 0f
+    private var scrubbed = false
+    private var settleBack = false
 
     /** The app cover's rect at rest (dp, x y w h), the stage's start and end. */
     var restCover: FloatArray? = null
@@ -742,9 +794,36 @@ class FocusInkHandoff {
     /** Heading into Focus (or staying there). */
     val inward: Boolean get() = target >= 1f
 
-    /** One frame: [appFocus] the app's focus progress; returns the stage's. */
-    fun step(appFocus: Float, dt: Double, reduced: Boolean, appCover: FloatArray?, appLyricsTop: Float): Float {
+    /**
+     * One frame: [appFocus] the app's focus progress; returns the stage's. [scrub] (0..1, NaN = none): a
+     * predictive back gesture holds the exit there (YOI-47) — the stage follows the finger on the exit's
+     * own curve; let go, the app's request decides (commit: on out from where it is; cancel: back in).
+     */
+    fun step(
+        appFocus: Float,
+        dt: Double,
+        reduced: Boolean,
+        appCover: FloatArray?,
+        appLyricsTop: Float,
+        scrub: Float = Float.NaN,
+    ): Float {
         val a = appFocus.coerceIn(0f, 1f)
+        if (!scrub.isNaN() && a >= 0.999f && e > 0f) {
+            target = 0f
+            lastApp = a
+            scrubbed = true
+            val to = 1f - scrub.coerceIn(0f, 1f) * FocusBackScrubDepth
+            val h = dt.toFloat().coerceIn(0f, 0.05f)
+            e += (to - e) * (1f - kotlin.math.exp(-h / 0.035f))
+            v = 0f
+            return e
+        }
+        if (scrub.isNaN() && target <= 0f && a >= 0.999f) {
+            // a cancelled back gesture: settle back in on a short, light return (not the whole entry)
+            target = 1f
+            settleBack = scrubbed
+        }
+        scrubbed = false
         target = when {
             a >= 0.999f -> 1f
             a <= 0.001f -> 0f
@@ -760,7 +839,7 @@ class FocusInkHandoff {
         // focus-entry: the progress runs at the script's own pace — 1.65 s in, 0.8 s out (lighter, back to
         // dry air), 0.35 s with reduced motion — and eases in and turns round smoothly (no fast-start spring)
         val sign = if (target > e) 1f else if (target < e) -1f else 0f
-        val dur = if (reduced) FocusReducedSec else if (sign > 0f) FocusEntrySec else FocusExitSec
+        val dur = if (reduced) FocusReducedSec else if (sign > 0f) (if (settleBack) FocusBackSettleSec else FocusEntrySec) else FocusExitSec
         val rate = sign / dur.toFloat()
         val h = dt.toFloat().coerceIn(0f, 0.05f)
         v += (rate - v) * (1f - kotlin.math.exp(-h / 0.06f))
@@ -768,6 +847,7 @@ class FocusInkHandoff {
         if (e >= 1f && target >= 1f) {
             e = 1f
             v = 0f
+            settleBack = false
         } else if (e <= 0f && target <= 0f) {
             e = 0f
             v = 0f
@@ -777,6 +857,12 @@ class FocusInkHandoff {
     }
 
 }
+
+/** A cancelled predictive back gesture settles back into Focus over this (s, at full depth): light, quick. */
+const val FocusBackSettleSec = 0.32
+
+/** How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). */
+const val FocusBackScrubDepth = 0.85f
 
 /** Who draws what on one frame: the stage, or the app's own cover and lyric list. */
 data class FocusHandover(val drawing: Boolean, val coverOwned: Float, val lyricsOwned: Float, val poolActive: Boolean)

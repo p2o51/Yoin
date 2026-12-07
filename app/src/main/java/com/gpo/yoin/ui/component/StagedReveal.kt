@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -49,9 +50,17 @@ class StagedReveal internal constructor(
     val payload: Float get() = beatValues[2].value
 }
 
+/**
+ * True where a page already has an entrance of its own (a detail page zooming out of
+ * its card, ui/navigation/zoom): its staged reveals start played, so the hero isn't
+ * faded and grown in again under the zoom.
+ */
+val LocalSkipStagedReveal = staticCompositionLocalOf { false }
+
 @Composable
 fun rememberStagedReveal(key: Any, ready: Boolean = true): StagedReveal {
-    var played by rememberSaveable(key) { mutableStateOf(false) }
+    val skip = LocalSkipStagedReveal.current
+    var played by rememberSaveable(key) { mutableStateOf(skip) }
     val reveal = remember(key) {
         StagedReveal(List(STAGED_BEAT_COUNT) { Animatable(if (played) 1f else 0f) })
     }

@@ -388,7 +388,8 @@ internal fun spineFit(
 private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, bandLines: Int, onPanMs: (Long) -> Unit) {
     val density = LocalDensity.current
     val lengthPx = with(density) { (length - SpineFadeEdge * 2).toPx() }
-    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    // over Focus's pool the pool's own tone, continuous with the stage like the title's (YOI-47)
+    val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
     fun fact(separator: String) = buildAnnotatedString {
         if (item.label.isNotEmpty()) {
             withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontWeight = FontWeight.Normal)) {

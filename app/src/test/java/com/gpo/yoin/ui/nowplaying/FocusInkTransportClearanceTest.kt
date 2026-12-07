@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.nowplaying.focusink.FocusControlsDim
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkParams
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSongClock
@@ -153,7 +154,8 @@ class FocusInkTransportClearanceTest {
                 var whole = true
                 while (y <= bottom) {
                     val a = focusLyricCut(y, frame, host.controlsShown)
-                    if (a > 0.01f) {
+                    // YOI-47 (51): under the shown controls the lines are dimmed (not cut), so the keys read clearly
+                    if (a > 1f - FocusControlsDim + 0.01f) {
                         assertTrue(
                             "t=$t line ${line.index}: ink at y=$y with alpha $a, ${playTop - y} dp above the PAUSE row",
                             y <= playTop - FocusInkParams.LyricCutGap.toFloat() + 0.5f,
