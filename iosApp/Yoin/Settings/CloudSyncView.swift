@@ -516,7 +516,7 @@ struct CloudSyncView: View {
             if CloudSyncDevices.canRemove(d) {
                 Menu {
                     Button(role: .destructive) { confirmRemoveDevice = d } label: {
-                        Label("Remove from sync", systemImage: "trash")
+                        Label { Text("Remove from sync") } icon: { YoinIcon("delete", size: 18) }
                     }
                 } label: {
                     YoinIcon("more_vertical", size: 22)
@@ -581,7 +581,7 @@ struct CloudSyncView: View {
                         Button(role: .destructive) {
                             confirmRemoveAccount = (scope, a.displayName)
                         } label: {
-                            Label("Remove from cloud", systemImage: "trash")
+                            Label { Text("Remove from cloud") } icon: { YoinIcon("delete", size: 18) }
                         }
                     } label: {
                         YoinIcon("more_vertical", size: 22)

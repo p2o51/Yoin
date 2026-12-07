@@ -83,14 +83,13 @@
     <string name="inbox_sheet_identify">Identify song</string>
     <string name="inbox_sheet_identify_hint">Listen to what\'s playing nearby</string>
     <string name="inbox_identify_listening">Listening…</string>
+    <string name="inbox_identify_quiet">Can\'t hear much. Move closer to the music</string>
     <string name="inbox_identify_listening_hint">Hold your phone near the music</string>
     <string name="inbox_identify_matching">Identifying…</string>
-    <string name="inbox_identify_cancel">Cancel</string>
     <string name="inbox_identify_found">Found it</string>
-    <string name="inbox_identify_again">Identify another</string>
     <string name="inbox_identify_no_match">Couldn\'t recognize this one</string>
     <string name="inbox_identify_no_match_hint">Try again a little closer to the music.</string>
-    <string name="inbox_identify_retry">Try again</string>
+    <string name="inbox_identify_retry">Retry</string>
     <string name="inbox_identify_failed_network">Couldn\'t connect. Check your connection and try again.</string>
     <string name="inbox_identify_failed_unavailable">Song recognition isn\'t available right now.</string>
     <string name="inbox_identify_failed_microphone">The microphone isn\'t available. Another app may be using it.</string>

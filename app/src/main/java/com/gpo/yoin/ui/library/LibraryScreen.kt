@@ -127,7 +127,6 @@ import com.gpo.yoin.data.model.Track
 // VisualizerData intentionally removed: LibraryScreen consumes a
 // pre-smoothed playbackSignal from AudioVisualizerManager instead.
 import com.gpo.yoin.symbols.YoinSymbols
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -277,7 +276,22 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
     val sheet by viewModel.sheet.collectAsState()
+    val landing by viewModel.landing.collectAsState()
+    val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
     var selected by rememberSaveable { mutableStateOf(false) }
+    // 听歌识曲's haptics (the found confirm is the sheet's own, timed to its cover): out here, so the landing's tick
+    // still plays once the sheet has gone.
+    val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
+    LaunchedEffect(viewModel) {
+        viewModel.recognizeEvents.collect { event ->
+            when (event) {
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.ListeningStarted -> haptics.performLightTick()
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.NoMatch -> haptics.performPluck(opening = false)
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.Landed -> haptics.performTick()
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.Found -> Unit
+            }
+        }
+    }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
     val chip = LibraryInboxChip(
         selected = selected,
@@ -297,6 +311,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
+            landing = landing,
+            landingTarget = landingTarget,
+            onLandingShown = viewModel::onLandingShown,
         )
         if (sheet.open) {
             InboxAddSheet(
@@ -309,6 +326,10 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
                 onIdentify = viewModel::identify,
                 onMicPermission = viewModel::onMicPermission,
                 onCancelRecognition = viewModel::cancelRecognition,
+                recognizeLevel = viewModel.recognizeLevel,
+                onAddRecognized = viewModel::addRecognized,
+                landingTarget = landingTarget,
+                onLandingFlown = viewModel::onLandingFlown,
             )
         }
     }
@@ -2081,14 +2102,12 @@ private fun SearchResultsContent(
     }
 }
 
-/** The All page's tile columns: Home's three on a phone, the Library grid's count wider. */
+/** The All page's tile columns: Home's three on a phone, the container's cover columns wider. */
 @Composable
 private fun searchTileColumns(): Int {
     val windowInfo = LocalYoinWindowInfo.current
     if (windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight) return 3
-    val width = LocalConfiguration.current.screenWidthDp.dp
-    val minimum = if (windowInfo.isCompactHeight) LibraryGridLandscapeMinSize else LibraryGridMinSize
-    return ((width - 32.dp + 12.dp) / (minimum + 12.dp)).toInt().coerceIn(3, 8)
+    return windowInfo.feedCoverColumns.coerceIn(3, 8)
 }
 
 /**

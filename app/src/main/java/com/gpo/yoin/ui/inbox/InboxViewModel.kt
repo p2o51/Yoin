@@ -22,6 +22,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionState
+import com.gpo.yoin.data.recognition.RecognizeLog
 import com.gpo.yoin.data.recognition.RecognizedTrack
 import com.gpo.yoin.data.recognition.SongRecognition
 import com.gpo.yoin.data.recognition.SongRecognizer
@@ -36,7 +37,10 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -182,11 +186,14 @@ class InboxViewModel internal constructor(
         checkRecognition()
     }
 
+    /** The sheet goes (its back, a tap above it, a drag, or a landing done): any listen stops with it. */
     fun closeSheet() {
         searchJob?.cancel()
         barcodeJob?.cancel()
         stopListening()
-        _sheet.update { it.copy(open = false, recognize = InboxRecognizeState.Idle) }
+        // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
+        _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
+        _sheet.update { it.copy(open = false, recognize = InboxRecognizeState.Idle, quietHint = false) }
     }
 
     fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
@@ -290,17 +297,31 @@ class InboxViewModel internal constructor(
         }
     }
 
-    /** 取消 while listening, or 暂不 on the rationale: the microphone closes and the sheet goes back to its ways in. */
+    /** 暂不 on the rationale (or a dismissal while it shows): the sheet goes back to its ways in. */
     fun cancelRecognition() {
         stopListening()
         _sheet.update { it.copy(mode = InboxSheetMode.Pick, recognize = InboxRecognizeState.Idle) }
     }
+
+    /** The microphone's level while listening (null: the recognizer can't tell; the mark breathes on its own). */
+    val recognizeLevel: StateFlow<Float?> get() = _recognizeLevel
+    private val _recognizeLevel = MutableStateFlow<Float?>(null)
+
+    /** The moments 听歌识曲 marks with haptics (the sheet plays them; tests read them). */
+    val recognizeEvents: SharedFlow<InboxRecognizeEvent> get() = _recognizeEvents
+    private val _recognizeEvents = MutableSharedFlow<InboxRecognizeEvent>(extraBufferCapacity = 8)
+
+    /** A recognized song on its way into the list after 加入收件箱 (the list hides its row's cover until it lands). */
+    val landing: StateFlow<InboxLanding?> get() = _landing
+    private val _landing = MutableStateFlow<InboxLanding?>(null)
 
     private fun stopListening() {
         recognizer?.cancel()
         recognizer = null
         recognizeJob?.cancel()
         recognizeJob = null
+        _recognizeLevel.value = null
+        if (_sheet.value.quietHint) _sheet.update { it.copy(quietHint = false) }
     }
 
     private fun listen() {
@@ -308,17 +329,25 @@ class InboxViewModel internal constructor(
         stopListening()
         val listener = recognition.recognizer()
         recognizer = listener
-        _sheet.update { it.copy(recognize = InboxRecognizeState.Listening) }
+        _sheet.update { it.copy(recognize = InboxRecognizeState.Listening, quietHint = false) }
+        _recognizeEvents.tryEmit(InboxRecognizeEvent.ListeningStarted)
         recognizeJob = viewModelScope.launch {
+            val levels = launch { followLevel(listener) }
             listener.start().collect { state ->
                 when (state) {
                     RecognitionState.Listening -> showRecognize(InboxRecognizeState.Listening)
                     RecognitionState.Matching -> showRecognize(InboxRecognizeState.Matching)
                     is RecognitionState.Match -> {
+                        levels.cancel()
                         showRecognize(InboxRecognizeState.Matching)
-                        showRecognize(InboxRecognizeState.Added(addRecognized(state.track)))
+                        // Nothing is added yet: the song waits on the sheet for 加入收件箱 (or 重试).
+                        showRecognize(InboxRecognizeState.Found(resolveRecognized(state.track)))
+                        _recognizeEvents.tryEmit(InboxRecognizeEvent.Found)
                     }
-                    RecognitionState.NoMatch -> showRecognize(InboxRecognizeState.NoMatch)
+                    RecognitionState.NoMatch -> {
+                        showRecognize(InboxRecognizeState.NoMatch)
+                        _recognizeEvents.tryEmit(InboxRecognizeEvent.NoMatch)
+                    }
                     is RecognitionState.Error -> showRecognize(
                         if (state.reason == RecognitionError.PermissionMissing) {
                             // The microphone went away (revoked meanwhile): nothing was recorded.
@@ -329,21 +358,76 @@ class InboxViewModel internal constructor(
                     )
                 }
             }
+            levels.cancel()
+            _recognizeLevel.value = null
+            if (_sheet.value.quietHint) _sheet.update { it.copy(quietHint = false) }
             if (recognizer === listener) recognizer = null
         }
     }
 
-    private fun showRecognize(state: InboxRecognizeState) = _sheet.update { it.copy(recognize = state) }
+    /**
+     * The level, for the mark, and the 听不太清 hint: shown once the level has stayed near silence for
+     * [QUIET_HINT_MS], gone again as soon as it rises. A recognizer that can't tell its level never shows it.
+     */
+    private suspend fun followLevel(listener: SongRecognizer): Unit = coroutineScope {
+        var quietTimer: Job? = null
+        listener.levels().collect { level ->
+            _recognizeLevel.value = level
+            when {
+                level == null -> Unit
+                level < QUIET_LEVEL -> if (quietTimer == null) {
+                    quietTimer = launch {
+                        delay(QUIET_HINT_MS)
+                        _sheet.update { it.copy(quietHint = true) }
+                    }
+                }
+                level >= QUIET_CLEAR_LEVEL -> {
+                    quietTimer?.cancel()
+                    quietTimer = null
+                    if (_sheet.value.quietHint) _sheet.update { it.copy(quietHint = false) }
+                }
+            }
+        }
+    }
+
+    private fun showRecognize(state: InboxRecognizeState) = _sheet.update {
+        it.copy(recognize = state, quietHint = it.quietHint && state == InboxRecognizeState.Listening)
+    }
 
     /**
-     * A recognized song into the Inbox, exactly as a search hit goes in: resolved to the account in use first
-     * (ISRC, then title + artist), its per-account matches searched in the background once added.
+     * 加入收件箱 on a found song: added exactly as a search hit goes in (its per-account matches searched in the
+     * background), then the sheet flies it into the list ([landing]) and closes once it's there ([onLandingFlown]).
      */
-    private suspend fun addRecognized(track: RecognizedTrack): InboxHitUi {
+    fun addRecognized() {
+        val found = _sheet.value.recognize as? InboxRecognizeState.Found ?: return
+        _sheet.update { it.copy(recognize = InboxRecognizeState.Adding(found.hit)) }
+        viewModelScope.launch {
+            val result = coordinator.add(found.hit.draft)
+            _landing.value = InboxLanding(entryId = result.entryId, hit = found.hit)
+        }
+    }
+
+    /** The found song has flown into its row (or, with reduced motion, simply appeared): the sheet closes. */
+    fun onLandingFlown() {
+        if (_landing.value?.landed == true) return
+        _landing.update { it?.copy(landed = true) }
+        _recognizeEvents.tryEmit(InboxRecognizeEvent.Landed)
+        closeSheet()
+    }
+
+    /** The landed row has shown its words: the list is itself again. */
+    fun onLandingShown() {
+        _landing.value = null
+    }
+
+    /**
+     * A recognized song resolved to the account in use (ISRC, then title + artist) and shown as a search hit
+     * would be; nothing is added.
+     */
+    private suspend fun resolveRecognized(track: RecognizedTrack): InboxHitUi {
         val source = activeSource.value
         val profileId = activeProfileId.value
         val resolved = matcher.resolveRecognized(track, source, profileId)
-        coordinator.add(resolved.draft)
         val hit = resolved.track?.let { found -> source?.let { songHit(found, it, profileId).copy(draft = resolved.draft) } }
             ?: InboxHitUi(
                 key = "recognized:${resolved.draft.title}|${resolved.draft.artist}",
@@ -354,7 +438,10 @@ class InboxViewModel internal constructor(
                 inInbox = false,
                 draft = resolved.draft,
             )
-        return hit.copy(inInbox = true)
+        // The account's track without a cover of its own takes the recognizer's (ShazamKit's artwork URL).
+        val withCover = hit.copy(coverUrl = hit.coverUrl ?: resolved.draft.artworkUrl ?: track.artworkUrl)
+        RecognizeLog.d { "showing \"${withCover.title}\" (${withCover.line}); cover=${withCover.coverUrl ?: "none: the designed fallback"}" }
+        return withCover
     }
 
     // ── Hits ────────────────────────────────────────────────────────────────────────────────────────
@@ -456,11 +543,16 @@ class InboxViewModel internal constructor(
         override fun <T : ViewModel> create(modelClass: Class<T>): T = InboxViewModel(container) as T
     }
 
-    private companion object {
+    internal companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
         const val MAX_ALBUMS = 4
         const val LEADING_ALBUMS = 2
         const val MAX_SONGS = 6
         const val COVER_PX = 256
+
+        /** 听不太清: the level counts as near silence below this, for this long (and clears from the next). */
+        const val QUIET_LEVEL = .05f
+        const val QUIET_CLEAR_LEVEL = .1f
+        const val QUIET_HINT_MS = 4_500L
     }
 }

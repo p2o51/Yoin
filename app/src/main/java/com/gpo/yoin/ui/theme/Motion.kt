@@ -251,6 +251,46 @@ object YoinMotion {
         visibilityThreshold = .005f,
     )
 
+    /** Song recognition's springs (YoinTokens.Motion.recognition*): critically damped and slow, on purpose. */
+    fun recognitionGatherSpring(): FiniteAnimationSpec<Float> = recognitionSpring(YoinTokens.Motion.recognitionGather)
+
+    fun recognitionCircleSpring(): FiniteAnimationSpec<Float> = recognitionSpring(YoinTokens.Motion.recognitionCircle)
+
+    fun recognitionSettleSpring(): FiniteAnimationSpec<Float> = recognitionSpring(YoinTokens.Motion.recognitionSettle)
+
+    fun <T> recognitionRowSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = spring(
+        dampingRatio = YoinTokens.Motion.recognitionRow.damping.toFloat(),
+        stiffness = YoinTokens.Motion.recognitionRow.stiffness.toFloat(),
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    /** A found cover breaking back into the sheet (重试): a little quicker than it gathered, still no bounce. */
+    fun recognitionUngatherSpring(): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = RecognitionUngatherStiffness,
+        visibilityThreshold = .002f,
+    )
+
+    /** The microphone's level, smoothed for the listening mark (critically damped: it never jitters). */
+    fun recognitionLevelSpring(stiffness: Float): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = stiffness,
+    )
+
+    /** Lazy list items' own default placement (Modifier.animateItem's), for a list that sometimes overrides it. */
+    fun <T> itemPlacementSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = spring(
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    private const val RecognitionUngatherStiffness = 30f
+
+    private fun recognitionSpring(token: YoinTokens.Motion.Spring): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = token.damping.toFloat(),
+        stiffness = token.stiffness.toFloat(),
+        visibilityThreshold = .002f,
+    )
+
     @Composable
     fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = slowSpatialSpec()
 

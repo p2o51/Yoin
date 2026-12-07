@@ -89,7 +89,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, SheetArchived, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeMatching, RecognizeAdded, RecognizeNoMatch }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, SheetArchived, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -107,7 +107,7 @@ class InboxRenders {
     @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.Sheet, Screen.Capacity))
 
     @Config(qualifiers = "en-rUS-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote, Screen.SheetIdentify, Screen.RecognizeRationale, Screen.RecognizeListening, Screen.RecognizeAdded, Screen.RecognizeNoMatch))
+    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote, Screen.SheetIdentify, Screen.RecognizeRationale, Screen.RecognizeListening, Screen.RecognizeFound, Screen.RecognizeNoMatch))
 
     private fun render(frame: String, theme: String, width: Int, height: Int, screens: List<Screen>) {
         val dir = out
@@ -209,10 +209,12 @@ class InboxRenders {
                         Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
                         Screen.SheetIdentify -> { { Sheet(InboxSheetState(open = true, canRecognize = true)) } }
                         Screen.RecognizeRationale -> { { Sheet(recognizeSheet(InboxRecognizeState.Rationale)) } }
-                        Screen.RecognizeListening -> { { Sheet(recognizeSheet(InboxRecognizeState.Listening)) } }
-                        Screen.RecognizeMatching -> { { Sheet(recognizeSheet(InboxRecognizeState.Matching)) } }
-                        Screen.RecognizeAdded -> { { Sheet(recognizeSheet(recognizedSheetState(cover))) } }
-                        Screen.RecognizeNoMatch -> { { Sheet(recognizeSheet(InboxRecognizeState.NoMatch)) } }
+                        Screen.RecognizeListening -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening), level = .45f) } }
+                        Screen.RecognizeQuiet -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening).copy(quietHint = true), level = .01f) } }
+                        Screen.RecognizeGatherEarly -> { { RecognizeSheet(recognizeSheet(foundState(cover)), gather = .42f, emerge = .25f, mark = .35f) } }
+                        Screen.RecognizeGatherLate -> { { RecognizeSheet(recognizeSheet(foundState(cover)), gather = .74f, emerge = .6f, mark = 0f) } }
+                        Screen.RecognizeFound -> { { RecognizeSheet(recognizeSheet(foundState(cover))) } }
+                        Screen.RecognizeNoMatch -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.NoMatch)) } }
                         else -> null
                     },
                 )
@@ -292,6 +294,51 @@ class InboxRenders {
         }
     }
 
+    /**
+     * The recognizing sheet as it draws in the app (its tint, the field over all of it, the stage), frozen: the final
+     * state of [state] (reduced motion's snap), or a moment of the found cover gathering ([gather], [emerge], [mark]).
+     */
+    @Composable
+    private fun RecognizeSheet(state: InboxSheetState, level: Float? = null, gather: Float? = null, emerge: Float? = null, mark: Float? = null) {
+        val visuals = rememberRecognizeVisuals()
+        val hit = (state.recognize as? InboxRecognizeState.Found)?.hit
+        DriveRecognizeVisuals(visuals, state.recognize, kotlinx.coroutines.flow.flowOf(level), hit?.coverUrl, reduced = true)
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(100)
+            visuals.time = 1.1f
+            visuals.breath.snapTo(if (state.recognize == InboxRecognizeState.Listening) 1f else 0f)
+            level?.let { visuals.haloLevel.snapTo(it); visuals.barLevel.snapTo(it) }
+            gather?.let { visuals.gather.snapTo(it) }
+            emerge?.let { visuals.emerge.snapTo(it) }
+            mark?.let { visuals.mark.snapTo(it) }
+        }
+        val cover = Color(0xFF6E3A3C)
+        val found = if (hit != null) 1f else 0f
+        val sheetColor = recognizeSheetColor(MaterialTheme.colorScheme.surfaceContainerLow, 1f, cover, found)
+        val colors = recognizeColors(sheetColor, cover, found)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = sheetColor,
+                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
+            ) {
+                Box(Modifier.padding(top = 36.dp)) {
+                    InboxAddSheetContent(
+                        state,
+                        onQuery = {},
+                        onAdd = {},
+                        onScan = {},
+                        onModeChange = {},
+                        autoFocus = false,
+                        visuals = visuals,
+                        colors = { colors },
+                        modifier = Modifier.padding(bottom = 24.dp),
+                    )
+                }
+            }
+        }
+    }
+
     private fun settle() {
         repeat(10) {
             rule.mainClock.advanceTimeBy(500)
@@ -320,7 +367,7 @@ class InboxRenders {
     }
 
     private companion object {
-        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.Archived, Screen.SwipeArchiveArmed)
+        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.Archived, Screen.SwipeArchiveArmed, Screen.RecognizeListening, Screen.RecognizeFound)
         const val NOW = 1_764_806_400_000L
         const val MIN = 60_000L
 
@@ -425,8 +472,8 @@ class InboxRenders {
             recognize = recognize,
         )
 
-        fun recognizedSheetState(cover: (String, Int) -> String) = InboxRecognizeState.Added(
-            hit("r", InboxKind.Song, "Ajala", "Ezra Collective · Where I'm Meant to Be", cover("al0", 3), inInbox = true),
+        fun foundState(cover: (String, Int) -> String) = InboxRecognizeState.Found(
+            hit("r", InboxKind.Song, "Ajala", "Ezra Collective · Where I'm Meant to Be", cover("al0", 3)),
         )
 
         fun barcodeSheet(cover: (String, Int) -> String) = InboxSheetState(

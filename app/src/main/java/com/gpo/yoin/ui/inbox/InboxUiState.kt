@@ -95,8 +95,11 @@ sealed interface InboxRecognizeState {
     /** The microphone is closed: matching, then finding it in the account in use. */
     data object Matching : InboxRecognizeState
 
-    /** Found and added to the Inbox ([hit] reads 已在收件箱). */
-    data class Added(val hit: InboxHitUi) : InboxRecognizeState
+    /** Found, resolved to the account in use, not added: 重试 or 加入收件箱. */
+    data class Found(val hit: InboxHitUi) : InboxRecognizeState
+
+    /** 加入收件箱 pressed: the sheet sinks while [hit] flies into the list. */
+    data class Adding(val hit: InboxHitUi) : InboxRecognizeState
 
     data object NoMatch : InboxRecognizeState
 
@@ -140,7 +143,28 @@ data class InboxSheetState(
     /** 识别歌曲 is offered: a recognizer is built in and a developer token is in hand. */
     val canRecognize: Boolean = false,
     val recognize: InboxRecognizeState = InboxRecognizeState.Idle,
+    /** Listening and the level has stayed near silence a while: 听不太清，靠近声音来源试试. */
+    val quietHint: Boolean = false,
 )
+
+/** The moments 听歌识曲 marks with a haptic. */
+enum class InboxRecognizeEvent {
+    /** The microphone opened: a light tick. */
+    ListeningStarted,
+
+    /** A song found: a clear confirm, played as its cover completes. */
+    Found,
+
+    /** Nothing matched: a soft pluck, nothing like an error. */
+    NoMatch,
+
+    /** 加入收件箱: the song landed in its row, a tick. */
+    Landed,
+}
+
+/** A recognized song flying into the list: [entryId]'s row hides its cover until [landed], then shows its words. */
+@Immutable
+data class InboxLanding(val entryId: String, val hit: InboxHitUi, val landed: Boolean = false)
 
 /**
  * The list as the page shows it: each entry with one line per account (the one in use first), an account it

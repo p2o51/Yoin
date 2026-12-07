@@ -182,4 +182,88 @@ class StreamingRecognitionTest {
         assertEquals(listOf<RecognitionState>(RecognitionState.Listening), states)
         assertFalse(states.any { it.isFinal })
     }
+
+    @Test
+    fun should_readSilenceAsZero_and_aLoudToneNearTheTop() {
+        val silence = AudioChunk(ByteArray(960), 960, 0)
+        assertEquals(0f, pcm16Level(silence))
+        // A square wave at a quarter of full scale: RMS 0.25, ×5.5 → clamped to 1.
+        val loud = ByteArray(960) { i -> if (i % 2 == 0) 0 else if ((i / 2) % 2 == 0) 0x20 else (-0x20).toByte() }
+        assertEquals(1f, pcm16Level(AudioChunk(loud, loud.size, 0)))
+        // Quiet: about 1% of full scale.
+        val quiet = ByteArray(960) { i -> if (i % 2 == 0) 0x48 else 0x01 }
+        val level = pcm16Level(AudioChunk(quiet, quiet.size, 0))
+        assertTrue(level in .02f..1f)
+    }
+
+    @Test
+    fun should_reportTheMicrophonesLevel_while_listening() = runTest {
+        val levels = mutableListOf<Float>()
+        val loud = object : AudioCapture {
+            override fun chunks(): Flow<AudioChunk> = flow {
+                while (true) {
+                    delay(100)
+                    emit(AudioChunk(ByteArray(64) { i -> if (i % 2 == 0) 0 else 0x10 }, 64, 0))
+                }
+            }
+        }
+        streamingRecognition(loud, { ScriptedMatcher() }, maxListenMs = 1_000, graceMs = 0, feedContext = EmptyCoroutineContext, onLevel = { levels += it })
+            .toList()
+
+        assertTrue(levels.size >= 9)
+        assertTrue(levels.all { it > .5f })
+    }
+
+    @Test
+    fun should_waitForASecondHearing_when_aMatchIsDoubtful() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(capture, matcher).toList(states) }
+        advanceTimeBy(1_050)
+        matcher.answers.emit(StreamResult.Match(ajala, confident = false))
+        advanceTimeBy(1_000)
+        assertEquals(listOf<RecognitionState>(RecognitionState.Listening), states)
+        assertTrue(capture.open)
+        // A different doubtful song replaces it; the same one again confirms it.
+        val other = RecognizedTrack(title = "Treat You Better", artist = "Liza")
+        matcher.answers.emit(StreamResult.Match(other, confident = false))
+        advanceTimeBy(500)
+        assertTrue(capture.open)
+        matcher.answers.emit(StreamResult.Match(other, confident = false))
+        runCurrent()
+        job.join()
+
+        assertEquals(RecognitionState.Match(other), states.last())
+    }
+
+    @Test
+    fun should_takeTheDoubtfulMatch_when_nothingBetterCameByTheEnd() = runTest {
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(ScriptedCapture(), matcher).toList(states) }
+        advanceTimeBy(2_050)
+        matcher.answers.emit(StreamResult.Match(ajala, confident = false))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Matching, RecognitionState.Match(ajala)), states)
+        assertEquals(12_000L + 3_000L, currentTime)
+    }
+
+    @Test
+    fun should_endAtOnce_when_aConfidentMatchFollowsADoubtfulOne() = runTest {
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(ScriptedCapture(), matcher).toList(states) }
+        advanceTimeBy(1_050)
+        matcher.answers.emit(StreamResult.Match(RecognizedTrack(title = "Treat You Better", artist = "Liza"), confident = false))
+        advanceTimeBy(500)
+        matcher.answers.emit(StreamResult.Match(ajala))
+        runCurrent()
+        job.join()
+
+        assertEquals(RecognitionState.Match(ajala), states.last())
+        assertTrue(currentTime < 2_000)
+    }
 }

@@ -47,7 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -74,6 +74,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
@@ -109,8 +121,54 @@ internal fun InboxAddSheet(
     onIdentify: (micGranted: Boolean) -> Unit = {},
     onMicPermission: (granted: Boolean, canAskAgain: Boolean) -> Unit = { _, _ -> },
     onCancelRecognition: () -> Unit = {},
+    recognizeLevel: Flow<Float?> = flowOf(null),
+    onAddRecognized: () -> Unit = {},
+    landingTarget: InboxLandingTarget? = null,
+    onLandingFlown: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val recognize = state.recognize
+    val recognizing = state.mode == InboxSheetMode.Recognize
+    val visuals = rememberRecognizeVisuals()
+    val foundHit = (recognize as? InboxRecognizeState.Found)?.hit ?: (recognize as? InboxRecognizeState.Adding)?.hit
+    DriveRecognizeVisuals(visuals, if (recognizing) recognize else InboxRecognizeState.Idle, recognizeLevel, foundHit?.coverUrl, reduced)
+    FoundHaptic(found = recognize is InboxRecognizeState.Found, visuals = visuals)
+    // The found cover's colour: the same backdrop colour its row's Circle will wear.
+    val backdrop = rememberExpressiveBackdropColors(
+        model = foundHit?.coverUrl,
+        fallbackBaseColor = MaterialTheme.colorScheme.secondaryContainer,
+        fallbackAccentColor = MaterialTheme.colorScheme.tertiaryContainer,
+        enabled = foundHit != null,
+    )
+    val tintSpec = YoinMotion.recognitionLevelSpring(TintStiffness)
+    val listenTint by animateFloatAsState(
+        if (recognizing && recognize.showsField()) 1f else 0f,
+        if (reduced) snap() else tintSpec,
+        label = "recognizeTint",
+    )
+    val coverTint by animateFloatAsState(if (foundHit != null) 1f else 0f, if (reduced) snap() else tintSpec, label = "recognizeCoverTint")
+    val base = MaterialTheme.colorScheme.surfaceContainerLow
+    val sheetColor = recognizeSheetColor(base, listenTint, backdrop.baseColor, coverTint)
+    val colors = recognizeColors(sheetColor, backdrop.baseColor, coverTint)
+    // 加入收件箱: the sheet sinks (it stays composed, hidden, until the song has landed) while the song flies.
+    val adding = recognize as? InboxRecognizeState.Adding
+    var flightStart by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(adding != null) {
+        if (adding == null) {
+            flightStart = null
+            return@LaunchedEffect
+        }
+        flightStart = visuals.artBoundsOnScreen()
+        // No flight under reduced motion, or for a song with no cover (its fallback isn't the row's artwork).
+        if (reduced || flightStart == null || adding.hit.coverUrl == null) {
+            sheetState.hide()
+            onLandingFlown()
+        } else {
+            sheetState.hide()
+        }
+    }
     val activity = LocalActivity.current
     val micGranted = { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val micRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -123,10 +181,10 @@ internal fun InboxAddSheet(
         if (state.recognize is InboxRecognizeState.Denied && micGranted()) onIdentify(true)
         onPauseOrDispose {}
     }
-    ModalBottomSheet(
+    YoinModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        sheetState = sheetState,
+        containerColor = sheetColor,
         contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
     ) {
         InboxAddSheetContent(
@@ -143,10 +201,32 @@ internal fun InboxAddSheet(
                 )
             },
             onCancelRecognition = onCancelRecognition,
+            onAddRecognized = onAddRecognized,
+            visuals = visuals,
+            colors = { colors },
             modifier = Modifier.navigationBarsPadding().imePadding(),
         )
+        val start = flightStart
+        if (adding != null && start != null && !reduced) {
+            RecognizeFlight(
+                coverUrl = adding.hit.coverUrl,
+                title = adding.hit.title,
+                kind = adding.hit.kind,
+                start = start,
+                target = { landingTarget?.bounds },
+                onLanded = onLandingFlown,
+            )
+        }
     }
 }
+
+/** The sheet wears the recognition's tint (and its field) in these. */
+private fun InboxRecognizeState.showsField(): Boolean = this is InboxRecognizeState.Listening ||
+    this is InboxRecognizeState.Matching || this is InboxRecognizeState.Found || this is InboxRecognizeState.Adding ||
+    this is InboxRecognizeState.NoMatch || this is InboxRecognizeState.Failed
+
+/** The sheet's tint follows on a gentle critically damped spring (the cover's colour arrives with the cover). */
+private const val TintStiffness = 20f
 
 /** Google's code scanner for an album's EAN / UPC; [onCode] gets what it read (nothing when cancelled). */
 internal fun launchInboxBarcodeScan(context: Context, onCode: (String) -> Unit) {
@@ -172,8 +252,13 @@ internal fun InboxAddSheetContent(
     onAllowMic: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onCancelRecognition: () -> Unit = {},
+    onAddRecognized: () -> Unit = {},
+    visuals: RecognizeVisuals? = null,
+    colors: () -> RecognizeColors = { RecognizeColors(Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent) },
 ) {
-    Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    // While recognizing, the whole sheet is the field (its dots, and the found cover's cells flying in).
+    val field = if (visuals != null && state.mode == InboxSheetMode.Recognize) Modifier.recognizeField(visuals, colors) else Modifier
+    Column(modifier.then(field).fillMaxWidth().padding(bottom = 16.dp)) {
         AnimatedContent(
             targetState = state.mode,
             transitionSpec = {
@@ -203,10 +288,14 @@ internal fun InboxAddSheetContent(
                 InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
                     state = state.recognize,
+                    visuals = visuals ?: rememberRecognizeVisuals(),
+                    colors = colors,
+                    quietHint = state.quietHint,
                     onIdentify = onIdentify,
                     onAllowMic = onAllowMic,
                     onOpenAppSettings = onOpenAppSettings,
                     onCancel = onCancelRecognition,
+                    onAddToInbox = onAddRecognized,
                 )
             }
         }
