@@ -1,0 +1,308 @@
+import Foundation
+import Observation
+import YoinShared
+
+/// One of the listener's accounts as the Inbox reaches it.
+struct InboxAccount: Hashable, Sendable, Identifiable {
+    var id: String
+    var provider: String
+    var name: String
+}
+
+/// One account's search for one entry, while it runs.
+struct InboxSearchKey: Hashable, Sendable {
+    var entryId: String
+    var profileId: String
+}
+
+/// What a search in one account found: the match, and a public cover the entry can borrow if it has none.
+struct InboxFound: Hashable, Sendable {
+    var match: InboxMatch
+    var artworkUrl: String? = nil
+}
+
+/// How 加入资料库 lands in one service (Android inboxLibraryRoute, owner 2026-12-04: a song is favorited, an album
+/// saved): a song is favorited (Spotify's Liked Songs, Subsonic's star) or, on Apple Music, added to the library;
+/// an album is saved (Spotify), starred (Subsonic) or, on Apple Music, has its songs added one by one.
+enum InboxLibraryRoute: Equatable, Sendable {
+    case favorite, addToLibrary, saveAlbum, addAlbumTracks, unsupported
+
+    static func of(_ kind: InboxKind, provider: String) -> InboxLibraryRoute {
+        switch (kind, provider) {
+        case (.song, SpotifyMapping.provider), (.song, MediaRef.companion.PROVIDER_SUBSONIC): .favorite
+        case (.song, AppleMusicMapping.provider): .addToLibrary
+        case (.album, SpotifyMapping.provider): .saveAlbum
+        case (.album, MediaRef.companion.PROVIDER_SUBSONIC): .favorite
+        case (.album, AppleMusicMapping.provider): .addAlbumTracks
+        default: .unsupported
+        }
+    }
+}
+
+struct InboxWriteError: LocalizedError {
+    var message: String
+    var errorDescription: String? { message }
+}
+
+/// Adds an album's songs one by one where only songs can be added (Apple Music), stopping at the first that fails
+/// (Android addEveryTrack): an expired login or a lost connection on the first song doesn't send the rest.
+@MainActor func inboxAddEveryTrack<T: Sendable>(_ tracks: [T], add: @MainActor (T) async throws -> Void) async throws {
+    guard !tracks.isEmpty else { throw InboxWriteError(message: "The album has no songs to add") }
+    for t in tracks { try await add(t) }
+}
+
+/// The Inbox's app-wide work (Android InboxCoordinator): adding (then finding the new entry in every account, in
+/// the background, so the row's per-account lines fill in on their own), searching an account again on a tap,
+/// searching accounts an entry has no answer from yet (one added since), and 加入资料库.
+///
+/// Lives for the app: a search or a library write started from a row outlives the page that started it.
+@MainActor
+@Observable
+final class InboxCoordinator {
+    static let shared: InboxCoordinator = {
+        let c = InboxCoordinator(store: .shared)
+        InboxDemo.install(c)
+        return c
+    }()
+
+    let store: InboxStore
+    /// The (entry, account) searches running now: those lines read 正在搜索….
+    private(set) var searching: Set<InboxSearchKey> = []
+    /// Entries whose library write is under way (already out of the list).
+    private(set) var adding: Set<String> = []
+
+    /// Every configured account, the one in use first.
+    @ObservationIgnored var accounts: @MainActor () -> [InboxAccount] = { InboxCoordinator.appAccounts() }
+    @ObservationIgnored var activeId: @MainActor () -> String? = { AppModel.shared.profiles.activeId }
+    /// Finds [entry] in one account; throws when the service can't be reached, nil when there is no catalog.
+    @ObservationIgnored var find: @MainActor (InboxEntry, InboxAccount) async throws -> InboxFound? = { entry, account in
+        try await InboxCoordinator.appFind(entry, account)
+    }
+    /// Puts a found entry into one account's library.
+    @ObservationIgnored var write: @MainActor (_ profileId: String, _ kind: InboxKind, _ provider: String,
+                                               _ mediaId: String) async throws -> Void = { profileId, kind, provider, id in
+        try await InboxCoordinator.appWrite(profileId: profileId, kind: kind, provider: provider, mediaId: id)
+    }
+
+    init(store: InboxStore) {
+        self.store = store
+    }
+
+    // MARK: Adds
+
+    @discardableResult
+    func add(_ draft: InboxDraft) -> InboxAddResult {
+        let result = store.add(draft)
+        matchMissing(result.entryId)
+        return result
+    }
+
+    func undo(_ result: InboxAddResult) { store.undo(result) }
+
+    /// Searches every account [entryId] has no answer from yet.
+    func matchMissing(_ entryId: String) {
+        let known = store.matches(entryId)
+        for account in accounts() where known[account.id] == nil { search(entryId, account.id) }
+    }
+
+    /// Searches the accounts each listed entry has no answer from yet and isn't already being searched in.
+    func matchMissing() {
+        let all = accounts()
+        for item in store.items {
+            for account in all where item.matches[account.id] == nil { search(item.entry.id, account.id) }
+        }
+    }
+
+    /// Searches [profileId] for [entryId] again (a tap on its 未找到 line).
+    func research(_ entryId: String, profileId: String) { search(entryId, profileId, force: true) }
+
+    @discardableResult
+    func search(_ entryId: String, _ profileId: String, force: Bool = false) -> Task<Void, Never>? {
+        let key = InboxSearchKey(entryId: entryId, profileId: profileId)
+        guard !searching.contains(key) else { return nil }
+        searching.insert(key)
+        return Task { [weak self] in
+            guard let self else { return }
+            defer { self.searching.remove(key) }
+            guard let entry = store.entry(entryId) else { return }
+            if !force, store.matches(entryId)[profileId] != nil { return }
+            guard let account = accounts().first(where: { $0.id == profileId }) else { return }
+            // Unreachable for now: say not found, so a tap searches again.
+            let found = (try? await find(entry, account)) ?? nil
+            // An answer that landed meanwhile (a known match, a tap's search) stands.
+            if !force, store.matches(entryId)[profileId] != nil { return }
+            store.saveMatch(entryId, profileId: profileId,
+                            found?.match ?? InboxMatch(provider: account.provider, state: .notFound))
+            if let url = found?.artworkUrl { store.fillArtwork(entryId, url) }
+        }
+    }
+
+    // MARK: 加入资料库
+
+    /// 加入资料库 in [profileId] (the account in use when nil). In the account in use the entry leaves the list at
+    /// once and comes back if the write fails; in another account it stays, that account's line reading 已在资料库.
+    func addToLibrary(_ entryId: String, profileId: String? = nil) async -> Result<Void, Error> {
+        guard let target = profileId ?? activeId() else {
+            return .failure(InboxWriteError(message: "No music account selected"))
+        }
+        guard let entry = store.entry(entryId) else { return .failure(InboxWriteError(message: "Not in the Inbox")) }
+        guard let match = store.matches(entryId)[target], let found = match.found else {
+            return .failure(InboxWriteError(message: "Not found in this account"))
+        }
+        let leaves = target == activeId()
+        if leaves {
+            store.markInLibrary(entryId)
+            adding.insert(entryId)
+        }
+        do {
+            try await write(target, entry.kind, match.provider, found.mediaId)
+            adding.remove(entryId)
+            store.saveMatch(entryId, profileId: target, match.inLibrary())
+            return .success(())
+        } catch {
+            adding.remove(entryId)
+            if leaves { store.restore(entryId) }
+            return .failure(error)
+        }
+    }
+
+    // MARK: Archive
+
+    func archive(_ entryId: String) -> InboxArchiveResult? { store.archive(entryId) }
+
+    func undoArchive(_ result: InboxArchiveResult) {
+        store.undoArchive(result)
+        if !result.kept { matchMissing(result.entryId) }
+    }
+
+    func unarchive(_ entryId: String) {
+        store.unarchive(entryId)
+        matchMissing(entryId)
+    }
+
+    /// Forgets what removed accounts had matched.
+    func pruneProfiles() { store.forgetProfiles(except: Set(accounts().map(\.id))) }
+}
+
+// MARK: - The app's accounts, catalogs and writes
+
+extension InboxCoordinator {
+    static func provider(of service: Profile.Service) -> String {
+        switch service {
+        case .subsonic: MediaRef.companion.PROVIDER_SUBSONIC
+        case .appleMusic: AppleMusicMapping.provider
+        case .spotify: SpotifyMapping.provider
+        }
+    }
+
+    static func appAccounts(model: AppModel = .shared) -> [InboxAccount] {
+        let profiles = model.profiles.profiles
+        let active = model.profiles.activeId
+        let ordered = profiles.filter { $0.id == active } + profiles.filter { $0.id != active }
+        return ordered.map { p in
+            let name = p.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return InboxAccount(id: p.id, provider: provider(of: p.service), name: name.isEmpty ? p.service.name : name)
+        }
+    }
+
+    static func appFind(_ entry: InboxEntry, _ account: InboxAccount) async throws -> InboxFound? {
+        guard let catalog = MemoryCatalogs.make(target: account.id, source: nil) else { return nil }
+        defer { catalog.close() }
+        return await InboxMatcher.find(entry, provider: account.provider, catalog: catalog)
+    }
+
+    static func appWrite(profileId: String, kind: InboxKind, provider: String, mediaId: String,
+                         model: AppModel = .shared) async throws {
+        guard let profile = model.profiles.profile(profileId) else { throw InboxWriteError(message: "No such account") }
+        switch (profile.service, InboxLibraryRoute.of(kind, provider: provider)) {
+        case (.spotify, .favorite):
+            guard let spotify = model.spotifySource(forProfile: profileId) else { throw InboxWriteError(message: "Spotify isn't signed in") }
+            try await spotify.save(mediaId)
+            if profileId == model.profiles.activeId {
+                FavoritesStore.shared.report(true, provider: provider, songId: mediaId, overwrite: true)
+            }
+        case (.spotify, .saveAlbum):
+            guard let spotify = model.spotifySource(forProfile: profileId) else { throw InboxWriteError(message: "Spotify isn't signed in") }
+            try await spotify.setAlbumSaved(true, album: mediaId)
+        case (.subsonic, .favorite):
+            guard let account = model.profiles.signIn(profileId) else { throw InboxWriteError(message: "The server isn't signed in") }
+            let client = LazySubsonicClient(account)
+            defer { client.close() }
+            if kind == .song {
+                try await client.get().star(id: mediaId, albumId: nil, artistId: nil)
+                if profileId == model.profiles.activeId {
+                    FavoritesStore.shared.report(true, provider: provider, songId: mediaId, overwrite: true)
+                }
+            } else {
+                try await client.get().star(id: nil, albumId: mediaId, artistId: nil)
+            }
+        case (.appleMusic, .addToLibrary):
+            let apple = model.store.appleMusic
+            guard apple.isAuthorized else { throw InboxWriteError(message: "Apple Music access is off") }
+            try await apple.addToLibrary(mediaId)
+        case (.appleMusic, .addAlbumTracks):
+            let apple = model.store.appleMusic
+            guard apple.isAuthorized else { throw InboxWriteError(message: "Apple Music access is off") }
+            let tracks = try await apple.album(mediaId)?.tracks ?? []
+            try await inboxAddEveryTrack(tracks) { try await apple.addToLibrary($0.id.rawId) }
+        default:
+            throw InboxWriteError(message: "This service can't add it to its library")
+        }
+    }
+}
+
+/// Finds an Inbox entry in one account (Android InboxMatcher) with the shared TrackMatcher: an ISRC lookup first
+/// where the service has one, then the matcher's cleaned search keywords, then the title alone, taking the best
+/// hit only when the matcher counts it as the same song; an album by its name and artist, scored the way a
+/// Memories transfer scores albums. iOS searches each account through its `MemoryCatalog` (the same doors a
+/// Memories transfer uses), so an account not in use is searched without switching to it.
+@MainActor
+enum InboxMatcher {
+    static func find(_ entry: InboxEntry, provider: String, catalog: MemoryCatalog) async -> InboxFound {
+        switch entry.kind {
+        case .song: await findSong(entry, provider: provider, catalog: catalog)
+        case .album: await findAlbum(entry, provider: provider, catalog: catalog)
+        }
+    }
+
+    static func source(_ entry: InboxEntry) -> MatchTrack {
+        MatchTrack(id: "inbox:\(entry.id)", title: entry.title, artist: entry.artist.isEmpty ? nil : entry.artist,
+                   album: entry.album, durationSec: entry.durationSec.map { KotlinInt(int: Int32($0)) }, isrc: entry.isrc)
+    }
+
+    private static func findSong(_ entry: InboxEntry, provider: String, catalog: MemoryCatalog) async -> InboxFound {
+        let matcher = TrackMatcher.shared
+        let wanted = source(entry)
+        func pick(_ found: [CatalogTrack], byIsrc: Bool) -> CatalogTrack? {
+            let decision = byIsrc ? matcher.chooseByIsrc(source: wanted, candidates: found.map(\.track))
+                : matcher.choose(source: wanted, candidates: found.map(\.track))
+            guard let m = decision as? MatchDecisionMatched else { return nil }
+            return found.first { $0.track.id == m.track.id }
+        }
+        var hit: CatalogTrack?
+        if let isrc = entry.isrc, let found = await catalog.tracksByIsrc([isrc])[isrc] { hit = pick(found, byIsrc: true) }
+        let query = matcher.searchQuery(track: wanted)
+        if hit == nil, let query { hit = pick(await catalog.searchTracks(query), byIsrc: false) }
+        if hit == nil, let title = matcher.titleQuery(track: wanted), title != query {
+            hit = pick(await catalog.searchTracks(title), byIsrc: false)
+        }
+        guard let hit else { return InboxFound(match: InboxMatch(provider: provider, state: .notFound)) }
+        return InboxFound(match: InboxMatch(provider: hit.provider.isEmpty ? provider : hit.provider,
+                                            state: .found(mediaId: hit.rawId, title: hit.track.title ?? entry.title,
+                                                          detail: hit.track.album)))
+    }
+
+    private static func findAlbum(_ entry: InboxEntry, provider: String, catalog: MemoryCatalog) async -> InboxFound {
+        let matcher = TrackMatcher.shared
+        let artist = entry.artist.isEmpty ? nil : entry.artist
+        let scored = await catalog.searchAlbums(matcher.albumQuery(name: entry.title, artist: artist))
+            .map { ($0, TransferMatching.albumScore(entry.title, artist, $0)) }
+            .filter { $0.1 > 0 }
+            .sorted { $0.1 > $1.1 }
+        guard let best = scored.first, best.1 >= matcher.MATCH_SCORE, matcher.sameVersion(a: entry.title, b: best.0.name) else {
+            return InboxFound(match: InboxMatch(provider: provider, state: .notFound))
+        }
+        return InboxFound(match: InboxMatch(provider: best.0.provider,
+                                            state: .found(mediaId: best.0.id, title: best.0.name, detail: best.0.artist)))
+    }
+}

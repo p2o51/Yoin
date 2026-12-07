@@ -980,7 +980,10 @@ struct AlbumDetailView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            FlowingTrackTitles(titles: album.tracks.map(\.title), primary: app.onSurface, variant: app.onSurfaceVariant,
+            // A playlist lays out only the head of its titles (Android #484): they run past the screen's foot
+            // anyway, and a long one (Liked Songs) janked the first screen. An album keeps them all, as Android's.
+            let titles = playlist == nil ? album.tracks.map(\.title) : playlistHeroTitles(album.tracks).map(\.title)
+            FlowingTrackTitles(titles: titles, primary: app.onSurface, variant: app.onSurfaceVariant,
                                onPick: motion.isPullLessHalf ? { i in
                                    // A song Apple won't stream never starts from here either (MusicKit would
                                    // drop it and play the next one without a word): the reason, as a toast,

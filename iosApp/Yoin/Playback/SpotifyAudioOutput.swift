@@ -2895,6 +2895,9 @@ final class SpotifyAudioOutput: AudioOutput {
         if let contextURI = s.contextURI {
             SpotifyPlayingFrom.shared.heard(trackURI: s.uri, contextURI: contextURI, title: s.contextTitle)
         }
+        // A radio Spotify plays shows first on Made For You (Android #483), heard from this state, never read for.
+        SpotifyRadioShelf.shared.heard(contextURI: s.contextURI, title: s.contextTitle,
+                                       account: AppModel.shared.profiles.active.flatMap { $0.service == .spotify ? $0.id : nil })
         if let p = pendingEcho, Self.answers(p.echo, uri: uri, paused: s.isPaused, positionMs: s.positionMs) { pendingEcho = nil }
         if let kept = pendingResume {
             pendingResume = nil

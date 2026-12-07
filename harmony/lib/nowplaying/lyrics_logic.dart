@@ -161,9 +161,10 @@ final class LyricCreditsFound {
 ///   free-form studio line ("Recorded at …", "ISRC …").
 /// - The label is cut into parts at / & , 、 ・ + and where CJK meets Latin. A
 ///   part is a role when it holds a role word, ends in an instrument or 词 / 曲,
-///   ends in 师 after two characters, or (English) its last word is a role or
-///   it ends in "by" before a colon. The label is a credit when its role parts
-///   outnumber the parts no list knows.
+///   ends in 师 after two characters, or (English) its last word is a role (a
+///   plural counts as its singular: All Instruments) or it ends in "by" before a
+///   colon. The label is a credit when its role parts outnumber the parts no
+///   list knows.
 /// - Headline parts (作词 / 作曲 / 编曲 / 制作人 …) become one credit each.
 /// - 出品 / 发行 / 版权 / 监制 labels and copyright lines are notices.
 /// - A "label：names" line with an unknown label is a maybe: a credit only
@@ -171,7 +172,9 @@ final class LyricCreditsFound {
 ///   are a studio or company and its time sits with the credits.
 /// Then by position: only the head and the tail are scanned, each stopping at
 /// the first sung line; a block counts with a headline role, three roles, an
-/// unmistakable copyright notice, or (tail, middle runs) once the head counted;
+/// unmistakable copyright notice, (head) "role：names" lines that each name
+/// people the way credits do ([_Credit.sure]: "All Instruments：Jesse Shatkin"),
+/// or (tail, middle runs) once the head counted;
 /// if fewer than two lines would be left, nothing is taken. Lyrics that are
 /// only a no-lyrics placeholder ([InstrumentalLyrics]) lose every line ([lyricSheetOf]).
 abstract final class LyricCreditsExtractor {
@@ -185,6 +188,7 @@ abstract final class LyricCreditsExtractor {
   static const int _maxMaybeCjk = 8;
   static const int _maxMaybeWords = 4;
   static const int _maxMaybeNames = 60;
+  static const int _maxSureNames = 4;
 
   /// Credit lines sit this close together (NetEase: 0.25–1 s apart); sung lines are further apart.
   static const int _clusterGapMs = 1500;
@@ -204,7 +208,7 @@ abstract final class LyricCreditsExtractor {
     }
     final removed = <int>{};
     final head = _block(kinds, [for (var i = 0; i < texts.length; i++) i], head: true, times: times);
-    final headOk = head.isNotEmpty && _counts(head, kinds, extra: false);
+    final headOk = head.isNotEmpty && _counts(head, kinds, extra: false, head: true);
     if (headOk) removed.addAll(head);
     final tail = _block(
       kinds,
@@ -300,10 +304,18 @@ abstract final class LyricCreditsExtractor {
     return taken;
   }
 
-  static bool _counts(List<int> run, List<_Kind> kinds, {required bool extra}) {
+  /// Whether a run is really credits: a headline role, three roles or an unmistakable copyright notice; at the
+  /// [head], also credit lines that are each [_Credit.sure], with no maybe among them. A tail run after a head
+  /// run that was counts as it is.
+  static bool _counts(List<int> run, List<_Kind> kinds, {required bool extra, bool head = false}) {
     final lines = run.map((i) => kinds[i]).toList();
     final credits = lines.whereType<_Credit>().where((c) => c.names.isNotEmpty).toList();
+    final sure = head &&
+        credits.isNotEmpty &&
+        !lines.any((k) => k is _Maybe) &&
+        lines.whereType<_Credit>().every((c) => c.sure);
     return extra ||
+        sure ||
         credits.any((c) => c.headline != null) ||
         credits.length >= _minRoles ||
         lines.any((k) => k is _Notice && k.strong);
@@ -329,6 +341,7 @@ abstract final class LyricCreditsExtractor {
       final names = match.group(2)!.trim();
       if (names.isNotEmpty && _sentenceEnd.hasMatch(names)) return const _Lyric();
       final credit = _creditOf(written, names, colon: true);
+      if (credit is _Credit && !_everydayLabel(written) && _creditedPeople(names)) return credit.asSure();
       if (credit != null) return credit;
       if (_noticeMark.hasMatch(text)) return _noticeOf(text);
       return _maybe(written, names) ?? const _Lyric();
@@ -391,6 +404,49 @@ abstract final class LyricCreditsExtractor {
     return _Maybe(key, names, studio: _studio.hasMatch(names));
   }
 
+  /// Whether [names] read as the people a credit names, not as words sung after a colon: each name (split like
+  /// a label) is a Latin personal name of two to four capitalised words ("Jesse Shatkin", "Ludwig van
+  /// Beethoven"), none of them a common lyric word ("Come On", "Oh Baby"); or the names put someone "@" a
+  /// studio ("이동근 @ HYBE Studio"). A trailing "(…)" aside is ignored.
+  static bool _creditedPeople(String names) {
+    final at = names.indexOf('@');
+    if (at > 0 && _studio.hasMatch(names.substring(at + 1))) return true;
+    final people = _parts(names.replaceAll(_aside, '').trim());
+    return people.isNotEmpty &&
+        people.length <= _maxSureNames &&
+        people.every((name) {
+          final words = name.split(_spaces);
+          return words.length >= 2 &&
+              words.length <= 4 &&
+              words.where(_personWord.hasMatch).length >= 2 &&
+              words.every((w) => _personWord.hasMatch(w) || _nameParticles.contains(w)) &&
+              !words.any((w) => _notNameWords.contains(w.toLowerCase().replaceAll(_trailingDots, '')));
+        });
+  }
+
+  /// Whether [written] is a one-word English label that is also an everyday word ("Cover", "Mixes", "Keys",
+  /// "Solo"): one such line alone could be sung ("Cover: Every Breath"), so it never makes a block alone.
+  static bool _everydayLabel(String written) {
+    if (_hasCjk.hasMatch(written)) return false;
+    final content =
+        written.toLowerCase().split(_nonWord).where((w) => w.isNotEmpty && !_fillers.contains(w)).toList();
+    return content.length == 1 && _forms(content.single).any(_everydayRole.contains);
+  }
+
+  /// An English role word, plurals included ("Instruments", "Pianos", "Harmonies").
+  static bool _isLatinRole(String word) => _forms(word).any(_latinRoles.contains);
+
+  /// [word] and, for a plural, its singulars ("instruments" → "instrument", "harmonies" → "harmony").
+  static List<String> _forms(String word) {
+    if (word.length <= 3 || !word.endsWith('s')) return [word];
+    return [
+      word,
+      word.substring(0, word.length - 1),
+      if (word.endsWith('es')) word.substring(0, word.length - 2),
+      if (word.endsWith('ies')) '${word.substring(0, word.length - 3)}y',
+    ];
+  }
+
   static List<String> _parts(String label) =>
       label.split(_separator).map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
 
@@ -438,7 +494,7 @@ abstract final class LyricCreditsExtractor {
     final content = words.where((w) => !_fillers.contains(w)).toList();
     if (content.isEmpty) return _Verdict.filler;
     if (words.length > _maxLatinWords) return _Verdict.unknown;
-    if (_latinRoles.contains(content.last)) return _Verdict.role;
+    if (_isLatinRole(content.last)) return _Verdict.role;
     // "Rap by：…", "Lettering by：…": a colon after "by" names whoever did it.
     if (colon && words.last == 'by' && words.length <= _maxByWords) return _Verdict.role;
     return _Verdict.unknown;
@@ -476,6 +532,23 @@ abstract final class LyricCreditsExtractor {
     r'[/／,，、・·+＋|｜]|(?<![A-Za-z])[&＆]|[&＆](?![A-Za-z])|(?<=[A-Za-z]{2})[&＆](?=[A-Za-z]{2})|\s(?:and|x)\s',
     caseSensitive: false,
   );
+  /// One word of a Latin personal name: "Jesse", "O'Brien", "J.", "Jean-Luc", "McCartney", "Sjöberg".
+  static final _personWord = RegExp(r"^\p{Lu}[\p{L}'’.-]*$", unicode: true);
+  static final _spaces = RegExp(r'\s+');
+  static final _aside = RegExp(r'\s*[(（][^()（）]*[)）]$');
+  static final _trailingDots = RegExp(r'\.+$');
+
+  /// Lower-case words a personal name may hold.
+  static const _nameParticles = {'de', 'van', 'von', 'der', 'den', 'da', 'di', 'du', 'del', 'la', 'le', 'bin'};
+
+  /// Capitalised words a sung line opens with and a name doesn't hold ("Come On", "Oh Baby", "Let It Go").
+  static final Set<String> _notNameWords =
+      ("i i'm im you me my your we us our he she it it's its they them the a an to on in up out go come let "
+              "oh ah yeah baby love no yes now down back so get all and of is are be do don't can can't what when "
+              'where who why how this that here there with for from just like one more never ever stop not')
+          .split(' ')
+          .toSet();
+
   static final _maybeNamesEnd = RegExp(r'[。！？!?…~～]$');
   static final _maybeLabelBan = RegExp(r'[0-9０-９「」『』“”"《》()（）\[\]【】!?！？。，,]');
   static final _studio = RegExp(
@@ -517,10 +590,10 @@ abstract final class LyricCreditsExtractor {
     '调声|調聲|調声|调教|調教|调校|翻译|翻譯|经纪|經紀|编辑|編輯|剪辑|剪輯|美术|美術|动画|動畫|插画|插畫|绘画|'
     '合成器|合成|音效|音频|音頻|声乐|聲樂|指导|指導|顾问|顧問|鸣谢|鳴謝|致谢|致謝|感谢|感謝|配器|管乐|管樂|'
     '铜管|銅管|打击乐|打擊樂|指挥|指揮|首席|原唱|演唱|翻唱|作者|厂牌|廠牌|监修|監修|导演|導演|制片|製片|造型|'
-    '笛子|鼓手|'
+    '笛子|鼓手|乐器|樂器|'
     'ギター|ベース|ドラム|ピアノ|コーラス|レコーディング|ミックス|マスタリング|プログラミング|シンセ|'
-    'ストリングス|エンジニア|ディレクター|イラスト|アレンジ|'
-    '믹싱|마스터링|녹음|기타|베이스|드럼|피아노|코러스|디렉팅|프로그래밍|엔지니어|디렉터|세션)',
+    'ストリングス|エンジニア|ディレクター|イラスト|アレンジ|楽器|'
+    '믹싱|마스터링|녹음|기타|베이스|드럼|피아노|코러스|디렉팅|프로그래밍|엔지니어|디렉터|세션|악기|연주)',
   );
 
   /// Instruments and 词 / 曲 end a part ("二胡", "作曲"); "胡夏" is a singer. 师 after two characters: 调音师.
@@ -530,6 +603,13 @@ abstract final class LyricCreditsExtractor {
   static const _cjkRoleWhole = {'歌', '唄'};
 
   static const _fillers = {'by', 'all', 'and', 'of', 'the', 'at', 'for', 'with', 'from', '&'};
+
+  /// Role words that are everyday words too: a one-word label of one is no lone credit ([_everydayLabel]).
+  static final Set<String> _everydayRole =
+      ('art beat background backing bell cover credits digital edit electric executive feat featuring keys '
+              'label lead loop master mix original pad photo sample section solo studio sub thanks video voice')
+          .split(' ')
+          .toSet();
 
   /// English role words; a part is a role when its last word is one ("Electric Guitars", "Mixing Engineer").
   static final Set<String> _latinRoles =
@@ -549,7 +629,10 @@ abstract final class LyricCreditsExtractor {
               'moog sequencing photography photographer photo design designer stylist styling choreographer '
               'choreography thanks contributor contributors featuring feat performed performer performers '
               'distribution marketing promotion publicity cover lettering typography vocalist guitarist bassist '
-              'drummer percussionist pianist violinist cellist keyboardist music')
+              'drummer percussionist pianist violinist cellist keyboardist music instrument instruments '
+              'instrumentation bassoon oboe tuba marimba vibraphone xylophone glockenspiel celesta harpsichord '
+              'accordion harmonica sitar theremin kalimba tambourine shaker congas bongos cajon claps handclaps '
+              'fiddle dobro steel bells chimes ensemble quartet')
           .split(' ')
           .toSet();
 }
@@ -668,11 +751,16 @@ final class _TitleLine extends _Kind {
 }
 
 /// A credit line: one entry per role it names ("词/曲：李荣浩" credits the lyricist and the composer).
+/// [sure]: a "role：names" line whose names read as credited people (Latin personal names, or someone "@" a
+/// studio), enough to make a head block on its own.
 final class _Credit extends _Kind {
-  const _Credit(this.entries);
+  const _Credit(this.entries, {this.sure = false});
   _Credit.one(String role, String names, {LyricCreditRole? headline})
-    : entries = [LyricCredit(role, names, headline: headline)];
+    : entries = [LyricCredit(role, names, headline: headline)],
+      sure = false;
   final List<LyricCredit> entries;
+  final bool sure;
+  _Credit asSure() => _Credit(entries, sure: true);
   String get names => entries.first.names;
   LyricCreditRole? get headline => entries.map((e) => e.headline).whereType<LyricCreditRole>().firstOrNull;
 }
