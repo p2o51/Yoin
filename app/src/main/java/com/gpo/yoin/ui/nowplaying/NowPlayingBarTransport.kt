@@ -4,15 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import com.gpo.yoin.player.PlaybackManager
-import com.gpo.yoin.ui.component.BarPlayhead
 import com.gpo.yoin.ui.component.BarTransport
 import com.gpo.yoin.ui.component.LocalBarTransport
 import kotlinx.coroutines.flow.map
 
 /**
- * The bar's playback keys for a window that owns [viewModel]: the same toggle and skips as Now
- * Playing's controls (the skip direction drives the cover's reveal the same way), and the playhead
- * from [playbackManager] for the times beside them.
+ * The bar's playback keys for a window that owns [viewModel]: the same toggle, skip and play-mode
+ * writes as Now Playing's controls (the skip direction drives the cover's reveal the same way), and
+ * the play mode from [playbackManager] for the shuffle and repeat keys.
  */
 @Composable
 fun rememberBarTransport(viewModel: NowPlayingViewModel, playbackManager: PlaybackManager): BarTransport =
@@ -20,11 +19,9 @@ fun rememberBarTransport(viewModel: NowPlayingViewModel, playbackManager: Playba
         BarTransport(
             onTogglePlayPause = viewModel::togglePlayPause,
             onSkipNext = viewModel::skipNext,
-            onSkipPrevious = viewModel::skipPrevious,
-            playhead = playbackManager.playbackState.map { BarPlayhead(it.position, it.duration) },
-            initialPlayhead = {
-                playbackManager.playbackState.value.let { BarPlayhead(it.position, it.duration) }
-            },
+            onSetPlayMode = viewModel::setPlayMode,
+            playMode = playbackManager.playbackState.map { it.playMode },
+            initialPlayMode = { playbackManager.playbackState.value.playMode },
         )
     }
 

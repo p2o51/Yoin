@@ -4,16 +4,13 @@ import com.gpo.yoin.ui.detail.DetailPageKind
 import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
 import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
 import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
-import com.gpo.yoin.ui.navigation.zoom.rememberDetailZoomSource
 import com.gpo.yoin.ui.navigation.zoom.tapThen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.toShape
 import androidx.compose.ui.text.style.TextOverflow
 import com.gpo.yoin.data.memory.MemoryGrid
 import com.gpo.yoin.data.memory.MemoryGridScale
@@ -48,7 +45,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.ReleaseType
+import com.gpo.yoin.shared.release.YoinReleaseMarks
+import com.gpo.yoin.ui.component.albumDisplayName
+import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.elasticPress
+import java.util.Locale
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.home.edit.homeEditCard
@@ -392,8 +395,11 @@ private const val MemoryWallSideShare = .38f
 /** The count line needs this much room under a full row's wall. */
 private const val MemoryCountMinDp = 40f
 
-/** A rated album: its cover (U − 44) with the score on a seal at its lower right, its name and artist under. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * A rated album: its cover (U − 44) with its score on the shape's band above the cover, a plain label in Home's
+ * release-label place and style ("8.0"; YOI-53: no seal over the art), its name and artist under. An Apple Music
+ * EP or single (the kind its name carries) says both, the kind first as everywhere: "EP · 8.0".
+ */
 @Composable
 private fun MemoryRatedAlbumCard(
     album: MemoryLedgerAlbum,
@@ -405,10 +411,12 @@ private fun MemoryRatedAlbumCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val cover = homeGridCoverDp().dp
-    // The album page zooms out of the cover, its seal with it (ui/navigation/zoom).
+    // The ledger knows no release kind; Apple Music names its EPs and singles (" - EP"), as Home reads elsewhere.
+    val type = memoryAlbumReleaseType(album)
+    val label = memoryRatedBandLabel(coverKindTag(type), score)
+    // The album page zooms out of the cover and its band, as Home's other album cards do (ui/navigation/zoom).
     val zoom = LocalDetailZoom.current
     val zoomKey = DetailZoomKey(DetailZoomSurface.HomeMemories, DetailPageKind.Album, album.albumId)
-    val zoomSource = rememberDetailZoomSource(zoomKey)
     Column(
         modifier = modifier
             .width(cover)
@@ -419,33 +427,19 @@ private fun MemoryRatedAlbumCard(
             )
             .elasticPress(interactionSource),
     ) {
-        Box(Modifier.size(cover).then(zoomSource.container)) {
-            WidgetBackdropArtwork(
-                model = coverUrl,
-                kind = WidgetShapeKind.Album,
-                contentDescription = album.name,
-                extractBackdropColors = extractBackdropColors,
-                interactionSource = interactionSource,
-                modifier = Modifier.size(cover).then(zoomSource.cover),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(MemorySealSize)
-                    .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = String.format(java.util.Locale.ROOT, "%.1f", score),
-                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = GoogleSansFlex, fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                )
-            }
-        }
+        WidgetBackdropArtwork(
+            model = coverUrl,
+            kind = WidgetShapeKind.Album,
+            contentDescription = album.name,
+            extractBackdropColors = extractBackdropColors,
+            interactionSource = interactionSource,
+            modifier = Modifier.size(cover),
+            kindTag = label,
+            zoomKey = zoomKey,
+        )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = album.name,
+            text = albumDisplayName(album.name, album.provider, type),
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -461,5 +455,20 @@ private fun MemoryRatedAlbumCard(
     }
 }
 
+/** A ledger album's release kind: Apple Music's, read off its name's " - EP" / " - Single"; else unknown. Pure. */
+internal fun memoryAlbumReleaseType(album: MemoryLedgerAlbum): ReleaseType? =
+    if (album.provider == MediaId.PROVIDER_APPLE_MUSIC) {
+        YoinReleaseMarks.appleMusicReleaseType(album.name, null, null)
+    } else {
+        null
+    }
 
-private val MemorySealSize = 40.dp
+/**
+ * The band label of a rated album: the score to one decimal ("8.0"), after the release's [kind] when it has one,
+ * joined as the band joins its labels ("EP · 8.0"). The kind leads as it does on every other cover, and the band
+ * keeps the label whole or drops it, so the score is never cut to "8.…". Pure.
+ */
+internal fun memoryRatedBandLabel(kind: String?, score: Float): String {
+    val text = String.format(Locale.ROOT, "%.1f", score)
+    return YoinReleaseMarks.joinLabels(listOfNotNull(kind, text)) ?: text
+}

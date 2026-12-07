@@ -799,7 +799,7 @@ internal fun PlayModeButton(
  * A diagonal stroke across a play-mode symbol for repeat off, [progress] of it drawn from the
  * top-left, with a [gap] coloured halo so it reads over the strands it crosses.
  */
-private fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color): Modifier = drawWithContent {
+internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color): Modifier = drawWithContent {
     drawContent()
     if (progress <= 0f) return@drawWithContent
     val inset = size.minDimension * 0.08f

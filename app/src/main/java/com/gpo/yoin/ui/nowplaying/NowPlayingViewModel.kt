@@ -10,6 +10,7 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.SongLinks
 import com.gpo.yoin.player.CastManager
@@ -66,6 +67,8 @@ class NowPlayingViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
     private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
+    /** The app's shared lyrics loader; null builds one for this model alone (tests). */
+    private val lyricsLoader: LyricsLoadCoordinator? = null,
     /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
     private val playlistWriteScope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -132,7 +135,11 @@ class NowPlayingViewModel(
         currentSongId = currentSongId,
         repository = repository,
         onMessage = playlistController::emitMessage,
+        sharedLyricsLoader = lyricsLoader,
     )
+
+    /** The lyrics loader this model loads and prefetches through (the app's shared one in production). */
+    internal val lyricsLoaderInUse: LyricsLoadCoordinator get() = lyricsController.loader
 
     private val aboutController = NowPlayingAboutController(
         scope = viewModelScope,
@@ -545,6 +552,7 @@ class NowPlayingViewModel(
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
                 panelPreference = container.nowPlayingPanelPreference,
+                lyricsLoader = container.lyricsLoader,
                 playlistWriteScope = container.backgroundScope,
             ) as T
     }

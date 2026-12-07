@@ -235,12 +235,11 @@ internal fun BackupPage(
         footer = when (state) {
             is BackupUiState.Review -> {
                 {
+                    // No Cancel: it only left the page, as back does (YOI-54).
                     FlowButtons(
                         primary = stringResource(R.string.settings_sync_import_confirm),
                         onPrimary = onConfirmImport,
                         primaryEnabled = state.canImport,
-                        secondary = stringResource(R.string.settings_sync_import_cancel),
-                        onSecondary = onDone,
                     )
                 }
             }

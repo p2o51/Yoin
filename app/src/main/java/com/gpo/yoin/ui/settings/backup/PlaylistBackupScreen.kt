@@ -160,7 +160,7 @@ internal fun PlaylistBackupRoute(
             onPick = viewModel::pickSearchResult,
             onCloseSearch = viewModel::closeSearch,
             onCreate = viewModel::createPlaylist,
-            onCancel = viewModel::cancelRestore,
+            onChangeTarget = viewModel::chooseAnotherTarget,
             onDismiss = viewModel::dismissSheet,
         )
     }

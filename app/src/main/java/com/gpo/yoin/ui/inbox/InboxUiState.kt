@@ -10,6 +10,7 @@ import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.recognition.RecognitionError
 
 /** One account's line under an entry. */
 sealed interface InboxAccountState {
@@ -47,12 +48,20 @@ data class InboxRowUi(
     val origin: InboxOrigin,
     val originService: String?,
     val listedAt: Long,
-    /** The account in use first. */
+    /** The account in use first. Empty for an entry not looked for per account (a playlist, a link not read yet). */
     val accounts: List<InboxAccountUi>,
+    /** The link it was shared from, when it was (opens it in Yoin). */
+    val linkUrl: String? = null,
+    /** Kept from a link not read yet: the row says "<service> link · Will match later". */
+    val pending: Boolean = false,
 ) {
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
         get() = accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
+
+    /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
+    val opensFromLink: Boolean
+        get() = linkUrl != null && accounts.isEmpty()
 }
 
 @Immutable
@@ -77,7 +86,33 @@ data class InboxUiState(
 }
 
 /** Where the "+" sheet is. */
-enum class InboxSheetMode { Pick, Search, Barcode }
+enum class InboxSheetMode { Pick, Search, Barcode, Recognize }
+
+/** 听歌识曲 in the "+" sheet: asking for the microphone, listening, and what it found. */
+sealed interface InboxRecognizeState {
+    data object Idle : InboxRecognizeState
+
+    /** Before Android asks: why Yoin wants the microphone, and that Apple matches the audio. */
+    data object Rationale : InboxRecognizeState
+
+    /** No microphone. [permanent]: Android won't ask again, so the way is the app's settings. */
+    data class Denied(val permanent: Boolean) : InboxRecognizeState
+
+    data object Listening : InboxRecognizeState
+
+    /** The microphone is closed: matching, then finding it in the account in use. */
+    data object Matching : InboxRecognizeState
+
+    /** Found, resolved to the account in use, not added: 重试 or 加入收件箱. */
+    data class Found(val hit: InboxHitUi) : InboxRecognizeState
+
+    /** 加入收件箱 pressed: the sheet sinks while [hit] flies into the list. */
+    data class Adding(val hit: InboxHitUi) : InboxRecognizeState
+
+    data object NoMatch : InboxRecognizeState
+
+    data class Failed(val reason: RecognitionError) : InboxRecognizeState
+}
 
 /** A search or barcode result in the sheet. */
 @Immutable
@@ -113,7 +148,31 @@ data class InboxSheetState(
     /** Archived Inbox entries matching the query (the unlimited Inbox), shown first under 已归档. */
     val archivedHits: List<InboxHitUi> = emptyList(),
     val barcode: InboxBarcodeState = InboxBarcodeState.Idle,
+    /** 识别歌曲 is offered: a recognizer is built in and a developer token is in hand. */
+    val canRecognize: Boolean = false,
+    val recognize: InboxRecognizeState = InboxRecognizeState.Idle,
+    /** Listening and the level has stayed near silence a while: 听不太清，靠近声音来源试试. */
+    val quietHint: Boolean = false,
 )
+
+/** The moments 听歌识曲 marks with a haptic. */
+enum class InboxRecognizeEvent {
+    /** The microphone opened: a light tick. */
+    ListeningStarted,
+
+    /** A song found: a clear confirm, played as its cover completes. */
+    Found,
+
+    /** Nothing matched: a soft pluck, nothing like an error. */
+    NoMatch,
+
+    /** 加入收件箱: the song landed in its row, a tick. */
+    Landed,
+}
+
+/** A recognized song flying into the list: [entryId]'s row hides its cover until [landed], then shows its words. */
+@Immutable
+data class InboxLanding(val entryId: String, val hit: InboxHitUi, val landed: Boolean = false)
 
 /**
  * The list as the page shows it: each entry with one line per account (the one in use first), an account it
@@ -131,6 +190,8 @@ internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = Inb
     originService = entry.originService,
     listedAt = entry.listedAt,
     accounts = emptyList(),
+    linkUrl = entry.linkUrl,
+    pending = entry.pending,
 )
 
 internal fun inboxRows(
@@ -152,7 +213,10 @@ internal fun inboxRows(
             origin = item.entry.origin,
             originService = item.entry.originService,
             listedAt = item.entry.listedAt,
-            accounts = ordered.map { profile ->
+            linkUrl = item.entry.linkUrl,
+            pending = item.entry.pending,
+            // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
+            accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]
                 val state = when {
                     InboxSearchKey(item.entry.id, profile.id) in searching || match == null -> InboxAccountState.Searching

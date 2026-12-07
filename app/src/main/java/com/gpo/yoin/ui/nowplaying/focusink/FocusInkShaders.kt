@@ -206,8 +206,12 @@ vec3 inkAt(vec2 spq, vec2 spr, vec2 sp, vec2 pl, float tooth, float z, vec2 drif
   float f = .5 + .85 * fbm2(sp * .62 + 1.7 * r, z * .8 + 11.);
   qo = q;
   ro = r;
-  float fq = smoothstep(.24, .76, f + .25 * q.y) + uRough * .16 * tooth;
-  float ew = .09;
+  // YOI-47 (51's square-cornered boundary): the hue areas' fronts are iso-lines of a field whose structure is
+  // wider than a phone (~700 dp), so across the screen they ran as straight lines, ±.09 narrow — flat ink
+  // regions with ruler edges, meeting other fronts at corners. A smaller-scale wander bends them, and they
+  // feather a little wider: ink that has run, not a cut.
+  float fq = smoothstep(.24, .76, f + .25 * q.y + .16 * fbm2(sp * 5.5 + 1.3 * r, z * .9 + 21.)) + uRough * .16 * tooth;
+  float ew = .13;
   vec3 c = uA0;
   c = mix(c, uA1, smoothstep(uCum.x - ew, uCum.x + ew, fq));
   c = mix(c, uA2, smoothstep(uCum.y - ew, uCum.y + ew, fq));
@@ -220,10 +224,15 @@ vec3 inkAt(vec2 spq, vec2 spr, vec2 sp, vec2 pl, float tooth, float z, vec2 drif
     cB = mix(cB, uB1, smoothstep(uCumB.x - ew, uCumB.x + ew, fq));
     cB = mix(cB, uB2, smoothstep(uCumB.y - ew, uCumB.y + ew, fq));
     cB = mix(cB, uB3, smoothstep(uCumB.z - ew, uCumB.z + ew, fq));
-    vec2 su = abs(fract((sp * .31 + r * .6 + uPalMix.z) * .5) * 2. - 1.);
+    // YOI-47 (51's square-cornered boundary): the old cover's colours were read through a triangle fold and
+    // the front was a clamped, near-linear field with a narrow edge — on a phone (the pool's structures are
+    // wider than the screen) straight seams, flat plateaus meeting at hard corners. A smooth mirrored repeat
+    // (no crease), a soft saturation (no kink), and a front that wanders at a smaller scale and feathers wider.
+    vec2 su = .5 - .5 * cos(3.14159 * (sp * .31 + r * .6 + uPalMix.z));
     vec3 oc = lin2lab(s2l(uSmallB.eval(su * 32.).rgb));
     cB.yz = mix(cB.yz, oc.yz * 1.25, uPalMix.y);
-    palG = smoothstep(-.13, .13, uPalMix.x - clamp(.5 + 1.25 * (q.x * .6 - r.x * .5 + q.y * .35), 0., 1.));
+    float front = .5 + 1.25 * (q.x * .6 - r.x * .5 + q.y * .35) + .3 * (fbm2(sp * 2.1 + 1.3 * q, z * .9 + 17.) - .1);
+    palG = smoothstep(-.24, .14, uPalMix.x - smoothstep(-.35, 1.35, front));
     c = mix(cB, c, palG);
   }
   float lf = fbm2(pl * .34 + drift * .5 + uSeed.yx * .5, z * .6 + 4.);
@@ -346,11 +355,21 @@ half4 main(float2 fc) {
   float C = length(L.yz);
   float cap = uDark < .5 ? .17 : .19;
   if (C > cap) L.yz *= cap / C;
-  // keep L, give up chroma until the colour fits sRGB
+  // keep L, give up chroma until the colour fits sRGB — continuously (YOI-47, 51's square-cornered region):
+  // the chroma used to drop in ×0.8 steps, and where the light paper's saturated spill crossed the gamut
+  // the step count changed along straight contours — flat regions with hard edges and corners. The largest
+  // chroma that fits, found by bisection, varies smoothly with the colour.
   vec3 lin = lab2lin(L);
-  for (int i = 0; i < 7; i++) {
-    if (min(min(lin.r, lin.g), lin.b) >= -.003 && max(max(lin.r, lin.g), lin.b) <= 1.003) break;
-    L.yz *= .8;
+  if (min(min(lin.r, lin.g), lin.b) < -.003 || max(max(lin.r, lin.g), lin.b) > 1.003) {
+    vec2 ab = L.yz;
+    float lo = 0.;
+    float hi = 1.;
+    for (int i = 0; i < 9; i++) {
+      float mid = .5 * (lo + hi);
+      vec3 t = lab2lin(vec3(L.x, ab * mid));
+      if (min(min(t.r, t.g), t.b) >= -.003 && max(max(t.r, t.g), t.b) <= 1.003) lo = mid; else hi = mid;
+    }
+    L.yz = ab * lo;
     lin = lab2lin(L);
   }
   vec3 col = l2s(lin) + (hash12(P) - .5) / 255.;

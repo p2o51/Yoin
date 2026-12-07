@@ -80,10 +80,11 @@ class HomeFeedLoaderTest {
             runCurrent()
             assertEquals(listOf("al-added"), awaitItem().first.recentlyAddedAlbums.map { it.id.rawId })
 
-            // Recently Played deduplicates against the Activities album hero.
+            // Recently Played arrives whole: the feed leaves out the Activities album hero at the width it knows
+            // (HomeEditorialContent's notShownIn, YOI-53).
             recentlyPlayedGate.complete(Result.success(listOf(album("al-hero"), album("al-played"))))
             runCurrent()
-            assertEquals(listOf("al-played"), awaitItem().first.recentlyPlayed.map { it.id.rawId })
+            assertEquals(listOf("al-hero", "al-played"), awaitItem().first.recentlyPlayed.map { it.id.rawId })
 
             signalsGate.complete(
                 MemorySignals(

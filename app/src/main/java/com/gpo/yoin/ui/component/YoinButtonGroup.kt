@@ -539,7 +539,6 @@ fun YoinButtonGroup(
                     transportReveal = barTransportReveal(
                         pillWidth = pillWidth,
                         centered = centered,
-                        wide = wideMargin,
                         hasTrack = currentTrackTitle != null,
                     ),
                     modifier = Modifier

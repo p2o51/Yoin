@@ -252,6 +252,22 @@ class HomeGridUnitsTest {
     }
 
     @Test
+    fun should_seatTwoTrackColumnsInAHalf_fromTheNarrowestTwoColumnFeed() {
+        // YOI-53: a foldable's half (841dp window, ≈ 378dp) took one column by ⌊W / 280⌋; two 180dp columns fit.
+        val narrowestHalf = (776f - 20f) / 2f
+        assertEquals(1, homeGridTrackColumns(narrowestHalf))
+        assertEquals(2, homeGridHalfTrackColumns(narrowestHalf))
+        assertEquals(2, homeGridHalfTrackColumns(368f))
+        assertEquals(1, homeGridHalfTrackColumns(367f))
+        // Wider halves keep :shared's rule.
+        assertEquals(2, homeGridHalfTrackColumns(598f))
+        assertEquals(3, homeGridHalfTrackColumns(900f))
+        // 1 unit: three rows a column, six a page; the unit's height is unchanged.
+        assertEquals(6, homeGridTrackRows(1) * homeGridHalfTrackColumns(narrowestHalf))
+        assertEquals(190f, com.gpo.yoin.shared.home.homeGridHeightDp(1), 0f)
+    }
+
+    @Test
     fun should_packRowMajor_wideCardsTwoColumns() {
         // 5 columns, 2 rows: 1 1 2 1 | 2 2 ... the 2 that doesn't fit row 0's last slot starts row 1.
         val cells = homeGridPack(listOf(1, 1, 2, 1, 2, 2, 1, 1), columns = 5, rows = 2)
