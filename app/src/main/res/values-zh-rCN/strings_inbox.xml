@@ -3,6 +3,7 @@
 <resources>
     <string name="inbox_tab">收件箱</string>
     <string name="inbox_empty">遇到想听的歌，都可以先留在这里</string>
+    <string name="inbox_cd_close_sheet">关闭</string>
     <string name="inbox_add_fab">添加</string>
     <string name="inbox_add_to_library">加入资料库</string>
     <string name="inbox_added_to_library">已加入资料库</string>
