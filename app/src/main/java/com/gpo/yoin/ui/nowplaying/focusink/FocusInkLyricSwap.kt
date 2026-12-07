@@ -57,12 +57,17 @@ internal class FocusLyricSwap {
         inT = Double.NaN
     }
 
-    /** One frame; [inReady]: the new song's glyphs are there (its lines can start rising). */
+    /**
+     * One frame; [inReady]: the new song's glyphs are there. Its lines start rising once the old ones have
+     * mostly dissolved ([InGate]): 51 「全部向上一起溶解，然后下一首的歌词进来」 — never two legible songs in
+     * the same rows (Now Playing's pane slides a whole page apart; the stage's rows coincide).
+     */
     fun step(dt: Double, inReady: Boolean) {
         if (!t.isNaN()) t += dt
         if (inKey != null) {
             if (inT.isNaN()) {
-                if (inReady) inT = 0.0
+                val oldGone = old == null || t.isNaN() || t >= inStartSec
+                if (inReady && oldGone) inT = 0.0
             } else {
                 inT += dt
             }
@@ -113,6 +118,20 @@ internal class FocusLyricSwap {
         internal fun outAlphaAt(sec: Double): Float = 1f - fadeOutK.at(sec)
         internal fun inDropAt(sec: Double): Float = 1f - slide.at(sec)
         internal fun inAlphaAt(sec: Double): Float = fadeInK.at(sec)
-        internal val totalSec: Double get() = maxOf(outSec, inSec)
+        internal val totalSec: Double get() = inStartSec + inSec
+
+        /** The old lines' alpha below which the new ones begin. */
+        const val InGate = 0.15f
+
+        /** When the old lines have faded to [InGate] (s from the change): the new ones start rising then. */
+        val inStartSec: Double = run {
+            var lo = 0.0
+            var hi = fadeOutK.sec
+            repeat(40) {
+                val mid = (lo + hi) / 2
+                if (1f - fadeOutK.at(mid) > InGate) lo = mid else hi = mid
+            }
+            hi
+        }
     }
 }

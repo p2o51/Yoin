@@ -482,6 +482,7 @@ Renders: `focus-v15-android/round7d/strip-entry-wide-dark.jpg` (1280 × 800 at 0
 - **Track change, lyrics:** Now Playing's own lyric track change (`LyricsTrackTransition`, reused through `FocusLyricSwap`).
   - The finished song's lines drift up a quarter of the window and dissolve, on the slow fade. The next song's rise in from a quarter below, on the same expressive springs, reversed for a step back.
   - The old lines keep their own glyph atlas, which is bound per line draw.
+  - The new block starts rising only once the old one has dissolved to 15 % (`FocusLyricSwap.InGate`), as 51 put it: 「全部向上一起溶解，然后下一首的歌词进来」. Now Playing's pane slides a whole page apart, but the stage's rows coincide, and two legible songs in the same rows read as a glitch.
   - Skips no longer ripple (play / pause still does).
 - **The same cover** (consecutive tracks of one album): no sink or rise. Only the lyrics change hands.
 - **The pull-down in Focus.** The surface follows the finger as the sheet does, and the stage fades with the pull (`focusDismissFade`).

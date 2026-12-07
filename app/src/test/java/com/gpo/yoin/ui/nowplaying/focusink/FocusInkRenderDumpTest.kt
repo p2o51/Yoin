@@ -129,7 +129,7 @@ class FocusInkRenderDumpTest {
                 Scene("lime", false, owner, 11.2, "like-%.2f".format(at), interact = "like", at = at),
                 Scene("stvincent", true, owner, 11.2, "like-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "like", at = at),
             )
-        } + listOf(0.0, 0.08, 0.16, 0.25, 0.4, 0.6, 0.9).flatMap { at ->
+        } + listOf(0.0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.6, 0.8, 1.1).flatMap { at ->
             // YOI-47 round 2: the lyrics' own track change (Now Playing's): the old song's lines drift up and
             // dissolve, the next song's rise in from below
             listOf(
@@ -342,8 +342,9 @@ class FocusInkRenderDumpTest {
         val swapLines = if (!swapOn) {
             emptyList()
         } else {
-            val drop = travel * FocusLyricSwap.inDropAt(s.at)
-            val ina = FocusLyricSwap.inAlphaAt(s.at)
+            val inAt = (s.at - FocusLyricSwap.inStartSec).coerceAtLeast(0.0)
+            val drop = travel * FocusLyricSwap.inDropAt(inAt)
+            val ina = if (s.at < FocusLyricSwap.inStartSec) 0f else FocusLyricSwap.inAlphaAt(inAt)
             val lift = travel * FocusLyricSwap.outLiftAt(s.at)
             val outa = FocusLyricSwap.outAlphaAt(s.at)
             focusLineStates(inClock, inMetrics, frame, 0.3 + s.at).map { it.copy(y = it.y + drop, yCenter = it.yCenter + drop, entryOp = ina) } +
