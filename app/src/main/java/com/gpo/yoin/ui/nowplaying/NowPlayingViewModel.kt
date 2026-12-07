@@ -10,6 +10,7 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.SongLinks
 import com.gpo.yoin.player.CastManager
@@ -64,6 +65,8 @@ class NowPlayingViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
     private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
+    /** The app's shared lyrics loader; null builds one for this model alone (tests). */
+    private val lyricsLoader: LyricsLoadCoordinator? = null,
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -517,6 +520,7 @@ class NowPlayingViewModel(
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
                 panelPreference = container.nowPlayingPanelPreference,
+                lyricsLoader = container.lyricsLoader,
             ) as T
     }
 }

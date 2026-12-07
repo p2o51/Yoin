@@ -150,7 +150,8 @@ class NowPlayingViewModelUpNextTest {
         advanceTimeBy(4_001)
         runCurrent()
 
-        f.playback.value = playing(b, next = null, queue = listOf(a, b))
+        // Repeat off: nothing follows b (under repeat-all a would, and a's lyrics are known).
+        f.playback.value = playing(b, next = null, queue = listOf(a, b)).copy(repeatMode = Player.REPEAT_MODE_OFF)
         runCurrent()
 
         assertEquals(listOf("b1"), f.playingState.lyrics.map { it.text })
@@ -239,6 +240,56 @@ class NowPlayingViewModelUpNextTest {
         f.playback.value = playing(b, next = c).copy(position = 0L)
         runCurrent()
         assertEquals(NowPlayingPlayhead(b.id.toString(), 0L), f.viewModel.playhead.value)
+    }
+
+    @Test
+    fun should_prefetchTheNextTwoSongs_when_aSongStarts() = runTest {
+        val d = track("d")
+        val queue = listOf(a, b, c, d)
+        val f = fixture(playing(a, next = b, queue = queue).copy(upcoming = listOf(1, 2, 3))) { repo ->
+            coEvery { repo.getLoadedLyrics(a.id, any(), any(), any(), any(), any()) } returns synced("a1")
+            coEvery { repo.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) } returns synced("b1")
+            coEvery { repo.getLoadedLyrics(c.id, any(), any(), any(), any(), any()) } returns synced("c1")
+            coEvery { repo.getLoadedLyrics(d.id, any(), any(), any(), any(), any()) } returns synced("d1")
+        }
+        advanceTimeBy(4_001)
+        runCurrent()
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(b.id, any(), any(), any(), any(), askAi = false) }
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(c.id, any(), any(), any(), any(), askAi = false) }
+        coVerify(exactly = 0) { f.repository.getLoadedLyrics(d.id, any(), any(), any(), any(), any()) }
+
+        // b, then c start: both open on their lines with no lookup of their own.
+        f.playback.value = playing(b, next = c, queue = queue).copy(upcoming = listOf(2, 3))
+        runCurrent()
+        assertEquals(listOf("b1"), f.playingState.lyrics.map { it.text })
+        f.playback.value = playing(c, next = d, queue = queue).copy(upcoming = listOf(3))
+        runCurrent()
+        assertEquals(listOf("c1"), f.playingState.lyrics.map { it.text })
+        assertFalse(f.playingState.lyricsLoading)
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(c.id, any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun should_pickPrefetchCandidates_when_theOrderIsKnown() {
+        val d = track("d")
+        val queue = listOf(a, b, c, d)
+        val base = playing(a, next = null, queue = queue).copy(upcoming = listOf(1, 2, 3))
+        assertEquals(listOf(b, c), base.lyricsPrefetchCandidates())
+        // Media3 resolves shuffle itself: its order is real.
+        assertEquals(
+            listOf(d, b),
+            base.copy(shuffleEnabled = true, nextTrack = d, upcoming = listOf(3, 1, 2)).lyricsPrefetchCandidates(),
+        )
+        // Spotify's shuffle order is a guess, except what the user queued.
+        assertEquals(
+            listOf(c),
+            base.copy(shuffleEnabled = true, upcoming = listOf(2, 1, 3), userQueued = setOf(2)).lyricsPrefetchCandidates(),
+        )
+        assertEquals(emptyList<Track>(), base.copy(shuffleEnabled = true).lyricsPrefetchCandidates())
+        assertEquals(emptyList<Track>(), base.copy(repeatMode = Player.REPEAT_MODE_ONE).lyricsPrefetchCandidates())
+        // Current track not where the queue says it is: don't guess.
+        assertEquals(emptyList<Track>(), base.copy(currentIndex = 2).lyricsPrefetchCandidates())
     }
 
     @Test

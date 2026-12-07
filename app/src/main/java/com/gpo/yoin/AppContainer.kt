@@ -41,6 +41,7 @@ import com.gpo.yoin.data.profile.SpotifyProviderStatusMonitor
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
 import com.gpo.yoin.data.repository.LibraryRecentsSource
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
@@ -231,6 +232,7 @@ class AppContainer(private val context: Context) {
 
     // Domain repositories & feature services (FeatureGraph)
     val repository: YoinRepository get() = featureGraph.repository
+    val lyricsLoader: LyricsLoadCoordinator get() = featureGraph.lyricsLoader
     val lyricsProviderRegistry: LyricsProviderRegistry get() = featureGraph.lyricsProviderRegistry
     val playlistDeletions: PlaylistDeletions get() = featureGraph.playlistDeletions
     val spotoolfyImporter: SpotoolfyImporter get() = featureGraph.spotoolfyImporter
