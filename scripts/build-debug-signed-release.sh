@@ -24,6 +24,11 @@
 # later releaseDebugSigned build of that source, clean or not, failed in R8
 # with "Missing class com.gpo.yoin.AppContainer".
 set -u
+# Git exports GIT_DIR / GIT_INDEX_FILE (and sometimes GIT_WORK_TREE / GIT_PREFIX) to
+# hooks. Left set, every `git -C <auto-build worktree> ...` below would act on the
+# committing worktree instead: on 2026-12-07 a run detached its HEAD and rewrote
+# its index. Clear them so each git call resolves its repo from its own -C path.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 SRC="$(git rev-parse --show-toplevel)" || exit 1
 cd "$SRC" || exit 1
 COMMON="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
