@@ -1,0 +1,611 @@
+import SwiftUI
+
+/// The Inbox page inside Library's scroll (Android ui/inbox/InboxPane.kt): the list, newest first, each row with
+/// its cover, title, byline and the tiny line (the way in, its age, a glyph per account); a tap opens the
+/// per-account lines; the button at the end, or a pull toward the start, adds it to the library of the account in
+/// use; a pull toward the end archives it. No count up top (owner 12-04: a count nags); the list's last word is
+/// the footnote "7/10" with a link to the capacity page. Nothing listed: the doodle and one line.
+struct InboxPane: View {
+    @Environment(AppModel.self) private var model
+    var width: CGFloat
+    var scheme: CoverScheme
+    var onCapacity: () -> Void
+
+    @State private var expanded: String?
+    @State private var archiveOpen = false
+    @State private var archiveNote = false
+    @State private var now = Date()
+
+    private var store: InboxStore { .shared }
+    private var coordinator: InboxCoordinator { .shared }
+
+    /// Android WideRowMin: each column at least 340 wide; a phone has one.
+    static func columns(width: CGFloat) -> Int { max(1, Int((width - 16 + 8) / (340 + 8))) }
+
+    private var rows: [InboxRowUI] {
+        InboxRowUI.rows(store.items, accounts: coordinator.accounts(), activeId: coordinator.activeId(),
+                        searching: coordinator.searching)
+    }
+
+    var body: some View {
+        let rows = rows
+        let archived = store.archived
+        VStack(alignment: .leading, spacing: 0) {
+            if archiveNote {
+                InboxArchiveNote(scheme: scheme) {
+                    store.entitlement.markArchiveNoteSeen()
+                    withAnimation(Yoin.spatial) { archiveNote = false }
+                }
+                .padding(.top, 8)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if rows.isEmpty && archived.isEmpty {
+                DoodleColumn(marks: InboxDoodle.marks, scheme: scheme, drawKey: "inbox", reserve: 120) {
+                    Text(InboxCopy.empty)
+                        .yoinRole(Tokens.type.bodyLarge)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 32)
+                .padding(.top, 48)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
+            } else {
+                list(rows)
+                if !archived.isEmpty { archivedSection(archived) }
+                if let limit = store.limit {
+                    InboxCapacityFootnote(count: store.load, limit: limit, scheme: scheme, onLearnMore: onCapacity)
+                } else if InboxDebug.capacityLink {
+                    InboxCapacityFootnote(count: store.load, limit: nil, scheme: scheme, onLearnMore: onCapacity)
+                }
+            }
+        }
+        // The FAB's room (Android FabReserve).
+        .padding(.bottom, 72)
+        .animation(Yoin.spatial, value: rows.map(\.id))
+        .animation(Yoin.effects, value: rows)
+        .onAppear { if InboxDemo.expandFirst, expanded == nil { expanded = rows.first?.id } }
+        .task {
+            // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
+            coordinator.pruneProfiles()
+            coordinator.matchMissing()
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                now = Date()
+            }
+        }
+    }
+
+    private func list(_ rows: [InboxRowUI]) -> some View {
+        let columns = Self.columns(width: width)
+        let oldest = store.full ? rows.last?.id : nil
+        return HStack(alignment: .top, spacing: 8) {
+            ForEach(0..<columns, id: \.self) { c in
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()).filter { $0.offset % columns == c }.map(\.element)) { row in
+                        InboxRowView(row: row, now: now, expanded: expanded == row.id, rollsOffNext: oldest == row.id,
+                                     scheme: scheme,
+                                     onToggle: { withAnimation(Yoin.spatial) { expanded = expanded == row.id ? nil : row.id } },
+                                     onAddToLibrary: { addToLibrary(row.id, profileId: $0) },
+                                     onResearch: { coordinator.research(row.id, profileId: $0) },
+                                     onArchive: { archive(row.id) })
+                            .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func archivedSection(_ archived: [InboxEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(Yoin.spatial) { archiveOpen.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    YoinIcon("folder", size: 18).foregroundStyle(scheme.onSurfaceVariant)
+                    Text("\(InboxCopy.archived) · \(archived.count)")
+                        .yoinRole(Tokens.type.labelLarge)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                    Spacer(minLength: 0)
+                    YoinIcon("chevron_down", size: 20)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .rotationEffect(.degrees(archiveOpen ? 180 : 0))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 16)
+            if archiveOpen {
+                ForEach(archived) { entry in
+                    HStack(spacing: 14) {
+                        InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
+                            .opacity(0.72)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
+                            Text(entry.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Button(InboxCopy.unarchive) { coordinator.unarchive(entry.id) }
+                            .font(.gsf(14, .medium))
+                            .foregroundStyle(scheme.primary)
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 4)
+                    .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    private func palette(_ entry: InboxEntry) -> CoverPalette {
+        InboxCovers.palette(entry, store: model.store, activeId: coordinator.activeId())
+    }
+
+    private func addToLibrary(_ id: String, profileId: String?) {
+        Task {
+            if case .failure = await coordinator.addToLibrary(id, profileId: profileId) {
+                PlaylistActions.shared.show(InboxCopy.addFailed)
+            }
+        }
+    }
+
+    /// Archives [id] (a pull to the end, or the opened row's 归档): a toast offers Undo; the free Inbox's first
+    /// archive also shows the one-time note that archived items aren't kept there.
+    private func archive(_ id: String) {
+        guard let result = coordinator.archive(id) else { return }
+        if !result.kept, !store.entitlement.archiveNoteSeen {
+            withAnimation(Yoin.spatial) { archiveNote = true }
+        }
+        PlaylistActions.shared.show(InboxCopy.archived, action: .init(label: InboxCopy.undo) {
+            InboxCoordinator.shared.undoArchive(result)
+        })
+    }
+}
+
+/// Debug builds: the capacity page (its debug switch) stays one link away even when the Inbox has no cap.
+enum InboxDebug {
+    static var capacityLink: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+}
+
+/// The free Inbox's one-time note after a first archive (Android InboxArchiveNote).
+struct InboxArchiveNote: View {
+    var scheme: CoverScheme
+    var onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            YoinIcon("info", size: 20).foregroundStyle(scheme.onSurfaceVariant)
+            Text(InboxCopy.archiveNote)
+                .yoinRole(Tokens.type.bodyMedium)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(InboxCopy.archiveNoteOK, action: onDismiss)
+                .font(.gsf(14, .medium))
+                .foregroundStyle(scheme.primary)
+                .padding(.horizontal, 8)
+        }
+        .padding(.leading, 16)
+        .padding(.vertical, 12)
+        .padding(.trailing, 8)
+        .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+    }
+}
+
+/// The list's last word, small and out of the way (owner 12-04): "7/10", and under it, smaller, an underlined link
+/// to the capacity page. Nothing up top counts; only this footnote does.
+struct InboxCapacityFootnote: View {
+    var count: Int
+    var limit: Int?
+    var scheme: CoverScheme
+    var onLearnMore: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let limit {
+                Text(InboxCopy.footnoteCount(count, limit))
+                    .yoinRole(Tokens.type.labelSmall)
+                    .foregroundStyle(scheme.onSurfaceVariant.opacity(0.8))
+                    .accessibilityLabel(InboxCopy.footnoteCountSpoken(count, limit))
+            }
+            Button(action: onLearnMore) {
+                Text(InboxCopy.footnoteLearn)
+                    .font(.gsf(10, .medium))
+                    .underline()
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 20)
+        .padding(.bottom, 4)
+    }
+}
+
+/// The Inbox's Add (Android's extended FAB in primaryContainer, the same face as Playlists' New playlist).
+struct InboxAddButton: View {
+    var scheme: CoverScheme
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                YoinIcon("add", size: 24)
+                Text(InboxCopy.addFab).yoinRole(Tokens.type.labelLarge)
+            }
+            .foregroundStyle(scheme.onPrimaryContainer)
+            .padding(.horizontal, 20)
+            .frame(height: 56)
+            .background(scheme.primaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(InboxCopy.addFab)
+        .padding(.trailing, 16)
+        .padding(.bottom, 16)
+    }
+}
+
+// MARK: - Row
+
+/// One entry (Android InboxRow). A pull toward the start past 38 % of the row (or a fling) adds it to the library
+/// of the account in use, toward the end archives it; the pill behind turns to the accent with the done mark as the
+/// pull crosses the line (a tick), and the row folds away once committed.
+struct InboxRowView: View {
+    var row: InboxRowUI
+    var now: Date
+    var expanded: Bool
+    var rollsOffNext: Bool
+    var scheme: CoverScheme
+    var onToggle: () -> Void
+    var onAddToLibrary: (_ profileId: String?) -> Void
+    var onResearch: (_ profileId: String) -> Void
+    var onArchive: () -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    @State private var rowWidth: CGFloat = 1
+    @State private var committed = 0
+
+    static let cover: CGFloat = 64
+    static let commitFraction: CGFloat = 0.38
+    static let commitVelocity: CGFloat = 1_400
+
+    private var line: CGFloat { rowWidth * Self.commitFraction }
+    /// Negative offset = toward the start in a left-to-right layout.
+    private var towardStart: CGFloat { direction == .rightToLeft ? offset : -offset }
+    private var armedAdd: Bool { towardStart > line && row.canAddHere }
+    private var armedArchive: Bool { -towardStart > line }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            main
+                .offset(x: offset)
+                .background { pills }
+                .gesture(InboxRowPan(changed: dragged, ended: released))
+            if expanded {
+                InboxMatchPanel(accounts: row.accounts, scheme: scheme,
+                                onAdd: { account in account.isActive ? commit(add: true) : onAddToLibrary(account.profileId) },
+                                onResearch: { onResearch($0.profileId) },
+                                onArchive: { commit(add: false) })
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .clipped()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = max(1, $0) }
+        .sensoryFeedback(.impact(weight: .light), trigger: armedAdd || armedArchive)
+        .accessibilityElement(children: .contain)
+        .accessibilityActions {
+            if row.canAddHere { Button(InboxCopy.addToLibrary) { commit(add: true) } }
+            Button(InboxCopy.archive) { commit(add: false) }
+        }
+    }
+
+    private var main: some View {
+        HStack(spacing: 0) {
+            InboxCover(kind: row.entry.kind, palette: InboxCovers.palette(row.entry, store: model.store,
+                                                                         activeId: model.profiles.activeId),
+                       size: Self.cover, stroke: scheme.onSurface)
+                // The oldest, in a full Inbox, breaks up into dots: it rolls off next (no words).
+                .dotDissolve(rollsOffNext ? 0.42 : 0)
+                .animation(Yoin.slowEffects, value: rollsOffNext)
+            Spacer().frame(width: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.entry.title)
+                    .yoinRole(Tokens.type.titleMedium)
+                    .foregroundStyle(scheme.onSurface)
+                    .lineLimit(1)
+                byline.yoinRole(Tokens.type.bodySmall).lineLimit(1)
+                markLine.padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer().frame(width: 8)
+            if row.canAddHere {
+                Button { commit(add: true) } label: {
+                    YoinIcon("library_add", size: 24)
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .frame(width: 40, height: 40)
+                        .background(scheme.secondaryContainer, in: .circle)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(InboxCopy.addToLibrary)
+            } else {
+                Button(action: onToggle) {
+                    YoinIcon("refresh", size: 24)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(InboxCopy.notFound)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .contentShape(.rect)
+        .onTapGesture(perform: onToggle)
+        .background(Color.clear)
+    }
+
+    /// "Artist · album" for a song; "Album · artist" for an album, the second part quieter.
+    private var byline: Text {
+        let muted = scheme.onSurfaceVariant
+        let first = row.entry.kind == .album ? InboxCopy.albumKind : row.entry.artist
+        let second = row.entry.kind == .album ? row.entry.artist : row.entry.album
+        var t = Text(first).foregroundStyle(muted)
+        if let second, !second.isEmpty { t = Text("\(t)\(Text(" · \(second)").foregroundStyle(muted.opacity(0.72)))") }
+        return t
+    }
+
+    /// The tiny line: the way in, its age, and a glyph per account (dim where it isn't found).
+    private var markLine: some View {
+        let muted = scheme.onSurfaceVariant
+        let minutes = Int(max(0, now.timeIntervalSince1970 * 1000 - Double(row.entry.listedAt)) / 60_000)
+        return HStack(spacing: 0) {
+            YoinIcon(InboxCopy.originIcon(row.entry.origin), size: 13).foregroundStyle(muted)
+            Spacer().frame(width: 4)
+            Text("\(InboxCopy.origin(row.entry.origin, service: row.entry.originService)) · \(InboxCopy.age(minutes: minutes))")
+                .yoinRole(Tokens.type.labelSmall)
+                .foregroundStyle(muted)
+                .lineLimit(1)
+            Spacer().frame(width: 8)
+            ForEach(row.accounts) { account in
+                YoinIcon(InboxCovers.glyph(account.provider), size: 12)
+                    .foregroundStyle(account.isFound ? muted : scheme.outlineVariant.opacity(0.7))
+                    .padding(.leading, 3)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// The pills a pull opens behind the row: toward the start 加入资料库 (primary), toward the end 归档 (tertiary).
+    private var pills: some View {
+        let pulled = abs(offset)
+        let toStart = towardStart > 0
+        let armed = toStart ? armedAdd : armedArchive
+        let fill = toStart ? (armed ? scheme.primary : scheme.secondaryContainer) : (armed ? scheme.tertiary : scheme.tertiaryContainer)
+        let ink = toStart ? (armed ? scheme.onPrimary : scheme.onSecondaryContainer) : (armed ? scheme.onTertiary : scheme.onTertiaryContainer)
+        let icon = toStart ? (armed ? "library_added" : "library_add") : (armed ? "check" : "folder")
+        let label = toStart ? (committed < 0 ? InboxCopy.addedToLibrary : InboxCopy.addToLibrary)
+            : (committed > 0 ? InboxCopy.archived : InboxCopy.archive)
+        let width = max(0, pulled - 8)
+        // The pill opens on the side the row left (absolute: content moved left opens the right end).
+        return HStack(spacing: 0) {
+            if offset < 0 { Spacer(minLength: 0) }
+            if pulled > 0.5 {
+                HStack(spacing: 8) {
+                    YoinIcon(icon, size: 24)
+                        .scaleEffect(min(1.15, 0.6 + 0.4 * pulled / max(1, line)))
+                    if armed && width > 150 {
+                        Text(label).yoinRole(Tokens.type.labelLarge).lineLimit(1)
+                            .opacity(Double(min(1, (width - 150) / 60)))
+                    }
+                }
+                .foregroundStyle(ink)
+                .frame(width: width)
+                .frame(maxHeight: .infinity)
+                .background(fill, in: .capsule)
+                .padding(.vertical, 6)
+                .animation(Yoin.effects, value: armed)
+            }
+            if offset > 0 { Spacer(minLength: 0) }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func dragged(_ dx: CGFloat) {
+        guard committed == 0 else { return }
+        var next = dx
+        // No add here (not found in the account in use): the pull toward the start only gives a little.
+        let start = direction == .rightToLeft ? next : -next
+        if start > 0 && !row.canAddHere { next = (direction == .rightToLeft ? 1 : -1) * min(start, 24 + (start - 24) * 0.15) }
+        offset = next
+    }
+
+    private func released(_ velocity: CGFloat) {
+        guard committed == 0 else { return }
+        let towardStartVelocity = direction == .rightToLeft ? velocity : -velocity
+        if (armedAdd || (towardStartVelocity > Self.commitVelocity && row.canAddHere && towardStart > 24)) {
+            commit(add: true)
+        } else if armedArchive || (-towardStartVelocity > Self.commitVelocity && -towardStart > 24) {
+            commit(add: false)
+        } else {
+            withAnimation(Yoin.spatial) { offset = 0 }
+        }
+    }
+
+    /// Slides the row out the way it went (or the way the action goes, from a button), then the action runs and the
+    /// list folds the row away.
+    private func commit(add: Bool) {
+        guard committed == 0 else { return }
+        if add && !row.canAddHere { return }
+        committed = add ? -1 : 1
+        let sign: CGFloat = (add ? -1 : 1) * (direction == .rightToLeft ? -1 : 1)
+        if reduceMotion {
+            add ? onAddToLibrary(nil) : onArchive()
+            return
+        }
+        withAnimation(Yoin.spatial) { offset = sign * rowWidth } completion: {
+            withAnimation(Yoin.spatial) { add ? onAddToLibrary(nil) : onArchive() }
+        }
+    }
+}
+
+/// Where it is, account by account (Android InboxMatchPanel): found (as that account has it, with its own Add),
+/// already in that library, not found (tap: search again), or searching; then 归档 for those who don't pull.
+struct InboxMatchPanel: View {
+    var accounts: [InboxAccountUI]
+    var scheme: CoverScheme
+    var onAdd: (InboxAccountUI) -> Void
+    var onResearch: (InboxAccountUI) -> Void
+    var onArchive: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(InboxCopy.matchesHeader)
+                .yoinRole(Tokens.type.labelMedium)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .padding(.leading, 14)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+            ForEach(accounts) { account in matchRow(account) }
+            Button(action: onArchive) {
+                HStack(spacing: 8) {
+                    YoinIcon("folder", size: 18)
+                    Text(InboxCopy.archive).yoinRole(Tokens.type.labelLarge)
+                }
+                .foregroundStyle(scheme.primary)
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(PressScale())
+            .padding(.leading, 4)
+        }
+        .padding(.vertical, 6)
+        .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
+        .padding(.leading, 16 + InboxRowView.cover + 14)
+        .padding(.trailing, 16)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private func matchRow(_ account: InboxAccountUI) -> some View {
+        HStack(spacing: 12) {
+            YoinIcon(InboxCovers.glyph(account.provider), size: 18).foregroundStyle(scheme.onSurfaceVariant)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(account.name).yoinRole(Tokens.type.labelLarge).foregroundStyle(scheme.onSurface).lineLimit(1)
+                Text(line(account.state))
+                    .yoinRole(Tokens.type.bodySmall)
+                    .foregroundStyle(account.state == .notFound ? scheme.onSurfaceVariant.opacity(0.72) : scheme.onSurfaceVariant)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            switch account.state {
+            case .found(_, _, _, _, let inLibrary):
+                if inLibrary {
+                    HStack(spacing: 4) {
+                        YoinIcon("library_added", size: 16)
+                        Text(InboxCopy.inLibrary).yoinRole(Tokens.type.labelMedium)
+                    }
+                    .foregroundStyle(scheme.primary)
+                    .padding(.trailing, 10)
+                } else {
+                    Button { onAdd(account) } label: {
+                        HStack(spacing: 4) {
+                            YoinIcon("library_add", size: 16)
+                            Text(InboxCopy.matchAdd).yoinRole(Tokens.type.labelLarge)
+                        }
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .padding(.leading, 10)
+                        .padding(.trailing, 12)
+                        .padding(.vertical, 6)
+                        .background(scheme.secondaryContainer, in: .capsule)
+                    }
+                    .buttonStyle(PressScale())
+                    .padding(.trailing, 4)
+                }
+            case .notFound:
+                Button { onResearch(account) } label: {
+                    YoinIcon("refresh", size: 24).foregroundStyle(scheme.onSurfaceVariant).frame(width: 48, height: 48)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(InboxCopy.notFound)
+            case .searching:
+                ProgressView().frame(width: 48, height: 48)
+            }
+        }
+        .frame(minHeight: 52)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .contentShape(.rect)
+        .onTapGesture { if account.state == .notFound { onResearch(account) } }
+    }
+
+    private func line(_ state: InboxAccountState) -> String {
+        switch state {
+        case let .found(title, detail, year, count, _):
+            InboxRowUI.foundLine(title: title, detail: detail, year: year, trackCount: count)
+        case .notFound: InboxCopy.notFound
+        case .searching: InboxCopy.searching
+        }
+    }
+}
+
+/// A sideways drag on a row: it begins only when the first movement runs sideways, so a vertical swipe stays the
+/// scroll's. Reports the translation and, at the end, the velocity.
+private struct InboxRowPan: UIGestureRecognizerRepresentable {
+    var changed: (CGFloat) -> Void
+    var ended: (CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return false }
+            let t = pan.translation(in: pan.view)
+            let v = pan.velocity(in: pan.view)
+            let d = hypot(t.x, t.y) >= 4 ? t : v
+            return abs(d.x) > abs(d.y) * 1.2
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed: changed(pan.translation(in: pan.view).x)
+        case .ended, .cancelled, .failed: ended(pan.velocity(in: pan.view).x)
+        default: break
+        }
+    }
+}

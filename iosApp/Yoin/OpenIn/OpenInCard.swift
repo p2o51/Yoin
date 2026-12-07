@@ -40,7 +40,8 @@ struct OpenInCardLayer: View {
                            onAccept: { coordinator.accept() },
                            onAcceptProfile: { coordinator.acceptProfile($0) },
                            onPaste: { coordinator.pasted($0) },
-                           onDismiss: { withAnimation(Yoin.spatial) { coordinator.dismiss() } })
+                           onDismiss: { withAnimation(Yoin.spatial) { coordinator.dismiss() } },
+                           inbox: inboxAction(prompt))
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16)
                     .padding(.bottom, bottomPadding)
@@ -48,7 +49,8 @@ struct OpenInCardLayer: View {
                                             removal: .move(edge: .bottom).combined(with: .opacity)))
                     .id(prompt.serial)
                     .onChange(of: prompt.serial) { _, _ in menuOpen = false }
-                    .task(id: "\(prompt.serial)|\(menuOpen)") {
+                    // The countdown starts again when the card turns into its Inbox receipt.
+                    .task(id: "\(prompt.serial)|\(menuOpen)|\(OpenInToInbox.shared.added?.serial == prompt.serial)") {
                         guard !menuOpen else { return }
                         try? await Task.sleep(for: .seconds(12))
                         guard !Task.isCancelled, !menuOpen, !UIAccessibility.isVoiceOverRunning,
@@ -61,6 +63,17 @@ struct OpenInCardLayer: View {
         .animation(Yoin.spatial, value: coordinator.prompt?.serial)
         .animation(Yoin.spatial, value: covered)
         .animation(Yoin.effects, value: coordinator.prompt)
+    }
+
+    /// 加入收件箱 on a song or album link (Android OpenInCardInbox); nil draws the card without it.
+    private func inboxAction(_ prompt: OpenInPrompt) -> OpenInCard.InboxAction? {
+        let inbox = OpenInToInbox.shared
+        let added = inbox.added.flatMap { $0.serial == prompt.serial ? $0 : nil }
+        guard added != nil || inbox.canAdd(prompt) else { return nil }
+        return OpenInCard.InboxAction(
+            added: added.map { [$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " · ") },
+            onAdd: { withAnimation(Yoin.spatial) { inbox.add(prompt, serviceName: prompt.link?.serviceName ?? "") } },
+            onUndo: { withAnimation(Yoin.spatial) { inbox.undo(prompt.serial) } })
     }
 }
 
@@ -76,6 +89,15 @@ struct OpenInCard: View {
     var onDismiss: () -> Void
     /// The tip page's demo phone: the made-up album's cover, drawn where a real link's artwork loads.
     var demoCover: Album? = nil
+    /// The Inbox's 加入收件箱 beside the Split Button, and the receipt the card turns into (Android #472).
+    var inbox: InboxAction? = nil
+
+    struct InboxAction {
+        /// "title · artist" once kept: the card reads 已在收件箱 with an Undo.
+        var added: String?
+        var onAdd: () -> Void
+        var onUndo: () -> Void
+    }
 
     private var hit: Bool { prompt.target.isHit }
 
@@ -96,7 +118,27 @@ struct OpenInCard: View {
 
     var body: some View {
         Group {
-            if prompt.paste || prompt.noLink {
+            if let added = inbox?.added {
+                // Kept in the Inbox: the card turns into its receipt in place (same surface, same slot).
+                HStack(spacing: 12) {
+                    YoinIcon("check", size: 22)
+                        .foregroundStyle(app.onPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(app.primary, in: .circle)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(InboxCopy.cardAdded).yoinRole(Tokens.type.titleSmall).foregroundStyle(app.onSurface)
+                        Text(added).yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(InboxCopy.undo) { inbox?.onUndo() }
+                        .font(.gsf(14, .medium))
+                        .foregroundStyle(app.primary)
+                        .padding(.horizontal, 8)
+                    dismissButton
+                }
+                .accessibilityElement(children: .contain)
+                .transition(.opacity)
+            } else if prompt.paste || prompt.noLink {
                 HStack(spacing: 12) {
                     // Before the tap: "Link in clipboard" and the system's Paste. After a paste with no music link in
                     // it: "No music link found", a moment, then the card goes (copy: Rebecca 2026-11-24).
@@ -137,6 +179,18 @@ struct OpenInCard: View {
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        if let inbox {
+                            Button(action: inbox.onAdd) {
+                                YoinIcon("watch_later", size: 20)
+                                    .foregroundStyle(app.primary)
+                                    .frame(width: 40, height: 40)
+                                    .background(app.surfaceContainerHighest, in: .circle)
+                                    .contentShape(.circle)
+                            }
+                            .buttonStyle(PressScale())
+                            .accessibilityLabel(InboxCopy.cardAdd)
+                            .sensoryFeedback(.success, trigger: inbox.added != nil)
+                        }
                         splitAcceptButton
                     }
                 }

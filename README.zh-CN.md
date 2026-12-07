@@ -37,8 +37,7 @@
 - **从不离开的导航栏**：Yoin 里所有页面都在运动之中，唯独底部的浮动栏始终停在原处——在手机上是底栏，在平板上居中收拢，在宽屏打开详情页时横跨双栏。三个按钮的宽度由同一个纯函数算出，任何一帧都不会漏出缝隙。
   [`YoinButtonGroup.kt`](app/src/main/java/com/gpo/yoin/ui/component/YoinButtonGroup.kt) ·
   [`FloatingBottomBar.kt`](app/src/main/java/com/gpo/yoin/ui/component/FloatingBottomBar.kt) ·
-  [`WindowAdaptiveRuntime.kt`](app/src/main/java/com/gpo/yoin/ui/experience/WindowAdaptiveRuntime.kt) ·
-  [`docs/adaptive-principles.md`](docs/adaptive-principles.md)
+  [`WindowAdaptiveRuntime.kt`](app/src/main/java/com/gpo/yoin/ui/experience/WindowAdaptiveRuntime.kt)
 - **跟手的预测性返回手势**：双栏之外，详情页是独立的 Activity。我们把 AOSP 跨 Activity 返回动画的曲线与常量原样搬进 Compose，页面跟随手指收拢退回，而底栏纹丝不动。
   [`BackMotionTokens.kt`](app/src/main/java/com/gpo/yoin/ui/navigation/back/BackMotionTokens.kt) ·
   [`DetailPredictiveBackCollapse.kt`](app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt) ·

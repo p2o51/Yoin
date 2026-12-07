@@ -173,7 +173,7 @@ internal fun NowPlayingCoverMenu(songId: String, menu: CoverMenuState) {
                 if (sing != null && showSingRow && index == 0) {
                     TrackMenuToggleRow(
                         label = stringResource(R.string.np_sing),
-                        icon = SingIcons.Mic,
+                        icon = YoinSymbols.Mic,
                         checked = sing.isEnabled,
                         onCheckedChange = { on ->
                             if (on) {
