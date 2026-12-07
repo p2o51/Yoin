@@ -78,4 +78,26 @@
     <string name="inbox_archive_note_ok">Got it</string>
     <!-- Debug builds only: the capacity page's switch that turns on the unlimited Inbox. -->
     <string name="inbox_debug_unlimited">Debug · Unlimited Inbox</string>
+
+    <!-- Draft for Rebecca (YOI-8 step 2, 2026-12-06): 听歌识曲 in the "+" sheet. Not reviewed yet. -->
+    <string name="inbox_sheet_identify">Identify song</string>
+    <string name="inbox_sheet_identify_hint">Listen to what\'s playing nearby</string>
+    <string name="inbox_identify_listening">Listening…</string>
+    <string name="inbox_identify_quiet">Can\'t hear much. Move closer to the music</string>
+    <string name="inbox_identify_listening_hint">Hold your phone near the music</string>
+    <string name="inbox_identify_matching">Identifying…</string>
+    <string name="inbox_identify_found">Found it</string>
+    <string name="inbox_identify_no_match">Couldn\'t recognize this one</string>
+    <string name="inbox_identify_no_match_hint">Try again a little closer to the music.</string>
+    <string name="inbox_identify_retry">Retry</string>
+    <string name="inbox_identify_failed_network">Couldn\'t connect. Check your connection and try again.</string>
+    <string name="inbox_identify_failed_unavailable">Song recognition isn\'t available right now.</string>
+    <string name="inbox_identify_failed_microphone">The microphone isn\'t available. Another app may be using it.</string>
+    <string name="inbox_identify_mic_title">Use the microphone?</string>
+    <string name="inbox_identify_mic_body">To identify a song, Yoin listens for up to %1$d seconds. Apple\'s ShazamKit matches what it hears, and the audio isn\'t saved.</string>
+    <string name="inbox_identify_mic_continue">Continue</string>
+    <string name="inbox_identify_mic_not_now">Not now</string>
+    <string name="inbox_identify_mic_denied">Yoin needs the microphone to identify songs.</string>
+    <string name="inbox_identify_mic_allow">Allow microphone</string>
+    <string name="inbox_identify_mic_settings">Open Settings</string>
 </resources>

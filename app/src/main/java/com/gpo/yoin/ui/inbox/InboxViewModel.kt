@@ -12,11 +12,20 @@ import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxKnownMatch
 import com.gpo.yoin.data.inbox.InboxMatch
+import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.inboxSongDraft
+import com.gpo.yoin.data.inbox.resolveRecognized
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.recognition.RecognitionError
+import com.gpo.yoin.data.recognition.RecognitionState
+import com.gpo.yoin.data.recognition.RecognizeLog
+import com.gpo.yoin.data.recognition.RecognizedTrack
+import com.gpo.yoin.data.recognition.SongRecognition
+import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.ui.common.AppNotice
@@ -28,7 +37,10 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -55,6 +67,9 @@ class InboxViewModel internal constructor(
     private val openLink: (String) -> Unit = {},
     /** Reads the shared links not read yet ([com.gpo.yoin.data.inbox.ShareToInbox.enrichPending]). */
     private val readPendingLinks: () -> Unit = {},
+    /** 听歌识曲, or null in a build without a recognizer (no ShazamKit AAR): never offered then. */
+    private val recognition: SongRecognition? = null,
+    private val matcher: InboxMatcher = InboxMatcher(),
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -68,6 +83,7 @@ class InboxViewModel internal constructor(
         markArchiveNoteSeen = container.inboxEntitlement::markArchiveNoteSeen,
         openLink = container.openInCoordinator::openUrl,
         readPendingLinks = { container.shareToInbox.enrichPending() },
+        recognition = container.songRecognition,
     )
 
     private val archiveNote = MutableStateFlow(false)
@@ -122,6 +138,9 @@ class InboxViewModel internal constructor(
 
     private var searchJob: Job? = null
     private var barcodeJob: Job? = null
+    private var recognizeJob: Job? = null
+    private var recognizer: SongRecognizer? = null
+    private var availabilityJob: Job? = null
 
     // ── The list ────────────────────────────────────────────────────────────────────────────────────
 
@@ -179,13 +198,19 @@ class InboxViewModel internal constructor(
     // ── The "+" sheet ───────────────────────────────────────────────────────────────────────────────
 
     fun openSheet(mode: InboxSheetMode = InboxSheetMode.Pick) {
-        _sheet.value = InboxSheetState(open = true, mode = mode)
+        val canRecognize = _sheet.value.canRecognize
+        _sheet.value = InboxSheetState(open = true, mode = mode, canRecognize = canRecognize)
+        checkRecognition()
     }
 
+    /** The sheet goes (its back, a tap above it, a drag, or a landing done): any listen stops with it. */
     fun closeSheet() {
         searchJob?.cancel()
         barcodeJob?.cancel()
-        _sheet.update { it.copy(open = false) }
+        stopListening()
+        // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
+        _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
+        _sheet.update { it.copy(open = false, recognize = InboxRecognizeState.Idle, quietHint = false) }
     }
 
     fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
@@ -252,38 +277,194 @@ class InboxViewModel internal constructor(
         }
     }
 
+    // ── 听歌识曲 ─────────────────────────────────────────────────────────────────────────────────────
+
+    /** Whether recognition can be offered: asked each time the sheet opens until it can (a token fetched). */
+    private fun checkRecognition() {
+        val recognition = recognition ?: return
+        if (_sheet.value.canRecognize || availabilityJob?.isActive == true) return
+        availabilityJob = viewModelScope.launch {
+            val available = recognition.isAvailable()
+            _sheet.update { it.copy(canRecognize = available) }
+        }
+    }
+
+    /**
+     * 识别歌曲 tapped: listens at once with the microphone allowed ([micGranted]); without it, first says why
+     * (the rationale, whose 继续 asks Android: [onMicPermission]).
+     */
+    fun identify(micGranted: Boolean) {
+        if (recognition == null || !_sheet.value.canRecognize) return
+        _sheet.update { it.copy(mode = InboxSheetMode.Recognize) }
+        if (micGranted) {
+            listen()
+        } else {
+            stopListening()
+            _sheet.update { it.copy(recognize = InboxRecognizeState.Rationale) }
+        }
+    }
+
+    /** Android's answer: listens when allowed; else says so ([canAskAgain] false: only Settings can change it). */
+    fun onMicPermission(granted: Boolean, canAskAgain: Boolean) {
+        if (_sheet.value.mode != InboxSheetMode.Recognize) return
+        if (granted) {
+            listen()
+        } else {
+            _sheet.update { it.copy(recognize = InboxRecognizeState.Denied(permanent = !canAskAgain)) }
+        }
+    }
+
+    /** 暂不 on the rationale (or a dismissal while it shows): the sheet goes back to its ways in. */
+    fun cancelRecognition() {
+        stopListening()
+        _sheet.update { it.copy(mode = InboxSheetMode.Pick, recognize = InboxRecognizeState.Idle) }
+    }
+
+    /** The microphone's level while listening (null: the recognizer can't tell; the mark breathes on its own). */
+    val recognizeLevel: StateFlow<Float?> get() = _recognizeLevel
+    private val _recognizeLevel = MutableStateFlow<Float?>(null)
+
+    /** The moments 听歌识曲 marks with haptics (the sheet plays them; tests read them). */
+    val recognizeEvents: SharedFlow<InboxRecognizeEvent> get() = _recognizeEvents
+    private val _recognizeEvents = MutableSharedFlow<InboxRecognizeEvent>(extraBufferCapacity = 8)
+
+    /** A recognized song on its way into the list after 加入收件箱 (the list hides its row's cover until it lands). */
+    val landing: StateFlow<InboxLanding?> get() = _landing
+    private val _landing = MutableStateFlow<InboxLanding?>(null)
+
+    private fun stopListening() {
+        recognizer?.cancel()
+        recognizer = null
+        recognizeJob?.cancel()
+        recognizeJob = null
+        _recognizeLevel.value = null
+        if (_sheet.value.quietHint) _sheet.update { it.copy(quietHint = false) }
+    }
+
+    private fun listen() {
+        val recognition = recognition ?: return
+        stopListening()
+        val listener = recognition.recognizer()
+        recognizer = listener
+        _sheet.update { it.copy(recognize = InboxRecognizeState.Listening, quietHint = false) }
+        _recognizeEvents.tryEmit(InboxRecognizeEvent.ListeningStarted)
+        recognizeJob = viewModelScope.launch {
+            val levels = launch { followLevel(listener) }
+            listener.start().collect { state ->
+                when (state) {
+                    RecognitionState.Listening -> showRecognize(InboxRecognizeState.Listening)
+                    RecognitionState.Matching -> showRecognize(InboxRecognizeState.Matching)
+                    is RecognitionState.Match -> {
+                        levels.cancel()
+                        showRecognize(InboxRecognizeState.Matching)
+                        // Nothing is added yet: the song waits on the sheet for 加入收件箱 (or 重试).
+                        showRecognize(InboxRecognizeState.Found(resolveRecognized(state.track)))
+                        _recognizeEvents.tryEmit(InboxRecognizeEvent.Found)
+                    }
+                    RecognitionState.NoMatch -> {
+                        showRecognize(InboxRecognizeState.NoMatch)
+                        _recognizeEvents.tryEmit(InboxRecognizeEvent.NoMatch)
+                    }
+                    is RecognitionState.Error -> showRecognize(
+                        if (state.reason == RecognitionError.PermissionMissing) {
+                            // The microphone went away (revoked meanwhile): nothing was recorded.
+                            InboxRecognizeState.Denied(permanent = false)
+                        } else {
+                            InboxRecognizeState.Failed(state.reason)
+                        },
+                    )
+                }
+            }
+            levels.cancel()
+            _recognizeLevel.value = null
+            if (_sheet.value.quietHint) _sheet.update { it.copy(quietHint = false) }
+            if (recognizer === listener) recognizer = null
+        }
+    }
+
+    /**
+     * The level, for the mark, and the 听不太清 hint: shown once the level has stayed near silence for
+     * [QUIET_HINT_MS], gone again as soon as it rises. A recognizer that can't tell its level never shows it.
+     */
+    private suspend fun followLevel(listener: SongRecognizer): Unit = coroutineScope {
+        var quietTimer: Job? = null
+        listener.levels().collect { level ->
+            _recognizeLevel.value = level
+            when {
+                level == null -> Unit
+                level < QUIET_LEVEL -> if (quietTimer == null) {
+                    quietTimer = launch {
+                        delay(QUIET_HINT_MS)
+                        _sheet.update { it.copy(quietHint = true) }
+                    }
+                }
+                level >= QUIET_CLEAR_LEVEL -> {
+                    quietTimer?.cancel()
+                    quietTimer = null
+                    if (_sheet.value.quietHint) _sheet.update { it.copy(quietHint = false) }
+                }
+            }
+        }
+    }
+
+    private fun showRecognize(state: InboxRecognizeState) = _sheet.update {
+        it.copy(recognize = state, quietHint = it.quietHint && state == InboxRecognizeState.Listening)
+    }
+
+    /**
+     * 加入收件箱 on a found song: added exactly as a search hit goes in (its per-account matches searched in the
+     * background), then the sheet flies it into the list ([landing]) and closes once it's there ([onLandingFlown]).
+     */
+    fun addRecognized() {
+        val found = _sheet.value.recognize as? InboxRecognizeState.Found ?: return
+        _sheet.update { it.copy(recognize = InboxRecognizeState.Adding(found.hit)) }
+        viewModelScope.launch {
+            val result = coordinator.add(found.hit.draft)
+            _landing.value = InboxLanding(entryId = result.entryId, hit = found.hit)
+        }
+    }
+
+    /** The found song has flown into its row (or, with reduced motion, simply appeared): the sheet closes. */
+    fun onLandingFlown() {
+        if (_landing.value?.landed == true) return
+        _landing.update { it?.copy(landed = true) }
+        _recognizeEvents.tryEmit(InboxRecognizeEvent.Landed)
+        closeSheet()
+    }
+
+    /** The landed row has shown its words: the list is itself again. */
+    fun onLandingShown() {
+        _landing.value = null
+    }
+
+    /**
+     * A recognized song resolved to the account in use (ISRC, then title + artist) and shown as a search hit
+     * would be; nothing is added.
+     */
+    private suspend fun resolveRecognized(track: RecognizedTrack): InboxHitUi {
+        val source = activeSource.value
+        val profileId = activeProfileId.value
+        val resolved = matcher.resolveRecognized(track, source, profileId)
+        val hit = resolved.track?.let { found -> source?.let { songHit(found, it, profileId).copy(draft = resolved.draft) } }
+            ?: InboxHitUi(
+                key = "recognized:${resolved.draft.title}|${resolved.draft.artist}",
+                kind = InboxKind.Song,
+                title = resolved.draft.title,
+                line = listOfNotNull(resolved.draft.artist, resolved.draft.album).filter(String::isNotBlank).joinToString(" · "),
+                coverUrl = resolved.draft.artworkUrl,
+                inInbox = false,
+                draft = resolved.draft,
+            )
+        // The account's track without a cover of its own takes the recognizer's (ShazamKit's artwork URL).
+        val withCover = hit.copy(coverUrl = hit.coverUrl ?: resolved.draft.artworkUrl ?: track.artworkUrl)
+        RecognizeLog.d { "showing \"${withCover.title}\" (${withCover.line}); cover=${withCover.coverUrl ?: "none: the designed fallback"}" }
+        return withCover
+    }
+
     // ── Hits ────────────────────────────────────────────────────────────────────────────────────────
 
     private fun songHit(track: Track, source: MusicSource, profileId: String?): InboxHitUi {
-        val draft = InboxDraft(
-            kind = InboxKind.Song,
-            title = track.title.orEmpty(),
-            artist = track.artist.orEmpty(),
-            album = track.album,
-            artworkUrl = (track.coverArt as? CoverRef.Url)?.url,
-            coverKey = (track.coverArt as? CoverRef.SourceRelative)?.let(CoverRef::toStorageKey),
-            coverProfileId = profileId,
-            isrc = track.extras[Track.EXTRA_ISRC],
-            durationSec = track.durationSec,
-            origin = InboxOrigin.Searched,
-            originProvider = track.id.provider,
-            originId = track.id.rawId,
-            known = profileId?.let {
-                InboxKnownMatch(
-                    it,
-                    InboxMatch(
-                        provider = track.id.provider,
-                        state = InboxMatch.State.Found(
-                            mediaId = track.id.rawId,
-                            title = track.title.orEmpty(),
-                            detail = track.album,
-                            year = track.year,
-                            inLibrary = track.isStarred,
-                        ),
-                    ),
-                )
-            },
-        )
+        val draft = inboxSongDraft(track, profileId, InboxOrigin.Searched)
         return InboxHitUi(
             key = "song:${track.id}",
             kind = InboxKind.Song,
@@ -379,11 +560,16 @@ class InboxViewModel internal constructor(
         override fun <T : ViewModel> create(modelClass: Class<T>): T = InboxViewModel(container) as T
     }
 
-    private companion object {
+    internal companion object {
         const val SEARCH_DEBOUNCE_MS = 300L
         const val MAX_ALBUMS = 4
         const val LEADING_ALBUMS = 2
         const val MAX_SONGS = 6
         const val COVER_PX = 256
+
+        /** 听不太清: the level counts as near silence below this, for this long (and clears from the next). */
+        const val QUIET_LEVEL = .05f
+        const val QUIET_CLEAR_LEVEL = .1f
+        const val QUIET_HINT_MS = 4_500L
     }
 }
