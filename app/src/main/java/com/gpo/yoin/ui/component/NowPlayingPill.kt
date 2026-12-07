@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -250,8 +251,9 @@ fun NowPlayingPill(
                     // No vertical padding: the row is centred in the pill and
                     // the 44dp centred bar has no height to spare for the two
                     // text lines at a large font scale. The keys keep their
-                    // slot at the end.
-                    .padding(start = 10.dp, end = 10.dp + keysSlot)
+                    // slot at the end, and the text runs right up to it: the
+                    // keys' own inset is the only gap.
+                    .padding(start = 10.dp, end = lerp(PillTextEnd, BarKeysEnd, keys) + keysSlot)
                     .graphicsLayer {
                         // push 0→1 carries the OLD track out left; after the
                         // swap it runs -1→0, the NEW track riding in from
@@ -396,8 +398,9 @@ fun NowPlayingPill(
     }
 }
 
-/** The keys' end air inside the pill. */
-private val BarKeysEnd = 4.dp
+/** The keys' end air inside the pill, and the text's when no keys show. */
+internal val BarKeysEnd = 4.dp
+private val PillTextEnd = 10.dp
 
 /**
  * The same pill turned upright for the edge-split capsule

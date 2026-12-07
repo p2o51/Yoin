@@ -268,10 +268,12 @@ private fun BarKey(
 }
 
 /**
- * The keys' touch width: 48dp, the minimum touch target. They are as tall as the pill (44dp); Compose
- * widens their touch bounds to 48dp past it.
+ * The keys' pitch: 40dp centre to centre (owner 2026-12-07, "紧凑一点儿"). Each key's layout box is that
+ * wide and as tall as the pill (44dp); Compose widens a pointer target smaller than 48dp past its
+ * bounds, and where two widened targets overlap a touch goes to the nearer key (a touch inside a key's
+ * own box is always that key's), so the row still takes 48dp touches without stealing between keys.
  */
-private val BarKeySize = 48.dp
+internal val BarKeySize = 40.dp
 private val BarKeyIconSize = 20.dp
 
 /** A lit shuffle or repeat key's disc: its diameter, and how much of the pill's ink it takes. */

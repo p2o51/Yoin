@@ -39,10 +39,11 @@ class BarTransportTest {
 
     @Test
     fun should_leaveTheTitleRoom_when_theKeysAreWhole() {
-        // The merged pose's pill is the narrowest that keeps them; the title keeps 100dp past the cover.
+        // The merged pose's pill is the narrowest that keeps them. With the keys 40dp apart and the
+        // title running up to them, it keeps 140dp past the cover (102dp at a 48dp pitch).
         val merged = pill(700.dp, pane = 1f)
-        val titleRoom = merged - 20.dp - BarKeysWidth - 44.dp
-        assert(titleRoom >= 100.dp) { "title squeezed to $titleRoom" }
+        val titleRoom = merged - 10.dp - BarKeysEnd - BarKeysWidth - 44.dp
+        assert(titleRoom >= 136.dp) { "title squeezed to $titleRoom" }
     }
 
     @Test
