@@ -2,7 +2,6 @@ package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
-import androidx.activity.compose.PredictiveBackHandler
 import com.gpo.yoin.ui.nowplaying.focusink.focusDismissFade
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -466,23 +465,6 @@ fun NowPlayingScreen(
         }
     }
     SideEffect { focusInkHost.dismissProgress = dismissFraction }
-    // YOI-47 (51): predictive back scrubs Focus's exit — the stage (and the app's pose, on its clock) follow
-    // the finger on the exit's own curve; let go, Focus leaves from there; cancelled, it settles back in.
-    // Older systems: a plain back (the gesture's progress never comes, the exit runs as before).
-    PredictiveBackHandler(enabled = stageMode == NowPlayingStageMode.Immersive && focusInkHost.drivesFocus) { progress ->
-        var committed = false
-        try {
-            progress.collect { event ->
-                focusInkHost.backScrub = YoinMotion.backGestureEasing.transform(event.progress)
-            }
-            committed = true
-            focusInkHost.backCommitted = true
-            if (!onStageBack()) onStageModeChange(NowPlayingStageMode.Compact)
-        } finally {
-            // committed: the stage lets go of the scrub once the exit request reaches it
-            if (!committed) focusInkHost.backScrub = Float.NaN
-        }
-    }
     // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
     val focusBandOverlay = remember { FocusBandOverlay() }
 
