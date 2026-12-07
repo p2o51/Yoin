@@ -110,6 +110,11 @@ import kotlinx.coroutines.withContext
 /** What the Now Playing layouts tell the stage. */
 @Stable
 class FocusInkHost {
+    companion object {
+        /** At most this many lines answer taps. */
+        const val MaxHits = 16
+    }
+
     /** A layout is showing a focus v15 can lay out (the phone column, the enlarged column, the two columns). */
     var eligible by mutableStateOf(false)
 
@@ -143,6 +148,39 @@ class FocusInkHost {
 
     /** 0..1: how much the About facts show (the controls, which sit in the same place, stepping away at ease). */
     var aboutShown by mutableFloatStateOf(0f)
+
+    /**
+     * focus-interact: the ink lyric lines a tap can find (root px x y w h, their indices and start times),
+     * written each frame by the stage; the seek / summon a tap asks for, read by the stage's next frame.
+     */
+    val lineHits = FloatArray(MaxHits * 4)
+    val lineHitIndex = IntArray(MaxHits)
+    val lineHitStartMs = LongArray(MaxHits)
+    var lineHitCount = 0
+    var lineHitGap = 0f
+    var seekRequest = -1
+    var seekTap: FloatArray? = null
+    var summonRequest: FloatArray? = null
+
+    /** The line a tap at ([x], [y]) root px aims at (the prototype's lineAt), or -1: its slot in [lineHits]. */
+    fun hitLine(x: Float, y: Float): Int {
+        var best = -1
+        var bd = Float.MAX_VALUE
+        for (k in 0 until lineHitCount) {
+            val o = k * 4
+            val bx = lineHits[o]
+            val by = lineHits[o + 1]
+            val bw = lineHits[o + 2]
+            val bh = lineHits[o + 3]
+            if (x < bx - 16f * (lineHitGap / FocusInkParams.Gap.toFloat()) || x > bx + bw + 20f * (lineHitGap / FocusInkParams.Gap.toFloat())) continue
+            val d = if (y < by) by - y else if (y > by + bh) y - by - bh else 0f
+            if (d <= lineHitGap / 2f + 3f * (lineHitGap / FocusInkParams.Gap.toFloat()) && d < bd) {
+                bd = d
+                best = k
+            }
+        }
+        return best
+    }
 
     /** 0..1: how much of the cover the stage draws (the layout fades its own cover by this). */
     var coverOwned by mutableFloatStateOf(0f)
@@ -251,6 +289,7 @@ fun FocusInkStage(
     coverRoot: () -> Rect?,
     host: FocusInkHost,
     modifier: Modifier = Modifier,
+    transportTap: () -> FocusTransportTap? = { null },
 ) {
     if (!host.eligible) {
         SideEffect {
@@ -333,6 +372,7 @@ fun FocusInkStage(
     val latestPlaying by rememberUpdatedState(isPlaying)
     val latestDark by rememberUpdatedState(dark)
     val latestCoverRoot by rememberUpdatedState(coverRoot)
+    val latestTap by rememberUpdatedState(transportTap)
     val latestSong by rememberUpdatedState(songId)
 
     if (gpu == null) {
@@ -365,6 +405,7 @@ fun FocusInkStage(
         coverRoot = latestCoverRoot()?.translate(-origin),
         origin = origin,
         host = host,
+        transportTap = latestTap(),
         rebuildAtlas = { layouts, regular, bold ->
             val ask = Triple(layouts, regular, bold)
             // one build at a time, and the same window not twice (a column too tall for one texture
@@ -566,7 +607,7 @@ private class FocusInkPoolRenderer(private val perf: FocusInkPerf) {
         private set
 
     init {
-        listOf("uSmall", "uBand", "uSmallB").forEach { shader.setInputShader(it, bitmapShader(BlankBitmap)) }
+        listOf("uSmall", "uBand", "uSmallB", "uPrev").forEach { shader.setInputShader(it, bitmapShader(BlankBitmap)) }
     }
 
     private fun ensure(w: Int, h: Int) {
@@ -611,7 +652,7 @@ private class FocusInkPoolRenderer(private val perf: FocusInkPerf) {
     }
 
     /** Renders the pool for [uniforms]; false while the previous one is still on its way. */
-    fun request(uniforms: Map<String, FloatArray>, small: Bitmap, band: Bitmap, smallB: Bitmap, w: Int, h: Int, stamp: Long): Boolean {
+    fun request(uniforms: Map<String, FloatArray>, small: Bitmap, band: Bitmap, smallB: Bitmap, w: Int, h: Int, stamp: Long, prev: Bitmap? = null): Boolean {
         if (failed) return false
         if (!inFlight.compareAndSet(false, true)) {
             // a lost image never blocks the pool for good
@@ -629,7 +670,9 @@ private class FocusInkPoolRenderer(private val perf: FocusInkPerf) {
                     shader.setFloatUniform(k, v)
                     sent[k] = v
                 }
-                for ((name, b) in listOf("uSmall" to small, "uBand" to band, "uSmallB" to smallB)) {
+                // the interactions carry last frame's pool along their impulses (its own size only)
+                val history = prev?.takeIf { it.width == w && it.height == h && (copy["uAdv"]?.get(0) ?: 0f) > 0.5f } ?: BlankBitmap
+                for ((name, b) in listOf("uSmall" to small, "uBand" to band, "uSmallB" to smallB, "uPrev" to history)) {
                     if (bound[name] !== b) {
                         bound[name] = b
                         shader.setInputShader(name, bitmapShader(b))
@@ -707,7 +750,10 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
     val lineShader: RuntimeShader get() = line.shader
 
     /** The pool shader used on the UI thread by the layer route (created on first use). */
-    val poolMain: RuntimeShader by lazy { RuntimeShader(FocusInkShaders.POOL) }
+    val poolMain: RuntimeShader by lazy {
+        // the layer route draws no interactions: its history is never bound
+        RuntimeShader(FocusInkShaders.POOL).also { it.setInputShader("uPrev", bitmapShader(BlankBitmap)) }
+    }
     private val sentPoolMain = HashMap<String, FloatArray>()
     private val boundPoolMain = HashMap<String, Bitmap>()
 
@@ -793,7 +839,7 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
     }
 
     /** Renders the pool off the UI thread; false while one is on its way (or the renderer failed). */
-    fun requestPool(uniforms: Map<String, FloatArray>, small: Bitmap, band: Bitmap, smallB: Bitmap, w: Int, h: Int, stamp: Long): Boolean {
+    fun requestPool(uniforms: Map<String, FloatArray>, small: Bitmap, band: Bitmap, smallB: Bitmap, w: Int, h: Int, stamp: Long, prev: Bitmap? = null): Boolean {
         if (rendererUnavailable) return false
         val r = poolRenderer ?: runCatching { FocusInkPoolRenderer(perf) }
             .onFailure {
@@ -803,7 +849,7 @@ internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
             .getOrNull()
             .also { poolRenderer = it }
             ?: return false
-        return r.request(uniforms, small, band, smallB, w, h, stamp)
+        return r.request(uniforms, small, band, smallB, w, h, stamp, prev)
     }
 
     fun close() {
@@ -878,6 +924,30 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     // pool textures (texture route): the older and the newer one, cross-faded
     private var poolA: PoolFrame? = null
     private var poolB: PoolFrame? = null
+
+    /** The interaction layer (focus-interact): impulses in the pool, its pace while paused, the seek's glide. */
+    val interactions = FocusInkInteractions()
+    private var lastLines: List<FocusLineState> = emptyList()
+    private var lastTapSeen = 0L
+    private var pendingSweep: FloatArray? = null
+    private var pendingSweepAt = 0L
+    private var sweepNow = false
+    private var seekTarget = Double.NaN
+    private var motionSec = Double.NaN
+
+    private fun motionClock(lyr: FocusTrackLyrics, raw: Double, dt: Double, playing: Boolean): Double {
+        if (motionSec.isNaN() || abs(motionSec - raw) > 3.0 || raw > motionSec) motionSec = raw
+        if (!playing && lyr.lineCount > 0) {
+            val i = lyr.lineAt(motionSec).coerceAtLeast(0)
+            val start = lyr.startSec(i)
+            val next = if (i + 1 < lyr.lineCount) lyr.startSec(i + 1) else Double.MAX_VALUE
+            val hold = maxOf(2.4, FocusInkParams.ExitDur + 0.2, FocusInkParams.EnDur + 0.2)
+            val cap = minOf(next - 0.05, start + hold)
+            if (motionSec < cap) motionSec = minOf(cap, motionSec + dt)
+        }
+        return motionSec
+    }
+    private var seekHoldUntil = 0L
     private var chromeK = 0f
     private var lastOutward = false
     private var blendGeo = 0f
@@ -916,9 +986,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             (lyricsNow == null || lyricsNow!!.lineCount == 0 || atlas != null || atlasFailed)
 
     /** The song clock: the reported position, run on smoothly between its ~250 ms ticks. */
-    private fun songClock(dt: Double, reportedMs: Long, playing: Boolean): Double {
+    private fun songClock(dt: Double, reportedMs: Long, playing: Boolean, nowNanos: Long = 0L): Double {
         if (reportedMs != lastReported) {
             val rep = reportedMs / 1000.0
+            // a lyric-tap seek jumps the clock at once; the player's stale reports are ignored until it gets there
+            if (nowNanos < seekHoldUntil && !seekTarget.isNaN() && abs(rep - seekTarget) > 0.35) {
+                lastReported = reportedMs
+                if (playing) songSec += dt
+                return songSec
+            }
             val jump = lastReported == Long.MIN_VALUE || abs(rep - songSec) > 0.35 || !playing
             songSec = if (jump) rep else songSec + (rep - songSec) * 0.25
             lastReported = reportedMs
@@ -969,6 +1045,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         coverRoot: Rect?,
         origin: Offset,
         host: FocusInkHost,
+        transportTap: FocusTransportTap?,
         rebuildAtlas: (List<FocusLineLayout>, IntRange, IntRange) -> Unit,
     ): Boolean {
         val (widthPx, heightPx) = sizePx
@@ -1042,6 +1119,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             } else {
                 change.request(requestDir)
                 change.begin(reducedMotion = false)
+                // the sweep starts with the track change (fired below, once this frame's geometry is known)
+                sweepNow = !reduced && e >= 0.999f
                 oldArt = current
                 incoming = pending
                 oldLyrics = lyricsNow
@@ -1161,17 +1240,107 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val melt = if (reduced) e else en.melt
 
         // ---- clocks ----
-        if (playing && !reduced && e > 0.001f) fieldTime += dt
+        // the pool slows to a quarter while paused (eased over ~1.2 s) and comes back on play
+        if (!reduced && e > 0.001f) fieldTime += dt * interactions.flowK
         val ft = if (reduced) 14.0 else fieldTime
-        val song = if (lyricsNow?.key == songId) songClock(dt, positionMs, playing) else songSec
+        // ---- interactions: taps on the ink lyrics, the transport, the stage ----
+        val ix = interactions
+        if (e > 1e-5f) ix.step(dt, playing) else ix.clear()
+        if (sweepNow) {
+            // from the key that was tapped, else the cover's foot
+            sweepNow = false
+            val sw = pendingSweep?.takeIf { nowNanos - pendingSweepAt < 4_000_000_000L }
+            val fc = geo.coverFull
+            val dirS = sw?.get(2) ?: requestDir.toFloat()
+            ix.ripple(sw?.get(0) ?: (fc[0] + fc[2] / 2f), sw?.get(1) ?: (fc[1] + fc[3]), if (dirS < 0f) "prev" else "next")
+            pendingSweep = null
+        }
+        val settledIn = e >= 0.999f
+        if (transportTap != null && transportTap.uptimeMs != lastTapSeen) {
+            lastTapSeen = transportTap.uptimeMs
+            if (settledIn && !reduced) {
+                val tx = (transportTap.xRoot - origin.x) / densityPx
+                val ty = (transportTap.yRoot - origin.y) / densityPx
+                when (transportTap.kind) {
+                    // the tap comes before the toggle: playing now means it is about to pause
+                    0 -> ix.ripple(tx, ty, if (playing) "pause" else "play")
+                    else -> {
+                        pendingSweep = floatArrayOf(tx, ty, if (transportTap.kind == 2) -1f else 1f)
+                        pendingSweepAt = nowNanos
+                    }
+                }
+            }
+        }
+        val summon = host.summonRequest
+        if (summon != null) {
+            host.summonRequest = null
+            if (settledIn && !reduced) {
+                val sx = (summon[0] - origin.x) / densityPx
+                val sy = (summon[1] - origin.y) / densityPx
+                val fr = geo.frame
+                // the controls surface out of the ink: it parts from the finger, and a little under the controls
+                ix.push(sx, sy, FocusInteractParams.Summon, 70f, 0.6)
+                ix.push(fr.lyricX + fr.lyricWidth * 0.35f, fr.row1 + 28f, FocusInteractParams.Summon * 0.6, 120f, 0.7)
+            }
+        }
+        val seekReq = host.seekRequest
+        if (seekReq >= 0) {
+            host.seekRequest = -1
+            val lyrS = lyricsNow
+            if (lyrS != null && lyrS.lineCount > 0 && !change.phase.old && seekReq < lyrS.lineCount) {
+                val fromIdx = lyrS.lineAt(songSec)
+                val tap = host.seekTap
+                if (seekReq == fromIdx) {
+                    // the current line: a small local push
+                    if (!reduced && tap != null) {
+                        ix.push((tap[0] - origin.x) / densityPx, (tap[1] - origin.y) / densityPx, FocusInteractParams.Summon * 0.5, 40f, 0.45)
+                    }
+                } else {
+                    val target = lyrS.startSec(seekReq) + 1e-3
+                    val settled = focusLineStates(lyrS, lyrS.metrics, geo.frame, target + FocusInkParams.ScrollSec + 0.05, true)
+                        .associate { it.index to it.y }
+                    ix.seek(lastLines, lyrS.metrics, geo.frame, fromIdx, seekReq, { settled[it] }, reduced)
+                    songSec = target
+                    motionSec = target
+                    seekTarget = target
+                    seekHoldUntil = nowNanos + 1_500_000_000L
+                }
+            }
+        }
+        val songRaw = if (lyricsNow?.key == songId) songClock(dt, positionMs, playing, nowNanos) else songSec
+        // paused, the lyrics' clock runs on only until the current line's motion has settled, then holds; on
+        // play the song catches up with it (focus-interact)
+        val song = lyricsNow?.let { lm -> motionClock(lm, songRaw, dt, playing) } ?: songRaw
         val phase = change.phase
         val lyr = if (phase.old) oldLyrics else lyricsNow
         val songAt = if (phase.old) oldSongSec else song
         val shownAtlas = if (phase.old) oldAtlas else atlas?.takeIf { atlasLayouts === lyr?.layouts }
         val lines = if (lyr != null && lyr.lineCount > 0) {
-            focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, phase), en, cover, fronts[1], frame.dir)
+            focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, phase), en, cover, fronts[1], frame.dir), ix.seek)
+                .let { ls -> if (ix.reducedFade < 1f) ls.map { it.copy(entryOp = it.entryOp * ix.reducedFade) } else ls }
         } else {
             emptyList()
+        }
+        lastLines = lines
+        // where a tap finds a line (root px): the lines on screen that are settled enough to aim at
+        run {
+            var n = 0
+            if (settledIn && !phase.old && lyr != null && host.lyricsOwned > 0.99f) {
+                for (l in lines) {
+                    if (n >= FocusInkHost.MaxHits || l.rel < -1 || l.exitOn || l.entry > 0.6f || l.index >= lyr.lineCount) continue
+                    val m = lyr.metrics[l.index]
+                    val o = n * 4
+                    host.lineHits[o] = origin.x + frame.lyricX * densityPx
+                    host.lineHits[o + 1] = origin.y + l.y * densityPx
+                    host.lineHits[o + 2] = maxOf(minOf(m.widthDp, frame.lyricWidth) * l.scale, 160f) * densityPx
+                    host.lineHits[o + 3] = m.heightDp * l.scale * densityPx
+                    host.lineHitIndex[n] = l.index
+                    host.lineHitStartMs[n] = (lyr.startSec(l.index) * 1000).toLong()
+                    n++
+                }
+            }
+            host.lineHitGap = FocusInkParams.Gap.toFloat() * densityPx
+            host.lineHitCount = n
         }
         if (lyr != null && lines.isNotEmpty() && !phase.old) {
             val win = focusAtlasWindow(lines, lyr.lineCount).let { it.first..min(lyr.lineCount - 1, it.last + 1) }
@@ -1205,7 +1374,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         host.poolActive = ho.poolActive
 
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
-        val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f ||
+        val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
             uncapped -> 0L
@@ -1237,6 +1406,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             quality = lvl.quality,
             layout = layout,
             entry = en.takeIf { it.on && e > 1e-5f },
+            interactions = ix.takeIf { !reduced && !layerRoute },
+            advDt = ((nowNanos - lastPoolRequest) / 1e9).toFloat().coerceIn(0.016f, 0.12f),
+            flowK = ix.flowK,
             entryFronts = fronts,
             focusCover = full,
             coverCorner = coverCorner,
@@ -1256,7 +1428,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 gpu.bindPoolMain("uSmallB", old.small(dark))
                 poolTick.longValue++
                 rememberPool(uniforms.pool, nowNanos)
-            } else if (gpu.requestPool(uniforms.pool, a.small(dark), a.band(dark), old.small(dark), poolSize.first, poolSize.second, nowNanos)) {
+            } else if (gpu.requestPool(uniforms.pool, a.small(dark), a.band(dark), old.small(dark), poolSize.first, poolSize.second, nowNanos, poolB?.bitmap)) {
                 rememberPool(uniforms.pool, nowNanos)
                 if (poolArtKey != a.key) {
                     // this song's first texture is on its way: the cross-fade starts from it
@@ -1434,6 +1606,9 @@ private const val TAG = "FocusInk"
 
 /** At rest, at most this many frames go into preparing a song before the loop sleeps. */
 private const val RestPrepareFrames = 90
+
+/** A transport key tap (focus-interact): its centre (root px), when, and which (0 play/pause, 1 next, 2 previous). */
+data class FocusTransportTap(val xRoot: Float, val yRoot: Float, val uptimeMs: Long, val kind: Int)
 
 /**
  * focus-entry: one stir at the cover's dissolving edge (the idle third slot) while Focus comes in, unless
