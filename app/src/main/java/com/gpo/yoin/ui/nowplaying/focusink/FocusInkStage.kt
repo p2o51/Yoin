@@ -1376,7 +1376,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             cutF = cutTarget.f
         }
         val cutOn = melt * (1f - absent)
-        val coverCut = FocusCoverCut(1f - (1f - cutK) * cutOn, 1f - (1f - cutF) * cutOn)
+        val coverCut = FocusCoverCut(
+            1f - (1f - cutK) * cutOn,
+            1f - (1f - cutF) * cutOn,
+            if (cutTarget.bottom.isNaN()) Float.NaN else layoutFadeBottom(a, layout) * (1f - cutOn) + cutTarget.bottom * cutOn,
+        )
 
         // ---- clocks ----
         // the pool slows to a quarter while paused (eased over ~1.2 s) and comes back on play
@@ -1654,25 +1658,19 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var cutK = Float.NaN
     private var cutF = Float.NaN
     private var cutArt: FocusTrackArt? = null
-    private var cutDepth = -1
-    private var cutWander = -1
     private var cutValue = FocusCoverCut.Full
 
     private fun coverCutFor(a: FocusTrackArt, lay: FocusInkLayout, full: FloatArray): FocusCoverCut {
         // only where the cover's right edge runs into the pool beside it (two columns, the big cover)
-        if (lay.edges[2] < 0.5f || lay.edges[0] > 0.5f || !lay.general || full[2] <= 1f) return FocusCoverCut.Full
-        val sideDepth = FocusInkParams.CoverFadeBottom.toFloat() * a.edge.depth * lay.bottomFeather * lay.sideFeather * (full[3] / full[2])
-        val ws = (full[3] / 420f).coerceIn(1f, 1.5f)
-        val wander = (CutWarpDp * ws + CutTearDp * ws * lay.flowTear) / full[2]
-        val depthKey = (sideDepth * 100f).roundToInt()
-        val wanderKey = (wander * 100f).roundToInt()
-        if (a !== cutArt || depthKey != cutDepth || wanderKey != cutWander) {
+        if (lay.edges[2] < 0.5f || lay.edges[0] > 0.5f || !lay.general || full[2] <= 1f || full[3] <= 1f) return FocusCoverCut.Full
+        if (a !== cutArt) {
             cutArt = a
-            cutDepth = depthKey
-            cutWander = wanderKey
-            cutValue = focusCoverCut(a.subjects, sideDepth, wander)
+            cutValue = focusCoverCut(a.subjects)
         }
-        return cutValue
+        // the band is FocusWideBand of the cover at the bottom (uFB × height) and at the right: the shader's
+        // side depth is uFB × height × the layout's side feather × f
+        val f = full[2] / (full[3] * lay.sideFeather)
+        return FocusCoverCut(cutValue.k, f, FocusWideBand)
     }
 
     private fun poolSame(pool: Map<String, FloatArray>): Boolean {
@@ -1859,6 +1857,10 @@ private fun StillPool(state: FocusInkStageState, dark: Boolean, focus: () -> Flo
 
 private const val TAG = "FocusInk"
 
+/** The layout's own bottom dissolve depth (a share of the cover's height): the shader's uFB. */
+private fun layoutFadeBottom(a: FocusTrackArt, lay: FocusInkLayout): Float =
+    (FocusInkParams.CoverFadeBottom * a.edge.depth).toFloat() * lay.bottomFeather
+
 /** YOI-65 (cooler): paused, Focus renders at no less than this share of its playing rate. */
 private const val FocusPausedPaceMin = 0.4f
 
@@ -1867,10 +1869,6 @@ private const val IdleMarginNs = 4_000_000L
 
 /** YOI-65: a new cover's right edge glides to its own place over about this (s). */
 private const val CutGlideSec = 0.35f
-
-/** YOI-65: how far (dp, × the cover's scale) the dissolving edge typically wanders: its warp, the pool's tear. */
-private const val CutWarpDp = 30f
-private const val CutTearDp = 25f
 
 /** At rest, at most this many frames go into preparing a song before the loop sleeps. */
 private const val RestPrepareFrames = 90

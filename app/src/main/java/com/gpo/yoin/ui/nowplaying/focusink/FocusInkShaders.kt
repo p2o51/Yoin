@@ -587,8 +587,8 @@ vec4 coverPass(vec2 P, float gr) {
     if (tl > 60. * ws) tear *= 60. * ws / tl;
     Lw += tear * uFlowK * melt;
   }
-  // a narrowed band wanders sideways as much less (it has to stay between the cover's subjects)
-  Lw.x = L.x + (Lw.x - L.x) * uSubj.y;
+  // a narrowed band wanders as much less (YOI-65: the wide layouts' narrow band stays at the cover's edge)
+  Lw = L + (Lw - L) * min(uSubj.y, 1.);
   float eB = 1e3;
   if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
   if (uEdgeM.z > .001) eB = min(eB, (Wd - Lw.x) / (sDR * uEdgeM.z));

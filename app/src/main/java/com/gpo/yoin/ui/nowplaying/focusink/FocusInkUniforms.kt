@@ -381,11 +381,14 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     }
     comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
     comp.f4("uCovR", c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
-    val covX = focusCoverReach(c, lay, (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather, input.melt)
+    // YOI-65: wide layouts' narrow band overrides the bottom dissolve's depth (FocusCoverCut.bottom)
+    val fadeBottom = input.coverCut.bottom.takeIf { !it.isNaN() }
+        ?: ((FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather)
+    val covX = focusCoverReach(c, lay, fadeBottom, input.melt)
     comp.f4("uCovX", covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     comp.f2("uCovSizeA", input.coverSizeA.first, input.coverSizeA.second)
     comp.f2("uCovSizeB", input.coverSizeB.first, input.coverSizeB.second)
-    comp.f1("uFB", (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather)
+    comp.f1("uFB", fadeBottom)
     comp.f1("uFBLyr", FocusInkParams.CoverFadeBottom.toFloat())
     comp.f4("uEdgeV", input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
     comp.f2("uEdgeT", (input.fieldTime * FocusInkParams.Flow).toFloat(), FocusInkParams.EdgeFlow.toFloat())
