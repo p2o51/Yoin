@@ -19690,6 +19690,24 @@
           }
         }
       }
+    },
+    "np.ticker.openAbout": {
+      "comment": "The one-line ticker of the spine's facts (iPad two columns): its VoiceOver action (Android np_ticker_open_about)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open About"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开关于"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

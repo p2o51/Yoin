@@ -4706,6 +4706,10 @@ extension NowPlayingView {
         let pagerH = max(0, rowHeight - Self.wideInnerGap - accessory)
         // The right column's leading edge in the page (the tabs in the top bar line up with its text).
         let rightX = F.framePadding + budget.contentInset + pose.leftColumn + F.columnGap
+        // The spine's facts on one line under the title (Android #486), where the rest pose leaves its room.
+        let ticker = tickerFacts(p)
+        let tickerOn = !ticker.items.isEmpty
+            && SpineTicker.fits(rowHeight: rowHeight, block: budget.rest.block, titleInBar: titleInBar)
         return VStack(alignment: .leading, spacing: 0) {
             ZStack {
                 // Focus v15: the bar leaves the tree once it has faded (its glass keys left a faint ghost on the pool
@@ -4758,6 +4762,24 @@ extension NowPlayingView {
                                 focusInk.titleLeft = $0.x
                             }
                             .npFade(open, contentFade)
+                    }
+                    if tickerOn {
+                        // A tap opens About in the right column; focus folds it away (Android: the shelf retreats).
+                        NowPlayingSpineTickerView(items: ticker.items, songKey: ticker.key, ink: scheme.onSurfaceVariant) {
+                            settlePager(on: NowPlayingDetailPage.about.rawValue)
+                        }
+                        .frame(width: pose.slot, height: inFocus ? 0 : SpineTicker.height, alignment: .leading)
+                        .modifier(FocusRetreat(away: inFocus && !inkFocus, lift: !reduceMotion))
+                        // Focus v15: the ticker steps away with the chrome, on the stage's clock.
+                        .animation(inkMotion(.chrome)) { $0.opacity(inkFocus ? 0 : 1) }
+                        .allowsHitTesting(!inFocus)
+                        .accessibilityHidden(inFocus)
+                        .npFade(open, contentFade)
+                        // The server's facts, without asking Gemini (as the spine reads them).
+                        .task(id: engineTrack.map(NowPlayingData.key)) {
+                            guard let t = engineTrack else { return }
+                            await data.loadServerFacts(t, client: model.session.client)
+                        }
                     }
                     // Focus v15 at ease: the whole transport steps away, the wave too, and gives back its height so
                     // the title settles bottom-left (Android hides the transport in Focus)
@@ -4874,6 +4896,25 @@ extension NowPlayingView {
             focusInk.controlsShown = 1
         }
         .onChange(of: (budget.focus ?? budget.rest).cover, initial: true) { _, c in focusInk.focusCoverSize = c }
+    }
+
+    /// The spine's facts for the two columns' ticker (`SpineTicker.items`: the spine's, less its album · artist ·
+    /// title fallback) and the song they belong to.
+    private func tickerFacts(_ p: PlaybackSnapshot) -> (items: [SpineItem], key: String) {
+        if let t = engineTrack {
+            let items = NowPlayingSpine.items(entries: SongAboutLoader.shared.store.entries(AboutSong(t).key),
+                                              facts: data.spineFacts(t), album: t.album, artist: t.artist,
+                                              title: t.title, labels: .localized, credits: data.lyricCredits(t))
+            return (SpineTicker.items(items), NowPlayingData.key(t))
+        }
+        var entries: [SongAboutStore.Entry] = []
+        #if DEBUG
+        entries = SongAboutDemo.rows() ?? []
+        #endif
+        let items = NowPlayingSpine.items(entries: entries, facts: nil, album: p.album.title,
+                                          artist: p.track.artist ?? p.album.artist, title: p.track.title,
+                                          labels: .localized)
+        return (SpineTicker.items(items), "\(p.album.title)\u{0}\(p.track.title)")
     }
 
     /// The two-column budget for this page size (see `wideContent`).
