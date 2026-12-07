@@ -34,7 +34,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -191,10 +190,10 @@ fun QueueSheet(
     val canRemove = edit != QueueEdit.None
     val canMove = edit == QueueEdit.Full && !shuffling
 
-    // Conventions for every ModalBottomSheet in this codebase: no outer
+    // Conventions for every YoinModalBottomSheet in this codebase: no outer
     // bottom padding and no height cap; the nav-bar inset is folded into the
     // list's contentPadding so the sheet runs edge to edge.
-    ModalBottomSheet(
+    YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,

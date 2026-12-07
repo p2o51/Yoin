@@ -344,8 +344,7 @@ private struct AlbumAskField: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(scheme.surface, in: .rect(cornerRadius: 16, style: .continuous))
             Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 18, weight: .semibold))
+                YoinIcon("send", size: 18)
                     .foregroundStyle(scheme.about.content)
                     .frame(width: 44, height: 44)
                     .background(scheme.about.container, in: .circle)
