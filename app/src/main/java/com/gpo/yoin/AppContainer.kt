@@ -102,6 +102,9 @@ class AppContainer(private val context: Context) {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** The app's own scope, for writes that must outlive the window that started them (Add to playlist). */
+    val backgroundScope: CoroutineScope get() = applicationScope
+
     private val storageGraph = StorageGraph(
         context = context,
         scope = applicationScope,

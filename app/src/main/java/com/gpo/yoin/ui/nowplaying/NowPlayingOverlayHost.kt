@@ -73,10 +73,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.YoinDevice
-import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
-import com.gpo.yoin.ui.component.AddToPlaylistSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
@@ -1098,20 +1096,35 @@ fun BoxScope.NowPlayingAccessories(
         }
     }
 
-    val addTargets by viewModel.addToPlaylistTarget.collectAsState()
-    if (addTargets != null) {
-        val writablePlaylists by viewModel.writablePlaylists.collectAsState()
-        // Null out the create callback when the active source can't
-        // actually create playlists — the sheet drops the row entirely
-        // rather than showing an action that will fail downstream.
-        val canCreate = Capability.PLAYLISTS_WRITE in
-            container.repository.currentCapabilities()
-        AddToPlaylistSheet(
-            writablePlaylists = writablePlaylists,
-            onCreateAndAdd = viewModel::createPlaylistAndAddTargets
-                .takeIf { canCreate },
-            onAddToExisting = viewModel::addTargetsToExistingPlaylist,
-            onDismiss = viewModel::dismissAddToPlaylistSheet,
+    // Add to playlist's Done: one line with Undo, then any playlist that couldn't be written, by name.
+    val undoLabel by rememberUpdatedState(stringResource(R.string.np_msg_playlist_undo))
+    LaunchedEffect(viewModel, context) {
+        viewModel.playlistNotices.collect { notice ->
+            val result = snackbarHostState.showYoinSnackbar(
+                message = notice.text.asString(context),
+                actionLabel = notice.undo?.let { undoLabel },
+                icon = YoinSymbols.Playlist,
+                duration = if (notice.undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
+        }
+    }
+
+    val picker by viewModel.playlistPicker.collectAsState()
+    picker?.let { state ->
+        PlaylistPickerSheet(
+            state = state,
+            actions = remember(viewModel) {
+                PlaylistPickerActions(
+                    onToggle = viewModel::togglePickerPlaylist,
+                    onToggleLiked = viewModel::togglePickerLiked,
+                    onNewPlaylist = viewModel::stagePickerNewPlaylist,
+                    onUnstageNew = viewModel::unstagePickerNewPlaylist,
+                    onQuery = viewModel::setPickerQuery,
+                    onSort = viewModel::setPickerSort,
+                    onDismiss = viewModel::commitPlaylistPicker,
+                )
+            },
         )
     }
 

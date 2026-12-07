@@ -197,9 +197,23 @@
     <string name="np_msg_couldnt_load_devices">无法加载设备。</string>
     <string name="np_msg_couldnt_switch_devices">无法切换设备。</string>
     <string name="np_msg_added_to">已添加到 %1$s</string>
-    <string name="np_msg_added_to_playlist">已添加到播放列表</string>
+    <plurals name="np_msg_added_to_more">
+        <item quantity="other">已添加到 %1$s 和另外 %2$d 个播放列表</item>
+    </plurals>
+    <string name="np_msg_removed_from">已从 %1$s 移除</string>
+    <plurals name="np_msg_removed_from_more">
+        <item quantity="other">已从 %1$s 和另外 %2$d 个播放列表移除</item>
+    </plurals>
+    <plurals name="np_msg_updated_playlists">
+        <item quantity="other">已更新 %1$d 个播放列表</item>
+    </plurals>
+    <string name="np_msg_playlist_undo">撤销</string>
+    <string name="np_msg_playlist_undone">已撤销播放列表的更改</string>
+    <string name="np_msg_playlist_undo_partial">有些播放列表的更改无法撤销</string>
     <string name="np_msg_couldnt_add_to">无法添加到 %1$s</string>
-    <string name="np_msg_couldnt_add_to_playlist">无法添加到播放列表</string>
+    <string name="np_msg_couldnt_remove_from">无法从 %1$s 移除</string>
+    <string name="np_msg_couldnt_update_playlists">无法更新 %1$s</string>
+    <string name="np_msg_list_join">%1$s、%2$s</string>
     <string name="np_msg_couldnt_create">无法创建“%1$s”</string>
     <string name="np_msg_created_but_failed">已创建 %1$s，但无法添加曲目</string>
     <string name="np_msg_translation_qq">有可用的 QQ 音乐翻译</string>

@@ -388,7 +388,7 @@ mark ⟂ p-sub|subsonic|al-7 ⟂ null
 mark ⟂ p-sub|subsonic|al-9 ⟂ LedgerMark(kind=AlbumRating, score=6.0, noteCount=0)
 withoutAttached ⟂ 夏 ⟂ p-sub ⟂ [p-sub|subsonic|al-1, p-sub|subsonic|al-7, p-apple|applemusic|1440] ⟂ false
 page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
-  best ⟂ PlaylistMatch(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]))
+  best ⟂ PlaylistMatch(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false))
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 5 ⟂ 1
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-7, album:subsonic:al-1, memory:p-apple|applemusic|1440, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:applemusic:1440]
     row ⟂ false ⟂ [album:subsonic:al-1[w]]
@@ -406,9 +406,9 @@ page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-2, playlist:subsonic:pl-1, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-2]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3]
@@ -429,7 +429,7 @@ page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
     tile ⟂ ArtistRow(artist=Artist(id=subsonic:ar-3, name=Björk, albumCount=null, coverArt=null, isStarred=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:subsonic:al-1, album:subsonic:al-1, album:subsonic:al-7, memory:p-apple|applemusic|1440]
 page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
-  best ⟂ PlaylistMatch(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]))
+  best ⟂ PlaylistMatch(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false))
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 5 ⟂ 3
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-7, album:subsonic:al-1, memory:p-apple|applemusic|1440, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:applemusic:1440]
     row ⟂ false ⟂ [album:subsonic:al-1[w]]
@@ -445,9 +445,9 @@ page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-2, playlist:subsonic:pl-1, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-2]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 1
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3]
@@ -467,7 +467,7 @@ page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
     tile ⟂ ArtistRow(artist=Artist(id=subsonic:ar-3, name=Björk, albumCount=null, coverArt=null, isStarred=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:subsonic:al-1, album:subsonic:al-1, album:subsonic:al-7, memory:p-apple|applemusic|1440]
 page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
-  best ⟂ PlaylistMatch(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]))
+  best ⟂ PlaylistMatch(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false))
   section ⟂ Albums ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 5 ⟂ 0
     tiles ⟂ [album:subsonic:al-1, album:subsonic:al-7, album:subsonic:al-1, memory:p-apple|applemusic|1440, album:subsonic:al-2, album:subsonic:al-4, album:subsonic:al-9, album:subsonic:al-6, album:applemusic:1440]
     row ⟂ false ⟂ [album:subsonic:al-1[w]]
@@ -486,9 +486,9 @@ page ⟂ 夏 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-2, playlist:subsonic:pl-1, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-2]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   section ⟂ Songs ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3, song:subsonic:tr-4, song:subsonic:tr-5, song:subsonic:tr-6, song:subsonic:tr-7]
     row ⟂ false ⟂ [song:subsonic:tr-1, song:subsonic:tr-2, song:subsonic:tr-3]
@@ -576,9 +576,9 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Secondary, strength=Exact) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-3, playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:subsonic:al-9, memory:p-apple|applemusic|1440, song:subsonic:tr-2, album:subsonic:al-1, album:subsonic:al-1, memory:p-spot|spotify|sp-5]
 page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ ArtistMatch(artist=Artist(id=subsonic:ar-2, name=Summer Salt, albumCount=null, coverArt=null, isStarred=false))
@@ -614,9 +614,9 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Secondary, strength=Exact) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-3, playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:subsonic:al-9, memory:p-apple|applemusic|1440, song:subsonic:tr-2, album:subsonic:al-1, album:subsonic:al-1, memory:p-spot|spotify|sp-5]
 page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ ArtistMatch(artist=Artist(id=subsonic:ar-2, name=Summer Salt, albumCount=null, coverArt=null, isStarred=false))
@@ -656,9 +656,9 @@ page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Secondary, strength=Exact) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-3, playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:subsonic:al-9, memory:p-apple|applemusic|1440, song:subsonic:tr-2, album:subsonic:al-1, album:subsonic:al-1, memory:p-spot|spotify|sp-5]
 page ⟂ summer ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -746,9 +746,9 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Secondary, strength=Exact) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-3, playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:applemusic:1440, memory:p-sub|subsonic|al-9, note:song-note:3, memory:p-spot|spotify|sp-5, memory:p-sub|subsonic|al-1]
 page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null))
@@ -786,9 +786,9 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Secondary, strength=Exact) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-3, playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:applemusic:1440, memory:p-sub|subsonic|al-9, note:song-note:3, memory:p-spot|spotify|sp-5, memory:p-sub|subsonic|al-1]
 page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ Song(track=Track(id=subsonic:tr-2, title=Summer Nights, artist=The Band, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null))
@@ -829,9 +829,9 @@ page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Secondary, strength=Exact) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-3, playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Secondary, strength=Exact), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [album:applemusic:1440, memory:p-sub|subsonic|al-9, note:song-note:3, memory:p-spot|spotify|sp-5, memory:p-sub|subsonic|al-1]
 page ⟂ summer ⟂ p-apple ⟂ 4 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -918,9 +918,9 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-3, memory:p-apple|applemusic|1440, album:subsonic:al-1, album:subsonic:al-1, note:song-note:4]
 page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ null
@@ -956,9 +956,9 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-3, memory:p-apple|applemusic|1440, album:subsonic:al-1, album:subsonic:al-1, note:song-note:4]
 page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ null
@@ -997,9 +997,9 @@ page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-3, memory:p-apple|applemusic|1440, album:subsonic:al-1, album:subsonic:al-1, note:song-note:4]
 page ⟂ 雨 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -1079,9 +1079,9 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-1, memory:p-spot|spotify|sp-5, album:subsonic:al-2]
 page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ null
@@ -1116,9 +1116,9 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-1, memory:p-spot|spotify|sp-5, album:subsonic:al-2]
 page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ null
@@ -1154,9 +1154,9 @@ page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-1, memory:p-spot|spotify|sp-5, album:subsonic:al-2]
 page ⟂ 晴天 ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -1236,9 +1236,9 @@ page ⟂ ヨルシカ ⟂ p-sub ⟂ 2 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-3, note:song-note:4]
 page ⟂ ヨルシカ ⟂ p-sub ⟂ 2 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ ArtistMatch(artist=Artist(id=subsonic:ar-1, name=ヨルシカ, albumCount=null, coverArt=null, isStarred=false))
@@ -1277,9 +1277,9 @@ page ⟂ ヨルシカ ⟂ p-sub ⟂ 2 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-3, note:song-note:4]
 page ⟂ ヨルシカ ⟂ p-sub ⟂ 2 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ ArtistMatch(artist=Artist(id=subsonic:ar-1, name=ヨルシカ, albumCount=null, coverArt=null, isStarred=false))
@@ -1320,9 +1320,9 @@ page ⟂ ヨルシカ ⟂ p-sub ⟂ 2 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2]
     row ⟂ false ⟂ [playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [song:subsonic:tr-3, note:song-note:4]
 page ⟂ ヨルシカ ⟂ p-sub ⟂ 2 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -1406,9 +1406,9 @@ page ⟂ bjork ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ []
 page ⟂ bjork ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ ArtistMatch(artist=Artist(id=subsonic:ar-3, name=Björk, albumCount=null, coverArt=null, isStarred=false))
@@ -1443,9 +1443,9 @@ page ⟂ bjork ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ []
 page ⟂ bjork ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ ArtistMatch(artist=Artist(id=subsonic:ar-3, name=Björk, albumCount=null, coverArt=null, isStarred=false))
@@ -1481,9 +1481,9 @@ page ⟂ bjork ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ []
 page ⟂ bjork ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -1541,9 +1541,9 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [memory:p-sub|subsonic|al-4, note:song-note:6]
 page ⟂ moon ⟂ null ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ Song(track=Track(id=subsonic:tr-4, title=Moonlight, artist=Someone, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null))
@@ -1579,9 +1579,9 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [memory:p-sub|subsonic|al-4, note:song-note:6]
 page ⟂ moon ⟂ null ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ Song(track=Track(id=subsonic:tr-4, title=Moonlight, artist=Someone, artistId=null, album=Record, albumId=null, coverArt=null, durationSec=null, trackNumber=null, year=null, genre=null, userRating=null, isStarred=false, extras={}, addedAt=null, audioFormat=null, discNumber=null, replayGain=null, contentRating=null))
@@ -1617,9 +1617,9 @@ page ⟂ moon ⟂ null ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ [memory:p-sub|subsonic|al-4, note:song-note:6]
 page ⟂ moon ⟂ null ⟂ 3 ⟂ 4 ⟂ 3 ⟂ false ⟂ false
   best ⟂ null
@@ -1683,9 +1683,9 @@ page ⟂ rain ⟂ p-sub ⟂ 5 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   section ⟂ Artists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [artist:subsonic:ar-1, artist:subsonic:ar-2, artist:subsonic:ar-3]
     row ⟂ false ⟂ [artist:subsonic:ar-1, artist:subsonic:ar-2, artist:subsonic:ar-3]
@@ -1719,9 +1719,9 @@ page ⟂ rain ⟂ p-sub ⟂ 5 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   section ⟂ Artists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [artist:subsonic:ar-1, artist:subsonic:ar-2, artist:subsonic:ar-3]
     row ⟂ false ⟂ [artist:subsonic:ar-1, artist:subsonic:ar-2, artist:subsonic:ar-3]
@@ -1758,9 +1758,9 @@ page ⟂ rain ⟂ p-sub ⟂ 5 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=Prefix) ⟂ 2 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=Prefix), relevant=true)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   section ⟂ Artists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [artist:subsonic:ar-1, artist:subsonic:ar-2, artist:subsonic:ar-3]
     row ⟂ false ⟂ [artist:subsonic:ar-1, artist:subsonic:ar-2, artist:subsonic:ar-3]
@@ -1855,9 +1855,9 @@ page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ []
 page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   best ⟂ null
@@ -1893,9 +1893,9 @@ page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 2 ⟂ 1 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ []
 page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   best ⟂ null
@@ -1933,9 +1933,9 @@ page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 0 ⟂ 0 ⟂ true ⟂ false
   section ⟂ Playlists ⟂ SearchScore(tier=Primary, strength=None) ⟂ 0 ⟂ 0
     tiles ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
     row ⟂ false ⟂ [playlist:subsonic:pl-1, playlist:subsonic:pl-2, playlist:subsonic:pl-3]
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
-    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[]), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-1, name=Rainy Day, owner=51, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-2, name=夏の歌, owner=null, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
+    tile ⟂ PlaylistRow(playlist=Playlist(id=subsonic:pl-3, name=Mix, owner=Summer, coverArt=null, songCount=null, durationSec=null, tracks=[], canWrite=false, snapshotId=null, comment=null, libraryAddedAt=null, ownedByMe=null, tracksUnavailable=false, unreadable=[], updatedAt=null, collaborative=false), score=SearchScore(tier=Primary, strength=None), relevant=false)
   memories ⟂ []
 page ⟂ zzz ⟂ p-sub ⟂ 3 ⟂ 4 ⟂ 3 ⟂ false ⟂ true
   best ⟂ null

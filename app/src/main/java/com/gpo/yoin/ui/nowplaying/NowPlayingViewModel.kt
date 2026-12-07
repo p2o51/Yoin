@@ -19,11 +19,13 @@ import com.gpo.yoin.player.PlaybackService
 import com.gpo.yoin.player.SpatialAudioState
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.ui.component.AddToPlaylistRow
+import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
+import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,8 @@ class NowPlayingViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
     private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
+    /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
+    private val playlistWriteScope: CoroutineScope? = null,
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -115,8 +119,10 @@ class NowPlayingViewModel(
 
     private val playlistController = NowPlayingPlaylistPickerController(
         scope = viewModelScope,
+        writeScope = playlistWriteScope ?: viewModelScope,
         currentSongId = currentSongId,
-        repository = repository,
+        currentTrack = { playbackManager.playbackState.value.currentTrack },
+        backend = RepositoryPlaylistPickerBackend(repository),
         onPlaylistMutated = onPlaylistMutated,
     )
 
@@ -164,11 +170,14 @@ class NowPlayingViewModel(
     val aboutRegenerated: SharedFlow<AboutRegenerated> = aboutController.aboutRegenerated
     val aboutUiState: StateFlow<AboutUiState> = aboutController.aboutUiState
     val devicesState: StateFlow<DevicesSheetState> = devicesController.devicesState
-    val addToPlaylistTarget: StateFlow<List<MediaId>?> = playlistController.addToPlaylistTarget
+    /** The Add to playlist sheet while it is open (YOI-49), or null. */
+    val playlistPicker: StateFlow<PlaylistPickerUiState?> = playlistController.picker
 
     /** One-shot confirmations and errors for the shell SnackbarHost. */
     val addToPlaylistMessages: SharedFlow<UiText> = playlistController.addToPlaylistMessages
-    val writablePlaylists: StateFlow<List<AddToPlaylistRow>> = playlistController.writablePlaylists
+
+    /** Add to playlist's Done summary (with Undo) and its per-playlist errors. */
+    val playlistNotices: SharedFlow<PlaylistNotice> = playlistController.playlistNotices
 
     /** A rating cleared back to "not rated" ([clearRating]), emitted for snackbar Undo. */
     val ratingCleared: SharedFlow<RatingCleared> = trackActionsController.ratingCleared
@@ -411,11 +420,20 @@ class NowPlayingViewModel(
 
     fun requestAddCurrentToPlaylist() = playlistController.requestAddCurrentToPlaylist()
 
-    fun dismissAddToPlaylistSheet() = playlistController.dismissAddToPlaylistSheet()
+    fun togglePickerPlaylist(key: String) = playlistController.toggle(key)
 
-    fun addTargetsToExistingPlaylist(playlistId: MediaId) = playlistController.addTargetsToExistingPlaylist(playlistId)
+    fun togglePickerLiked() = playlistController.toggleLiked()
 
-    fun createPlaylistAndAddTargets(name: String) = playlistController.createPlaylistAndAddTargets(name)
+    fun stagePickerNewPlaylist(name: String) = playlistController.stageNewPlaylist(name)
+
+    fun unstagePickerNewPlaylist(name: String) = playlistController.unstageNewPlaylist(name)
+
+    fun setPickerQuery(query: String) = playlistController.setQuery(query)
+
+    fun setPickerSort(sort: PlaylistPickerSort) = playlistController.setSort(sort)
+
+    /** The sheet was dismissed: writes its staged changes (nothing staged: it just closes). */
+    fun commitPlaylistPicker() = playlistController.commit()
 
     fun skipToQueueItem(index: Int) {
         playbackManager.skipToQueueItem(index)
@@ -527,6 +545,7 @@ class NowPlayingViewModel(
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
                 panelPreference = container.nowPlayingPanelPreference,
+                playlistWriteScope = container.backgroundScope,
             ) as T
     }
 }
