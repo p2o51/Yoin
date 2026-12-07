@@ -2701,16 +2701,15 @@ internal fun rememberActivityCardColors(
         holdUntilResolved = true
     )
     return ActivityCardColors(
-        container = lerp(
-            MaterialTheme.colorScheme.surfaceContainerLow,
-            backdrop.baseColor,
-            0.30f,
-        ),
+        container = activityCardTint(MaterialTheme.colorScheme.surfaceContainerLow, backdrop.baseColor),
         content = MaterialTheme.colorScheme.onSurface,
         contentMuted = MaterialTheme.colorScheme.onSurfaceVariant,
         ink = if (isSystemInDarkTheme()) backdrop.accentColor else backdrop.baseColor,
     )
 }
+
+/** A cover-tinted card's container: the theme's low surface lerped 30% toward the cover's [base] tone. Pure. */
+internal fun activityCardTint(surface: Color, base: Color): Color = lerp(surface, base, 0.30f)
 
 // Every Activities card uses a cover-tinted container wash while the inner entity shape carries identity.
 @Composable
