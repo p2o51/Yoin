@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -86,6 +86,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Fullscreen Lyrics viewer. Unlike the compact [com.gpo.yoin.ui.component.LyricsDisplay]
@@ -147,7 +148,9 @@ fun LyricsFullscreenPane(
         // Loading → lyrics arriving: the lines rise into place (a short
         // continuation of the song-change drift) while the spinner dissolves.
         // Each side keeps its own snapshot; keyed on emptiness only, so a
-        // translation or lyrics swap on a loaded song stays in place.
+        // translation or lyrics swap on a loaded song stays in place. A list
+        // with a title card runs that arrival itself, under the card, so the
+        // card never moves (YOI-48): one side, always.
         AnimatedContent(
             targetState = frame,
             // In-place swap: the outgoing list already shows exactly what the
@@ -161,7 +164,7 @@ fun LyricsFullscreenPane(
                     1f
                 }
             },
-            contentKey = { it.lyrics.isEmpty() },
+            contentKey = { it.songTitle == null && it.lyrics.isEmpty() },
             transitionSpec = {
                 (
                     YoinMotion.slideInVertically(role = YoinMotionRole.Expressive) { it / 12 } +
@@ -256,7 +259,14 @@ private fun LyricsFullscreenList(
     endOverflow: Dp = 0.dp,
     halftoneFocus: () -> Float = { 0f },
 ) {
-    if (lyrics.isEmpty()) {
+    // The song's title card is list item 0, always (YOI-48): before its lyrics
+    // arrive, while they load, and through the intro. It is faint and never
+    // lit (the lines are what is sung); during the intro it holds the focus
+    // seat, so a new song opens on its name instead of an empty gap. Lyric
+    // line i lives at item i + 1.
+    val hasHeader = songTitle != null
+    val headerOffset = if (hasHeader) 1 else 0
+    if (lyrics.isEmpty() && !hasHeader) {
         val box = modifier
             .fillMaxSize()
             .padding(end = endOverflow)
@@ -283,11 +293,6 @@ private fun LyricsFullscreenList(
         derivedStateOf { findCurrentLyricIndex(lyrics, currentPositionMs()) }
     }
     val isSynced = remember(lyrics) { lyrics.any { it.startMs != null } }
-    // The song's title card is list item 0 and owns the focus during the
-    // intro (before the first timed line), so a new song opens on its name
-    // instead of an empty gap. Lyric line i lives at item i + 1.
-    val hasHeader = !songTitle.isNullOrBlank()
-    val headerOffset = if (hasHeader) 1 else 0
     // Up-next block (outro only): a spacer, the next song's title card, then
     // its lines, appended after this song's last line.
     // The outro is a playhead-following choreography: when the page isn't
@@ -384,6 +389,31 @@ private fun LyricsFullscreenList(
         label = "lyricsTopFade",
     )
     val listState = rememberLazyListState()
+    // What the list holds, row by row. The keys depend only on what is there
+    // (title card, lines, the staged next song), never on the playhead, so
+    // neither the lyrics arriving nor the first line lighting up reflows it.
+    val rows = remember(hasHeader, lyrics.size, shownUpNext?.lines?.size) {
+        lyricsListRows(hasHeader = hasHeader, lineCount = lyrics.size, upNextLineCount = shownUpNext?.lines?.size)
+    }
+    // Loading → lyrics arriving under the title card: the lines rise into
+    // place (a short continuation of the song-change drift) while the spinner
+    // dissolves — the arrival the AnimatedContent above plays for a list
+    // without a card, with the card holding still.
+    val linesArrivalAlpha = remember(trackKey) { Animatable(if (lyrics.isEmpty()) 0f else 1f) }
+    val linesArrivalRisePx = remember(trackKey) { Animatable(0f) }
+    val arrivalFadeSpec = YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    val arrivalRiseSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
+    LaunchedEffect(trackKey, lyrics.isEmpty()) {
+        if (lyrics.isEmpty()) {
+            linesArrivalAlpha.snapTo(0f)
+            linesArrivalRisePx.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (linesArrivalAlpha.value >= 1f) return@LaunchedEffect
+        linesArrivalRisePx.snapTo(listState.layoutInfo.viewportSize.height / LyricsArrivalRiseDivisor)
+        launch { linesArrivalRisePx.animateTo(0f, arrivalRiseSpec) }
+        linesArrivalAlpha.animateTo(1f, arrivalFadeSpec)
+    }
     // The up-next block as laid out (next title's top → its last line's
     // bottom); 0 until both ends are on screen, which errs toward a longer
     // tail. Read only by the tail's layout, so it never recomposes the list.
@@ -846,15 +876,22 @@ private fun LyricsFullscreenList(
                     contentPadding = PaddingValues(top = 48.dp, bottom = LyricsListBottomPadding, end = endOverflow),
                 ) {
                     val currentBlock: () -> Float = { currentBlockAlpha }
-                    if (hasHeader) {
-                        item(key = "header") {
-                            LyricRow(
+                    // The lines arriving under a title card that stays put.
+                    val linesBlock: () -> Float = { currentBlockAlpha * linesArrivalAlpha.value }
+                    val linesRise: () -> Float = { linesArrivalRisePx.value }
+                    val upNextBlock: () -> Float = { upNextAlpha }
+                    val upNextLinesBlock: () -> Float = { upNextLinesAlpha }
+                    val upNextRise: () -> Float = { upNextRisePx }
+                    items(rows, key = { it.key }) { row ->
+                        when (row) {
+                            LyricsListRow.Header -> LyricRow(
                                 focus = halftoneFocus,
                                 text = songTitle.orEmpty(),
                                 secondary = artist,
                                 showSecondary = !artist.isNullOrBlank(),
-                                isActive = !selecting && focusItem == 0,
-                                distance = if (focusItem >= 0) focusItem else 0,
+                                isActive = false,
+                                titleCard = true,
+                                distance = 0,
                                 onTap = if (isSynced && !selecting) {
                                     {
                                         selectHaptics.performContextClick()
@@ -865,105 +902,125 @@ private fun LyricsFullscreenList(
                                 },
                                 blockAlpha = currentBlock,
                                 selectMode = selecting,
-                                // Never pickable: once a pick exists it steps back.
-                                selectRole = if (selectedLines.isNotEmpty()) {
-                                    LyricSelectionRole.Outside
-                                } else {
-                                    LyricSelectionRole.Idle
-                                },
                             )
-                        }
-                    }
-                    itemsIndexed(lyrics, key = { index, _ -> index }) { index, line ->
-                        val item = index + headerOffset
-                        val waveOrigin = translationWaveOrigin[0]
-                        val active = !selecting && item == focusItem
-                        val selectRole = lyricSelectionRole(index, selectedLines)
-                        LyricRow(
-                            focus = halftoneFocus,
-                            text = line.text,
-                            secondary = line.translation,
-                            showSecondary = showTranslation && !line.translation.isNullOrBlank(),
-                            isActive = active,
-                            // Held while it is the current line; the hand-over
-                            // (focus → next title) lets it go.
-                            lastLineStretch = if (item == lastLineItem) {
-                                if (active) lastLineStretch else 0f
-                            } else {
-                                null
-                            },
-                            distance = if (focusItem >= 0) abs(item - focusItem) else 0,
-                            readable = isReadableLyricLine(item, focusItem),
-                            onTap = if (selecting) {
-                                { tapInSelectMode(index) }
-                            } else {
-                                line.startMs?.let { ms ->
-                                    {
-                                        selectHaptics.performContextClick()
-                                        onSeekToMs(ms)
+                            LyricsListRow.Status -> Box(
+                                modifier = Modifier
+                                    .fillParentMaxWidth()
+                                    .fillParentMaxHeight(LyricsStatusRowFraction)
+                                    .animateItem(
+                                        fadeInSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+                                        placementSpec = null,
+                                        fadeOutSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (loading) {
+                                    YoinLoadingIndicator(size = 36.dp)
+                                } else {
+                                    // No lyrics: the blank sheet and its pencil over the line, where the page has room for it.
+                                    EmptyDoodleColumn(
+                                        doodle = EmptyDoodle.LyricsMissing,
+                                        reserve = 64.dp,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.np_lyrics_none),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
-                            },
-                            blockAlpha = currentBlock,
-                            selectMode = selecting,
-                            selectRole = if (selecting) selectRole else LyricSelectionRole.Idle,
-                            runTop = index - 1 !in selectedLines,
-                            runBottom = index + 1 !in selectedLines,
-                            // spotoolfy keeps the line being sung lit while you pick.
-                            playingInSelectMode = selecting && item == focusItem,
-                            secondaryDelayMs = translationWaveDelayMs(item, waveOrigin),
-                        )
-                    }
-                    if (shownUpNext != null) {
-                        // Rendered exactly as the next song's own list renders its
-                        // title card and lines (same row, same distance falloff,
-                        // translations off as they are after a song change), so
-                        // the hand-over swap is invisible below the title.
-                        val upNextBlock: () -> Float = { upNextAlpha }
-                        val upNextLinesBlock: () -> Float = { upNextLinesAlpha }
-                        val upNextRise: () -> Float = { upNextRisePx }
-                        item(key = "upNextGap") { Spacer(modifier = Modifier.height(UpNextGap)) }
-                        item(key = "upNextHeader") {
-                            LyricRow(
-                                focus = halftoneFocus,
-                                text = shownUpNext.title,
-                                secondary = shownUpNext.artist,
-                                showSecondary = shownUpNext.artist.isNotBlank(),
-                                isActive = focusItem == upNextHeaderIndex,
-                                distance = if (focusItem >= 0) abs(upNextHeaderIndex - focusItem) else 0,
-                                onTap = null,
-                                blockAlpha = upNextBlock,
-                                blockOffsetY = upNextRise,
-                            )
-                        }
-                        itemsIndexed(shownUpNext.lines, key = { index, _ -> "upNext$index" }) { index, line ->
-                            val item = upNextHeaderIndex + 1 + index
-                            LyricRow(
-                                focus = halftoneFocus,
-                                text = line.text,
-                                secondary = line.translation,
-                                showSecondary = false,
-                                isActive = item == focusItem,
-                                distance = if (focusItem >= 0) abs(item - focusItem) else 0,
-                                onTap = null,
-                                blockAlpha = upNextLinesBlock,
-                                blockOffsetY = upNextRise,
-                            )
-                        }
-                    }
-                    if (shownUpNext != null) {
-                        // Long enough that the hand-over can park the next
-                        // title at the top, exactly where its own list opens.
-                        item(key = "upNextTail") {
-                            Spacer(
+                            }
+                            is LyricsListRow.Line -> {
+                                val index = row.index
+                                val line = lyrics[index]
+                                val item = index + headerOffset
+                                val waveOrigin = translationWaveOrigin[0]
+                                val active = !selecting && item == focusItem
+                                val selectRole = lyricSelectionRole(index, selectedLines)
+                                LyricRow(
+                                    focus = halftoneFocus,
+                                    text = line.text,
+                                    secondary = line.translation,
+                                    showSecondary = showTranslation && !line.translation.isNullOrBlank(),
+                                    isActive = active,
+                                    // Held while it is the current line; the hand-over
+                                    // (focus → next title) lets it go.
+                                    lastLineStretch = if (item == lastLineItem) {
+                                        if (active) lastLineStretch else 0f
+                                    } else {
+                                        null
+                                    },
+                                    distance = if (focusItem >= 0) abs(item - focusItem) else 0,
+                                    readable = isReadableLyricLine(item, focusItem),
+                                    onTap = if (selecting) {
+                                        { tapInSelectMode(index) }
+                                    } else {
+                                        line.startMs?.let { ms ->
+                                            {
+                                                selectHaptics.performContextClick()
+                                                onSeekToMs(ms)
+                                            }
+                                        }
+                                    },
+                                    blockAlpha = linesBlock,
+                                    blockOffsetY = linesRise,
+                                    selectMode = selecting,
+                                    selectRole = if (selecting) selectRole else LyricSelectionRole.Idle,
+                                    runTop = index - 1 !in selectedLines,
+                                    runBottom = index + 1 !in selectedLines,
+                                    // spotoolfy keeps the line being sung lit while you pick.
+                                    playingInSelectMode = selecting && item == focusItem,
+                                    secondaryDelayMs = translationWaveDelayMs(item, waveOrigin),
+                                )
+                            }
+                            // Rendered exactly as the next song's own list renders its
+                            // title card and lines (same row, same distance falloff,
+                            // translations off as they are after a song change), so
+                            // the hand-over swap is invisible below the title.
+                            LyricsListRow.UpNextGap -> Spacer(modifier = Modifier.height(UpNextGap))
+                            LyricsListRow.UpNextHeader -> {
+                                val next = shownUpNext ?: return@items
+                                LyricRow(
+                                    focus = halftoneFocus,
+                                    text = next.title,
+                                    secondary = next.artist,
+                                    showSecondary = next.artist.isNotBlank(),
+                                    // The next song's own title card: faint and
+                                    // never lit, even as it takes the stage.
+                                    isActive = false,
+                                    titleCard = true,
+                                    distance = 0,
+                                    onTap = null,
+                                    blockAlpha = upNextBlock,
+                                    blockOffsetY = upNextRise,
+                                )
+                            }
+                            is LyricsListRow.UpNextLine -> {
+                                val line = shownUpNext?.lines?.getOrNull(row.index) ?: return@items
+                                val item = upNextHeaderIndex + 1 + row.index
+                                LyricRow(
+                                    focus = halftoneFocus,
+                                    text = line.text,
+                                    secondary = line.translation,
+                                    showSecondary = false,
+                                    isActive = item == focusItem,
+                                    distance = if (focusItem >= 0) abs(item - focusItem) else 0,
+                                    onTap = null,
+                                    blockAlpha = upNextLinesBlock,
+                                    blockOffsetY = upNextRise,
+                                )
+                            }
+                            // Long enough that the hand-over can park the next
+                            // title at the top, exactly where its own list opens.
+                            LyricsListRow.UpNextTail -> Spacer(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .upNextTail(blockPx = { upNextBlockPx })
                                     .fillParentMaxHeight(),
                             )
+                            LyricsListRow.Tail -> Spacer(modifier = Modifier.height(LyricsListTail))
                         }
-                    } else {
-                        item { Spacer(modifier = Modifier.height(LyricsListTail)) }
                     }
                 }
             }
@@ -1036,6 +1093,9 @@ private fun LyricRow(
     lastLineStretch: Float? = null,
     // Focus (two columns): 0..1, read in the draw phase.
     focus: () -> Float = { 0f },
+    // A song's title card (its own, or the next song's): one faint strength
+    // wherever the focus is, and never lit.
+    titleCard: Boolean = false,
     // One of the next lines, or the line just sung: its focus dots stay
     // readable (LyricDotsReadable, see isReadableLyricLine).
     readable: Boolean = false,
@@ -1108,6 +1168,7 @@ private fun LyricRow(
     // and the page thins out around it.
     val alpha by animateFloatAsState(
         targetValue = when {
+            titleCard -> TitleCardAlpha
             emphasized -> 1f
             selectMode -> if (selectRole == LyricSelectionRole.Outside) OutsideLineAlpha else SelectModeLineAlpha
             distance <= 1 -> 0.62f
@@ -1265,6 +1326,82 @@ private const val OutsideLineAlpha = 0.42f
 
 /** How long the caption names the cap after a refused tap. */
 private const val SelectLimitNudgeMs = 1_800L
+
+/**
+ * A title card's strength (the song's own, and the next song's once it takes
+ * the stage): faint, about a line two away from the focus, so it labels the
+ * page without reading as a lyric.
+ */
+private const val TitleCardAlpha = 0.5f
+
+/** Share of the list's content area the loading / no-lyrics row fills under the title card. */
+private const val LyricsStatusRowFraction = 0.75f
+
+/** Arriving lines rise from this fraction of the window's height below their place. */
+private const val LyricsArrivalRiseDivisor = 12f
+
+/**
+ * One row of the lyrics list. [key] is its LazyColumn key and depends only on
+ * what the row is, so a row keeps its key (and its place) for the song's
+ * whole life: through loading, the lyrics arriving and the playhead moving.
+ */
+internal sealed interface LyricsListRow {
+    val key: Any
+
+    /** The song's title card (title + artist), always item 0 when present. */
+    data object Header : LyricsListRow {
+        override val key: Any get() = "header"
+    }
+
+    /** Loading spinner, or the no-lyrics sheet, under the title card. */
+    data object Status : LyricsListRow {
+        override val key: Any get() = "status"
+    }
+
+    data class Line(val index: Int) : LyricsListRow {
+        override val key: Any get() = index
+    }
+
+    data object UpNextGap : LyricsListRow {
+        override val key: Any get() = "upNextGap"
+    }
+
+    data object UpNextHeader : LyricsListRow {
+        override val key: Any get() = "upNextHeader"
+    }
+
+    data class UpNextLine(val index: Int) : LyricsListRow {
+        override val key: Any get() = "upNext$index"
+    }
+
+    data object UpNextTail : LyricsListRow {
+        override val key: Any get() = "upNextTail"
+    }
+
+    data object Tail : LyricsListRow {
+        override val key: Any get() = "tail"
+    }
+}
+
+/**
+ * The list's rows in order: the title card (when the page has one), then the
+ * lines — or, until there are any, the status row — then the staged next
+ * song (when [upNextLineCount] is not null) or the closing tail.
+ */
+internal fun lyricsListRows(hasHeader: Boolean, lineCount: Int, upNextLineCount: Int?): List<LyricsListRow> =
+    buildList {
+        if (hasHeader) add(LyricsListRow.Header)
+        if (lineCount == 0 && hasHeader) add(LyricsListRow.Status)
+        repeat(lineCount) { add(LyricsListRow.Line(it)) }
+        if (upNextLineCount != null) {
+            add(LyricsListRow.UpNextGap)
+            add(LyricsListRow.UpNextHeader)
+            repeat(upNextLineCount) { add(LyricsListRow.UpNextLine(it)) }
+            add(LyricsListRow.UpNextTail)
+        } else {
+            add(LyricsListRow.Tail)
+        }
+    }
 
 /** Reveal is a faint preview of the title only; the hand-over brings it to full. */
 private const val UpNextRevealAlpha = 0.4f

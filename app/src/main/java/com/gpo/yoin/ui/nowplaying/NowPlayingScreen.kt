@@ -5307,11 +5307,13 @@ private fun ExpandedDetailPage(
             viewportGrowthAbovePx = lyricsViewportGrowthAbovePx,
             trackKey = state.songId,
             queueIndex = state.currentQueueIndex,
-            // No title card over the lyrics: every layout keeps the title and
-            // artist in view beside or under the page (owner 2026-11-27: the
-            // card printed them a second time).
-            songTitle = null,
-            artist = null,
+            // Every song's list opens on its title card, faint and never lit
+            // (owner 2026-12, YOI-48). The up-next block stages the next
+            // song's card at the top during the outro; without a card of its
+            // own the next list swapped in a card's height higher, so the
+            // lines jumped up a second after the song changed.
+            songTitle = state.songTitle,
+            artist = state.artist,
             upNext = state.upNextLyrics,
             durationMs = state.durationMs,
             lyrics = state.lyrics,

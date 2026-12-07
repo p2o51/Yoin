@@ -37,6 +37,8 @@ internal class LyricsRepository(
     private val aiSettings: AiSettingsResolver,
     private val isrcReleaseNames: suspend (isrc: String, durationMs: Long?) -> TrackNames?,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** A track's cached lyrics were replaced outside an automatic load (a manual pick, a translation source switch). */
+    private val onLyricsReplaced: (MediaId) -> Unit = {},
 ) {
     private val lyricsCacheBudget = LyricsCacheBudget(lyricsCacheDao)
 
@@ -101,6 +103,8 @@ internal class LyricsRepository(
             lyricsProviderSongId = hit.providerSongId,
             lrc = hit.lrc,
             userChosen = false,
+            // This load is what fills memory; it replaces nothing anyone holds.
+            replaced = false,
         )
         return YoinRepository.LoadedLyrics(
             lyrics = LrcParser.parse(hit.lrc),
@@ -286,6 +290,7 @@ internal class LyricsRepository(
         lyricsProviderSongId: String?,
         lrc: String,
         userChosen: Boolean,
+        replaced: Boolean = true,
     ) {
         lyricsCacheDao.upsert(
             LyricsCachePolicy.entry(
@@ -299,6 +304,7 @@ internal class LyricsRepository(
             ),
         )
         lyricsCacheBudget.onWrite(trackId.provider, trackId.rawId, LyricsCachePolicy.utf8Bytes(lrc))
+        if (replaced) onLyricsReplaced(trackId)
     }
 
     private fun LyricsCache.toLoadedLyrics(): YoinRepository.LoadedLyrics = YoinRepository.LoadedLyrics(
