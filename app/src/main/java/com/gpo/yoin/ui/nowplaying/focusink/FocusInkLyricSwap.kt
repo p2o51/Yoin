@@ -135,3 +135,17 @@ internal class FocusLyricSwap {
         }
     }
 }
+
+/**
+ * The lines one frame draws during a lyric track change (YOI-47, Rebecca): the coming song's only once they
+ * show at all, the leaving song's first (they are the ones on screen when the change begins), and neither
+ * side taking every slot — the leaving block keeps at least half of [max] while the coming one is in.
+ */
+internal fun focusSwapLines(own: List<FocusLineState>, leaving: List<FocusLineState>, max: Int): List<FocusLineState> {
+    val shown = own.filter { it.opacityIn * it.entryOp > 1e-4f }
+    val gone = leaving.filter { it.opacityIn * it.entryOp > 1e-4f }
+    if (gone.isEmpty()) return shown.take(max)
+    val keepLeaving = gone.take(maxOf(max / 2, max - shown.size))
+    return keepLeaving + shown.take(max - keepLeaving.size)
+}
+

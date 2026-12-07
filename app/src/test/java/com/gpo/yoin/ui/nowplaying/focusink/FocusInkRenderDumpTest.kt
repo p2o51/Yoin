@@ -133,9 +133,10 @@ class FocusInkRenderDumpTest {
             // YOI-47 round 2: the lyrics' own track change (Now Playing's): the old song's lines drift up and
             // dissolve, the next song's rise in from below
             listOf(
-                Scene("stvincent", true, owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at, controlsShown = 0f),
-                Scene("lime", false, owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at),
-                Scene("stvincent", true, owner, 11.2, "swap-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "swap", at = at),
+                // (a long song leaving for a long one: every slot is contested — Rebecca's review)
+                Scene("stvincent", true, owner + owner + owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at, controlsShown = 0f),
+                Scene("lime", false, owner + owner + owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at),
+                Scene("stvincent", true, owner + owner + owner, 11.2, "swap-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "swap", at = at),
             )
         } + listOf(36.0, 37.5, 39.5, 41.6, 42.8, 44.5).flatMap { t ->
             // YOI-47 round 2: the song's end (lines 8, 9 the last): the lines stop, the sung one walks down
@@ -332,7 +333,7 @@ class FocusInkRenderDumpTest {
         // YOI-47 round 2, a lyric track change: the next song (harbor) is this song's set; the old (owner, frozen
         // at its playhead) the leaving set, each on its own glyph atlas
         val swapOn = s.interact == "swap"
-        val inLayouts = if (swapOn) focusLayoutLines(harbor, frame.lyricWidth, fsA, measure) else layouts
+        val inLayouts = if (swapOn) focusLayoutLines(harbor + harbor + harbor, frame.lyricWidth, fsA, measure) else layouts
         val inClock = object : FocusSongClock {
             override val lineCount = inLayouts.size
             override fun startSec(i: Int) = i * 4.6
@@ -347,11 +348,15 @@ class FocusInkRenderDumpTest {
             val ina = if (s.at < FocusLyricSwap.inStartSec) 0f else FocusLyricSwap.inAlphaAt(inAt)
             val lift = travel * FocusLyricSwap.outLiftAt(s.at)
             val outa = FocusLyricSwap.outAlphaAt(s.at)
-            focusLineStates(inClock, inMetrics, frame, 0.3 + s.at).map { it.copy(y = it.y + drop, yCenter = it.yCenter + drop, entryOp = ina) } +
-                lines.map { it.copy(y = it.y - lift, yCenter = it.yCenter - lift, entryOp = it.entryOp * outa, set = 1) }
+            // packed as the stage packs them (focusSwapLines)
+            focusSwapLines(
+                focusLineStates(inClock, inMetrics, frame, 0.3 + s.at).map { it.copy(y = it.y + drop, yCenter = it.yCenter + drop, entryOp = ina) },
+                lines.map { it.copy(y = it.y - lift, yCenter = it.yCenter - lift, entryOp = it.entryOp * outa, set = 1) },
+                FocusInkShaders.MaxLines,
+            )
         }
         val curLayouts = if (swapOn) inLayouts else layouts
-        val curRegular = if (swapOn) 0..minOf(inLayouts.size - 1, 8) else regular
+        val curRegular = if (swapOn) 0..minOf(inLayouts.size - 1, 16) else regular
         val curBold = if (swapOn) 0..2 else bold
         val (regImg, regSlots) = atlas(curLayouts, curRegular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
         val (boldImg, boldSlots) = atlas(curLayouts, curBold, 1f, true, frame.lyricWidth)

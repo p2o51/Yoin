@@ -356,6 +356,10 @@ fun FocusInkStage(
     LaunchedEffect(songId, coverUrl) {
         val key = "$songId|$coverUrl"
         if (state.pendingArt?.key == key || state.art?.key == key) return@LaunchedEffect
+        // YOI-47: the next song of the same album — its cover is the one showing (and no other is on its way):
+        // nothing to load, decode or swap; the cover, its edge and the pool stay exactly as they are
+        val pendingOther = state.pendingArt?.let { it !== state.art && it.coverKey != coverUrl } == true
+        if (coverUrl != null && state.art?.coverKey == coverUrl && !pendingOther) return@LaunchedEffect
         val widthPx = (screenWidthDp * density.density).roundToInt().coerceIn(256, 1600)
         val dir = if (skipDirection < 0) -1 else 1
         state.pendingArt = loadTrackArt(context, songId, key, coverUrl, widthPx)
@@ -1083,7 +1087,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
 
     /** At rest: the song's pool texture (or the layer route) and glyphs are ready for focus. */
     fun preparedFor(a: FocusTrackArt?): Boolean =
-        a != null && (layerRoute || (poolB != null && poolArtKey == a.key)) &&
+        a != null && (layerRoute || (poolB != null && poolArtKey == a.coverKey)) &&
             (lyricsNow == null || lyricsNow!!.lineCount == 0 || atlas != null || atlasFailed)
 
     /** The song clock: the reported position, run on smoothly between its ~250 ms ticks. */
@@ -1286,7 +1290,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             host.poolActive = false
             return false
         }
-        if (poolSeed == null) poolSeed = focusPoolSeed(a.key)
+        if (poolSeed == null) poolSeed = focusPoolSeed(a.coverKey)
         val target = a.palette(dark)
         val tTitle = Color(target.title.toArgb())
         val tDim = Color(target.dim.toArgb())
@@ -1446,7 +1450,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         } else {
             emptyList()
         }
-        val lines = ownLines + leavingLines
+        val lines = if (leavingLines.isEmpty()) ownLines else focusSwapLines(ownLines, leavingLines, FocusInkShaders.MaxLines)
         lastLines = ownLines
         // the lyric column (root px): a tap there belongs to the lyrics (it stirs the ink; no seek)
         host.lyricArea = if (settledIn && lyr != null && lyr.lineCount > 0) {
@@ -1498,6 +1502,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
         val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
             (absent > 0f && absent < 1f) || !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
+            !host.backScrub.isNaN() ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
             uncapped -> 0L
@@ -1547,7 +1552,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val old = oldArt ?: a
 
         // the pool: a new texture when it is due and something in it changed (also at rest, to be ready)
-        if (poolDue && (!poolSame(uniforms.pool) || poolArtKey != a.key)) {
+        if (poolDue && (!poolSame(uniforms.pool) || poolArtKey != a.coverKey)) {
             if (layerRoute) {
                 gpu.setPoolMain(uniforms.pool)
                 gpu.bindPoolMain("uSmall", a.small(dark))
@@ -1557,9 +1562,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
                 rememberPool(uniforms.pool, nowNanos)
             } else if (gpu.requestPool(uniforms.pool, a.small(dark), a.band(dark), old.small(dark), poolSize.first, poolSize.second, nowNanos, poolB?.bitmap)) {
                 rememberPool(uniforms.pool, nowNanos)
-                if (poolArtKey != a.key) {
+                if (poolArtKey != a.coverKey) {
                     // this song's first texture is on its way: the cross-fade starts from it
-                    poolArtKey = a.key
+                    poolArtKey = a.coverKey
                     poolA = null
                     poolB = null
                 }
@@ -1692,7 +1697,8 @@ private suspend fun loadTrackArt(
             light = light,
             dark = darkPal,
             topLuminance = source.topLuminance,
-            edge = FocusEdgeShape.of(key),
+            // keyed on the artwork, not the song: one album's songs share their cover's wave edge (YOI-47)
+            edge = FocusEdgeShape.of(url ?: key),
             smallLight = bitmapOf(light.small, 32).toHardware(),
             smallDark = bitmapOf(darkPal.small, 32).toHardware(),
             bandLight = bitmapOf(light.band, 32).toHardware(),

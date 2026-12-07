@@ -778,6 +778,8 @@ class FocusInkHandoff {
     private var v = 0f
     private var target = 0f
     private var lastApp = 0f
+    private var scrubbed = false
+    private var settleBack = false
 
     /** The app cover's rect at rest (dp, x y w h), the stage's start and end. */
     var restCover: FloatArray? = null
@@ -809,13 +811,19 @@ class FocusInkHandoff {
         if (!scrub.isNaN() && a >= 0.999f && e > 0f) {
             target = 0f
             lastApp = a
+            scrubbed = true
             val to = 1f - scrub.coerceIn(0f, 1f) * FocusBackScrubDepth
             val h = dt.toFloat().coerceIn(0f, 0.05f)
             e += (to - e) * (1f - kotlin.math.exp(-h / 0.035f))
             v = 0f
             return e
         }
-        if (scrub.isNaN() && target <= 0f && a >= 0.999f) target = 1f
+        if (scrub.isNaN() && target <= 0f && a >= 0.999f) {
+            // a cancelled back gesture: settle back in on a short, light return (not the whole entry)
+            target = 1f
+            settleBack = scrubbed
+        }
+        scrubbed = false
         target = when {
             a >= 0.999f -> 1f
             a <= 0.001f -> 0f
@@ -831,7 +839,7 @@ class FocusInkHandoff {
         // focus-entry: the progress runs at the script's own pace — 1.65 s in, 0.8 s out (lighter, back to
         // dry air), 0.35 s with reduced motion — and eases in and turns round smoothly (no fast-start spring)
         val sign = if (target > e) 1f else if (target < e) -1f else 0f
-        val dur = if (reduced) FocusReducedSec else if (sign > 0f) FocusEntrySec else FocusExitSec
+        val dur = if (reduced) FocusReducedSec else if (sign > 0f) (if (settleBack) FocusBackSettleSec else FocusEntrySec) else FocusExitSec
         val rate = sign / dur.toFloat()
         val h = dt.toFloat().coerceIn(0f, 0.05f)
         v += (rate - v) * (1f - kotlin.math.exp(-h / 0.06f))
@@ -839,6 +847,7 @@ class FocusInkHandoff {
         if (e >= 1f && target >= 1f) {
             e = 1f
             v = 0f
+            settleBack = false
         } else if (e <= 0f && target <= 0f) {
             e = 0f
             v = 0f
@@ -848,6 +857,9 @@ class FocusInkHandoff {
     }
 
 }
+
+/** A cancelled predictive back gesture settles back into Focus over this (s, at full depth): light, quick. */
+const val FocusBackSettleSec = 0.32
 
 /** How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). */
 const val FocusBackScrubDepth = 0.85f

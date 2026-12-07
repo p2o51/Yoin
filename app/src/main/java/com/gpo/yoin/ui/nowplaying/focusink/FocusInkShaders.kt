@@ -1116,7 +1116,6 @@ half4 main(float2 fc) {
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
   col = applyDens(col, P);
-  col = likeInk(col, P);
   vec3 em = entMask(P);
   float rev = em.x;
   vec4 wet = uDampC * em.y;
@@ -1128,6 +1127,8 @@ half4 main(float2 fc) {
     col = cv.rgb + col * (1. - cv.a);
     alpha = cv.a + alpha * (1. - cv.a);
   }
+  // the like's heart and ring over the pool and the cover alike (YOI-47; under the lyrics)
+  if (uLike.z >= 0. && alpha > .002) col = likeInk(col / alpha, P) * alpha;
   float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y)) *
     (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, P.y));
   if (uLyrAlpha > .002 && P.y >= uLyrY.x && P.y <= uLyrY.y) {

@@ -409,6 +409,9 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     val sets = out.lineSets
     for (l in input.lines) {
         if (count >= n) break
+        // a line that can't show takes no slot (nor a line pass): YOI-47, the coming song's lines wait unseen
+        // while the old ones dissolve — packed first, they pushed the leaving block out of the slots
+        if (l.opacityIn * l.entryOp <= 1e-4f) continue
         val slot = (if (l.set == 1) input.slotsOld(l.index) else input.slots(l.index)) ?: continue
         val metric = (if (l.set == 1) input.metricsOld else input.metrics).getOrNull(l.index) ?: continue
         val b = focusLineBox(l, metric, fr, dn)

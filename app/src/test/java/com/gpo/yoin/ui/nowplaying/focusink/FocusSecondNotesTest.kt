@@ -26,9 +26,9 @@ class FocusSecondNotesTest {
         repeat(30) { h.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = 0.4f) }
         assertEquals(1f - 0.4f * FocusBackScrubDepth, h.e, 0.01f)
         assertTrue(!h.inward)
-        // cancelled: back in
-        repeat(120) { h.step(1f, 1 / 60.0, false, null, Float.NaN) }
-        assertEquals(1f, h.e, 1e-4f)
+        // cancelled: back in, on a short light settle (not the whole entry again)
+        repeat(27) { h.step(1f, 1 / 60.0, false, null, Float.NaN) }
+        assertEquals("settled within ~0.45 s", 1f, h.e, 1e-4f)
         // committed: the exit goes on from where the finger left it, never back in first
         val c = inFocus()
         repeat(30) { c.step(1f, 1 / 60.0, false, null, Float.NaN, scrub = 0.5f) }
@@ -99,6 +99,47 @@ class FocusSecondNotesTest {
         repeat(240) { swap.step(1 / 60.0, inReady = true) }
         assertTrue(!swap.entering("b"))
     }
+
+    @Test
+    fun should_keepEveryLeavingLine_whileTheComingSongWaitsUnseen() {
+        // a long song leaving (12 lines on screen) and a long one coming, its lines laid out but not yet shown
+        val leaving = List(12) { i -> line(i, y = 300f + i * 30f, alpha = 0.6f, set = 1) }
+        val coming = List(14) { i -> line(i, y = 420f + i * 30f, alpha = 0f) }
+        val packed = focusSwapLines(coming, leaving, FocusInkShaders.MaxLines)
+        assertEquals(12, packed.size)
+        assertTrue(packed.all { it.set == 1 })
+        // the uniforms take every one of them (an unseen line takes no slot either)
+        val u = focusInkUniforms(input(coming + leaving))
+        assertEquals(12f, u.composite.getValue("uLineCount")[0])
+        // once the coming song shows, both keep room: the leaving block at least half the slots
+        val shown = List(14) { i -> line(i, y = 420f + i * 30f, alpha = 0.3f) }
+        val both = focusSwapLines(shown, leaving, FocusInkShaders.MaxLines)
+        assertEquals(FocusInkShaders.MaxLines, both.size)
+        assertTrue(both.count { it.set == 1 } >= FocusInkShaders.MaxLines / 2)
+        assertTrue(both.count { it.set == 0 } >= 1)
+    }
+
+    private fun line(i: Int, y: Float, alpha: Float, set: Int = 0) = FocusLineState(
+        index = i, rel = i - 2, cur = 0f, scale = 0.8f, y = y, yCenter = y + 15f, soak = 0f, start = 0f, entry = 0f,
+        opacityIn = 1f, advX = 0f, advY = 0f, exitOn = false, trackEntry = false, tone = 0.05f, pos = i.toFloat(),
+        entryOp = alpha, set = set,
+    )
+
+    private fun input(lines: List<FocusLineState>): FocusInkFrameInput {
+        val m = List(20) { FocusLineMetric(heightDp = lh, widthDp = 200f) }
+        val slot = { i: Int -> FocusAtlasSlot(floatArrayOf(0f, i * 40f, 400f, 40f), null) }
+        return FocusInkFrameInput(
+            widthDp = 412f, heightDp = 915f, density = 2f, poolPx = 0.35f, dark = true,
+            fieldTime = 1.0, spin = 0.0, poolSeed = 1f to 2f, shown = FocusInkShown(focusInkPalette(grey(), true)),
+            lingering = null, paletteSpread = 2f, paletteSeed = 0f,
+            cover = floatArrayOf(0f, 0f, 412f, 412f), coverOn = true, coverSizeA = 100f to 100f, coverSizeB = 100f to 100f,
+            edge = FocusEdgeShape.of("x"), coverTopLuminance = 0.3f, track = null, trackSeed = 0f,
+            frame = frame, lines = lines, metrics = m, slots = slot, metricsOld = m, slotsOld = slot,
+            stirs = emptyList(),
+        )
+    }
+
+    private fun grey() = FocusInkSource(IntArray(40 * 40) { 0xFF806040.toInt() }, IntArray(32 * 32) { 0xFF806040.toInt() }, 0.3f)
 
     private fun layout() = FocusLineLayout(listOf("x"), FocusLineMetric(heightDp = lh, widthDp = 100f))
 }
