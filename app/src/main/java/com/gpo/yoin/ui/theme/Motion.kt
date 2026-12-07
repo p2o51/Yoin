@@ -601,12 +601,6 @@ object YoinMotion {
 
     private val nav3DimFadeSpec = tween<Float>(durationMillis = 280)
 
-    /** The Navigation 3 slide's spring, for a page sliding itself (the page stack's [nav3SlidePushTransform]). */
-    fun <T> nav3SlideSpec(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 420f,
-    )
-
     /**
      * Navigation 3 horizontal push: incoming detail page slides in full width from the
      * trailing edge while the covered page shifts [underlayParallaxFraction] toward the
