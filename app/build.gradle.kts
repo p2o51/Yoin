@@ -158,7 +158,8 @@ android {
         // The real release build (R8 + resource shrink) signed with the DEBUG
         // key: installable anywhere without the upload keystore, and never
         // confusable with a Play upload. Built automatically per commit by the
-        // post-commit hook (scripts/build-debug-signed-release.sh).
+        // post-commit hook (scripts/build-debug-signed-release.sh), in its own
+        // worktree so it never races a build in the committing one.
         create("releaseDebugSigned") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
