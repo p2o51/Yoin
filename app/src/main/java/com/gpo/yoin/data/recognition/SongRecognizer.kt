@@ -1,6 +1,8 @@
 package com.gpo.yoin.data.recognition
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /*
  * Song recognition (听歌识曲) for the Inbox (docs/design.md › Inbox): listen to what is playing nearby and say
@@ -68,9 +70,17 @@ interface SongRecognizer {
     /** Stops the listen under way, closing the microphone; its flow ends without a final state. */
     fun cancel()
 
+    /**
+     * The microphone's level while listening (0 silence … 1 loud), or null when this recognizer can't tell (the
+     * fake one, or before the first audio): the listening mark then breathes on its own.
+     */
+    fun levels(): StateFlow<Float?> = NoLevel
+
     companion object {
         /** The longest a listen keeps the microphone open (ShazamKit's own query signatures top out at 12 s). */
         const val MAX_LISTEN_MS: Long = 12_000L
+
+        private val NoLevel: StateFlow<Float?> = MutableStateFlow(null)
     }
 }
 

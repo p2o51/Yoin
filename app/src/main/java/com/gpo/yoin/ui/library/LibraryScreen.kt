@@ -277,7 +277,22 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
     val sheet by viewModel.sheet.collectAsState()
+    val landing by viewModel.landing.collectAsState()
+    val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
     var selected by rememberSaveable { mutableStateOf(false) }
+    // 听歌识曲's haptics (the found confirm is the sheet's own, timed to its cover): out here, so the landing's tick
+    // still plays once the sheet has gone.
+    val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
+    LaunchedEffect(viewModel) {
+        viewModel.recognizeEvents.collect { event ->
+            when (event) {
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.ListeningStarted -> haptics.performLightTick()
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.NoMatch -> haptics.performPluck(opening = false)
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.Landed -> haptics.performTick()
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.Found -> Unit
+            }
+        }
+    }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
     val chip = LibraryInboxChip(
         selected = selected,
@@ -297,6 +312,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
+            landing = landing,
+            landingTarget = landingTarget,
+            onLandingShown = viewModel::onLandingShown,
         )
         if (sheet.open) {
             InboxAddSheet(
@@ -309,6 +327,10 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
                 onIdentify = viewModel::identify,
                 onMicPermission = viewModel::onMicPermission,
                 onCancelRecognition = viewModel::cancelRecognition,
+                recognizeLevel = viewModel.recognizeLevel,
+                onAddRecognized = viewModel::addRecognized,
+                landingTarget = landingTarget,
+                onLandingFlown = viewModel::onLandingFlown,
             )
         }
     }

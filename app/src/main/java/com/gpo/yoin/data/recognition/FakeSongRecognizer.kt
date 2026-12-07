@@ -2,6 +2,8 @@ package com.gpo.yoin.data.recognition
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 
 /**
@@ -18,6 +20,11 @@ class FakeSongRecognizer(
     init {
         require(outcome.isFinal) { "A script ends in a final state" }
     }
+
+    /** The level a test (or a debug build) plays; null = none, the mark breathes on its own. */
+    val level = MutableStateFlow<Float?>(null)
+
+    override fun levels(): StateFlow<Float?> = level
 
     /** How many listens started. */
     @Volatile var starts: Int = 0

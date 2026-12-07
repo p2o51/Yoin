@@ -85,6 +85,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.unit.toSize
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
@@ -268,6 +273,10 @@ internal fun InboxPane(
     expandedOverride: (() -> String?)? = null,
     // Debug builds: the capacity page (its debug switch) stays one link away even when the Inbox has no cap.
     debugCapacityLink: Boolean = false,
+    // A recognized song flying in from the "+" sheet (听歌识曲's 加入收件箱): its row hides its cover until it lands.
+    landing: InboxLanding? = null,
+    landingTarget: InboxLandingTarget? = null,
+    onLandingShown: () -> Unit = {},
 ) {
     val haptics = rememberYoinHaptics()
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -319,6 +328,9 @@ internal fun InboxPane(
                     onArchiveNoteDismiss = onArchiveNoteDismiss,
                     archiveOpen = archiveOpen,
                     onArchiveOpenChange = { archiveOpen = it },
+                    landing = landing,
+                    landingTarget = landingTarget,
+                    onLandingShown = onLandingShown,
                 )
             }
         }
@@ -380,7 +392,16 @@ private fun InboxList(
     onArchiveNoteDismiss: () -> Unit,
     archiveOpen: Boolean,
     onArchiveOpenChange: (Boolean) -> Unit,
+    landing: InboxLanding?,
+    landingTarget: InboxLandingTarget?,
+    onLandingShown: () -> Unit,
 ) {
+    // While a recognized song lands, the rows make room on the recognition's own spring.
+    val placement = if (landing != null) {
+        YoinMotion.recognitionRowSpring(IntOffset.VisibilityThreshold)
+    } else {
+        YoinMotion.itemPlacementSpring(IntOffset.VisibilityThreshold)
+    }
     val wide = LocalYoinWindowInfo.current.layoutMode != LayoutMode.Compact &&
         !LocalYoinWindowInfo.current.isCompactHeight
     val phase = rememberInboxDissolvePhase()
@@ -417,7 +438,10 @@ private fun InboxList(
                 onAddToLibrary = { profileId -> onAddToLibrary(row.id, profileId) },
                 onResearch = { profileId -> onResearch(row.id, profileId) },
                 onArchive = { onArchive(row.id) },
-                modifier = Modifier.animateItem().demoTarget("inboxRow-${row.id}"),
+                modifier = Modifier.animateItem(placementSpec = placement).demoTarget("inboxRow-${row.id}"),
+                landing = landing?.takeIf { it.entryId == row.id },
+                landingTarget = landingTarget,
+                onLandingShown = onLandingShown,
             )
         }
         if ((limit != null || debugCapacityLink) && state.rows.isNotEmpty()) {
@@ -615,8 +639,21 @@ internal fun InboxRow(
     onResearch: (profileId: String) -> Unit,
     modifier: Modifier = Modifier,
     onArchive: () -> Unit = {},
+    landing: InboxLanding? = null,
+    landingTarget: InboxLandingTarget? = null,
+    onLandingShown: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    // A recognized song landing here: its cover arrives by flight, then its words fade in.
+    val words = remember(row.id) { Animatable(if (landing != null && !landing.landed) 0f else 1f) }
+    val landed = landing?.landed
+    val wordsSpec = YoinMotion.slowEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    LaunchedEffect(landed) {
+        if (landed == true) {
+            words.animateTo(1f, wordsSpec)
+            onLandingShown()
+        }
+    }
     val haptics = rememberYoinHaptics()
     val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
@@ -694,7 +731,20 @@ internal fun InboxRow(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(RowCover).inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase)) {
+                Box(
+                    Modifier
+                        .size(RowCover)
+                        .then(
+                            if (landing != null) {
+                                Modifier
+                                    .onGloballyPositioned { landingTarget?.bounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+                                    .graphicsLayer { alpha = if (landing.landed) 1f else 0f }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase),
+                ) {
                     WidgetBackdropArtwork(
                         model = row.coverUrl,
                         kind = if (row.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
@@ -706,7 +756,7 @@ internal fun InboxRow(
                     )
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f).graphicsLayer { alpha = words.value }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = row.title,
                         style = MaterialTheme.typography.titleMedium,

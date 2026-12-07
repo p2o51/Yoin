@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -42,6 +43,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -164,12 +166,26 @@ class InboxViewModelRecognitionTest {
         advance(2_600)
         assertEquals(InboxRecognizeState.Matching, vm.sheet.value.recognize)
         advance(900)
-        val added = eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Added } as InboxRecognizeState.Added
+        val found = eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Found } as InboxRecognizeState.Found
 
-        assertTrue(added.hit.inInbox)
-        assertEquals("Ajala", added.hit.title)
-        assertEquals("https://example.invalid/spotify.jpg", added.hit.coverUrl)
+        assertFalse(found.hit.inInbox)
+        assertEquals("Ajala", found.hit.title)
+        assertEquals("https://example.invalid/spotify.jpg", found.hit.coverUrl)
+        // Found is not added: nothing goes in until 加入收件箱.
+        advance(5_000)
+        assertTrue(listed().isEmpty())
+
+        vm.addRecognized()
+        assertTrue(vm.sheet.value.recognize is InboxRecognizeState.Adding)
         val item = eventually({ listed() }) { it.size == 1 }.single()
+        val landing = eventually({ vm.landing.value }) { it != null }!!
+        assertEquals(item.entry.id, landing.entryId)
+        assertFalse(landing.landed)
+        vm.onLandingFlown()
+        assertTrue(vm.landing.value!!.landed)
+        assertFalse(vm.sheet.value.open)
+        vm.onLandingShown()
+        assertNull(vm.landing.value)
         assertEquals(InboxOrigin.Recognized, item.entry.origin)
         assertEquals("Where I'm Meant to Be", item.entry.album)
         assertEquals("The account's ISRC is missing, so the recognizer's fills in", heard.isrc, item.entry.isrc)
@@ -186,9 +202,10 @@ class InboxViewModelRecognitionTest {
 
         vm.identify(micGranted = true)
         advance(300)
-        val added = eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Added } as InboxRecognizeState.Added
+        val found = eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Found } as InboxRecognizeState.Found
 
-        assertEquals("https://example.invalid/shazam.jpg", added.hit.coverUrl)
+        assertEquals("https://example.invalid/shazam.jpg", found.hit.coverUrl)
+        vm.addRecognized()
         val entry = eventually({ listed() }) { it.size == 1 }.single().entry
         assertEquals("Ajala", entry.title)
         assertEquals("Ezra Collective", entry.artist)
@@ -341,5 +358,113 @@ class InboxViewModelRecognitionTest {
         assertFalse(vm.sheet.value.canRecognize)
         assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
         assertEquals(0, recognizer.starts)
+    }
+
+    @Test
+    fun should_listenAgain_and_addNothing_when_retryingAFoundSong() = runTest {
+        val recognizer = FakeSongRecognizer(RecognitionState.Match(heard), 100, 100)
+        val vm = viewModel(backgroundScope, recognition(recognizer))
+        openReady(vm)
+
+        vm.identify(micGranted = true)
+        advance(300)
+        eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Found }
+        vm.identify(micGranted = true) // 重试
+
+        assertEquals(InboxRecognizeState.Listening, vm.sheet.value.recognize)
+        assertEquals(2, recognizer.starts)
+        assertTrue(listed().isEmpty())
+    }
+
+    @Test
+    fun should_stopTheSession_when_dismissedWhileFound() = runTest {
+        val recognizer = FakeSongRecognizer(RecognitionState.Match(heard), 100, 100)
+        val vm = viewModel(backgroundScope, recognition(recognizer))
+        openReady(vm)
+
+        vm.identify(micGranted = true)
+        advance(300)
+        eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Found }
+        vm.closeSheet() // back, or a tap above the sheet
+        vm.addRecognized() // a late tap on a sheet already gone does nothing
+
+        assertFalse(vm.sheet.value.open)
+        assertEquals(InboxRecognizeState.Idle, vm.sheet.value.recognize)
+        advance(5_000)
+        assertTrue(listed().isEmpty())
+        assertNull(vm.landing.value)
+    }
+
+    @Test
+    fun should_hintToComeCloser_afterSilence_and_clearIt_when_theLevelRises() = runTest {
+        val recognizer = FakeSongRecognizer(RecognitionState.NoMatch, listenMs = 60_000, matchMs = 100)
+        val vm = viewModel(backgroundScope, recognition(recognizer))
+        openReady(vm)
+        vm.identify(micGranted = true)
+
+        recognizer.level.value = .01f
+        advance(InboxViewModel.QUIET_HINT_MS - 500)
+        assertFalse(vm.sheet.value.quietHint)
+        advance(600)
+        assertTrue(vm.sheet.value.quietHint)
+        assertEquals(.01f, vm.recognizeLevel.value)
+
+        recognizer.level.value = .3f
+        advance(16)
+        assertFalse(vm.sheet.value.quietHint)
+
+        // Quiet again: the timer starts over.
+        recognizer.level.value = .02f
+        advance(InboxViewModel.QUIET_HINT_MS - 500)
+        assertFalse(vm.sheet.value.quietHint)
+        advance(600)
+        assertTrue(vm.sheet.value.quietHint)
+    }
+
+    @Test
+    fun should_neverHint_when_theRecognizerCantTellItsLevel() = runTest {
+        val vm = viewModel(backgroundScope, recognition(FakeSongRecognizer(RecognitionState.NoMatch, listenMs = 60_000, matchMs = 100)))
+        openReady(vm)
+        vm.identify(micGranted = true)
+
+        advance(20_000)
+
+        assertFalse(vm.sheet.value.quietHint)
+        assertNull(vm.recognizeLevel.value)
+    }
+
+    @Test
+    fun should_markListeningFoundAndLanding_withHaptics() = runTest {
+        val vm = viewModel(backgroundScope, recognition(FakeSongRecognizer(RecognitionState.Match(heard), 100, 100)))
+        val events = mutableListOf<InboxRecognizeEvent>()
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.recognizeEvents.collect { events += it } }
+        openReady(vm)
+
+        vm.identify(micGranted = true)
+        assertEquals(listOf(InboxRecognizeEvent.ListeningStarted), events)
+        advance(300)
+        eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Found }
+        assertEquals(listOf(InboxRecognizeEvent.ListeningStarted, InboxRecognizeEvent.Found), events)
+
+        vm.addRecognized()
+        eventually({ vm.landing.value }) { it != null }
+        assertEquals(2, events.size) // nothing until it lands
+        vm.onLandingFlown()
+        assertEquals(InboxRecognizeEvent.Landed, events.last())
+        vm.onLandingFlown() // once only
+        assertEquals(3, events.size)
+    }
+
+    @Test
+    fun should_markNoMatch_withItsOwnHaptic() = runTest {
+        val vm = viewModel(backgroundScope, recognition(FakeSongRecognizer(RecognitionState.NoMatch, 100, 100)))
+        val events = mutableListOf<InboxRecognizeEvent>()
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.recognizeEvents.collect { events += it } }
+        openReady(vm)
+
+        vm.identify(micGranted = true)
+        advance(300)
+
+        assertEquals(listOf(InboxRecognizeEvent.ListeningStarted, InboxRecognizeEvent.NoMatch), events)
     }
 }

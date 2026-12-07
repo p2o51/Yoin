@@ -6,6 +6,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +45,7 @@ internal fun streamingRecognition(
     maxListenMs: Long = SongRecognizer.MAX_LISTEN_MS,
     graceMs: Long = MATCH_GRACE_MS,
     feedContext: CoroutineContext = Dispatchers.IO,
+    onLevel: (Float) -> Unit = {},
 ): Flow<RecognitionState> = channelFlow {
     send(RecognitionState.Listening)
     val matcher = try {
@@ -71,7 +76,12 @@ internal fun streamingRecognition(
     val listening = launch {
         try {
             // Off the caller's thread: the matcher may sign each chunk as it is fed.
-            withTimeoutOrNull(maxListenMs) { withContext(feedContext) { capture.chunks().collect(matcher::feed) } }
+            withTimeoutOrNull(maxListenMs) { withContext(feedContext) {
+                    capture.chunks().collect { chunk ->
+                        onLevel(pcm16Level(chunk))
+                        matcher.feed(chunk)
+                    }
+                } }
         } catch (e: RecognitionException) {
             verdict.complete(RecognitionState.Error(e.reason))
         }
@@ -87,6 +97,25 @@ internal fun streamingRecognition(
     answers.cancel()
     send(final)
 }
+
+/**
+ * A chunk's loudness for the listening mark: the RMS of its 16-bit little-endian samples, scaled so ordinary music
+ * near the phone reads around 0.3–0.8 and silence near 0 (×[LEVEL_GAIN], clamped to 1).
+ */
+internal fun pcm16Level(chunk: AudioChunk): Float {
+    val samples = chunk.length / 2
+    if (samples == 0) return 0f
+    var sum = 0.0
+    for (i in 0 until samples) {
+        val lo = chunk.bytes[2 * i].toInt() and 0xFF
+        val hi = chunk.bytes[2 * i + 1].toInt()
+        val s = ((hi shl 8) or lo).toShort() / 32768.0
+        sum += s * s
+    }
+    return (kotlin.math.sqrt(sum / samples) * LEVEL_GAIN).toFloat().coerceIn(0f, 1f)
+}
+
+private const val LEVEL_GAIN = 5.5
 
 /** After the microphone closes, how long a listen waits for the matcher's last answer. */
 internal const val MATCH_GRACE_MS: Long = 3_000L
@@ -114,5 +143,10 @@ class StreamingSongRecognizer(
     private val capture: AudioCapture,
     private val openMatcher: suspend () -> StreamingMatcher,
 ) : CancellableSongRecognizer() {
-    override fun listen(): Flow<RecognitionState> = streamingRecognition(capture, openMatcher)
+    private val level = MutableStateFlow<Float?>(null)
+
+    override fun levels(): StateFlow<Float?> = level.asStateFlow()
+
+    override fun listen(): Flow<RecognitionState> = streamingRecognition(capture, openMatcher, onLevel = { level.value = it })
+        .onCompletion { level.value = null }
 }
