@@ -129,7 +129,11 @@ class NowPlayingViewModel(
         currentSongId = currentSongId,
         repository = repository,
         onMessage = playlistController::emitMessage,
+        sharedLyricsLoader = lyricsLoader,
     )
+
+    /** The lyrics loader this model loads and prefetches through (the app's shared one in production). */
+    internal val lyricsLoaderInUse: LyricsLoadCoordinator get() = lyricsController.loader
 
     private val aboutController = NowPlayingAboutController(
         scope = viewModelScope,

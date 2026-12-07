@@ -63,6 +63,9 @@ internal class NowPlayingLyricsController(
         },
     )
 
+    /** The loader in use; the app's shared one unless none was given. */
+    val loader: LyricsLoadCoordinator get() = lyricsLoader
+
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList())
 
     /** Credits extracted from the lyrics source, surfaced on the About page instead of inline. */
