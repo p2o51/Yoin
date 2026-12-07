@@ -50,7 +50,6 @@
     <string name="friends_apps_question">What do your friends listen on?</string>
     <string name="friends_apps_landing_body">Pick as many as you like.</string>
     <string name="friends_apps_new">New</string>
-    <string name="friends_apps_skip">Skip</string>
     <string name="friends_apps_done">Done</string>
     <string name="friends_apps_settings_label">Your friends\' music apps</string>
     <string name="friends_apps_settings_note">When you hold Share, these apps come first, in the order you picked them.</string>

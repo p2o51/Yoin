@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,7 +63,12 @@ import com.gpo.yoin.data.shareelsewhere.ShareElsewhereServices
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.brand.ServiceLogo
+import com.gpo.yoin.ui.component.FloatingActionsBox
+import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 
@@ -305,10 +311,14 @@ internal fun MagicTwoWays(
                     text = stringResource(R.string.friends_apps_question),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                    modifier = Modifier.padding(top = 6.dp).seamFade().semantics { heading() },
                 )
             }
-            FriendsAppsChips(selected = friends, onToggle = onToggle, modifier = Modifier.padding(top = if (question) 0.dp else 4.dp))
+            FriendsAppsChips(
+                selected = friends,
+                onToggle = onToggle,
+                modifier = Modifier.padding(top = if (question) 0.dp else 4.dp).seamFade(),
+            )
         }
     }
 }
@@ -322,9 +332,11 @@ private fun WaySection(
     body: String,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    Surface(color = container, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    // Under a floating pill (the new-feature page) the section and its pictures break into the halftone;
+    // its words and chips pass under whole. Outside a seam viewport both marks do nothing.
+    Surface(color = container, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth().seamDissolve()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.seamFade()) {
                 Box(
                     Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
@@ -339,7 +351,12 @@ private fun WaySection(
                     modifier = Modifier.semantics { heading() },
                 )
             }
-            Text(text = body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.seamFade(),
+            )
             content()
         }
     }
@@ -347,8 +364,10 @@ private fun WaySection(
 
 /**
  * 魔法链接与魔法分享 as a page of its own (新功能): after the update, once, for listeners who went through the landing
- * before it asked (docs/share-elsewhere.md). Both directions, the friends' apps question on the second. 完成 saves the picks; 跳过 / back leaves them empty. Either way it doesn't
- * come back; Settings › Smart assist › Magic links & sharing keeps the same choice.
+ * before it asked (docs/share-elsewhere.md). Both directions, the friends' apps question on the second. 完成 saves the picks
+ * (with none picked it leaves them empty, as back does). Either way it doesn't come back; Settings › Smart assist › Magic
+ * links & sharing keeps the same choice. 完成 floats in the bar's pill and the page scrolls on under it (YOI-54): no fixed
+ * bottom bar, and no 跳过 beside it — back already skips, and 完成 with nothing picked does too.
  */
 @Composable
 internal fun FriendsAppsPromptPage(
@@ -360,64 +379,69 @@ internal fun FriendsAppsPromptPage(
 ) {
     var picked by remember { mutableStateOf(initial) }
     BackHandler(onBack = onSkip)
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxSize()) {
-        Column(
-            Modifier
+    val page = MaterialTheme.colorScheme.surface
+    val haptics = rememberYoinHaptics()
+    Surface(color = page, modifier = modifier.fillMaxSize()) {
+        FloatingActionsBox(
+            modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+                // The bottom is the pill's: it clears the navigation bar and the keyboard itself.
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
+            actions = { buttonHeight ->
+                Button(
+                    onClick = {
+                        haptics.performConfirm()
+                        if (picked.isEmpty()) onSkip() else onDone(picked)
+                    },
+                    colors = ButtonDefaults.buttonColors(),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(buttonHeight)
+                        .handPointer(),
+                ) {
+                    Text(stringResource(R.string.friends_apps_done), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                }
+            },
+        ) { bottomPadding ->
+            val scroll = rememberScrollState()
             Column(
                 Modifier
-                    .weight(1f)
-                    .widthIn(max = 560.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .fillMaxSize()
+                    .floatingActionsField(scroll, page, top = SeamTop.None)
+                    .verticalScroll(scroll),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                com.gpo.yoin.ui.component.doodle.ElsewhereDoodle(
+                Column(
                     Modifier
-                        .padding(top = 16.dp)
-                        .widthIn(max = 220.dp)
-                        .fillMaxWidth()
-                        .aspectRatio(260f / 170f)
-                        .align(Alignment.CenterHorizontally),
-                )
-                Text(
-                    text = stringResource(R.string.friends_apps_new),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.settings_music_links_title),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-                MagicTwoWays(
-                    friends = picked,
-                    onToggle = { service -> picked = if (service in picked) picked - service else picked + service },
-                    animate = animate,
-                )
-            }
-            Row(
-                Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onSkip, modifier = Modifier.handPointer()) {
-                    Text(stringResource(R.string.friends_apps_skip))
-                }
-                Spacer(Modifier.weight(1f))
-                Button(
-                    onClick = { onDone(picked) },
-                    enabled = picked.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(),
-                    modifier = Modifier.height(48.dp).handPointer(),
+                        .widthIn(max = 560.dp)
+                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(stringResource(R.string.friends_apps_done))
+                    com.gpo.yoin.ui.component.doodle.ElsewhereDoodle(
+                        Modifier
+                            .padding(top = 16.dp)
+                            .widthIn(max = 220.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(260f / 170f)
+                            .align(Alignment.CenterHorizontally),
+                    )
+                    Text(
+                        text = stringResource(R.string.friends_apps_new),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_music_links_title),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    MagicTwoWays(
+                        friends = picked,
+                        onToggle = { service -> picked = if (service in picked) picked - service else picked + service },
+                        animate = animate,
+                    )
                 }
             }
         }

@@ -282,6 +282,20 @@ class PlaylistBackupViewModel(
         _sheetOpen.value = false
     }
 
+    /**
+     * Drops the review under way (nothing was written from it) and goes back to the choice of
+     * account, the sheet staying open: the review's way to another account, now that back and
+     * drag only put the sheet away and Restore brings the same review back.
+     */
+    fun chooseAnotherTarget() {
+        if (_restore.value is RestoreUiState.Writing) return
+        job?.cancel()
+        progress.clear()
+        closeSearch()
+        _restore.value = RestoreUiState.ChoosingTarget
+        _sheetOpen.value = true
+    }
+
     /** Opens the search for the song at [position] on the restore's target, starting from its title and artist. */
     fun openSearch(position: Int, query: String) {
         _search.value = RestoreSearchState(position = position, query = query)

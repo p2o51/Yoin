@@ -157,6 +157,16 @@ fun PlayMenuItem(
     icon: ImageVector,
     dismissMenu: () -> Unit,
     onClick: () -> Unit,
+) = PlayMenuItem(text, icon, dismissMenu, enabled = true, onClick = onClick)
+
+/** [PlayMenuItem] that may wait ([enabled] false: shown, not tappable). */
+@Composable
+fun PlayMenuItem(
+    text: String,
+    icon: ImageVector,
+    dismissMenu: () -> Unit,
+    enabled: Boolean,
+    onClick: () -> Unit,
 ) {
     YoinDropdownMenuItem(
         text = text,
@@ -164,6 +174,7 @@ fun PlayMenuItem(
             dismissMenu()
             onClick()
         },
+        enabled = enabled,
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
         textStyle = PlayMenuTextStyle,
         contentPadding = PlayMenuItemPadding,

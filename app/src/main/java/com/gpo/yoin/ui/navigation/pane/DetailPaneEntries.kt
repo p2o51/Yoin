@@ -40,6 +40,8 @@ import com.gpo.yoin.ui.detail.albumOfflineCollection
 import com.gpo.yoin.ui.detail.playlistOfflineCollection
 import com.gpo.yoin.ui.detail.rememberOfflineToggle
 import com.gpo.yoin.ui.detail.PlaylistDetailScreen
+import com.gpo.yoin.ui.detail.PlaylistMenuRows
+import com.gpo.yoin.ui.detail.rememberPlaylistPageMenuState
 import com.gpo.yoin.ui.detail.PlaylistDetailUiState
 import com.gpo.yoin.ui.detail.PlaylistDetailViewModel
 import com.gpo.yoin.ui.detail.TrackMenuHost
@@ -441,6 +443,20 @@ internal fun PlaylistPaneEntry(
         sharePlaylistLink(content?.playlistName ?: context.getString(R.string.shell_share_playlist_fallback))
     }
 
+    val offline = rememberOfflineToggle(
+        container = app.container,
+        collection = playlistOfflineCollection(
+            content,
+            viewModel.getPlaylistCoverArtKey()
+                ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull { CoverRef.toStorageKey(it.coverArt) },
+        ),
+        tracks = { viewModel.getPlaylistSongs() },
+        onMessage = onMessage,
+    )
+    val onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp }
+    // The page's ▾ rows ride on the shell's one bar; their dialogs stay with the page.
+    val menuState = rememberPlaylistPageMenuState()
+
     val scheme = rememberCoverColorScheme(content?.coverArtUrl) ?: MaterialTheme.colorScheme
     PublishPaneBarActions(
         registry = registry,
@@ -457,6 +473,18 @@ internal fun PlaylistPaneEntry(
                     onClick = share,
                 ),
             ),
+            menuItems = { dismissMenu ->
+                if (content != null) {
+                    PlaylistMenuRows(
+                        canWrite = content.canWrite,
+                        offline = offline,
+                        onBackUp = onBackUp,
+                        backingUp = backingUp,
+                        state = menuState,
+                        dismissMenu = dismissMenu,
+                    )
+                }
+            },
         ),
     )
 
@@ -474,18 +502,10 @@ internal fun PlaylistPaneEntry(
         onRetry = viewModel::retry,
         onRename = viewModel::rename,
         onDelete = viewModel::delete,
-        onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
+        onBackUp = onBackUp,
         backingUp = backingUp,
-        offline = rememberOfflineToggle(
-            container = app.container,
-            collection = playlistOfflineCollection(
-                content,
-                viewModel.getPlaylistCoverArtKey()
-                    ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull { CoverRef.toStorageKey(it.coverArt) },
-            ),
-            tracks = { viewModel.getPlaylistSongs() },
-            onMessage = onMessage,
-        ),
+        offline = offline,
+        menuState = menuState,
         onShare = share,
         isPlaying = playback.isPlaying,
         notedSongIds = notedSongIds,
