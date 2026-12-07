@@ -1779,6 +1779,9 @@ private fun CompactPlayingContent(
         val ratingSlotWidth = lerpDp(ratingColumn, 0.dp, ratingRetreatProgress)
         val lyricsPageSelected = detailPage == NowPlayingDetailPage.Lyrics
         val portraitSingEnabled = LocalNowPlayingSing.current?.isEnabled == true
+        // A back gesture's preview (and its cancel) is not idle time: the system gesture sends the player no
+        // touches, so the count ran on under the finger and the tools vanished mid-preview, gone after a cancel
+        // until the next tap (YOI-65). While the stage gesture drives, the tools stay; a fresh count starts after.
         val idleEligible = lyricToolsIdleEligible(
             isPlaying = state.isPlaying,
             hasSyncedLyrics = hasSyncedLyrics,
@@ -1787,7 +1790,7 @@ private fun CompactPlayingContent(
             toolsOnScreen = stageMode == NowPlayingStageMode.Expanded,
             selectingLines = lyricsSelection.active,
             singEnabled = portraitSingEnabled,
-        )
+        ) && !resolvedStageProgress.isGestureDriving
         LyricToolsIdleEffect(lyricToolsIdle, idleEligible)
         // Once the expanded Lyrics pane leaves composition (back to Compact/Focus, or
         // paged away to Note where HorizontalPager discards page 0's LazyListState),

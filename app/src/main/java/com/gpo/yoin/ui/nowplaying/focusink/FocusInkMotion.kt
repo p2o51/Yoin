@@ -862,9 +862,8 @@ class FocusInkHandoff {
 const val FocusBackSettleSec = 0.32
 
 /**
- * How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). YOI-65:
- * the owner's back rule — while the finger is down only the first fifth of the exit previews; the rest
- * plays after the release (it was 0.85: most of the exit ran under the finger).
+ * How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). The owner's
+ * back rule (YOI-65): the finger only previews about the first 20% of the motion; the release plays the rest.
  */
 const val FocusBackScrubDepth = 0.2f
 
