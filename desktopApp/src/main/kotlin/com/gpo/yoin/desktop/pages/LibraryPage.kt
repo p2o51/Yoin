@@ -1,9 +1,12 @@
 package com.gpo.yoin.desktop.pages
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.gpo.yoin.desktop.shell.desktopClickable
+import com.gpo.yoin.desktop.shell.ClickFire
+import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.menuTargetRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -390,6 +393,7 @@ private fun CollectionGrid(
         return
     }
     val list = layout == LibraryLayout.List
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         // Android: a list of 320-wide rows (one column on a phone), a grid of 116-wide cells.
         if (list) GridCells.Adaptive(320.dp) else GridCells.Adaptive(116.dp),
@@ -405,9 +409,10 @@ private fun CollectionGrid(
         items(songs.size, key = { i -> "s:" + songs[i].key }, span = { GridItemSpan(maxLineSpan) }) { i ->
             val t = songs[i]
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp))
                     .contextMenu({ app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, songs, i) }
-                    .combinedClickableCompat(onDouble = { app.play(songs, i, songsContext(songs)) }) { app.play(songs, i, songsContext(songs)) }
+                    // A click plays (it and the double-click did the same thing; YOI-61: on the press, no 300 ms wait).
+                    .desktopClickable { app.play(songs, i, songsContext(songs)) }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -428,12 +433,14 @@ private fun CollectionGrid(
                             stringResource(Res.string.library_more_songs_failed),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.clip(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand)
-                                .combinedClickable { app.libraryFeed.retrySongs() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                .desktopClickable(fire = ClickFire.Release) { app.libraryFeed.retrySongs() }.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                     }
                 }
             }
         }
+    }
+    PageScrollbar(grid)
     }
 }
 
@@ -452,16 +459,19 @@ fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.
 /** A grid cell: the cover, the title, and under it the artist with the kind (EP / Single) and the E as plain marks. */
 @Composable
 private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
-    Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a)) {
-        CoverImage(
-            a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
-            if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
-            fallbackIcon = when (a.kind) {
-                ItemKind.ARTIST -> YoinSymbols.Artist
-                ItemKind.PLAYLIST -> YoinSymbols.Playlist
-                else -> YoinSymbols.Album
-            },
-        )
+    val hover = remember { MutableInteractionSource() }
+    Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover)) {
+        CoverWithPlay(app, a, hover) {
+            CoverImage(
+                a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
+                if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
+                fallbackIcon = when (a.kind) {
+                    ItemKind.ARTIST -> YoinSymbols.Artist
+                    ItemKind.PLAYLIST -> YoinSymbols.Playlist
+                    else -> YoinSymbols.Album
+                },
+            )
+        }
         Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         if (a.kind != ItemKind.ARTIST) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -479,11 +489,12 @@ private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
 @Composable
 private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifier: Modifier) {
     val v = MaterialTheme.colorScheme.onSurfaceVariant
+    val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a, hover).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackdropArtwork(a.coverUrl, a.kind, size = 56.dp)
+        CoverWithPlay(app, a, hover, keySize = 28.dp) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {
@@ -528,8 +539,6 @@ fun RowEndMarks(a: LibraryItem, showKind: Boolean) {
 
 fun Modifier.aspectRatioSquare() = aspectRatio(1f)
 
-@OptIn(ExperimentalFoundationApi::class)
-fun Modifier.combinedClickableCompat(onDouble: () -> Unit, onClick: () -> Unit) = combinedClickable(onDoubleClick = onDouble, onClick = onClick)
 
 /** Library › Songs on Spotify is Liked Songs: it plays as that context there (Android `ActivityContext.LikedSongs`). */
 private fun songsContext(songs: List<com.gpo.yoin.desktop.data.TrackItem>): com.gpo.yoin.desktop.player.PlayContext? =

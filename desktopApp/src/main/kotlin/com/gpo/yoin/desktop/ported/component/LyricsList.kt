@@ -104,7 +104,7 @@ fun LyricsList(
             } else if (!seated.value) {
                 state.scrollBy(d)
             } else {
-                state.animateScrollBy(d, YoinMotion.spatialSpring())
+                state.animateScrollBy(d, YoinMotion.ambientSpring())
             }
             seated.value = true
         }
@@ -168,7 +168,7 @@ private fun LyricRow(
         YoinMotion.defaultEffectsSpec(),
     )
     val color by animateColorAsState(if (active) activeColor else restColor, YoinMotion.defaultEffectsSpec())
-    val scale by animateFloatAsState(if (active || currentIndex < 0) 1f else 0.94f, YoinMotion.spatialSpring())
+    val scale by animateFloatAsState(if (active || currentIndex < 0) 1f else 0.94f, YoinMotion.ambientSpring())
     val style = if (active) lineStyle.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold) else lineStyle
     Box(
         Modifier.fillMaxWidth()

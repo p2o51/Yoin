@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -7,7 +8,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -277,7 +277,8 @@ private fun InboxRow(app: YoinApp, e: InboxEntryRecord, modifier: Modifier) {
                     ).filter { it.isNotEmpty() },
                 )
             }
-            .then(if (found) Modifier.pointerHoverIcon(PointerIcon.Hand).combinedClickable(onDoubleClick = { app.inboxOpen(e) }) { app.inboxOpen(e) } else Modifier)
+            // YOI-61: one action, on the press (the click and the double-click did the same thing).
+            .then(if (found) Modifier.desktopClickable(indication = null) { app.inboxOpen(e) } else Modifier)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

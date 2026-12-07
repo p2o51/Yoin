@@ -278,7 +278,7 @@ compose.desktop {
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
             "yoin.desktop.dataDir", "yoin.desktop.logDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
-            "yoin.dev.marks", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.desktop.cacheDir",
+            "yoin.dev.marks", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.dev.latency", "yoin.dev.motion", "yoin.desktop.cacheDir",
             // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.
             "yoin.spotify.apiBase", "yoin.spotify.authBase", "yoin.dev.spotify", "yoin.dev.spotifySteps",
             // Cloud sync against a fake Google (scripts/mac/mock_google_oauth.py + iosApp/tools/sync/fake_drive.py).

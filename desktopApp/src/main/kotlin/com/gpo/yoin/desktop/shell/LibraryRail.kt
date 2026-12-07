@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -79,6 +78,8 @@ import com.gpo.yoin.desktop.res.rail_title
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import com.gpo.yoin.desktop.app.latencyTarget
+import androidx.compose.foundation.LocalIndication
 
 /** The rail's shelf: what was played lately first, then the playlists, then a few artists. */
 suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
@@ -138,7 +139,7 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                     val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                     RailItem(
                         app, item, m.railExpanded, now, score,
-                        modifier = Modifier.animateItem().contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
+                        modifier = Modifier.animateItem().latencyTarget("rail:" + item.key).contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
                         onPlay = { scope.launch { app.playItem(item) } },
                     )
                 }
@@ -169,10 +170,10 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.height(32.dp).clip(YoinShapeTokens.Full).background(bg)
             .border(1.dp, edge, YoinShapeTokens.Full)
-            .focusRing(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand)
-            .combinedClickableCompat(onClick)
+            // YOI-61: a choice takes effect on the press.
+            .desktopClickable(role = androidx.compose.ui.semantics.Role.Tab, focusShape = YoinShapeTokens.Full, onClick = onClick)
             // VoiceOver: a choice among the chips, read as selected or not (filters, appearance, stream quality).
-            .semantics { role = androidx.compose.ui.semantics.Role.Tab; this.selected = selected }
+            .semantics { this.selected = selected }
             .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp)
             .animateContentSize(YoinMotion.fastSpatialSpring()),
         verticalAlignment = Alignment.CenterVertically,
@@ -184,8 +185,6 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = combinedClickable(onClick = onClick)
 
 /**
  * One rail entry. The open page's entry is marked by the accent bar on the rail's edge only (YOI-43: no
@@ -205,18 +204,13 @@ private fun RailItem(
     onPlay: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
     val open = when (val r = app.nav.current) {
         is Route.Album -> item.kind == ItemKind.ALBUM && r.id == item.id
         is Route.Playlist -> item.kind == ItemKind.PLAYLIST && r.id == item.id
         is Route.Artist -> item.kind == ItemKind.ARTIST && r.id == item.id
         else -> false
     }
-    val bg by animateColorAsState(
-        if (expanded && hovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent,
-        YoinMotion.fastEffectsSpec(),
-    )
-    val lift by animateFloatAsState(if (!expanded && hovered) 1.04f else 1f, YoinMotion.fastSpatialSpring())
+    // Expanded rows: the theme's state layer on hover and press (instant). Collapsed: the cover's own hover morph.
     // The edge mark: the open entry's full bar; the playing one's short tick.
     val barHeight by animateFloatAsState(
         when {
@@ -237,10 +231,15 @@ private fun RailItem(
     val content = @Composable {
         Row(
             modifier.fillMaxWidth().padding(horizontal = if (expanded) 8.dp else 0.dp)
-                .clip(RoundedCornerShape(12.dp)).background(bg)
-                .focusRing(RoundedCornerShape(12.dp))
-                .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                .combinedClickable(source, null, role = androidx.compose.ui.semantics.Role.Button, onDoubleClick = onPlay) { app.open(item) }
+                .clip(RoundedCornerShape(12.dp))
+                // YOI-61: the press opens; the second click of a double-click (macOS's click count) plays, the page
+                // staying put — the first click is never held back to wait for it.
+                .desktopClickable(
+                    interactionSource = source,
+                    indication = if (expanded) LocalIndication.current else null,
+                    focusShape = RoundedCornerShape(12.dp),
+                    onDoubleClick = onPlay,
+                ) { app.open(item) }
                 // VoiceOver: the collapsed rail is covers only — name each ("Title, Album / Playlist / Artist"), the open
                 // one selected, the playing one said so; double-click's play is an action.
                 .semantics(mergeDescendants = true) {
@@ -264,11 +263,10 @@ private fun RailItem(
                 )
                 // The cover on its entity's Yoin shape, as on Home (Android WidgetBackdropArtwork: album → Bun,
                 // playlist → Ghostish, tinted from the cover); hover morphs the shape into the triangle. Artists
-                // stay a clean circle, lifted a little on hover. No score on the rail (owner, YOI-43 round 2).
+                // stay a clean circle (no hover lift on the desktop, YOI-61). No score on the rail (owner, YOI-43 round 2).
                 BackdropArtwork(
                     item.coverUrl, item.kind,
-                    Modifier.testTag(RailTags.art(item.key))
-                        .then(if (item.kind == ItemKind.ARTIST) Modifier.graphicsLayer { scaleX = lift; scaleY = lift } else Modifier),
+                    Modifier.testTag(RailTags.art(item.key)),
                     size = artSize,
                     interactionSource = source,
                 )

@@ -44,8 +44,8 @@
     <string name="bar_mute">Mute</string>
     <string name="bar_unmute">Unmute</string>
     <string name="bar_volume_apple_music">Apple Music follows the Mac's volume</string>
-    <string name="bar_like_hold">Like · long-press to add to a playlist</string>
-    <string name="bar_unlike_hold">Unlike · long-press to add to a playlist</string>
+    <string name="bar_like_menu">Like · right-click to add to a playlist</string>
+    <string name="bar_unlike_menu">Unlike · right-click to add to a playlist</string>
     <string name="heart_save_failed">Couldn't save to favorites</string>
     <string name="heart_remove_failed">Couldn't remove from favorites</string>
     <string name="library_added">Added to Apple Music library</string>

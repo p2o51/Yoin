@@ -176,8 +176,9 @@ fun Overlays(app: YoinApp) {
 
 @Composable
 private fun Scrim(app: YoinApp, visible: Boolean, onGone: () -> Unit, dismissOnScrim: Boolean, content: @Composable () -> Unit) {
+    // Desktop (YOI-61): fully drawn in its first frame, a ≈ 74 ms fade out; no 0.9 → 1 grow.
     val scale = remember { Animatable(YoinMotion.scaleFrom(0.9f)) }
-    val alpha = remember { Animatable(0f) }
+    val alpha = remember { Animatable(if (YoinMotion.surfacesOpenInstantly) 1f else 0f) }
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(visible) {
         coroutineScope {
@@ -185,8 +186,8 @@ private fun Scrim(app: YoinApp, visible: Boolean, onGone: () -> Unit, dismissOnS
                 launch { scale.animateTo(1f, YoinMotion.spatialSpring()) }
                 launch { alpha.animateTo(1f, YoinMotion.defaultEffectsSpec()) }
             } else {
-                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.fastEffectsSpec()) }
-                launch { alpha.animateTo(0f, YoinMotion.fastEffectsSpec()) }
+                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.surfaceExitSpec()) }
+                launch { alpha.animateTo(0f, YoinMotion.surfaceExitSpec()) }
             }
         }
         if (!visible) gone()

@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.app.latencyMark
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -190,7 +191,10 @@ fun popBounds(w: Float, h: Float, density: Float, overBar: Boolean = false): Pop
 
 /** How a surface opens and closes. */
 enum class PopMotion {
-    /** Menus and popovers: scale 0.94 → 1 on the fast spatial spring, alpha on default effects; out at 0.97, fast effects. */
+    /**
+     * Menus and popovers: scale 0.94 → 1 on the fast spatial spring, alpha on default effects; out at 0.97, fast effects.
+     * Desktop profile (YOI-61): there at once, out with a ≈ 74 ms fade.
+     */
     POPOVER,
 
     /** Tooltips: a short rise and fade. */
@@ -223,9 +227,10 @@ fun AnchoredSurface(
     onPlaced: (Rect) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    // Reduce motion: no growing in, only the fade.
+    // Reduce motion: no growing in, only the fade. Desktop (YOI-61): fully drawn in its first frame — no grow, no fade
+    // in — and a short fade out (no shrink).
     val scale = remember { Animatable(YoinMotion.scaleFrom(if (motion == PopMotion.TIP) 0.96f else 0.94f)) }
-    val alpha = remember { Animatable(0f) }
+    val alpha = remember { Animatable(if (YoinMotion.surfacesOpenInstantly) 1f else 0f) }
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(visible) {
         if (visible) {
@@ -235,19 +240,25 @@ fun AnchoredSurface(
             }
         } else {
             coroutineScope {
-                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.fastEffectsSpec()) }
-                launch { alpha.animateTo(0f, YoinMotion.fastEffectsSpec()) }
+                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.surfaceExitSpec()) }
+                launch { alpha.animateTo(0f, YoinMotion.surfaceExitSpec()) }
             }
             gone()
         }
     }
     val placed by rememberUpdatedState(onPlaced)
+    val probeId = remember { System.identityHashCode(Any()) }
     Box(Modifier.fillMaxSize()) {
         if (onOutside != null && visible) OutsideCatcher(onOutside)
         val fill = color ?: popColor()
         Layout(
             content = {
-                Box(modifier.popSurface(shape, fill)) { content() }
+                Box(
+                    modifier.popSurface(shape, fill).latencyMark(
+                        if (motion == PopMotion.TIP) "tip" else if (onOutside != null) "surface" else "surface.passive", probeId,
+                        { alpha.value }, { alpha.value >= 0.99f && kotlin.math.abs(scale.value - 1f) < 0.01f },
+                    ),
+                ) { content() }
             },
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->

@@ -135,7 +135,7 @@ fun BackdropArtwork(
     // morph, rememberPressMorphShape); without one it stays put.
     val shape = if (interactionSource != null) rememberPressMorphShape(polygon, interactionSource) else polygon.toShape()
     val hovered = interactionSource?.collectIsHoveredAsState()?.value == true
-    val lift by animateFloatAsState(if (hovered) 1f else 0f, YoinMotion.fastSpatialSpring())
+    val lift by animateFloatAsState(if (hovered) 1f else 0f, YoinMotion.morphSpec())
     Box(modifier.size(size)) {
         Box(Modifier.fillMaxSize().clip(shape).background(colors.base))
         Box(

@@ -253,9 +253,14 @@ class PopupsUiTest {
     fun theHeartsPopoverRisesFromTheBarAndAMenuFlipsAtTheEdges() {
         val sc = scene()
         run(sc = sc) {
-            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press() }
-            frames(HEART_LONG_PRESS_MS + 150)
-            onNodeWithTag(BarTags.HEART).performMouseInput { release() }
+            // ⇧⌘D, the keyboard's Add to playlist for the playing song, hangs the popover on the heart (YOI-61: the
+            // heart's hold is gone; its right-click menu cascades the same picker).
+            runOnUiThread {
+                handleShortcut(
+                    sc.app,
+                    java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, java.awt.event.InputEvent.META_DOWN_MASK or java.awt.event.InputEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_D, 'D'),
+                )
+            }
             eventually("the playlists listed") { exists(PlaylistTags.row("pl-late")) }
             frames(600)
             val pop = dp(PlaylistTags.SURFACE)

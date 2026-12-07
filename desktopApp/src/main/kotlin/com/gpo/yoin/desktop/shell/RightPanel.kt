@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.PanelTab
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -415,10 +414,10 @@ private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels
     var keyAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(
         modifier.fillMaxWidth().clip(shape).menuTargetRing(app, "note:" + n.id, shape).background(MaterialTheme.colorScheme.primaryContainer)
-            .hoverable(source).testTag(NoteEditTags.row(n.id))
+            .testTag(NoteEditTags.row(n.id))
             .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, labels, at, ref, n, playingHere) }
-            .pointerHoverIcon(PointerIcon.Hand)
-            .combinedClickable(interactionSource = source, indication = null, onDoubleClick = { app.startEditing(ref, com.gpo.yoin.desktop.app.NotePlace.PANEL) }, onClick = onSeek)
+            // YOI-61: the press seeks at once; the second click of a double-click (macOS's click count) edits.
+            .desktopClickable(interactionSource = source, indication = null, onDoubleClick = { app.startEditing(ref, com.gpo.yoin.desktop.app.NotePlace.PANEL) }, onClick = onSeek)
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Text(
