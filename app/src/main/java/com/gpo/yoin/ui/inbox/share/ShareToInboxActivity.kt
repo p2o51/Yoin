@@ -97,7 +97,8 @@ class ShareToInboxActivity : ComponentActivity() {
         }
     }
 
-    private fun open(state: ShareToInboxState) {
+    @VisibleForTesting
+    internal fun open(state: ShareToInboxState) {
         val hooks = dependencies()
         when (state) {
             is ShareToInboxState.Kept -> hooks.openLink(state.link, state.metadata)

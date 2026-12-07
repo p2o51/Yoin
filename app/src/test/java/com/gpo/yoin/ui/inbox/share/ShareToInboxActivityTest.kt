@@ -204,9 +204,7 @@ class ShareToInboxActivityTest {
         )
         val controller = Robolectric.buildActivity(ShareToInboxActivity::class.java, send(link.url)).setup()
         val activity = controller.get()
-        val open = ShareToInboxActivity::class.java.getDeclaredMethod("open", ShareToInboxState::class.java)
-        open.isAccessible = true
-        open.invoke(activity, read)
+        activity.open(read)
 
         assertEquals(listOf(link to null), opened)
         assertEquals(MainActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
