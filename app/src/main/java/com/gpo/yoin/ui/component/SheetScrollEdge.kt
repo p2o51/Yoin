@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 
 /*
  * One rule for every sheet that scrolls (owner 2026-11-06): what names the sheet (a track's number and
@@ -26,3 +27,22 @@ internal fun Modifier.sheetScrollEdge(state: LazyListState): Modifier =
 /** Put on the sheet's LazyVerticalGrid. */
 internal fun Modifier.sheetScrollEdge(state: LazyGridState): Modifier =
     seamDissolveViewport(style = SeamTopStyle.Tide) { state.seamScrolledPx() }
+
+/**
+ * Put on the LazyColumn of a sheet whose actions float ([FloatingActionsBox]): the tide at the top as
+ * above, and at the bottom the pill's halftone field over the sheet's [background].
+ */
+internal fun Modifier.sheetScrollEdge(state: LazyListState, background: Color): Modifier =
+    seamDissolveViewport(
+        style = SeamTopStyle.Tide,
+        background = SeamBackground(listOf(background)),
+        remainingPx = { state.seamRemainingPx() },
+    ) { state.seamScrolledPx() }
+
+/** [sheetScrollEdge] with the floating actions' field, for a sheet that scrolls with `verticalScroll`. */
+internal fun Modifier.sheetScrollEdge(state: ScrollState, background: Color): Modifier =
+    seamDissolveViewport(
+        style = SeamTopStyle.Tide,
+        background = SeamBackground(listOf(background)),
+        remainingPx = { state.seamRemainingPx() },
+    ) { state.value.toFloat() }
