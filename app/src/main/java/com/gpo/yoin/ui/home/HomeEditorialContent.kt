@@ -264,11 +264,6 @@ import kotlinx.coroutines.launch
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.ui.component.coverKindTag
-import com.gpo.yoin.ui.detail.DetailPageKind
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
-import com.gpo.yoin.ui.navigation.zoom.tapThen
 
 internal sealed interface HomeEntryTarget {
     data class Album(val albumId: String, val sharedTransitionKey: String?) : HomeEntryTarget
@@ -1243,7 +1238,6 @@ internal fun HomeEditorialContent(
                     title = stringResource(HomeSection.RecentlyPlayed.titleRes),
                     albums = recentlyPlayed,
                     memoryMarks = albumMemoryMarks,
-                    zoomSurface = DetailZoomSurface.HomeRecentlyPlayed,
                     extractBackdropColors = shouldExtractBackdropColors,
                     onAlbumClick = { album ->
                         onEntryClick(HomeEntryTarget.Album(album.id.toString(), null))
@@ -2726,9 +2720,6 @@ private fun ActivityHeroCard(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the artwork (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = entry.target.zoomKey(DetailZoomSurface.HomeActivities)
     val colors = rememberActivityCardColors(entry.coverArtUrl, extractBackdropColors)
     Surface(
         // The tinted card and its cover break up as one print; the text on it
@@ -2747,7 +2738,7 @@ private fun ActivityHeroCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
+                    onClick = onClick,
                 )
                 .padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -2760,7 +2751,6 @@ private fun ActivityHeroCard(
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interactionSource,
                 modifier = Modifier.size(96.dp),
-                zoomKey = zoomKey,
             )
             Column(
                 modifier = Modifier
@@ -2843,9 +2833,6 @@ private fun ActivitySmallCard(
         return
     }
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the artwork (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = entry.target.zoomKey(DetailZoomSurface.HomeActivities)
     val colors = rememberActivityCardColors(entry.coverArtUrl, extractBackdropColors)
     Surface(
         // The tinted card and its cover break up as one print; the text on it
@@ -2863,7 +2850,7 @@ private fun ActivitySmallCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
+                    onClick = onClick,
                 )
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -2882,7 +2869,6 @@ private fun ActivitySmallCard(
                     extractBackdropColors = extractBackdropColors,
                     interactionSource = interactionSource,
                     modifier = Modifier.size(48.dp),
-                    zoomKey = zoomKey,
                 )
                 Column(modifier = Modifier.seamFade()) {
                     Text(
@@ -2932,9 +2918,6 @@ private fun ActivityPosterCard(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the artwork (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = entry.target.zoomKey(DetailZoomSurface.HomeActivities)
     val colors = rememberActivityCardColors(entry.coverArtUrl, extractBackdropColors)
     Surface(
         modifier = modifier
@@ -2950,7 +2933,7 @@ private fun ActivityPosterCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
+                    onClick = onClick,
                 )
                 .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -2969,7 +2952,6 @@ private fun ActivityPosterCard(
                     extractBackdropColors = extractBackdropColors,
                     interactionSource = interactionSource,
                     modifier = Modifier.size(minOf(maxWidth, maxHeight)),
-                    zoomKey = zoomKey,
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -3013,9 +2995,6 @@ private fun ActivityWideCard(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the artwork (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = entry.target.zoomKey(DetailZoomSurface.HomeActivities)
     val colors = rememberActivityCardColors(entry.coverArtUrl, extractBackdropColors)
     Surface(
         // The tinted card and its cover break up as one print; the text on it
@@ -3033,7 +3012,7 @@ private fun ActivityWideCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
+                    onClick = onClick,
                 )
                 .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3046,7 +3025,6 @@ private fun ActivityWideCard(
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interactionSource,
                 modifier = Modifier.size(80.dp),
-                zoomKey = zoomKey,
             )
             Column(
                 modifier = Modifier
@@ -3302,7 +3280,6 @@ internal fun RecentlyAddedSection(
                         onClick = { onAlbumClick(album) },
                         buildCoverArtUrl = buildCoverArtUrl,
                         memoryMark = album.albumMemoryMark(memoryMarks),
-                        zoomSurface = DetailZoomSurface.HomeRecentlyAdded,
                         modifier = Modifier.homeEditCard(
                             maxColumns * rows + stackIndex * albumStack + inStack,
                         ),
@@ -3460,20 +3437,16 @@ internal fun RecentlyAddedAlbumCard(
     modifier: Modifier = Modifier,
     // The cover's memory mark (HomeAlbumMemoryMark.kt); null = a bare cover.
     memoryMark: HomeAlbumMemoryMark? = null,
-    // The shelf the card sits on: the album page zooms out of its cover (ui/navigation/zoom).
-    zoomSurface: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val coverArtUrl = resolveHomeCoverArtUrl(album.coverArt, buildCoverArtUrl)
-    val zoom = LocalDetailZoom.current
-    val zoomKey = zoomSurface?.let { DetailZoomKey(it, DetailPageKind.Album, album.id.toString()) }
     Column(
         modifier = modifier
             .width(homeShelfCoverSize())
             .noRippleClickable(
                 interactionSource = interactionSource,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, coverArtUrl, album.name, album.artist, onClick) },
+                onClick = onClick,
             )
             .elasticPress(interactionSource),
     ) {
@@ -3488,7 +3461,6 @@ internal fun RecentlyAddedAlbumCard(
             version = album.version,
             explicit = album.isExplicit,
             kindTag = coverKindTag(album.releaseType),
-            zoomKey = zoomKey,
         )
         Spacer(modifier = Modifier.height(6.dp))
         val nameStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
@@ -3606,16 +3578,13 @@ private fun MadeForYouCard(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The playlist page zooms out of the cover (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = DetailZoomKey(DetailZoomSurface.HomeMadeForYou, DetailPageKind.Playlist, playlist.mediaId.toString())
     Column(
         modifier = modifier
             .width(homeShelfCoverSize())
             .noRippleClickable(
                 interactionSource = interactionSource,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, playlist.imageUrl, playlist.title, null, onClick) },
+                onClick = onClick,
             )
             .elasticPress(interactionSource),
     ) {
@@ -3626,7 +3595,6 @@ private fun MadeForYouCard(
             extractBackdropColors = extractBackdropColors,
             interactionSource = interactionSource,
             modifier = Modifier.size(homeShelfCoverSize()),
-            zoomKey = zoomKey,
         )
         Spacer(modifier = Modifier.height(6.dp))
         val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
@@ -3756,8 +3724,6 @@ private fun AlbumShelfSection(
     shelfScrollEnabled: Boolean = true,
     // Raw album id → the album card's memory mark (HomeAlbumMemoryMark.kt).
     memoryMarks: Map<String, HomeAlbumMemoryMark> = emptyMap(),
-    // The album pages zoom out of these covers (ui/navigation/zoom).
-    zoomSurface: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val shelfRows = homeShelfRows()
@@ -3777,7 +3743,6 @@ private fun AlbumShelfSection(
                 onClick = { onAlbumClick(album) },
                 buildCoverArtUrl = buildCoverArtUrl,
                 memoryMark = album.albumMemoryMark(memoryMarks),
-                zoomSurface = zoomSurface,
                 modifier = Modifier.homeEditCard(index),
             )
         }
@@ -3794,16 +3759,13 @@ private fun YourPlaylistCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val coverArtUrl = resolveHomeCoverArtUrl(playlist.coverArt, buildCoverArtUrl)
-    // The playlist page zooms out of the cover (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = DetailZoomKey(DetailZoomSurface.HomeYourPlaylists, DetailPageKind.Playlist, playlist.id.toString())
     Column(
         modifier = modifier
             .width(homeShelfCoverSize())
             .noRippleClickable(
                 interactionSource = interactionSource,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, coverArtUrl, playlist.name, null, onClick) },
+                onClick = onClick,
             )
             .elasticPress(interactionSource),
     ) {
@@ -3814,7 +3776,6 @@ private fun YourPlaylistCard(
             extractBackdropColors = extractBackdropColors,
             interactionSource = interactionSource,
             modifier = Modifier.size(homeShelfCoverSize()),
-            zoomKey = zoomKey,
         )
         Spacer(modifier = Modifier.height(6.dp))
         val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced

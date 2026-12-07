@@ -1,13 +1,5 @@
 package com.gpo.yoin.ui.detail
 
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
-import com.gpo.yoin.shared.tokens.YoinTokens
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomPageScope
-import com.gpo.yoin.ui.navigation.zoom.rememberDetailZoomSource
-import com.gpo.yoin.ui.navigation.zoom.tapThen
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -242,8 +234,7 @@ fun ArtistDetailScreen(
                         // Loading/Error/Content (it carries the back affordance).
                         ArtistTopHeader(
                             artistName = content?.artistName.orEmpty(),
-                            // A seed keeps the span line (blank) so the header — and the portrait under it — keep their place.
-                            activeSpan = content?.let { if (it.isSeed) "" else artistActiveSpan(it.albums) },
+                            activeSpan = content?.let { artistActiveSpan(it.albums) },
                             titleColor = titleColor,
                             showIdentity = !heroCarriesIdentity,
                             showFollow = supportsFollow && !heroCarriesIdentity,
@@ -611,8 +602,7 @@ private fun ArtistBody(
                                 .width(ArtistDesktopMostPlayedWidth),
                         )
                     }
-                    // A seed has no releases yet: no "no releases" line while the artist loads.
-                    if (!content.isSeed) ArtistDiscography(
+                    ArtistDiscography(
                         albums = content.albums,
                         accent = colors.accent,
                         onAlbumClick = onAlbumClick,
@@ -641,7 +631,7 @@ private fun ArtistBody(
                     }
                 }
 
-                if (!content.isSeed) ArtistDiscography(
+                ArtistDiscography(
                     albums = content.albums,
                     accent = colors.accent,
                     onAlbumClick = onAlbumClick,
@@ -743,14 +733,10 @@ private fun ArtistRingHero(
 
 @Composable
 private fun ArtistPortrait(heroUrl: String?, artistName: String, modifier: Modifier = Modifier) {
-    // A page zoomed out of an artist card: its portrait is where that card's lands, and
-    // shows that card's picture until its own loads (DetailZoomHero).
-    val zoomHero = LocalDetailZoomHero.current
     ExpressiveMediaArtwork(
         model = heroUrl,
         contentDescription = artistName,
-        modifier = modifier.then(zoomHero?.anchor ?: Modifier).seamDissolve(),
-        placeholderModel = zoomHero?.placeholderModel,
+        modifier = modifier.seamDissolve(),
         shape = CircleShape,
         fallbackIcon = YoinSymbols.Artist,
         border = null,
@@ -1158,12 +1144,6 @@ private fun ArtistReleaseRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
-    // On an in-window artist page the album page zooms out of this row's cover (and back into it).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = LocalDetailZoomPageScope.current?.let { page ->
-        DetailZoomKey(DetailZoomSurface.artistReleases(page), DetailPageKind.Album, album.id)
-    }
-    val zoomSource = rememberDetailZoomSource(zoomKey, coverCorner = YoinTokens.Shape.COVER.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1171,7 +1151,7 @@ private fun ArtistReleaseRow(
             .handPointer()
             .clickable {
                 haptics.performClick()
-                zoom.tapThen(zoomKey, album.coverArtUrl, album.name, null, onClick)
+                onClick()
             }
             .padding(end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1198,8 +1178,6 @@ private fun ArtistReleaseRow(
             contentDescription = name,
             modifier = Modifier
                 .size(56.dp)
-                .then(zoomSource.container)
-                .then(zoomSource.cover)
                 .seamDissolve(),
             shape = YoinArtworkShapes.Cover,
             fallbackIcon = YoinSymbols.Album,
