@@ -58,7 +58,6 @@
     <string name="cmp_playlist_name_label">名称</string>
     <string name="cmp_playlist_create">创建</string>
     <string name="cmp_playlist_cancel">取消</string>
-    <string name="cmp_playlist_done">完成</string>
     <string name="cmp_playlist_saved_in">已收进</string>
     <string name="cmp_playlist_new">新建播放列表</string>
     <string name="cmp_playlist_find">查找播放列表</string>
@@ -66,7 +65,8 @@
     <string name="cmp_playlist_sort_recent">最近更新</string>
     <string name="cmp_playlist_liked_songs">喜欢的歌曲</string>
     <string name="cmp_playlist_favorites">收藏</string>
-    <string name="cmp_playlist_checking">正在查看你的播放列表…</string>
+    <string name="cmp_playlist_checking">正在检查播放列表</string>
+    <string name="cmp_playlist_close_and_save">关闭并保存</string>
     <string name="cmp_playlist_loading">正在读取播放列表…</string>
     <string name="cmp_playlist_none">还没有可以添加的播放列表</string>
     <string name="cmp_playlist_load_failed">读取播放列表失败</string>
@@ -83,9 +83,6 @@
     </plurals>
     <plurals name="cmp_playlist_updated_days">
         <item quantity="other">%1$d 天前更新</item>
-    </plurals>
-    <plurals name="cmp_playlist_done_changes">
-        <item quantity="other">完成，%1$d 处更改</item>
     </plurals>
 
     <string name="cmp_song_info_tap_load">加载歌曲信息</string>

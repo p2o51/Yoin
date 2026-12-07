@@ -73,7 +73,6 @@
     <string name="cmp_playlist_name_label">Name</string>
     <string name="cmp_playlist_create">Create</string>
     <string name="cmp_playlist_cancel">Cancel</string>
-    <string name="cmp_playlist_done">Done</string>
     <string name="cmp_playlist_saved_in">Saved in</string>
     <string name="cmp_playlist_new">New playlist</string>
     <string name="cmp_playlist_find">Find a playlist</string>
@@ -81,7 +80,8 @@
     <string name="cmp_playlist_sort_recent">Recently updated</string>
     <string name="cmp_playlist_liked_songs">Liked Songs</string>
     <string name="cmp_playlist_favorites">Favorites</string>
-    <string name="cmp_playlist_checking">Checking your playlists…</string>
+    <string name="cmp_playlist_checking">Checking playlists</string>
+    <string name="cmp_playlist_close_and_save">Close and save</string>
     <string name="cmp_playlist_loading">Loading playlists…</string>
     <string name="cmp_playlist_none">No playlists you can add to yet</string>
     <string name="cmp_playlist_load_failed">Couldn\'t load playlists</string>
@@ -100,10 +100,6 @@
     <plurals name="cmp_playlist_updated_days">
         <item quantity="one">Updated %1$d day ago</item>
         <item quantity="other">Updated %1$d days ago</item>
-    </plurals>
-    <plurals name="cmp_playlist_done_changes">
-        <item quantity="one">Done, %1$d change</item>
-        <item quantity="other">Done, %1$d changes</item>
     </plurals>
 
     <string name="cmp_song_info_tap_load">Load song info</string>

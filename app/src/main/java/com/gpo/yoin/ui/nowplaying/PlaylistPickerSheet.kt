@@ -5,8 +5,6 @@ package com.gpo.yoin.ui.nowplaying
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,7 +38,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -73,6 +70,11 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -109,7 +111,7 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 
-/** What the sheet hands back. Every call is a staged change; only [onDone] writes. */
+/** What the sheet hands back. Every call but [onDismiss] is a staged change; [onDismiss] writes them. */
 class PlaylistPickerActions(
     val onToggle: (key: String) -> Unit,
     val onToggleLiked: () -> Unit,
@@ -117,20 +119,21 @@ class PlaylistPickerActions(
     val onUnstageNew: (name: String) -> Unit,
     val onQuery: (String) -> Unit,
     val onSort: (PlaylistPickerSort) -> Unit,
-    val onDone: () -> Unit,
-    val onCancel: () -> Unit,
+    val onDismiss: () -> Unit,
 )
 
 /**
  * Add to playlist as Spotify's "Saved in" sheet (YOI-49; the Mac's popover is the same staged
- * model): Cancel / Done on top; "Saved in" with New playlist; Liked Songs (the heart) and the
- * playlists that already hold the song, checked; Find a playlist and Sort; then every playlist the
- * user can add to, each a toggle. Several at once; nothing is written until Done, Cancel (or a swipe,
- * or back) drops it all. One song shows checks; several (an album) only add.
+ * model). The title row ("Saved in", a small loading indicator beside it while Saved in is still
+ * being read, New playlist at the end); Liked Songs (the heart) and the playlists that already hold
+ * the song, checked; Find a playlist and Sort; then every playlist the user can add to, each a toggle.
+ * Several at once. There is no Cancel / Done (owner 2026-12-07): leaving the sheet — a swipe down, the
+ * scrim, back, or the handle — writes what was staged, and the summary's Undo is the way back. Nothing
+ * staged: it just closes. One song shows checks; several (an album) only add.
  *
- * Phones get a full-height sheet; wider windows the same sheet in a 560dp column (a dialog-width
- * column, not a stretched list). Rows are checkboxes to TalkBack ("checked", "not checked"), with
- * "Changes when you're done" on a staged row.
+ * Phones get a full-height sheet; Medium and wider windows the same sheet in a 560dp column (a
+ * dialog-width column, not a stretched list). Rows are checkboxes to TalkBack ("checked", "not
+ * checked"), with "Changes when you're done" on a staged row; the handle reads "Close and save".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,22 +142,24 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
     var leaving by remember { mutableStateOf(false) }
-    // Slide away first, then hand the result over (which drops the sheet from composition).
-    val leave: (() -> Unit) -> Unit = { action ->
+    // The handle (TalkBack's "Close and save"): slide away first, then write, as a swipe does.
+    val leave: () -> Unit = {
         if (!leaving) {
             leaving = true
-            scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
+            scope.launch { sheetState.hide() }.invokeOnCompletion { actions.onDismiss() }
         }
     }
     // Medium and wider: a 560dp column (a dialog's width), not a list stretched across a tablet.
     val wide = LocalYoinWindowInfo.current.isWidthAtLeastMedium
     YoinModalBottomSheet(
-        onDismissRequest = actions.onCancel,
+        // A swipe, the scrim or back: the staged changes are written (dismiss = Done).
+        onDismissRequest = actions.onDismiss,
         sheetState = sheetState,
         sheetMaxWidth = if (wide) WideSheetWidth else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         // The nav-bar inset goes into the list's padding (QueueSheet's convention): the list runs to the edge.
         contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
+        dragHandle = { SaveHandle(onClick = leave) },
     ) {
         PlaylistPickerContent(
             state = state,
@@ -165,8 +170,7 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
                 onUnstageNew = { haptics.performTick(); actions.onUnstageNew(it) },
                 onQuery = actions.onQuery,
                 onSort = actions.onSort,
-                onDone = { haptics.performConfirm(); leave(actions.onDone) },
-                onCancel = { leave(actions.onCancel) },
+                onDismiss = leave,
             ),
             modifier = Modifier.fillMaxHeight(),
         )
@@ -177,7 +181,7 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
 internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: PlaylistPickerActions, modifier: Modifier = Modifier) {
     var naming by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier) {
-        PickerTopBar(state, actions)
+        TitleRow(state, onNewPlaylist = { naming = true })
         val listState = rememberLazyListState()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
@@ -188,7 +192,7 @@ internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: Playli
                 .sheetScrollEdge(listState),
             contentPadding = PaddingValues(bottom = 24.dp + navBottom),
         ) {
-            pickerItems(state, actions, onNewPlaylist = { naming = true })
+            pickerItems(state, actions)
         }
     }
     if (naming) {
@@ -203,12 +207,9 @@ internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: Playli
     }
 }
 
-private fun LazyListScope.pickerItems(state: PlaylistPickerUiState, actions: PlaylistPickerActions, onNewPlaylist: () -> Unit) {
+private fun LazyListScope.pickerItems(state: PlaylistPickerUiState, actions: PlaylistPickerActions) {
     val query = state.query.trim()
     val sections = state.sections
-    item(key = "heading") {
-        SavedInHeading(state, onNewPlaylist, Modifier.animateItem())
-    }
     val creates = state.picks.creates.filter { query.isEmpty() || it.contains(query, ignoreCase = true) }
     creates.forEach { name ->
         item(key = "new:$name") {
@@ -263,105 +264,80 @@ private fun LazyListScope.pickerItems(state: PlaylistPickerUiState, actions: Pla
     }
 }
 
-/** Cancel · the title and the song · Done (filled once something is staged). */
+/**
+ * The sheet's head, fixed above the list: "Saved in" (one song; "Add to playlist" for several), a small
+ * loading indicator just right of it while Saved in is still being read, and New playlist at the end.
+ */
 @Composable
-private fun PickerTopBar(state: PlaylistPickerUiState, actions: PlaylistPickerActions) {
-    val colors = MaterialTheme.colorScheme
-    val changes = state.picks.changeCount
+private fun TitleRow(state: PlaylistPickerUiState, onNewPlaylist: () -> Unit) {
+    val checkingLabel = stringResource(R.string.cmp_playlist_checking)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .heightIn(min = 56.dp)
+            .padding(start = 24.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = actions.onCancel, modifier = Modifier.handPointer()) {
-            Text(stringResource(R.string.cmp_playlist_cancel), style = MaterialTheme.typography.titleSmall)
-        }
-        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = stringResource(R.string.cmp_playlist_sheet_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-            val subtitle = when {
-                !state.single -> listOf(
-                    MetaGroup.Plain(pluralStringResource(R.plurals.cmp_playlist_song_count, state.targets.size, state.targets.size)),
-                )
-                else -> listOfNotNull(
-                    state.songTitle?.let { MetaGroup.Plain(it) },
-                    state.songArtist?.let { MetaGroup.Plain(it, muted = true) },
-                )
-            }
-            if (subtitle.isNotEmpty()) {
-                MetaLine(groups = subtitle, color = colors.onSurfaceVariant)
-            }
-        }
-        val container by animateColorAsState(
-            targetValue = if (changes > 0) colors.primary else Color.Transparent,
-            animationSpec = YoinMotion.effectsSpring(),
-            label = "pickerDoneContainer",
+        Text(
+            text = stringResource(if (state.single) R.string.cmp_playlist_saved_in else R.string.cmp_playlist_sheet_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // Unweighted: the title is short, and the indicator sits right after it, not pushed to the end.
+            modifier = Modifier.semantics { heading() },
         )
-        val content by animateColorAsState(
-            targetValue = if (changes > 0) colors.onPrimary else colors.primary,
-            animationSpec = YoinMotion.effectsSpring(),
-            label = "pickerDoneContent",
-        )
-        val doneDescription = if (changes > 0) {
-            pluralStringResource(R.plurals.cmp_playlist_done_changes, changes, changes)
-        } else {
-            stringResource(R.string.cmp_playlist_done)
-        }
-        TextButton(
-            onClick = actions.onDone,
-            colors = ButtonDefaults.textButtonColors(containerColor = container, contentColor = content),
-            modifier = Modifier
-                .handPointer()
-                .semantics { contentDescription = doneDescription },
+        AnimatedVisibility(
+            visible = state.checking,
+            enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
         ) {
-            Text(stringResource(R.string.cmp_playlist_done), style = MaterialTheme.typography.titleSmall)
+            YoinLoadingIndicator(
+                size = CheckingIndicatorSize,
+                modifier = Modifier
+                    .padding(start = 12.dp)
+                    .semantics { contentDescription = checkingLabel },
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (state.canCreate) {
+            TextButton(onClick = onNewPlaylist, modifier = Modifier.handPointer()) {
+                Icon(YoinSymbols.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.cmp_playlist_new), style = MaterialTheme.typography.titleSmall)
+            }
         }
     }
 }
 
-/** "Saved in" (one song) and New playlist; "Checking your playlists…" while Saved in is still being read. */
+/**
+ * M3's drag handle, but saying what leaving does: TalkBack reads "Close and save", and a double tap
+ * closes the sheet and writes, as a swipe does.
+ */
 @Composable
-private fun SavedInHeading(state: PlaylistPickerUiState, onNewPlaylist: () -> Unit, modifier: Modifier) {
-    Column(modifier = modifier.padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (state.single) {
-                Text(
-                    text = stringResource(R.string.cmp_playlist_saved_in),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                )
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-            if (state.canCreate) {
-                TextButton(onClick = onNewPlaylist, modifier = Modifier.handPointer()) {
-                    Icon(YoinSymbols.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.cmp_playlist_new), style = MaterialTheme.typography.labelLarge)
+internal fun SaveHandle(onClick: () -> Unit) {
+    val label = stringResource(R.string.cmp_playlist_close_and_save)
+    Box(
+        modifier = Modifier
+            .padding(top = 12.dp, bottom = 4.dp)
+            .size(width = 48.dp, height = 24.dp)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick(label = label) {
+                    onClick()
+                    true
                 }
-            }
-        }
-        AnimatedVisibility(
-            visible = state.single && state.checking,
-            enter = expandVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeIn(YoinMotionRole.Standard),
-            exit = shrinkVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeOut(YoinMotionRole.Standard),
-        ) {
-            Text(
-                text = stringResource(R.string.cmp_playlist_checking),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 32.dp, height = 4.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+        )
     }
 }
 
@@ -436,7 +412,7 @@ private fun SortButton(sort: PlaylistPickerSort, onSort: (PlaylistPickerSort) ->
             Icon(YoinSymbols.Sort, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
             Text(
                 text = sort.label(),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleSmall,
                 color = colors.onSurface,
                 modifier = Modifier.padding(vertical = 14.dp),
             )
@@ -545,7 +521,7 @@ private fun ToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 72.dp)
             .handPointer()
             .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle() })
             .semantics { if (pending) stateDescription = pendingText }
@@ -560,13 +536,18 @@ private fun ToggleRow(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = rowTitleStyle(),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (meta.isNotEmpty()) {
-                MetaLine(groups = meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MetaLine(
+                    groups = meta,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
         PickerToggleMark(on = on, pending = pending)
@@ -711,7 +692,20 @@ private fun updatedLabel(atMs: Long?): String? {
     }
 }
 
-private val CoverSize = 52.dp
+private val CoverSize = 56.dp
+private val CheckingIndicatorSize = 28.dp
+
+/**
+ * A playlist's name at Spotify's size (owner 2026-12-07, 7774.png: ~17sp regular): bodyLarge's face
+ * and line, one step up (bodyLarge is 16sp; titleMedium's 16sp is medium weight).
+ */
+@Composable
+private fun rowTitleStyle(): androidx.compose.ui.text.TextStyle {
+    val body = MaterialTheme.typography.bodyLarge
+    return body.copy(fontSize = body.fontSize * RowTitleScale, lineHeight = body.lineHeight * RowTitleScale)
+}
+
+private const val RowTitleScale = 17f / 16f
 private val WideSheetWidth = 560.dp
 
 private fun previewState(): PlaylistPickerUiState {
@@ -740,7 +734,7 @@ private fun PlaylistPickerContentPreview() {
     YoinTheme {
         PlaylistPickerContent(
             state = previewState(),
-            actions = PlaylistPickerActions({}, {}, {}, {}, {}, {}, {}, {}),
+            actions = PlaylistPickerActions({}, {}, {}, {}, {}, {}, {}),
             modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer),
         )
     }

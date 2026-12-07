@@ -25,6 +25,7 @@ import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +66,8 @@ class NowPlayingViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
     private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
+    /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
+    private val playlistWriteScope: CoroutineScope? = null,
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -116,6 +119,7 @@ class NowPlayingViewModel(
 
     private val playlistController = NowPlayingPlaylistPickerController(
         scope = viewModelScope,
+        writeScope = playlistWriteScope ?: viewModelScope,
         currentSongId = currentSongId,
         currentTrack = { playbackManager.playbackState.value.currentTrack },
         backend = RepositoryPlaylistPickerBackend(repository),
@@ -416,8 +420,6 @@ class NowPlayingViewModel(
 
     fun requestAddCurrentToPlaylist() = playlistController.requestAddCurrentToPlaylist()
 
-    fun dismissAddToPlaylistSheet() = playlistController.dismissAddToPlaylistSheet()
-
     fun togglePickerPlaylist(key: String) = playlistController.toggle(key)
 
     fun togglePickerLiked() = playlistController.toggleLiked()
@@ -430,7 +432,7 @@ class NowPlayingViewModel(
 
     fun setPickerSort(sort: PlaylistPickerSort) = playlistController.setSort(sort)
 
-    /** Done: writes the sheet's staged changes. */
+    /** The sheet was dismissed: writes its staged changes (nothing staged: it just closes). */
     fun commitPlaylistPicker() = playlistController.commit()
 
     fun skipToQueueItem(index: Int) {
@@ -533,6 +535,7 @@ class NowPlayingViewModel(
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
                 panelPreference = container.nowPlayingPanelPreference,
+                playlistWriteScope = container.backgroundScope,
             ) as T
     }
 }

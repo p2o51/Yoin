@@ -48,8 +48,12 @@ class NowPlayingPlaylistPickerControllerTest {
         durationSec = null, trackNumber = null, year = null, genre = null, userRating = null,
     )
 
-    private fun controller(backend: FakePlaylistBackend) = NowPlayingPlaylistPickerController(
-        scope = testScope,
+    private fun controller(
+        backend: FakePlaylistBackend,
+        sheetScope: CoroutineScope = testScope,
+    ) = NowPlayingPlaylistPickerController(
+        scope = sheetScope,
+        writeScope = testScope,
         currentSongId = currentSongId,
         currentTrack = { track(song) },
         backend = backend,
@@ -120,7 +124,7 @@ class NowPlayingPlaylistPickerControllerTest {
         val controller = controller(backend)
         controller.requestAddTracksToPlaylist(listOf(MediaId.spotify("t1")))
         advanceUntilIdle()
-        controller.dismissAddToPlaylistSheet()
+        controller.commit() // dismissed with nothing staged
         controller.requestAddTracksToPlaylist(listOf(MediaId.spotify("t1")))
         advanceUntilIdle()
 
@@ -129,7 +133,7 @@ class NowPlayingPlaylistPickerControllerTest {
     }
 
     @Test
-    fun should_writeAddsAndRemovesOnDone_withOneSummaryAndUndo() = runTest {
+    fun should_applyAddsAndRemoves_when_dismissed_withOneSummaryAndUndo() = runTest {
         val backend = FakePlaylistBackend()
         val held = backend.playlist("held", "Held", songs = listOf("t1", "x"))
         val road = backend.playlist("road", "Road")
@@ -144,7 +148,7 @@ class NowPlayingPlaylistPickerControllerTest {
         controller.toggle(road.id.toString())
         controller.toggle(night.id.toString())
         controller.toggle(night.id.toString()) // back: no change
-        controller.commit()
+        controller.commit() // a swipe down, the scrim or back
         advanceUntilIdle()
 
         assertNull(controller.picker.value)
@@ -167,25 +171,69 @@ class NowPlayingPlaylistPickerControllerTest {
     }
 
     @Test
-    fun should_writeNothing_when_cancelled() = runTest {
+    fun should_closeSilently_when_dismissedWithNothingChanged() = runTest {
         val backend = FakePlaylistBackend()
         val road = backend.playlist("road", "Road")
         val controller = controller(backend)
+        val notices = mutableListOf<PlaylistNotice>()
+        testScope.launch { controller.playlistNotices.collect { notices += it } }
         controller.requestAddCurrentToPlaylist()
         advanceUntilIdle()
         controller.toggle(road.id.toString())
+        controller.toggle(road.id.toString())
+        controller.toggleLiked()
         controller.toggleLiked()
         controller.stageNewPlaylist("Fresh")
+        controller.unstageNewPlaylist("Fresh")
 
-        controller.dismissAddToPlaylistSheet()
+        controller.commit()
         advanceUntilIdle()
 
         assertTrue(backend.calls.isEmpty())
+        assertTrue(notices.isEmpty())
+        assertEquals(0, mutations)
         assertNull(controller.picker.value)
     }
 
     @Test
-    fun should_createTheNewPlaylistWithTheSong_andNameEachFailedPlaylist() = runTest {
+    fun should_finishTheWrites_when_theSheetsWindowGoesAway() = runTest {
+        val backend = FakePlaylistBackend()
+        val road = backend.playlist("road", "Road")
+        val sheetScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
+        val controller = controller(backend, sheetScope)
+        controller.requestAddCurrentToPlaylist()
+        advanceUntilIdle()
+        controller.toggle(road.id.toString())
+
+        controller.commit()
+        sheetScope.cancel() // the page closed right after the swipe
+        advanceUntilIdle()
+
+        assertEquals(listOf(Call("add", "road", listOf("t1"))), backend.calls)
+    }
+
+    @Test
+    fun should_showTheIndicator_whileSavedInIsBeingRead() = runTest {
+        val backend = FakePlaylistBackend()
+        backend.playlist("road", "Road", updatedAt = "2026-12-01T00:00:00Z")
+        backend.readDelayMs = 1_000
+        val controller = controller(backend)
+
+        controller.requestAddCurrentToPlaylist()
+        runCurrent()
+        assertTrue(controller.picker.value!!.checking)
+        advanceUntilIdle()
+        assertFalse(controller.picker.value!!.checking)
+
+        // Reopened with every answer fresh: nothing to read, no indicator.
+        controller.commit()
+        controller.requestAddCurrentToPlaylist()
+        runCurrent()
+        assertFalse(controller.picker.value!!.checking)
+    }
+
+    @Test
+    fun should_createTheNewPlaylistOnDismiss_andNameEachFailedPlaylist() = runTest {
         val backend = FakePlaylistBackend()
         val road = backend.playlist("road", "Road")
         val night = backend.playlist("night", "Night")

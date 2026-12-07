@@ -1080,8 +1080,7 @@ fun BoxScope.NowPlayingAccessories(
                     onUnstageNew = viewModel::unstagePickerNewPlaylist,
                     onQuery = viewModel::setPickerQuery,
                     onSort = viewModel::setPickerSort,
-                    onDone = viewModel::commitPlaylistPicker,
-                    onCancel = viewModel::dismissAddToPlaylistSheet,
+                    onDismiss = viewModel::commitPlaylistPicker,
                 )
             },
         )

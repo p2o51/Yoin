@@ -88,11 +88,16 @@ data class PlaylistNotice(val text: UiText, val undo: (() -> Unit)? = null)
  * album / playlist ▾ menus, the Wide column): opens the sheet for a set of songs, reads the
  * playlists the user can add to and which already hold the song (Saved in, through the account's
  * [com.gpo.yoin.data.playlist.PlaylistMembershipIndex]), stages the user's toggles, and on Done
- * writes them ([PlaylistEditApplier]) with one summary line and Undo. Cancel writes nothing.
- * Same rules as the Mac's popover (`:shared` [PlaylistPicks]).
+ * writes them ([PlaylistEditApplier]) with one summary line and Undo when the sheet is dismissed
+ * (a swipe, the scrim, back: there is no Cancel, Undo is the way back). Nothing staged: it just
+ * closes. Same rules as the Mac's popover (`:shared` [PlaylistPicks]).
+ *
+ * [writeScope] runs the writes and Undo: it must outlive the sheet and its window (the app's scope),
+ * so leaving the page right after dismissing can't drop them. [scope] runs the sheet's reads.
  */
 internal class NowPlayingPlaylistPickerController(
     private val scope: CoroutineScope,
+    private val writeScope: CoroutineScope,
     private val currentSongId: StateFlow<MediaId?>,
     private val currentTrack: () -> Track?,
     private val backend: PlaylistPickerBackend,
@@ -142,8 +147,8 @@ internal class NowPlayingPlaylistPickerController(
         requestAddTracksToPlaylist(listOf(songId))
     }
 
-    /** Cancel, back or a swipe: nothing is written. */
-    fun dismissAddToPlaylistSheet() {
+    /** Closes the sheet without writing (its reads stop). Leaving through the UI goes through [commit]. */
+    private fun close() {
         session?.cancel()
         session = null
         _picker.value = null
@@ -164,10 +169,13 @@ internal class NowPlayingPlaylistPickerController(
         edit { it.copy(sort = sort, order = ordered(it.rows.values, sort)) }
     }
 
-    /** Done: writes what was staged — optimistic, one line with Undo now, errors per playlist after. */
+    /**
+     * The sheet was dismissed (swipe, scrim, back, the handle): writes what was staged — optimistic, one
+     * line with Undo now, errors per playlist after. Nothing staged: it only closes.
+     */
     fun commit() {
         val state = _picker.value ?: return
-        dismissAddToPlaylistSheet()
+        close()
         val account = backend.account()
         val plan = state.picks.plan(order = state.order)
         if (plan.isEmpty) return
@@ -184,7 +192,7 @@ internal class NowPlayingPlaylistPickerController(
         val like = likedTrack
         // Saved in shows the change at once (and the next sheet opens with it).
         if (account != null) record(account, edits, rawIds)
-        val apply: Deferred<PlaylistApplyResult> = scope.async {
+        val apply: Deferred<PlaylistApplyResult> = writeScope.async {
             applier.apply(edits, targets, like).also { result ->
                 if (account != null) {
                     result.failed.forEach { failed -> unrecord(account, failed.edit, rawIds) }
@@ -206,7 +214,7 @@ internal class NowPlayingPlaylistPickerController(
         account: String?,
         rawIds: List<String>,
     ) {
-        scope.launch {
+        writeScope.launch {
             val result = runSuspendCatching { apply.await() }.getOrNull() ?: return@launch
             val notUndone = applier.undo(result, targets, like)
             if (account != null) {
@@ -228,6 +236,8 @@ internal class NowPlayingPlaylistPickerController(
     }
 
     private fun open(targets: List<MediaId>) {
+        // A sheet still open is left as a dismiss leaves it: its staged changes are written.
+        commit()
         session?.cancel()
         interacted = false
         likedTrack = null
