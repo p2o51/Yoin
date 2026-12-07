@@ -84,7 +84,7 @@
     <string name="inbox_sheet_identify_hint">Listen to what\'s playing nearby</string>
     <string name="inbox_identify_listening">Listening…</string>
     <string name="inbox_identify_quiet">Can\'t hear much. Move closer to the music</string>
-    <string name="inbox_identify_listening_hint">Hold your phone near the music</string>
+    <string name="inbox_identify_listening_hint">Hold your device near the music</string>
     <string name="inbox_identify_matching">Identifying…</string>
     <string name="inbox_identify_found">Found it</string>
     <string name="inbox_identify_no_match">Couldn\'t recognize this one</string>

@@ -697,7 +697,7 @@ private fun RecognizeWords(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Read out as one line when it changes: 正在听… / 找到了 + the song / 没能认出这首歌.
+            // Read out as one line when it changes: 正在听… / 找到了 + the song / 未能识别这首歌.
             Column(
                 Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                 horizontalAlignment = Alignment.CenterHorizontally,

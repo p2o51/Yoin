@@ -7,8 +7,8 @@
     <!-- 结果面板。Draft for Rebecca. -->
     <string name="share_inbox_saving">正在存入收件箱…</string>
     <string name="share_inbox_saved">已存入收件箱</string>
-    <string name="share_inbox_already">已经在收件箱里</string>
-    <string name="share_inbox_where">在资料库 › 收件箱里找到它</string>
+    <string name="share_inbox_already">已在收件箱</string>
+    <string name="share_inbox_where">可在「资料库 › 收件箱」查看</string>
     <string name="share_inbox_reading">正在读取链接…</string>
     <string name="share_inbox_match_later">稍后匹配</string>
     <string name="share_inbox_open">在 Yoin 中打开</string>

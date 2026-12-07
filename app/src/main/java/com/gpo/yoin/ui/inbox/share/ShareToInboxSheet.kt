@@ -67,7 +67,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 
 /**
  * The share sheet's content (YOI-46): what was kept — its cover, title, artist and kind once read, a loading
- * cover and "Reading the link…" until then — and the receipt tile: 已存入收件箱 / Saved to Inbox (or 已经在收件箱里
+ * cover and "Reading the link…" until then — and the receipt tile: 已存入收件箱 / Saved to Inbox (or 已在收件箱
  * / Already in your Inbox), with 稍后匹配 / Will match later when the link couldn't be read. Then 在 Yoin 中打开 /
  * Open in Yoin and 完成 / Done. Text with no music link says so and offers Search in Yoin instead.
  *
