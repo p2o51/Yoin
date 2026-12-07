@@ -3163,8 +3163,9 @@ internal fun RecentlyAddedSection(
     // (a column spring re-lays, never re-counts); two rows on a phone, four
     // (and albums stacked two high) on a foldable / tablet feed.
     val windowInfo = LocalYoinWindowInfo.current
-    // Two columns (HomeGridUnits.kt): three track rows a unit, filling the box exactly; one column of
-    // tracks in a half, two in a full row; the albums one unit tall, stacked one a unit.
+    // Two columns (HomeGridUnits.kt): three track rows a unit, filling the box exactly; two columns of
+    // tracks in a half (homeGridHalfTrackColumns), three or four in a full row; the albums one unit tall,
+    // stacked one a unit.
     val grid = LocalHomeGridHeight.current
     val gridUnits = grid?.units?.coerceIn(HomeSection.RecentlyAdded.unitRange)
     val half = LocalHomeColumn.current.half
@@ -3180,9 +3181,8 @@ internal fun RecentlyAddedSection(
         null
     }
     val maxColumns = when {
-        gridUnits != null -> homeGridTrackColumns(
-            frame.contentWidth.value.let { if (half) (it - HomeSpanTokens.ColumnGap.value) / 2f else it },
-        )
+        gridUnits != null && half -> homeGridHalfTrackColumns((frame.contentWidth.value - HomeSpanTokens.ColumnGap.value) / 2f)
+        gridUnits != null -> homeGridTrackColumns(frame.contentWidth.value)
         loneGrid != null -> loneGrid.columns
         else -> recentlyAddedTrackColumns(windowInfo.feedUnits, windowInfo.feedCoverColumns, singleRowShelf)
     }

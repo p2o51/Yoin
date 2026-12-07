@@ -69,6 +69,23 @@ internal object HomeGridTokens {
     val TrackRowGap = SharedGrid.TrackRowGap.dp
 }
 
+/**
+ * Recently Added's narrowest track column in HALF a two-column row (YOI-53, owner 51 on a foldable): a 46dp cover
+ * and about ten Latin or seven CJK characters of 13sp title beside it. A full row keeps :shared's 280.
+ */
+internal const val HomeGridHalfTrackColumnMinDp = 180f
+
+/**
+ * Recently Added's track columns in half a two-column row: :shared's ⌊W / 280⌋, but two once two
+ * [HomeGridHalfTrackColumnMinDp] columns and the tiles' 8dp gap fit — every half from the narrowest two-column
+ * feed (776dp of content: a 378dp half) on, so a foldable's half shows its rows in two columns (6 a unit) instead
+ * of one column and an empty right half. Android only for now (iOS and HarmonyOS keep ⌊W / 280⌋). Pure.
+ */
+internal fun homeGridHalfTrackColumns(widthDp: Float): Int {
+    val two = 2 * HomeGridHalfTrackColumnMinDp + RecentlyAddedTileGap.value
+    return maxOf(com.gpo.yoin.shared.home.homeGridTrackColumns(widthDp), if (widthDp >= two) 2 else 1)
+}
+
 internal fun Density.homeGridHeightPx(units: Int): Float = homeGridHeightDp(units).dp.toPx()
 
 /** The count whose height is nearest [heightPx] within [range]. */

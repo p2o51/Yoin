@@ -398,40 +398,45 @@ private fun EchoesPager(
         }
         // A full-width row's pager bleeds to the screen's edges like the other shelves; a half column's stays in it.
         val bleed = !half && !compact
-        HorizontalPager(
-            state = state,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (bleed) {
-                        Modifier
-                            .ignoreParentHorizontalPadding(start = { frame.start }, end = { frame.end })
-                            .homeEditShelfClip(editCardScope, escapeStart = { frame.start }, escapeEnd = { frame.end })
-                    } else {
-                        Modifier.clipToBounds()
-                    },
-                )
-                .homeEditCard(0),
-            contentPadding = if (bleed) remember(frame) { FeedFrameSidePadding(frame) } else PaddingValues(),
-            pageSpacing = 12.dp,
-            beyondViewportPageCount = cards.size,
-            verticalAlignment = Alignment.Top,
-            userScrollEnabled = scrollEnabled && cards.size > 1,
-            key = { index -> cards.getOrNull(index)?.key ?: index },
-        ) { index ->
-            val card = cards.getOrNull(index) ?: return@HorizontalPager
-            EchoBigCard(
-                card = card,
-                coverUrl = echoes.coverUrls[card.key],
-                form = form,
-                quoteLines = lines,
-                openable = card.openable(echoes.activeProfileId) != null,
-                extractBackdropColors = extractBackdropColors,
-                onClick = { onCardClick(card) },
+        // Mid-swipe the cards meet the tide on both clipped edges, as the half-column shelves' cards do (YOI-53).
+        val tide = remember(state) { PagerTideSource(state) }
+        ShelfTideEdges(tide) { tideEdges ->
+            HorizontalPager(
+                state = state,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (form == EchoCardForm.Compact) Modifier.height(HomeGridTokens.Unit) else Modifier),
-            )
+                    .then(
+                        if (bleed) {
+                            Modifier
+                                .ignoreParentHorizontalPadding(start = { frame.start }, end = { frame.end })
+                                .homeEditShelfClip(editCardScope, escapeStart = { frame.start }, escapeEnd = { frame.end })
+                        } else {
+                            Modifier.clipToBounds()
+                        },
+                    )
+                    .then(tideEdges)
+                    .homeEditCard(0),
+                contentPadding = if (bleed) remember(frame) { FeedFrameSidePadding(frame) } else PaddingValues(),
+                pageSpacing = 12.dp,
+                beyondViewportPageCount = cards.size,
+                verticalAlignment = Alignment.Top,
+                userScrollEnabled = scrollEnabled && cards.size > 1,
+                key = { index -> cards.getOrNull(index)?.key ?: index },
+            ) { index ->
+                val card = cards.getOrNull(index) ?: return@HorizontalPager
+                EchoBigCard(
+                    card = card,
+                    coverUrl = echoes.coverUrls[card.key],
+                    form = form,
+                    quoteLines = lines,
+                    openable = card.openable(echoes.activeProfileId) != null,
+                    extractBackdropColors = extractBackdropColors,
+                    onClick = { onCardClick(card) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (form == EchoCardForm.Compact) Modifier.height(HomeGridTokens.Unit) else Modifier),
+                )
+            }
         }
     }
 }
