@@ -64,13 +64,69 @@ extension SpotifySource {
         return info
     }
 
-    /// Every playlist of the account (the Library rows), and the ones it can add songs to (the picker).
-    func writablePlaylists() async throws -> (all: [LibraryItem], writable: [LibraryItem]) {
+    /// Every playlist of the account (the Library rows), and the ones it can add songs to (the picker), in
+    /// `/me/playlists` order (the user's library order: newest created or followed first), each with its
+    /// row and whether it is someone else's collaborative one (Android `addablePlaylists`).
+    func writablePlaylists() async throws -> (all: [LibraryItem], writable: [SpotifyDTO.Playlist], me: String?) {
         let read = try await api.all("me/playlists", ["limit": "50"], of: SpotifyDTO.Playlist?.self, cap: .max)
             .compactMap { $0 }
         let me = await meId()
-        return (read.map { SpotifyMapping.playlistItem($0, me: me) },
-                read.filter { Self.takesSongs($0, me: me) }.map { SpotifyMapping.playlistItem($0, me: me) })
+        return (read.map { SpotifyMapping.playlistItem($0, me: me) }, read.filter { Self.takesSongs($0, me: me) }, me)
+    }
+
+    // MARK: Saved in (YOI-49)
+
+    /// One item as the Saved in read asks for it: when it was added and its URI, nothing else.
+    struct LeanPlaylistItem: Decodable, Hashable, Sendable {
+        struct URIOnly: Decodable, Hashable, Sendable { var uri: String? }
+        var addedAt: String?
+        var item: URIOnly?
+        var track: URIOnly?
+    }
+
+    /// The fields the Saved in read asks for (Android `SpotifyPlaylistFields`): the item's URI under both
+    /// names and its `added_at`, so a long playlist costs a few small pages.
+    static let membershipFields = "items(added_at,item(uri),track(uri)),next"
+
+    /// [rawId]'s songs as raw ids, and its newest item's `added_at` (Android `playlistContents`: the only
+    /// "last updated" Spotify gives a playlist). Up to [cap] entries; local files and episodes are skipped.
+    /// nil: Spotify won't show its items (someone else's playlist answers 403) or it is gone.
+    func playlistContents(_ rawId: String, cap: Int = 2_000) async throws -> PlaylistMembership.Contents? {
+        let items: [LeanPlaylistItem]
+        do {
+            items = try await api.all("playlists/\(rawId)/items",
+                                      ["fields": Self.membershipFields, "limit": "100", "additional_types": "track"],
+                                      of: LeanPlaylistItem.self, cap: cap)
+        } catch let e as SpotifyAPIError where e.isForbidden || e.isNotFound {
+            return nil
+        }
+        return Self.contents(items, complete: items.count < cap)
+    }
+
+    nonisolated static func contents(_ items: [LeanPlaylistItem], complete: Bool) -> PlaylistMembership.Contents {
+        let prefix = "spotify:track:"
+        var ids = Set<String>()
+        var latest: Date?
+        for i in items {
+            guard let uri = i.item?.uri ?? i.track?.uri, uri.hasPrefix(prefix) else { continue }
+            ids.insert(String(uri.dropFirst(prefix.count)))
+            if let at = i.addedAt.flatMap(PlaylistMembership.date), latest.map({ at > $0 }) ?? true { latest = at }
+        }
+        return PlaylistMembership.Contents(trackIds: ids, latestAddedAt: latest, complete: complete)
+    }
+
+    /// Takes every copy of [trackRawIds] out of [rawId] (Add to playlist's untick; Android `removeTracks`):
+    /// URIs without positions, which Spotify reads as every occurrence. The playlist's new snapshot.
+    @discardableResult
+    func removeEveryCopy(_ trackRawIds: [String], from rawId: String) async throws -> String? {
+        var snapshot: String?
+        let uris = Array(Set(trackRawIds)).sorted().map(Self.trackURI)
+        for start in stride(from: 0, to: uris.count, by: Self.addBatch) {
+            let batch = uris[start..<min(start + Self.addBatch, uris.count)].map { ["uri": $0] }
+            let data = try await api.send("DELETE", "playlists/\(rawId)/items", json: try Self.json(["items": batch]))
+            snapshot = (try? SpotifyWebAPI.decoder.decode(SnapshotAnswer.self, from: data))?.snapshotId ?? snapshot
+        }
+        return snapshot
     }
 
     // MARK: Writes

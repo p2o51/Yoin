@@ -51,7 +51,7 @@ struct QueueSheet: View {
         }
         .sheet(item: $menuTarget, onDismiss: {
             PlaylistActions.shared.flushPendingAdd()
-            if PlaylistActions.shared.adding != nil {
+            if PlaylistActions.shared.adding {
                 model.queueSheetOpen = false
             }
             // A held Share: the panel rises from the root, so the queue steps aside first.
