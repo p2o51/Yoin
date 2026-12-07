@@ -438,7 +438,17 @@ private fun InboxList(
                 onAddToLibrary = { profileId -> onAddToLibrary(row.id, profileId) },
                 onResearch = { profileId -> onResearch(row.id, profileId) },
                 onArchive = { onArchive(row.id) },
-                modifier = Modifier.animateItem(placementSpec = placement).demoTarget("inboxRow-${row.id}"),
+                // The landing row itself doesn't slide or fade in: the flight brings its cover to wherever the grid
+                // puts it, so its reported place is always its real one.
+                modifier = Modifier
+                    .then(
+                        if (landing?.entryId == row.id && !landing.landed) {
+                            Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+                        } else {
+                            Modifier.animateItem(placementSpec = placement)
+                        },
+                    )
+                    .demoTarget("inboxRow-${row.id}"),
                 landing = landing?.takeIf { it.entryId == row.id },
                 landingTarget = landingTarget,
                 onLandingShown = onLandingShown,

@@ -67,6 +67,11 @@ internal fun RecognizeFlight(coverUrl: String?, title: String, kind: InboxKind, 
         val s = CriticalFollower(start.width, k)
         var last = withFrameNanos { it }
         var elapsed = 0f
+        // The row's place can still change after it first appears (a two-column grid reflows as the new entry
+        // takes the first cell): the flight follows the target continuously, never jumping, and lands only once
+        // that place has held still for a moment.
+        var settled: Rect? = null
+        var stillFor = 0f
         while (isActive) {
             val now = withFrameNanos { it }
             val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
@@ -77,9 +82,12 @@ internal fun RecognizeFlight(coverUrl: String?, title: String, kind: InboxKind, 
                 x.step(to.left, dt)
                 y.step(to.top, dt)
                 s.step(to.width, dt)
+                val held = settled
+                stillFor = if (held != null && abs(held.left - to.left) < 1f && abs(held.top - to.top) < 1f) stillFor + dt else 0f
+                settled = to
             }
             rect = Rect(Offset(x.value, y.value), Size(s.value, s.value))
-            val there = to != null && x.near(to.left) && y.near(to.top) && s.near(to.width)
+            val there = to != null && stillFor >= TargetStillSeconds && x.near(to.left) && y.near(to.top) && s.near(to.width)
             if (there || elapsed > GiveUpSeconds) {
                 landed()
                 break
@@ -110,6 +118,9 @@ internal fun RecognizeFlight(coverUrl: String?, title: String, kind: InboxKind, 
 
 /** The flight needs a few frames' grace when the row is slow to appear; past this it simply lands. */
 private const val GiveUpSeconds = 2.5f
+
+/** How long the row's place must hold before the song is counted as landed. */
+private const val TargetStillSeconds = .2f
 
 /** The popup sits at its window's origin, whatever its anchor (the sheet) does underneath. */
 private object WindowOrigin : PopupPositionProvider {

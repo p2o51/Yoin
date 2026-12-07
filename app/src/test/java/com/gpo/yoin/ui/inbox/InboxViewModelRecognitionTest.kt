@@ -467,4 +467,20 @@ class InboxViewModelRecognitionTest {
 
         assertEquals(listOf(InboxRecognizeEvent.ListeningStarted, InboxRecognizeEvent.NoMatch), events)
     }
+
+    @Test
+    fun should_showTheRecognizersArtwork_when_theAccountsTrackHasNoCover() = runTest {
+        isrcHits[heard.isrc!!] = listOf(testTrack(id = MediaId.spotify("sp-ajala"), title = "Ajala", artist = "Ezra Collective", coverArt = null))
+        val vm = viewModel(backgroundScope, recognition(FakeSongRecognizer(RecognitionState.Match(heard), 100, 100)))
+        openReady(vm)
+
+        vm.identify(micGranted = true)
+        advance(300)
+        val found = eventually({ vm.sheet.value.recognize }) { it is InboxRecognizeState.Found } as InboxRecognizeState.Found
+
+        assertEquals(heard.artworkUrl, found.hit.coverUrl)
+        vm.addRecognized()
+        val entry = eventually({ listed() }) { it.size == 1 }.single().entry
+        assertEquals(heard.artworkUrl, entry.artworkUrl)
+    }
 }

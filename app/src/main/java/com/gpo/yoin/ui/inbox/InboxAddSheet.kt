@@ -161,7 +161,8 @@ internal fun InboxAddSheet(
             return@LaunchedEffect
         }
         flightStart = visuals.artBoundsOnScreen()
-        if (reduced || flightStart == null) {
+        // No flight under reduced motion, or for a song with no cover (its fallback isn't the row's artwork).
+        if (reduced || flightStart == null || adding.hit.coverUrl == null) {
             sheetState.hide()
             onLandingFlown()
         } else {

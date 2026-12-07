@@ -213,4 +213,57 @@ class StreamingRecognitionTest {
         assertTrue(levels.size >= 9)
         assertTrue(levels.all { it > .5f })
     }
+
+    @Test
+    fun should_waitForASecondHearing_when_aMatchIsDoubtful() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(capture, matcher).toList(states) }
+        advanceTimeBy(1_050)
+        matcher.answers.emit(StreamResult.Match(ajala, confident = false))
+        advanceTimeBy(1_000)
+        assertEquals(listOf<RecognitionState>(RecognitionState.Listening), states)
+        assertTrue(capture.open)
+        // A different doubtful song replaces it; the same one again confirms it.
+        val other = RecognizedTrack(title = "Treat You Better", artist = "Liza")
+        matcher.answers.emit(StreamResult.Match(other, confident = false))
+        advanceTimeBy(500)
+        assertTrue(capture.open)
+        matcher.answers.emit(StreamResult.Match(other, confident = false))
+        runCurrent()
+        job.join()
+
+        assertEquals(RecognitionState.Match(other), states.last())
+    }
+
+    @Test
+    fun should_takeTheDoubtfulMatch_when_nothingBetterCameByTheEnd() = runTest {
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(ScriptedCapture(), matcher).toList(states) }
+        advanceTimeBy(2_050)
+        matcher.answers.emit(StreamResult.Match(ajala, confident = false))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Matching, RecognitionState.Match(ajala)), states)
+        assertEquals(12_000L + 3_000L, currentTime)
+    }
+
+    @Test
+    fun should_endAtOnce_when_aConfidentMatchFollowsADoubtfulOne() = runTest {
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(ScriptedCapture(), matcher).toList(states) }
+        advanceTimeBy(1_050)
+        matcher.answers.emit(StreamResult.Match(RecognizedTrack(title = "Treat You Better", artist = "Liza"), confident = false))
+        advanceTimeBy(500)
+        matcher.answers.emit(StreamResult.Match(ajala))
+        runCurrent()
+        job.join()
+
+        assertEquals(RecognitionState.Match(ajala), states.last())
+        assertTrue(currentTime < 2_000)
+    }
 }

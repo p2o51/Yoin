@@ -516,7 +516,8 @@ private fun RecognizeStage(state: InboxRecognizeState, visuals: RecognizeVisuals
                 coverUrl = hit.coverUrl,
                 title = hit.title,
                 visuals = visuals,
-                circleColor = { colors().cover },
+                colors = colors,
+                cookie = cookie,
                 // Adding: the flight (above the sheet) carries it from here.
                 hidden = state is InboxRecognizeState.Adding,
             )
@@ -573,9 +574,11 @@ private fun RecognizedArtwork(
     coverUrl: String?,
     title: String,
     visuals: RecognizeVisuals,
-    circleColor: () -> Color,
+    colors: () -> RecognizeColors,
+    cookie: Path,
     hidden: Boolean,
 ) {
+    val circleColor = { colors().cover }
     Box(
         Modifier
             .size(RecognizeArtBox)
@@ -588,6 +591,30 @@ private fun RecognizedArtwork(
                 }
             },
     ) {
+        if (coverUrl == null) {
+            // No cover anywhere (the account's track has none, nor has ShazamKit): the designed fallback, the
+            // listening mark at rest on the cover-tint circle, rather than an empty square.
+            Canvas(Modifier.fillMaxSize().semantics { contentDescription = title }) {
+                val c = colors()
+                val e = smooth(visuals.emerge.value)
+                if (e <= .002f) return@Canvas
+                val r = MarkRadius.toPx() * (.7f + .3f * e)
+                drawCookie(cookie, r, 0f, c.mark, e)
+                val dp = density
+                val barW = 5f * dp
+                drawCircle(c.glyph, radius = 4.2f * dp, center = Offset(center.x - 9f * dp, center.y + 5f * dp), alpha = e)
+                for ((x, h) in listOf(1.5f to 16f, 10f to 9f)) {
+                    drawRoundRect(
+                        color = c.glyph,
+                        topLeft = Offset(center.x + x * dp - barW / 2f, center.y - h * dp / 2f),
+                        size = Size(barW, h * dp),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f),
+                        alpha = e,
+                    )
+                }
+            }
+            return@Box
+        }
         Box(
             Modifier
                 .size(RecognizeCoverSize)

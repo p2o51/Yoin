@@ -22,6 +22,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionState
+import com.gpo.yoin.data.recognition.RecognizeLog
 import com.gpo.yoin.data.recognition.RecognizedTrack
 import com.gpo.yoin.data.recognition.SongRecognition
 import com.gpo.yoin.data.recognition.SongRecognizer
@@ -437,7 +438,10 @@ class InboxViewModel internal constructor(
                 inInbox = false,
                 draft = resolved.draft,
             )
-        return hit
+        // The account's track without a cover of its own takes the recognizer's (ShazamKit's artwork URL).
+        val withCover = hit.copy(coverUrl = hit.coverUrl ?: resolved.draft.artworkUrl ?: track.artworkUrl)
+        RecognizeLog.d { "showing \"${withCover.title}\" (${withCover.line}); cover=${withCover.coverUrl ?: "none: the designed fallback"}" }
+        return withCover
     }
 
     // ── Hits ────────────────────────────────────────────────────────────────────────────────────────

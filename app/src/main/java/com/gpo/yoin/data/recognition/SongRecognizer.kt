@@ -20,7 +20,10 @@ data class RecognizedTrack(
     /** The song's Apple Music catalogue id. */
     val appleMusicId: String? = null,
     val artworkUrl: String? = null,
-)
+) {
+    /** The same song heard twice reads the same: its ISRC, else its Apple Music id, else title and artist. */
+    val identity: String get() = isrc ?: appleMusicId ?: "$title|$artist"
+}
 
 /** Where one listen is. [Match], [NoMatch] and [Error] end it. */
 sealed interface RecognitionState {

@@ -4,6 +4,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.recognition.RecognizeLog
 import com.gpo.yoin.data.recognition.RecognizedTrack
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
@@ -66,15 +67,17 @@ suspend fun InboxMatcher.resolveRecognized(
         isrc = track.isrc,
         artworkUrl = track.artworkUrl,
     )
+    RecognizeLog.d { "resolving \"${track.title}\" — ${track.artist}; isrc=${track.isrc}; appleMusicId=${track.appleMusicId}; artwork=${track.artworkUrl}" }
     val hit = source?.let {
         try {
-            findTrack(meta, it)
+            findTrack(meta, it) { step -> RecognizeLog.d { step } }
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
             null
         }
     }
+    RecognizeLog.d { if (hit != null) "resolved to the account's own track ${hit.id}" else "not in the account in use: adding what was heard" }
     if (hit != null) {
         val draft = inboxSongDraft(hit, profileId, InboxOrigin.Recognized)
         return InboxRecognized(

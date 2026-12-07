@@ -17,7 +17,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** One answer from a streaming matcher (ShazamKit's MatchResult, provider-neutral). */
 sealed interface StreamResult {
-    data class Match(val track: RecognizedTrack) : StreamResult
+    /**
+     * [confident] false: the recognizer itself had doubts (ShazamKit: the audio matched only pitch-shifted, a
+     * frequency skew well away from 0). Such a match waits for the same song to come back before it counts.
+     */
+    data class Match(val track: RecognizedTrack, val confident: Boolean = true) : StreamResult
 
     data object NoMatch : StreamResult
 
@@ -35,7 +39,8 @@ interface StreamingMatcher {
 
 /**
  * One listen over a streaming matcher: [RecognitionState.Listening] while the microphone feeds [openMatcher]'s
- * matcher, for at most [maxListenMs]; the first match ends it at once. When the time is up (or the microphone
+ * matcher, for at most [maxListenMs]; the first confident match ends it at once (a doubtful one only once the same
+ * song is matched again, or, failing that, at the end). When the time is up (or the microphone
  * stops), [RecognitionState.Matching] waits [graceMs] for a last answer, then says no match — or the last network
  * failure, when no answer came back at all. A failure the matcher can't go on from ends the listen with it.
  */
@@ -56,11 +61,19 @@ internal fun streamingRecognition(
     }
     val verdict = CompletableDeferred<RecognitionState>()
     var failure: RecognitionError? = null
+    var tentative: RecognizedTrack? = null
     val answers = launch {
         try {
             matcher.results().collect { result ->
                 when (result) {
-                    is StreamResult.Match -> verdict.complete(RecognitionState.Match(result.track))
+                    is StreamResult.Match -> when {
+                        result.confident -> verdict.complete(RecognitionState.Match(result.track))
+                        tentative?.identity == result.track.identity -> verdict.complete(RecognitionState.Match(result.track))
+                        else -> {
+                            RecognizeLog.d { "doubtful match held for a second hearing: ${result.track.title} — ${result.track.artist}" }
+                            tentative = result.track
+                        }
+                    }
                     // An answer came back: whatever failed before was passing.
                     StreamResult.NoMatch -> failure = null
                     is StreamResult.Failed ->
@@ -88,7 +101,9 @@ internal fun streamingRecognition(
         if (!verdict.isCompleted) {
             send(RecognitionState.Matching)
             val late = withTimeoutOrNull(graceMs) { verdict.await() }
-            verdict.complete(late ?: failure?.let(RecognitionState::Error) ?: RecognitionState.NoMatch)
+            verdict.complete(
+                late ?: tentative?.let(RecognitionState::Match) ?: failure?.let(RecognitionState::Error) ?: RecognitionState.NoMatch,
+            )
         }
     }
     val final = verdict.await()

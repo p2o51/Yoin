@@ -5,6 +5,7 @@ import com.gpo.yoin.data.recognition.AudioChunk
 import com.gpo.yoin.data.recognition.MicrophoneCapture
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionException
+import com.gpo.yoin.data.recognition.RecognizeLog
 import com.gpo.yoin.data.recognition.RecognizedTrack
 import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.recognition.StreamResult
@@ -20,6 +21,7 @@ import com.shazam.shazamkit.ShazamKit
 import com.shazam.shazamkit.ShazamKitResult
 import com.shazam.shazamkit.StreamingSession
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -77,9 +79,23 @@ private class ShazamKitMatcher(private val session: StreamingSession) : Streamin
  * (empty audio, too short, invalid) is a moment of nothing heard yet, not a failure.
  */
 internal fun MatchResult.toStreamResult(): StreamResult = when (this) {
-    is MatchResult.Match -> matchedMediaItems.firstNotNullOfOrNull { it.toRecognizedTrack() }
-        ?.let(StreamResult::Match)
-        ?: StreamResult.NoMatch
+    is MatchResult.Match -> {
+        RecognizeLog.d {
+            "ShazamKit match, ${matchedMediaItems.size} item(s): " + matchedMediaItems.joinToString(" | ") { item ->
+                "\"${item.title}\" — ${item.artist}; isrc=${item.isrc}; appleMusicID=${item.appleMusicID}; " +
+                    "artwork=${item.artworkURL}; shazamID=${item.shazamID}; matchOffsetMs=${item.matchOffsetInMs}; " +
+                    "predictedOffset=${item.predictedCurrentMatchOffset}; frequencySkew=${item.frequencySkew}"
+            }
+        }
+        // ShazamKit gives no confidence score. Its closest signal is the frequency skew: a song matched only
+        // pitch-shifted (|skew| well above 0) is more often a different recording or a wrong guess, so the
+        // least-skewed item is taken, and a skewed one has to be heard again before it counts.
+        matchedMediaItems
+            .mapNotNull { item -> item.toRecognizedTrack()?.let { it to abs(item.frequencySkew ?: 0f) } }
+            .minByOrNull { it.second }
+            ?.let { (track, skew) -> StreamResult.Match(track, confident = skew <= MaxConfidentSkew) }
+            ?: StreamResult.NoMatch
+    }
     is MatchResult.NoMatch -> StreamResult.NoMatch
     is MatchResult.Error -> when (exception.matchError) {
         MatchError.UNAUTHORIZED -> StreamResult.Failed(RecognitionError.Unauthorized, retryable = false)
@@ -90,6 +106,9 @@ internal fun MatchResult.toStreamResult(): StreamResult = when (this) {
         -> StreamResult.NoMatch
     }
 }
+
+/** Above this |frequencySkew| (a 2% pitch shift) a match waits to be heard again. */
+private const val MaxConfidentSkew = .02f
 
 /** Title and artist are what the Inbox needs; an item missing either is skipped. */
 private fun MatchedMediaItem.toRecognizedTrack(): RecognizedTrack? {
