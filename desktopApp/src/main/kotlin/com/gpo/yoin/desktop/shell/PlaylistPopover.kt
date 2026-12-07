@@ -41,8 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -120,6 +118,8 @@ import com.gpo.yoin.desktop.res.playlist_updated_in
 import com.gpo.yoin.desktop.res.playlist_updated_last_week
 import com.gpo.yoin.desktop.res.playlist_updated_today
 import com.gpo.yoin.desktop.res.playlist_updated_yesterday
+import com.gpo.yoin.shared.playlist.PlaylistPickerOrder
+import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
 import java.time.Instant
 import java.time.ZoneId
@@ -157,6 +157,8 @@ sealed interface PlaylistRow {
  * The Add to playlist popover's state: the query, the writable playlists (most recently updated first) and which
  * hold the song, what the user staged (toggles, new playlists, Liked Songs), the keyboard highlight and the inline
  * New playlist field. Nothing is written until [commit] (Done, ⌘↩ or a click outside); Esc / Cancel drop it all.
+ * The staging rules (toggles, pending, new playlists, Liked Songs, what Done writes) are `:shared`'s
+ * [PlaylistPicks], the same ones Android's PlaylistPickerSheet uses.
  */
 @Stable
 class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget) {
@@ -170,19 +172,23 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
     var songCount by mutableIntStateOf(if (target.single != null) 1 else 0)
         private set
 
+    /**
+     * What the user staged over what the service holds; the heart now (Liked Songs' row) for one song where the
+     * service has favorites.
+     */
+    var picks by mutableStateOf(PlaylistPicks(likedInitial = target.single?.let { (app.heartOf(it) as? Heart.Favorite)?.liked }))
+        private set
+
     /** Playlist id → holds the song (known once read). */
-    val holding = mutableStateMapOf<String, Boolean>()
+    val holding: Map<String, Boolean> get() = picks.holding
 
     /** Playlist id → wanted state, for the rows the user toggled. */
-    val staged = mutableStateMapOf<String, Boolean>()
+    val staged: Map<String, Boolean> get() = picks.staged
 
-    /** New playlists to make on commit. */
-    val creates = mutableStateListOf<String>()
+    /** New playlists to make on commit, newest first. */
+    val creates: List<String> get() = picks.creates
 
-    /** The heart now (Liked Songs' row), for one song where the service has favorites. */
-    val likedInitial: Boolean? = target.single?.let { (app.heartOf(it) as? Heart.Favorite)?.liked }
-    var likedStaged by mutableStateOf<Boolean?>(null)
-        private set
+    val likedInitial: Boolean? get() = picks.likedInitial
 
     var highlight by mutableIntStateOf(-1)
     var naming by mutableStateOf(false)
@@ -207,7 +213,7 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
         val single = target.single
         if (single != null) {
             val held = app.playlistsHolding(single, ready)
-            ready.forEach { p -> holding[p.id] = p.id in held }
+            picks = picks.withHolding(ready.associate { p -> p.id to (p.id in held) })
         } else if (items == null) {
             items = runCatching { target.load() }.getOrNull()
             songCount = items?.size ?: 0
@@ -219,32 +225,30 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
         highlight = if (q.isBlank()) -1 else rows().indexOfFirst { it is PlaylistRow.Item || it is PlaylistRow.Created }.takeIf { it >= 0 } ?: 0
     }
 
-    fun isOn(id: String): Boolean = staged[id] ?: holding[id] ?: false
-    fun isPending(id: String): Boolean = staged[id]?.let { it != (holding[id] ?: false) } == true
-    val likedOn: Boolean get() = likedStaged ?: likedInitial ?: false
-    val likedPending: Boolean get() = likedStaged != null && likedStaged != likedInitial
+    fun isOn(id: String): Boolean = picks.isOn(id)
+    fun isPending(id: String): Boolean = picks.isPending(id)
+    val likedOn: Boolean get() = picks.likedOn
+    val likedPending: Boolean get() = picks.likedPending
 
-    val changeCount: Int get() = staged.keys.count(::isPending) + creates.size + (if (likedPending) 1 else 0)
+    val changeCount: Int get() = picks.changeCount
 
     fun rows(): List<PlaylistRow> {
         val q = query.trim()
-        val list = (playlists as? Load.Ready)?.value.orEmpty().filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
+        val list = (playlists as? Load.Ready)?.value.orEmpty().filter { PlaylistPickerOrder.matches(it.title, q) }
         return buildList {
             add(PlaylistRow.New)
             if (q.isEmpty() && likedInitial != null) add(PlaylistRow.Liked)
-            creates.filter { q.isEmpty() || it.contains(q, ignoreCase = true) }.forEach { add(PlaylistRow.Created(it)) }
+            creates.filter { PlaylistPickerOrder.matches(it, q) }.forEach { add(PlaylistRow.Created(it)) }
             list.forEach { add(PlaylistRow.Item(it)) }
         }
     }
 
     fun toggle(id: String) {
-        staged[id] = !isOn(id)
-        if (!isPending(id)) staged.remove(id)
+        picks = picks.toggle(id)
     }
 
     fun toggleLiked() {
-        val next = !likedOn
-        likedStaged = if (next == likedInitial) null else next
+        picks = picks.toggleLiked()
     }
 
     fun startNaming() {
@@ -260,7 +264,7 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
     /** Stages a new playlist named [n] (made on commit, with the song in it). */
     fun stageCreate(n: String = name) {
         val t = n.trim()
-        if (t.isNotEmpty() && creates.none { it.equals(t, ignoreCase = true) }) creates.add(0, t)
+        picks = picks.stageCreate(t)
         naming = false
         name = ""
         query = ""
@@ -271,7 +275,7 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
         when (row) {
             PlaylistRow.New -> startNaming()
             PlaylistRow.Liked -> toggleLiked()
-            is PlaylistRow.Created -> creates.remove(row.name)
+            is PlaylistRow.Created -> picks = picks.unstageCreate(row.name)
             is PlaylistRow.Item -> toggle(row.playlist.id)
         }
     }
@@ -280,16 +284,15 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
     fun commit() {
         if (finished) return
         finished = true
-        if (changeCount == 0) return
+        val plan = picks.plan()
+        if (plan.isEmpty) return
         val all = (playlists as? Load.Ready)?.value.orEmpty().associateBy { it.id }
         val edits = buildList {
-            creates.reversed().forEach { add(YoinApp.PlaylistEdit.Create(it)) }
-            staged.filterKeys(::isPending).forEach { (id, on) ->
-                val p = all[id] ?: return@forEach
-                add(if (on) YoinApp.PlaylistEdit.Add(p) else YoinApp.PlaylistEdit.Remove(p))
-            }
+            plan.creates.forEach { add(YoinApp.PlaylistEdit.Create(it)) }
+            plan.adds.forEach { id -> all[id]?.let { add(YoinApp.PlaylistEdit.Add(it)) } }
+            plan.removes.forEach { id -> all[id]?.let { add(YoinApp.PlaylistEdit.Remove(it)) } }
         }
-        val like = likedStaged.takeIf { likedPending }
+        val like = plan.like
         val known = items
         if (known != null) {
             app.commitPlaylistEdits(known, edits, like, target.coverUrl)

@@ -135,6 +135,10 @@ import com.gpo.yoin.desktop.player.ScrobbleRejectedException
 import com.gpo.yoin.desktop.player.ScrobbleTarget
 import com.gpo.yoin.shared.data.StreamQuality
 import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
+import com.gpo.yoin.shared.playlist.PickerPlaylist
+import com.gpo.yoin.shared.playlist.PlaylistEditSummary
+import com.gpo.yoin.shared.playlist.PlaylistPickerOrder
+import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
@@ -739,7 +743,15 @@ class YoinApp(
     suspend fun writablePlaylists(source: com.gpo.yoin.desktop.player.DesktopSource): List<LibraryItem> {
         val lib = library.value?.takeIf { it.source == source } ?: return emptyList()
         val all = lib.writablePlaylists()
-        return if (all.any { it.updatedAt != null }) all.sortedByDescending { it.updatedAt.orEmpty() } else all
+        // :shared's Recent order (Android's PlaylistPickerSheet): newest change first, the undated after in the service's order.
+        val picker = all.mapIndexed { i, p ->
+            PickerPlaylist(
+                id = p.id, name = p.title, libraryIndex = i,
+                updatedAtMs = p.updatedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() },
+            )
+        }
+        if (!PlaylistPickerOrder.hasTimes(picker)) return all
+        return PlaylistPickerOrder.sort(picker, PlaylistPickerSort.Recent).map { all[it.libraryIndex] }
     }
 
     suspend fun writablePlaylists(item: TrackItem): List<LibraryItem> = writablePlaylists(item.track.source)
@@ -828,11 +840,14 @@ class YoinApp(
             }
             if (added.isNotEmpty() || removed.isNotEmpty()) playlistsEpoch++
             failure?.let { showSnack(it) }
-            val text = when {
-                added.isEmpty() && removed.isEmpty() -> null
-                removed.isEmpty() -> if (added.size == 1) s(Res.string.playlist_added_to, added[0].first) else s(Res.string.playlist_added_to_more, added[0].first, added.size - 1)
-                added.isEmpty() -> if (removed.size == 1) s(Res.string.playlist_removed_from, removed[0].first) else s(Res.string.playlist_removed_from_more, removed[0].first, removed.size - 1)
-                else -> s(Res.string.playlist_updated_n, added.size + removed.size)
+            // The line after Done: :shared's rule, the same as Android's PlaylistPickerSheet.
+            val text = when (val summary = PlaylistEditSummary.of(added.map { it.first }, removed.map { it.first })) {
+                null -> null
+                is PlaylistEditSummary.Added ->
+                    if (summary.more == 0) s(Res.string.playlist_added_to, summary.first) else s(Res.string.playlist_added_to_more, summary.first, summary.more)
+                is PlaylistEditSummary.Removed ->
+                    if (summary.more == 0) s(Res.string.playlist_removed_from, summary.first) else s(Res.string.playlist_removed_from_more, summary.first, summary.more)
+                is PlaylistEditSummary.Updated -> s(Res.string.playlist_updated_n, summary.count)
             } ?: return@launch
             val undone = s(Res.string.playlist_undone)
             showSnack(text, s(Res.string.snack_undo), coverUrl = (added + removed).firstNotNullOfOrNull { it.second } ?: coverUrl ?: first.track.coverUrl) {
