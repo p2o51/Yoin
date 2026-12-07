@@ -156,6 +156,21 @@ class FocusInkRenderDumpTest {
             )
         } + listOf(0.1, 0.5, 1.0, 1.3).map { at ->
             Scene("lime", false, owner, 11.2, "like-still-%.2f".format(at), interact = "likeStill", at = at)
+        } + listOf(1.0, 6.0, 12.0, 20.0, 33.0, 47.0, 70.0).flatMap { t ->
+            // 51's report (YOI-47): a high-key yellow / white cover on the light paper, phone portrait — the
+            // pool's spill front; and a track change onto it
+            listOf(
+                Scene("loveme", false, owner, t, "sq"),
+                Scene("loveme", false, owner, t, "sq-l3", poolLevel = 3),
+                // saturated pink / cyan along the cover's foot (the spill's band colours on the light paper)
+                Scene("pinkcyan", false, owner, t, "sq"),
+            )
+        } + listOf(8, 16, 24, 31, 45, 75, 105, 150, 210, 260).flatMap { k ->
+            // the change onto it, through the old colours' 8 s linger (pockets of them left in the pool)
+            listOf(
+                Scene("lime", false, owner, 11.2, "sq-track-f%03d".format(k), toKey = "loveme", steps = k),
+                Scene("dusk", false, owner, 11.2, "sq-track-f%03d".format(k), toKey = "loveme", steps = k),
+            )
         } + listOf(1, 3).flatMap { lvl ->
             // YOI-47 (51's 锯齿感): the pool's band edges on a phone-wide window, at the normal and the lowest
             // pool resolution (0.35 / 0.25 px per dp), light and dark
@@ -175,7 +190,9 @@ class FocusInkRenderDumpTest {
             Scene("stvincent", false, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("lime", false, owner, 10.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
         )
-        for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
+        // FOCUS_INK_DUMP_ONLY: a regex on the scene names, to dump a few
+        val only = System.getenv("FOCUS_INK_DUMP_ONLY")?.let(::Regex)
+        for (s in scenes.filter { only == null || only.containsMatchIn(it.name) }) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
     }
 
     private data class Scene(
