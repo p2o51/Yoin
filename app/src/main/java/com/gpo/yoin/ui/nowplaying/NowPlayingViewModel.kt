@@ -19,7 +19,8 @@ import com.gpo.yoin.player.PlaybackService
 import com.gpo.yoin.player.SpatialAudioState
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.ui.component.AddToPlaylistRow
+import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
+import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
 import java.time.LocalDate
@@ -116,7 +117,8 @@ class NowPlayingViewModel(
     private val playlistController = NowPlayingPlaylistPickerController(
         scope = viewModelScope,
         currentSongId = currentSongId,
-        repository = repository,
+        currentTrack = { playbackManager.playbackState.value.currentTrack },
+        backend = RepositoryPlaylistPickerBackend(repository),
         onPlaylistMutated = onPlaylistMutated,
     )
 
@@ -164,11 +166,14 @@ class NowPlayingViewModel(
     val aboutRegenerated: SharedFlow<AboutRegenerated> = aboutController.aboutRegenerated
     val aboutUiState: StateFlow<AboutUiState> = aboutController.aboutUiState
     val devicesState: StateFlow<DevicesSheetState> = devicesController.devicesState
-    val addToPlaylistTarget: StateFlow<List<MediaId>?> = playlistController.addToPlaylistTarget
+    /** The Add to playlist sheet while it is open (YOI-49), or null. */
+    val playlistPicker: StateFlow<PlaylistPickerUiState?> = playlistController.picker
 
     /** One-shot confirmations and errors for the shell SnackbarHost. */
     val addToPlaylistMessages: SharedFlow<UiText> = playlistController.addToPlaylistMessages
-    val writablePlaylists: StateFlow<List<AddToPlaylistRow>> = playlistController.writablePlaylists
+
+    /** Add to playlist's Done summary (with Undo) and its per-playlist errors. */
+    val playlistNotices: SharedFlow<PlaylistNotice> = playlistController.playlistNotices
 
     /** A rating cleared back to "not rated" ([clearRating]), emitted for snackbar Undo. */
     val ratingCleared: SharedFlow<RatingCleared> = trackActionsController.ratingCleared
@@ -413,9 +418,20 @@ class NowPlayingViewModel(
 
     fun dismissAddToPlaylistSheet() = playlistController.dismissAddToPlaylistSheet()
 
-    fun addTargetsToExistingPlaylist(playlistId: MediaId) = playlistController.addTargetsToExistingPlaylist(playlistId)
+    fun togglePickerPlaylist(key: String) = playlistController.toggle(key)
 
-    fun createPlaylistAndAddTargets(name: String) = playlistController.createPlaylistAndAddTargets(name)
+    fun togglePickerLiked() = playlistController.toggleLiked()
+
+    fun stagePickerNewPlaylist(name: String) = playlistController.stageNewPlaylist(name)
+
+    fun unstagePickerNewPlaylist(name: String) = playlistController.unstageNewPlaylist(name)
+
+    fun setPickerQuery(query: String) = playlistController.setQuery(query)
+
+    fun setPickerSort(sort: PlaylistPickerSort) = playlistController.setSort(sort)
+
+    /** Done: writes the sheet's staged changes. */
+    fun commitPlaylistPicker() = playlistController.commit()
 
     fun skipToQueueItem(index: Int) {
         playbackManager.skipToQueueItem(index)

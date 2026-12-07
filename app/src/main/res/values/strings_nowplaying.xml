@@ -219,9 +219,26 @@
     <string name="np_msg_couldnt_load_devices">Couldn\'t load devices.</string>
     <string name="np_msg_couldnt_switch_devices">Couldn\'t switch devices.</string>
     <string name="np_msg_added_to">Added to %1$s</string>
-    <string name="np_msg_added_to_playlist">Added to playlist</string>
+    <plurals name="np_msg_added_to_more">
+        <item quantity="one">Added to %1$s and %2$d more</item>
+        <item quantity="other">Added to %1$s and %2$d more</item>
+    </plurals>
+    <string name="np_msg_removed_from">Removed from %1$s</string>
+    <plurals name="np_msg_removed_from_more">
+        <item quantity="one">Removed from %1$s and %2$d more</item>
+        <item quantity="other">Removed from %1$s and %2$d more</item>
+    </plurals>
+    <plurals name="np_msg_updated_playlists">
+        <item quantity="one">Updated %1$d playlist</item>
+        <item quantity="other">Updated %1$d playlists</item>
+    </plurals>
+    <string name="np_msg_playlist_undo">Undo</string>
+    <string name="np_msg_playlist_undone">Playlist changes undone</string>
+    <string name="np_msg_playlist_undo_partial">Some playlist changes couldn\'t be undone</string>
     <string name="np_msg_couldnt_add_to">Couldn\'t add to %1$s</string>
-    <string name="np_msg_couldnt_add_to_playlist">Couldn\'t add to playlist</string>
+    <string name="np_msg_couldnt_remove_from">Couldn\'t remove from %1$s</string>
+    <string name="np_msg_couldnt_update_playlists">Couldn\'t update %1$s</string>
+    <string name="np_msg_list_join">%1$s, %2$s</string>
     <string name="np_msg_couldnt_create">Couldn\'t create "%1$s"</string>
     <string name="np_msg_created_but_failed">Created %1$s but couldn\'t add tracks</string>
     <string name="np_msg_translation_qq">QQ Music translation is available</string>

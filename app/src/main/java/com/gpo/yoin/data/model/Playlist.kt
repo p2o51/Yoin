@@ -17,6 +17,10 @@ package com.gpo.yoin.data.model
  *   track items (e.g. Spotify development-mode 403 on non-owned playlists).
  * @property unreadable Non-track or unavailable items skipped during full playlist reads
  *   (Spotify [com.gpo.yoin.data.source.MusicLibrary.getPlaylistInFull] and Apple Music; empty on Subsonic).
+ * @property updatedAt ISO-8601 time the playlist last changed, where the service says (Subsonic
+ *   `changed`); `null` on Spotify, whose Web API keeps no such time, and on Apple Music.
+ * @property collaborative Spotify collaborative playlist: its collaborators may add and remove
+ *   songs (Add to playlist offers it) though only the owner may rename or delete it ([canWrite]).
  */
 data class Playlist(
     val id: MediaId,
@@ -33,6 +37,8 @@ data class Playlist(
     val ownedByMe: Boolean? = null,
     val tracksUnavailable: Boolean = false,
     val unreadable: List<PlaylistUnreadableItem> = emptyList(),
+    val updatedAt: String? = null,
+    val collaborative: Boolean = false,
 )
 
 /**

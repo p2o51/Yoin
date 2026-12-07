@@ -2,53 +2,126 @@ package com.gpo.yoin.ui.nowplaying
 
 import androidx.annotation.StringRes
 import com.gpo.yoin.R
-import com.gpo.yoin.data.model.CoverSizes
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.playlist.PlaylistApplyResult
+import com.gpo.yoin.data.playlist.PlaylistEdit
+import com.gpo.yoin.data.playlist.PlaylistEditApplier
+import com.gpo.yoin.data.playlist.PlaylistPickerBackend
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.PlaylistContents
+import com.gpo.yoin.shared.playlist.PickerPlaylist
+import com.gpo.yoin.shared.playlist.PickerSections
+import com.gpo.yoin.shared.playlist.PlaylistEditSummary
+import com.gpo.yoin.shared.playlist.PlaylistPickerOrder
+import com.gpo.yoin.shared.playlist.PlaylistPickerSort
+import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.ui.component.AddToPlaylistRow
 import com.gpo.yoin.util.runSuspendCatching
+import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** One playlist row of the Add to playlist sheet. [key] is its [MediaId] as a string (the shared picks' id). */
+data class PlaylistPickerRow(
+    val key: String,
+    val id: MediaId,
+    val name: String,
+    val songCount: Int?,
+    val coverUrl: String?,
+    val updatedAtMs: Long?,
+    val libraryIndex: Int,
+    val collaborative: Boolean,
+) {
+    internal fun forOrder() = PickerPlaylist(key, name, updatedAtMs, libraryIndex)
+}
+
+/** What the sheet calls the heart's row: Spotify's Liked Songs, or Favorites (Subsonic's star). */
+enum class PickerLikedKind { LikedSongs, Favorites }
+
+/** The Add to playlist sheet ("Saved in", YOI-49), while it is open. */
+data class PlaylistPickerUiState(
+    val targets: List<MediaId>,
+    val songTitle: String? = null,
+    val songArtist: String? = null,
+    val likedKind: PickerLikedKind? = null,
+    val rows: Map<String, PlaylistPickerRow> = emptyMap(),
+    /** Every row's key in the sheet's order; fixed while the user works, so rows don't move under a finger. */
+    val order: List<String> = emptyList(),
+    val list: ListState = ListState.Loading,
+    /** Saved in is still being read for some playlists. */
+    val checking: Boolean = false,
+    val picks: PlaylistPicks = PlaylistPicks(),
+    val sort: PlaylistPickerSort = PlaylistPickerSort.Recent,
+    val query: String = "",
+    val canCreate: Boolean = false,
+) {
+    enum class ListState { Loading, Ready, Failed }
+
+    /** One song: the sheet shows checks and Saved in. Several (an album): adds only, as on the Mac. */
+    val single: Boolean get() = targets.size == 1
+
+    /** Whether Recent has times to sort by (else it is the service's own order, labelled "Playlists"). */
+    val recentHasTimes: Boolean get() = rows.values.any { it.updatedAtMs != null }
+
+    val sections: PickerSections
+        get() = picks.sections(order.mapNotNull { rows[it]?.forOrder() }, query)
+}
+
+/** A line for the shell snackbar; [undo] puts the change back. */
+data class PlaylistNotice(val text: UiText, val undo: (() -> Unit)? = null)
+
 /**
- * Coordinates the Add-to-playlist sheet and shell snackbar messages for [NowPlayingViewModel]:
- * target track snapshots, fresh writable-playlist fetching, adding to an existing playlist, and
- * creating a new playlist with the target tracks.
+ * Add to playlist for [NowPlayingViewModel] (every entry point: the heart's long press, song sheets,
+ * album / playlist ▾ menus, the Wide column): opens the sheet for a set of songs, reads the
+ * playlists the user can add to and which already hold the song (Saved in, through the account's
+ * [com.gpo.yoin.data.playlist.PlaylistMembershipIndex]), stages the user's toggles, and on Done
+ * writes them ([PlaylistEditApplier]) with one summary line and Undo. Cancel writes nothing.
+ * Same rules as the Mac's popover (`:shared` [PlaylistPicks]).
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 internal class NowPlayingPlaylistPickerController(
     private val scope: CoroutineScope,
     private val currentSongId: StateFlow<MediaId?>,
-    private val repository: YoinRepository,
+    private val currentTrack: () -> Track?,
+    private val backend: PlaylistPickerBackend,
     private val onPlaylistMutated: () -> Unit,
 ) {
+    private val applier = PlaylistEditApplier(backend)
 
-    private val _addToPlaylistTarget = MutableStateFlow<List<MediaId>?>(null)
-    val addToPlaylistTarget: StateFlow<List<MediaId>?> = _addToPlaylistTarget.asStateFlow()
+    private val _picker = MutableStateFlow<PlaylistPickerUiState?>(null)
+    val picker: StateFlow<PlaylistPickerUiState?> = _picker.asStateFlow()
 
     private val _addToPlaylistMessages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
 
     /** One-shot confirmations and errors surfaced by the shell SnackbarHost. */
     val addToPlaylistMessages: SharedFlow<UiText> = _addToPlaylistMessages.asSharedFlow()
 
-    /** Refetches writable playlists each time [addToPlaylistTarget] becomes non-null. */
-    val writablePlaylists: StateFlow<List<AddToPlaylistRow>> = _addToPlaylistTarget
-        .flatMapLatest { target ->
-            if (target == null) flowOf(emptyList()) else flowOf(fetchWritablePlaylists())
-        }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val _notices = MutableSharedFlow<PlaylistNotice>(extraBufferCapacity = 4)
+
+    /** Done's summary (with Undo) and per-playlist errors. */
+    val playlistNotices: SharedFlow<PlaylistNotice> = _notices.asSharedFlow()
+
+    private var session: Job? = null
+    private var likedTrack: Track? = null
+    private var playlistsById: Map<String, Playlist> = emptyMap()
+
+    /** The user has touched the sheet (toggled, searched, named, sorted): the order stays as it is. */
+    private var interacted = false
+
+    /** The order the user last chose, kept for the next sheet. */
+    private var lastSort = PlaylistPickerSort.Recent
 
     fun emitMessage(message: UiText) {
         _addToPlaylistMessages.tryEmit(message)
@@ -59,9 +132,9 @@ internal class NowPlayingPlaylistPickerController(
     }
 
     fun requestAddTracksToPlaylist(trackIds: List<MediaId>) {
-        val distinctTargets = trackIds.distinct()
-        if (distinctTargets.isEmpty()) return
-        _addToPlaylistTarget.value = distinctTargets
+        val targets = trackIds.distinct()
+        if (targets.isEmpty()) return
+        open(targets)
     }
 
     fun requestAddCurrentToPlaylist() {
@@ -69,70 +142,269 @@ internal class NowPlayingPlaylistPickerController(
         requestAddTracksToPlaylist(listOf(songId))
     }
 
+    /** Cancel, back or a swipe: nothing is written. */
     fun dismissAddToPlaylistSheet() {
-        _addToPlaylistTarget.value = null
+        session?.cancel()
+        session = null
+        _picker.value = null
     }
 
-    fun addTargetsToExistingPlaylist(playlistId: MediaId) {
-        val targets = _addToPlaylistTarget.value ?: return
-        val playlistName = writablePlaylists.value.firstOrNull { it.id == playlistId }?.name
-        _addToPlaylistTarget.value = null
-        scope.launch {
-            repository.addTracksToPlaylist(playlistId, targets)
-                .onSuccess {
-                    onPlaylistMutated()
-                    emitMessage(addedTo(playlistName))
+    fun toggle(key: String) = edit { it.copy(picks = it.picks.toggle(key)) }
+
+    fun toggleLiked() = edit { it.copy(picks = it.picks.toggleLiked()) }
+
+    fun stageNewPlaylist(name: String) = edit { it.copy(picks = it.picks.stageCreate(name), query = "") }
+
+    fun unstageNewPlaylist(name: String) = edit { it.copy(picks = it.picks.unstageCreate(name)) }
+
+    fun setQuery(query: String) = edit { it.copy(query = query) }
+
+    fun setSort(sort: PlaylistPickerSort) {
+        lastSort = sort
+        edit { it.copy(sort = sort, order = ordered(it.rows.values, sort)) }
+    }
+
+    /** Done: writes what was staged — optimistic, one line with Undo now, errors per playlist after. */
+    fun commit() {
+        val state = _picker.value ?: return
+        dismissAddToPlaylistSheet()
+        val account = backend.account()
+        val plan = state.picks.plan(order = state.order)
+        if (plan.isEmpty) return
+        val likedName = likedName(state.likedKind)
+        val edits = buildList {
+            plan.creates.forEach { add(PlaylistEdit.Create(it)) }
+            plan.adds.forEach { key -> state.rows[key]?.let { add(PlaylistEdit.Add(it.id, it.name)) } }
+            plan.removes.forEach { key -> state.rows[key]?.let { add(PlaylistEdit.Remove(it.id, it.name)) } }
+            plan.like?.let { add(PlaylistEdit.Like(it, likedName)) }
+        }
+        if (edits.isEmpty()) return
+        val targets = state.targets
+        val rawIds = targets.map { it.rawId }
+        val like = likedTrack
+        // Saved in shows the change at once (and the next sheet opens with it).
+        if (account != null) record(account, edits, rawIds)
+        val apply: Deferred<PlaylistApplyResult> = scope.async {
+            applier.apply(edits, targets, like).also { result ->
+                if (account != null) {
+                    result.failed.forEach { failed -> unrecord(account, failed.edit, rawIds) }
+                    result.applied.forEach { done -> done.createdId?.let { backend.membership.recordWrite(account, it, added = rawIds) } }
                 }
-                .onFailure {
-                    emitMessage(couldntAddTo(it.message, playlistName))
-                }
+                if (result.applied.isNotEmpty() || result.failed.any { it.createdId != null }) onPlaylistMutated()
+                failureNotice(result)?.let { _notices.tryEmit(PlaylistNotice(it)) }
+            }
+        }
+        summary(edits)?.let { text ->
+            _notices.tryEmit(PlaylistNotice(text, undo = { undo(apply, targets, like, account, rawIds) }))
         }
     }
 
-    fun createPlaylistAndAddTargets(name: String) {
-        val targets = _addToPlaylistTarget.value ?: return
-        val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) {
-            _addToPlaylistTarget.value = null
+    private fun undo(
+        apply: Deferred<PlaylistApplyResult>,
+        targets: List<MediaId>,
+        like: Track?,
+        account: String?,
+        rawIds: List<String>,
+    ) {
+        scope.launch {
+            val result = runSuspendCatching { apply.await() }.getOrNull() ?: return@launch
+            val notUndone = applier.undo(result, targets, like)
+            if (account != null) {
+                result.applied.forEach { done ->
+                    if (done.edit in notUndone) return@forEach
+                    when (val edit = done.edit) {
+                        is PlaylistEdit.Add -> backend.membership.recordWrite(account, edit.playlistId, removed = rawIds)
+                        is PlaylistEdit.Remove -> backend.membership.recordWrite(account, edit.playlistId, added = rawIds)
+                        is PlaylistEdit.Create -> done.createdId?.let { backend.membership.forget(account, it) }
+                        is PlaylistEdit.Like -> Unit
+                    }
+                }
+            }
+            onPlaylistMutated()
+            _notices.tryEmit(
+                PlaylistNotice(UiText.Res(if (notUndone.isEmpty()) R.string.np_msg_playlist_undone else R.string.np_msg_playlist_undo_partial)),
+            )
+        }
+    }
+
+    private fun open(targets: List<MediaId>) {
+        session?.cancel()
+        interacted = false
+        likedTrack = null
+        playlistsById = emptyMap()
+        val capabilities = backend.capabilities()
+        _picker.value = PlaylistPickerUiState(
+            targets = targets,
+            sort = lastSort,
+            canCreate = Capability.PLAYLISTS_WRITE in capabilities,
+        )
+        session = scope.launch {
+            launch { loadSong(targets, capabilities) }
+            loadPlaylists(targets)
+        }
+    }
+
+    /** The song's name and, for one song on a service with favourites, the Liked row (kept current). */
+    private suspend fun loadSong(targets: List<MediaId>, capabilities: Set<Capability>) {
+        val id = targets.singleOrNull() ?: return
+        val track = currentTrack()?.takeIf { it.id == id }
+            ?: runSuspendCatching { backend.track(id) }.getOrNull()
+            ?: return
+        edit(touch = false) { it.copy(songTitle = track.title, songArtist = track.artist) }
+        if (Capability.FAVORITES !in capabilities) return
+        likedTrack = track
+        val kind = if (track.id.provider == MediaId.PROVIDER_SPOTIFY) PickerLikedKind.LikedSongs else PickerLikedKind.Favorites
+        scope.launch { runSuspendCatching { backend.refreshFavorite(track) } }
+        backend.favorite(track).collect { liked ->
+            edit(touch = false) { state ->
+                val picks = state.picks
+                val staged = picks.likedStaged?.takeIf { it != liked }
+                state.copy(likedKind = kind, picks = picks.copy(likedInitial = liked, likedStaged = staged))
+            }
+        }
+    }
+
+    private suspend fun loadPlaylists(targets: List<MediaId>) {
+        val account = backend.account()
+        val playlists = runSuspendCatching { backend.addablePlaylists() }.getOrElse {
+            edit(touch = false) { it.copy(list = PlaylistPickerUiState.ListState.Failed) }
             return
         }
-        _addToPlaylistTarget.value = null
-        scope.launch {
-            repository.createPlaylist(trimmedName)
-                .onFailure {
-                    emitMessage(
-                        userMessage(it.message, R.string.np_msg_couldnt_create, listOf(trimmedName)),
-                    )
-                }
-                .onSuccess { playlist ->
-                    // Keep the created playlist even if adding tracks fails afterward.
-                    repository.addTracksToPlaylist(playlist.id, targets)
-                        .onSuccess {
-                            onPlaylistMutated()
-                            emitMessage(addedTo(trimmedName))
-                        }
-                        .onFailure {
-                            onPlaylistMutated()
-                            emitMessage(
-                                userMessage(it.message, R.string.np_msg_created_but_failed, listOf(trimmedName)),
-                            )
-                        }
-                }
+        playlistsById = playlists.associateBy { it.id.toString() }
+        val cached = playlists.associateWith { p -> account?.let { backend.membership.peek(it, p) } }
+        val rows = playlists.mapIndexed { index, p -> row(p, index, cached[p]?.contents) }.associateBy { it.key }
+        val holding = if (targets.size == 1) {
+            cached.mapNotNull { (p, c) -> c?.let { p.id.toString() to it.contents.holds(targets.single()) } }.toMap()
+        } else {
+            emptyMap()
+        }
+        val stale = account?.let { backend.membership.stale(it, playlists) } ?: emptyList()
+        edit(touch = false) { state ->
+            state.copy(
+                rows = rows,
+                order = ordered(rows.values, state.sort),
+                list = PlaylistPickerUiState.ListState.Ready,
+                checking = stale.isNotEmpty(),
+                picks = state.picks.withHolding(holding),
+            )
+        }
+        if (account == null || stale.isEmpty()) return
+        // The rows in view come first: the scan goes in the order the sheet shows.
+        val inOrder = _picker.value?.order.orEmpty().mapNotNull { playlistsById[it] }
+        backend.membership.refresh(account, inOrder, read = backend::playlistContents) { playlist, contents ->
+            if (contents == null) return@refresh
+            val key = playlist.id.toString()
+            edit(touch = false) { state ->
+                val old = state.rows[key] ?: return@edit state
+                state.copy(
+                    rows = state.rows + (key to old.copy(updatedAtMs = updatedAt(playlist, contents))),
+                    picks = if (state.single) state.picks.withHolding(mapOf(key to contents.holds(state.targets.single()))) else state.picks,
+                )
+            }
+        }
+        edit(touch = false) { state ->
+            // A cold scan can only now sort by time; re-order once, unless the user has started.
+            state.copy(checking = false, order = if (interacted) state.order else ordered(state.rows.values, state.sort))
         }
     }
 
-    private suspend fun fetchWritablePlaylists(): List<AddToPlaylistRow> =
-        runSuspendCatching { repository.getPlaylists() }
-            .getOrDefault(emptyList())
-            .filter { it.canWrite }
-            .map { playlist ->
-                AddToPlaylistRow(
-                    id = playlist.id,
-                    name = playlist.name,
-                    songCount = playlist.songCount,
-                    coverArtUrl = repository.resolveCoverUrl(playlist.coverArt, CoverSizes.rowPx),
+    private fun row(playlist: Playlist, index: Int, contents: PlaylistContents?) = PlaylistPickerRow(
+        key = playlist.id.toString(),
+        id = playlist.id,
+        name = playlist.name,
+        songCount = playlist.songCount,
+        coverUrl = backend.coverUrl(playlist),
+        updatedAtMs = updatedAt(playlist, contents),
+        libraryIndex = index,
+        collaborative = playlist.collaborative && playlist.ownedByMe != true,
+    )
+
+    private fun edit(touch: Boolean = true, block: (PlaylistPickerUiState) -> PlaylistPickerUiState) {
+        if (touch) interacted = true
+        _picker.update { state -> state?.let(block) }
+    }
+
+    private fun record(account: String, edits: List<PlaylistEdit>, rawIds: List<String>) = edits.forEach { edit ->
+        when (edit) {
+            is PlaylistEdit.Add -> backend.membership.recordWrite(account, edit.playlistId, added = rawIds)
+            is PlaylistEdit.Remove -> backend.membership.recordWrite(account, edit.playlistId, removed = rawIds)
+            else -> Unit
+        }
+    }
+
+    private fun unrecord(account: String, edit: PlaylistEdit, rawIds: List<String>) = when (edit) {
+        is PlaylistEdit.Add -> backend.membership.recordWrite(account, edit.playlistId, removed = rawIds)
+        is PlaylistEdit.Remove -> backend.membership.recordWrite(account, edit.playlistId, added = rawIds)
+        else -> Unit
+    }
+
+    private fun summary(edits: List<PlaylistEdit>): UiText? {
+        val added = edits.filter { it is PlaylistEdit.Add || it is PlaylistEdit.Create || (it is PlaylistEdit.Like && it.favorite) }
+        val removed = edits.filter { it is PlaylistEdit.Remove || (it is PlaylistEdit.Like && !it.favorite) }
+        return when (val s = PlaylistEditSummary.of(added.map { it.name }, removed.map { it.name })) {
+            null -> null
+            is PlaylistEditSummary.Added -> if (s.more == 0) {
+                UiText.Res(R.string.np_msg_added_to, listOf(nameArg(added.first())))
+            } else {
+                UiText.Plural(R.plurals.np_msg_added_to_more, s.more, listOf(nameArg(added.first()), s.more))
+            }
+            is PlaylistEditSummary.Removed -> if (s.more == 0) {
+                UiText.Res(R.string.np_msg_removed_from, listOf(nameArg(removed.first())))
+            } else {
+                UiText.Plural(R.plurals.np_msg_removed_from_more, s.more, listOf(nameArg(removed.first()), s.more))
+            }
+            is PlaylistEditSummary.Updated -> UiText.Plural(R.plurals.np_msg_updated_playlists, s.count, listOf(s.count))
+        }
+    }
+
+    /** "Couldn't add to X" for one failure; "Couldn't update X, Y" naming each when several fail. */
+    private fun failureNotice(result: PlaylistApplyResult): UiText? {
+        val failed = result.failed
+        if (failed.isEmpty()) return null
+        failed.singleOrNull()?.let { only ->
+            val name = nameArg(only.edit)
+            return when (val edit = only.edit) {
+                is PlaylistEdit.Add -> UiText.Res(R.string.np_msg_couldnt_add_to, listOf(name))
+                is PlaylistEdit.Remove -> UiText.Res(R.string.np_msg_couldnt_remove_from, listOf(name))
+                is PlaylistEdit.Create -> UiText.Res(
+                    if (only.createdId != null) R.string.np_msg_created_but_failed else R.string.np_msg_couldnt_create,
+                    listOf(edit.name),
+                )
+                is PlaylistEdit.Like -> UiText.Res(
+                    if (edit.favorite) R.string.np_msg_couldnt_save_favorite else R.string.np_msg_couldnt_remove_favorite,
                 )
             }
+        }
+        // Each playlist named; the list separator is copy ("A, B" / "A、B").
+        val names = failed.map { nameArg(it.edit) }
+        val joined = names.drop(1).fold(listOf<Any>(names.first())) { acc, next ->
+            listOf(UiText.Res(R.string.np_msg_list_join, acc + next))
+        }.single()
+        return UiText.Res(R.string.np_msg_couldnt_update_playlists, listOf(joined))
+    }
+
+    private fun nameArg(edit: PlaylistEdit): Any =
+        if (edit is PlaylistEdit.Like) UiText.Res(likedNameRes(edit.name)) else edit.name
+
+    private fun likedName(kind: PickerLikedKind?): String = (kind ?: PickerLikedKind.Favorites).name
+
+    private fun likedNameRes(name: String): Int =
+        if (name == PickerLikedKind.LikedSongs.name) R.string.cmp_playlist_liked_songs else R.string.cmp_playlist_favorites
+
+    private fun ordered(rows: Collection<PlaylistPickerRow>, sort: PlaylistPickerSort): List<String> =
+        PlaylistPickerOrder.sort(rows.map { it.forOrder() }, sort).map { it.id }
+
+    private fun PlaylistContents.holds(track: MediaId): Boolean = track.rawId in trackIds
+
+    private fun updatedAt(playlist: Playlist, contents: PlaylistContents?): Long? =
+        epochMs(contents?.latestAddedAt) ?: epochMs(playlist.updatedAt)
+}
+
+/** ISO-8601 (`Z` or an offset, with or without fractions) to epoch millis, or null. */
+internal fun epochMs(iso: String?): Long? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
 }
 
 internal fun userMessage(
@@ -140,17 +412,3 @@ internal fun userMessage(
     @StringRes fallback: Int,
     args: List<Any> = emptyList(),
 ): UiText = raw?.takeIf { it.isNotBlank() }?.let { UiText.Raw(it) } ?: UiText.Res(fallback, args)
-
-private fun addedTo(name: String?): UiText =
-    if (name.isNullOrBlank()) {
-        UiText.Res(R.string.np_msg_added_to_playlist)
-    } else {
-        UiText.Res(R.string.np_msg_added_to, listOf(name))
-    }
-
-private fun couldntAddTo(raw: String?, name: String?): UiText =
-    if (name.isNullOrBlank()) {
-        userMessage(raw, R.string.np_msg_couldnt_add_to_playlist)
-    } else {
-        userMessage(raw, R.string.np_msg_couldnt_add_to, listOf(name))
-    }
