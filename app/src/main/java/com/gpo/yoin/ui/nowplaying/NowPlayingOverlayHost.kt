@@ -72,10 +72,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.YoinDevice
-import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
-import com.gpo.yoin.ui.component.AddToPlaylistSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
@@ -333,11 +331,14 @@ fun NowPlayingOverlayHost(
     }
 
     // The two-column player (DualPane, a landscape handset, Tabletop) has no
-    // Expanded substate (its page is always on screen), so collapse a stale
-    // Expanded to Compact when entering it. Writes ONLY stageMode; the
+    // Expanded substate for the lyrics (its page is always on screen), so collapse
+    // a stale Expanded to Compact when entering it. The one exception is the wide
+    // form's left page: About or Notes opened from its shelf is the Expanded stage
+    // (it collapses on back, like the phone's). Writes ONLY stageMode; the
     // reconcile effect above stays the sole driver of the stage Animatable.
-    LaunchedEffect(pageAtRest, stageMode) {
-        if (pageAtRest && stageMode == NowPlayingStageMode.Expanded) {
+    val leftPage = dualPaneNowPlaying && detailPage != NowPlayingDetailPage.Lyrics
+    LaunchedEffect(pageAtRest, leftPage, stageMode) {
+        if (pageAtRest && !leftPage && stageMode == NowPlayingStageMode.Expanded) {
             // Remembered for the way back: a rotation to one column reopens it (below).
             viewModel.expandedBeforeTwoColumns = true
             viewModel.setStageMode(NowPlayingStageMode.Compact)
@@ -365,7 +366,8 @@ fun NowPlayingOverlayHost(
     }
 
     // Layered back, one level at a time (断点交接 §3.4): the Expanded stage
-    // collapses in place first (single-column only — Immersive is a transient
+    // collapses in place first (single column, and the two-column left page's
+    // About / Notes — Immersive is a transient
     // cover-focus variant of Compact and never enters the chain); the Full
     // player (enlarged phone / two columns) steps back to its side panel; then
     // Now Playing closes. The three levels' `enabled` flags are mutually
@@ -377,7 +379,7 @@ fun NowPlayingOverlayHost(
     val backLive = expanded && !backYields
     val stageBackLevel = backLive && (
         stageMode == NowPlayingStageMode.Immersive ||
-            !pageAtRest && stageMode == NowPlayingStageMode.Expanded
+            (!pageAtRest || leftPage) && stageMode == NowPlayingStageMode.Expanded
         )
     val fullscreenBackLevel = backLive && !stageBackLevel &&
         (presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying) &&
@@ -1052,20 +1054,35 @@ fun BoxScope.NowPlayingAccessories(
         }
     }
 
-    val addTargets by viewModel.addToPlaylistTarget.collectAsState()
-    if (addTargets != null) {
-        val writablePlaylists by viewModel.writablePlaylists.collectAsState()
-        // Null out the create callback when the active source can't
-        // actually create playlists — the sheet drops the row entirely
-        // rather than showing an action that will fail downstream.
-        val canCreate = Capability.PLAYLISTS_WRITE in
-            container.repository.currentCapabilities()
-        AddToPlaylistSheet(
-            writablePlaylists = writablePlaylists,
-            onCreateAndAdd = viewModel::createPlaylistAndAddTargets
-                .takeIf { canCreate },
-            onAddToExisting = viewModel::addTargetsToExistingPlaylist,
-            onDismiss = viewModel::dismissAddToPlaylistSheet,
+    // Add to playlist's Done: one line with Undo, then any playlist that couldn't be written, by name.
+    val undoLabel by rememberUpdatedState(stringResource(R.string.np_msg_playlist_undo))
+    LaunchedEffect(viewModel, context) {
+        viewModel.playlistNotices.collect { notice ->
+            val result = snackbarHostState.showYoinSnackbar(
+                message = notice.text.asString(context),
+                actionLabel = notice.undo?.let { undoLabel },
+                icon = YoinSymbols.Playlist,
+                duration = if (notice.undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
+        }
+    }
+
+    val picker by viewModel.playlistPicker.collectAsState()
+    picker?.let { state ->
+        PlaylistPickerSheet(
+            state = state,
+            actions = remember(viewModel) {
+                PlaylistPickerActions(
+                    onToggle = viewModel::togglePickerPlaylist,
+                    onToggleLiked = viewModel::togglePickerLiked,
+                    onNewPlaylist = viewModel::stagePickerNewPlaylist,
+                    onUnstageNew = viewModel::unstagePickerNewPlaylist,
+                    onQuery = viewModel::setPickerQuery,
+                    onSort = viewModel::setPickerSort,
+                    onDismiss = viewModel::commitPlaylistPicker,
+                )
+            },
         )
     }
 

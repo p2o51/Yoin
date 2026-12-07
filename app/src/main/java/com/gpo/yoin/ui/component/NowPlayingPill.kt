@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +44,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
@@ -103,8 +109,14 @@ fun NowPlayingPill(
     interactionSource: MutableInteractionSource? = null,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    // The centred bar's playback keys at the pill's end, as much as [transportReveal] shows
+    // (barTransportReveal); the progress wash gives way to a thin line along the foot.
+    transport: BarTransport? = null,
+    transportReveal: BarTransportReveal = BarTransportReveal.None,
 ) {
     val haptics = rememberYoinHaptics()
+    val keys = if (transport != null && enabled && currentTrackTitle != null) transportReveal.keys else 0f
+    val keysSlot = (BarKeysWidth + BarTimesWidth * transportReveal.times) * keys
     val playbackUnavailable = stringResource(R.string.cmp_pill_playback_unavailable)
     val nothingPlaying = stringResource(R.string.cmp_pill_nothing_playing)
     val openPlayer = stringResource(R.string.cmp_pill_tap_open)
@@ -231,7 +243,30 @@ fun NowPlayingPill(
                                 lineTo(0f, height)
                                 close()
                             }
-                            drawPath(path, progressFillColor)
+                            drawPath(path, progressFillColor.copy(alpha = progressFillColor.alpha * (1f - keys)))
+                        },
+                )
+            }
+            if (keys > 0f && clampedProgress > 0f) {
+                // With the keys, the thin line along the foot (the pill's round ends clear of it).
+                val track = contentColor.copy(alpha = BarLineTrackAlpha * keys)
+                val fill = colors.primary.copy(alpha = keys)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            val y = size.height - BarLineInset.toPx()
+                            val start = size.height / 2f
+                            val end = (size.width - size.height / 2f).coerceAtLeast(start)
+                            val stroke = BarLineWidth.toPx()
+                            drawLine(track, Offset(start, y), Offset(end, y), stroke, StrokeCap.Round)
+                            drawLine(
+                                fill,
+                                Offset(start, y),
+                                Offset(start + (end - start) * clampedProgress, y),
+                                stroke,
+                                StrokeCap.Round,
+                            )
                         },
                 )
             }
@@ -241,8 +276,9 @@ fun NowPlayingPill(
                     .fillMaxWidth()
                     // No vertical padding: the row is centred in the pill and
                     // the 44dp centred bar has no height to spare for the two
-                    // text lines at a large font scale.
-                    .padding(horizontal = 10.dp)
+                    // text lines at a large font scale. The keys keep their
+                    // slot at the end.
+                    .padding(start = 10.dp, end = 10.dp + keysSlot)
                     .graphicsLayer {
                         // push 0→1 carries the OLD track out left; after the
                         // swap it runs -1→0, the NEW track riding in from
@@ -362,9 +398,41 @@ fun NowPlayingPill(
                     }
                 }
             }
+            if (keys > 0f && transport != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = BarKeysEnd)
+                        .width(keysSlot)
+                        .fillMaxHeight()
+                        .clipToBounds()
+                        .graphicsLayer { alpha = keys },
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    BarTransportKeys(
+                        transport = transport,
+                        isPlaying = isPlaying,
+                        times = transportReveal.times,
+                        contentColor = contentColor,
+                        accent = colors.primary,
+                        onAccent = colors.onPrimary,
+                        modifier = Modifier
+                            .wrapContentWidth(Alignment.End, unbounded = true)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
         }
     }
 }
+
+/** The thin progress line under the keys: its stroke, its lift off the pill's foot and its track. */
+private val BarLineWidth = 2.dp
+private val BarLineInset = 3.dp
+private const val BarLineTrackAlpha = 0.18f
+
+/** The keys' end air inside the pill. */
+private val BarKeysEnd = 4.dp
 
 /**
  * The same pill turned upright for the edge-split capsule

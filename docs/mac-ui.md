@@ -347,7 +347,7 @@ Scores and notes reach Android through **Cloud sync** (next section).
 The Mac joins the same Google Drive appDataFolder as Android and iOS (Google Cloud project `yoin-510700`), with the
 same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` on the JVM, Android's file layout
 (`yoin-state-<device id>.json.gz`, artifacts shards, reset / purge / migrated markers), merge and conflict rules
-(`docs/cloud-sync.md`). Code: `sync/GoogleAuth.kt`, `sync/MacSyncDomain.kt`, `sync/MacCloudSync.kt`,
+(`:shared` `SyncContracts` / `SyncEngine` and their golden tests). Code: `sync/GoogleAuth.kt`, `sync/MacSyncDomain.kt`, `sync/MacCloudSync.kt`,
 `shell/CloudSyncSheet.kt` (Settings › Cloud sync), `Main.kt` (URL handler, window focus triggers).
 
 | What | Android | Mac |

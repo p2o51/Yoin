@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
- * Cloud sync on the Mac (docs/cloud-sync.md; docs/mac-ui.md "Cloud sync"): the shared engine (`CloudSyncCore`,
+ * Cloud sync on the Mac (docs/mac-ui.md "Cloud sync"): the shared engine (`CloudSyncCore`,
  * the same files, merge and conflict rules as Android and iOS in the same Google Drive appDataFolder) over
  * [MacSyncDomain], with Google sign-in ([GoogleSignIn] / [GoogleTokens]), the sync store's file, the backups of the
  * Drive folder, and when cycles run (Android's triggers: the window coming forward, at most once a minute; 8 s after

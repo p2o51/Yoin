@@ -6,7 +6,7 @@ import SwiftUI
 /// changes, biggest at the window's edge and shrinking to nothing inward, over
 /// a faint wash of the cover's colours. An entrance, not a fixture: it bursts
 /// out from the cover's side when focus opens (≈0.2 s to widest), settles
-/// within a second, recedes from 2 s and is gone at 8 s. A song change in
+/// within a second, recedes from 1.2 s and is gone at 3 s (Android #482). A song change in
 /// focus bursts it again with a sweep from the left; a new lyric line sends one
 /// soft swell out from the lyrics; pausing slows the waves and thins the band.
 ///
@@ -103,8 +103,9 @@ final class EdgeBandClock {
 enum EdgeBandLife {
     static let burstRiseS = 0.22
     static let burstDecay = 3.2
-    static let recedeS = 2.0
-    static let goneS = 8.0
+    // Android #482 (EdgeDotBand, FOCUS-V15.md "The edge dots"): a shorter reminder, receding from 1.2 s, gone at 3 s
+    static let recedeS = 1.2
+    static let goneS = 3.0
     static let pausedWaveRate = 0.2
 
     static func at(_ s: Double) -> (burst: Double, fade: Double) {

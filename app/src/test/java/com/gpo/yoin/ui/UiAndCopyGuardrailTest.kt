@@ -1,0 +1,364 @@
+package com.gpo.yoin.ui
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.io.path.extension
+import kotlin.io.path.invariantSeparatorsPathString
+import kotlin.io.path.name
+import kotlin.io.path.readLines
+import kotlin.io.path.readText
+import kotlin.streams.asSequence
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Mechanically enforces UI, icon, Predictive Back, adaptive-window, and bilingual copy/glossary
+ * invariants that previously lived only as prose in `AGENTS.md`, `.claude/skills/predictive-back`,
+ * `docs/adaptive-principles.md`, `docs/handoff/ui-copy-audit-2026-10-08.md`, and `docs/i18n/zh-glossary.md`.
+ */
+class UiAndCopyGuardrailTest {
+
+    private val allowedArtworkVectorFiles = setOf(
+        "app/src/main/java/com/gpo/yoin/ui/settings/ServiceMarks.kt",
+        "app/src/main/java/com/gpo/yoin/ui/component/YoinMark.kt",
+        "app/src/main/java/com/gpo/yoin/ui/component/doodle/Doodle.kt",
+        "app/src/main/java/com/gpo/yoin/ui/landing/LandingMascot.kt",
+        "app/src/main/java/com/gpo/yoin/ui/nowplaying/SingControls.kt",
+        "wear/src/main/java/com/gpo/yoin/wear/ui/components/ServiceMarks.kt",
+    )
+
+    private val allowedPredictiveBackInfraFiles = setOf(
+        "app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/back/LandingBackHandler.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoriesBackHandler.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/pane/DetailPaneHost.kt",
+        "app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingOverlayHost.kt",
+    )
+
+    private val allowedAdaptiveInfraFiles = setOf(
+        "app/src/main/java/com/gpo/yoin/ui/experience/WindowAdaptiveRuntime.kt",
+        "app/src/main/java/com/gpo/yoin/ui/home/HomeTwoColumnDevice.kt",
+    )
+
+    private val allowedStatusBarsFiles = setOf(
+        "app/src/main/java/com/gpo/yoin/ui/experience/TopBarInsets.kt",
+        "app/src/main/java/com/gpo/yoin/ui/shareelsewhere/ShareElsewhereActivity.kt",
+    )
+
+    private val forbiddenTerms = listOf(
+        "Nowledge Mem",
+        "nmem",
+        "手账",
+        "内测",
+        "公测",
+        "国内直连",
+        "零追踪",
+        "zero tracking",
+    )
+
+    private val leakedInternalIdentifiers = listOf(
+        "noBackupFilesDir",
+        "ai_provider.json",
+        "gemini_config",
+        "yoin-database",
+        "appDataFolder",
+        "LiteRT",
+        "RoomDatabase",
+        "StateFlow",
+        "ViewModel",
+        "SharedPreferences",
+    )
+
+    private val forbiddenCopyBuzzwordsAndImperatives = listOf(
+        "一目了然",
+        "一站式",
+        "全方位",
+        "赋能",
+        "心智",
+        "抓手",
+        "点此",
+        "点击此处",
+        "Tap here",
+        "Click here",
+        "at a glance",
+        "seamlessly",
+    )
+
+    private val legacyGlyphSeparatorStringKeys = setOf(
+        "detail_scrap_tab_notes",
+        "echoes_card_footer",
+        "inbox_full_price",
+        "inbox_debug_unlimited",
+    )
+
+    @Test
+    fun should_useYoinSymbolsOnly_when_renderingUiIcons() {
+        val root = resolveProjectRoot()
+        val appMain = root.resolve("app/src/main/java")
+        val wearMain = root.resolve("wear/src/main/java")
+        val vectorPattern = Regex("""\b(?:ImageVector\.Builder|addPathNodes|PathParser)\b""")
+        val violations = mutableListOf<String>()
+
+        listOf(appMain, wearMain).filter(Files::exists).forEach { dir ->
+            walkKotlinFiles(dir).forEach { file ->
+                val rel = file.rel(root)
+                file.readLines().forEachIndexed { idx, line ->
+                    val code = line.substringBefore("//").trim()
+                    if (code.startsWith("*") || code.startsWith("/*")) return@forEachIndexed
+                    if (code.startsWith("import androidx.compose.material.icons")) {
+                        violations += "$rel:${idx + 1}: use com.gpo.yoin.symbols.YoinSymbols instead of material.icons"
+                    }
+                    if (rel !in allowedArtworkVectorFiles && vectorPattern.containsMatchIn(code)) {
+                        violations += "$rel:${idx + 1}: hand-drawn icon vectors are banned in :app — add symbols to ../yoin-symbols"
+                    }
+                }
+            }
+        }
+
+        val launcherIcons = Files.list(root.resolve("app/src/main/res/drawable")).use { paths ->
+            paths.asSequence()
+                .map { it.name }
+                .filter { it.startsWith("ic_yoin_") && it.endsWith(".xml") }
+                .toSet()
+        }
+        assertEquals(
+            setOf(
+                "ic_yoin_launcher_background.xml",
+                "ic_yoin_launcher_foreground.xml",
+                "ic_yoin_launcher_monochrome.xml",
+            ),
+            launcherIcons,
+        )
+
+        assertTrue(
+            "Icon guardrail violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun should_keepPredictiveBackAndModalSheetsInSharedInfrastructure_when_scanningUi() {
+        val root = resolveProjectRoot()
+        val appMain = root.resolve("app/src/main/java")
+        val rawPredictiveBack = Regex("""\bPredictiveBackHandler\s*\(""")
+        val rawModalSheet = Regex("""(?<!Yoin)\bModalBottomSheet\s*\(""")
+        val legacyBackOverride = Regex("""\boverride\s+fun\s+onBackPressed\s*\(|\bKEYCODE_BACK\b""")
+        val violations = mutableListOf<String>()
+
+        walkKotlinFiles(appMain).forEach { file ->
+            val rel = file.rel(root)
+            file.readLines().forEachIndexed { idx, line ->
+                val code = line.substringBefore("//").trim()
+                if (code.startsWith("*") || code.startsWith("/*")) return@forEachIndexed
+                if (rel !in allowedPredictiveBackInfraFiles && rawPredictiveBack.containsMatchIn(code)) {
+                    violations += "$rel:${idx + 1}: feature screens must use shared back wrappers instead of raw PredictiveBackHandler"
+                }
+                if (file.name != "YoinModalBottomSheet.kt" && rawModalSheet.containsMatchIn(code)) {
+                    violations += "$rel:${idx + 1}: use YoinModalBottomSheet instead of raw ModalBottomSheet so column/window back works"
+                }
+                if (legacyBackOverride.containsMatchIn(code)) {
+                    violations += "$rel:${idx + 1}: never override onBackPressed or intercept KEYCODE_BACK"
+                }
+            }
+        }
+
+        assertTrue(
+            "Predictive Back / ModalBottomSheet violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun should_readLocalYoinWindowInfoAndTopBars_when_layingOutAdaptiveScreens() {
+        val root = resolveProjectRoot()
+        val uiDir = root.resolve("app/src/main/java/com/gpo/yoin/ui")
+        val windowSizeLeak =
+            Regex("""\.(?:screenWidthDp|screenHeightDp)\b|\bcurrentWindowAdaptiveInfo\s*\(|\bWindowMetricsCalculator\b""")
+        val rawStatusBars = Regex("""\bstatusBarsPadding\s*\(|WindowInsets\.statusBars\b""")
+        val violations = mutableListOf<String>()
+
+        walkKotlinFiles(uiDir).forEach { file ->
+            val rel = file.rel(root)
+            file.readLines().forEachIndexed { idx, line ->
+                val code = line.substringBefore("//").trim()
+                if (code.startsWith("*") || code.startsWith("/*")) return@forEachIndexed
+                if (rel !in allowedAdaptiveInfraFiles && windowSizeLeak.containsMatchIn(code)) {
+                    violations += "$rel:${idx + 1}: read LocalYoinWindowInfo.current instead of raw screen dimensions / WindowMetricsCalculator"
+                }
+                if (rel !in allowedStatusBarsFiles && rawStatusBars.containsMatchIn(code)) {
+                    violations += "$rel:${idx + 1}: use Modifier.topBarsPadding() / WindowInsets.topBars so Android Desktop caption bars are cleared"
+                }
+            }
+        }
+
+        assertTrue(
+            "Adaptive window / topBars inset violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun should_enforceBilingualParityAndForbiddenTerms_when_scanningStringResources() {
+        val root = resolveProjectRoot()
+        val enDir = root.resolve("app/src/main/res/values")
+        val zhDir = root.resolve("app/src/main/res/values-zh-rCN")
+        val violations = mutableListOf<String>()
+
+        val enKeys = collectTranslatableStringKeys(enDir)
+        val zhKeys = collectTranslatableStringKeys(zhDir)
+
+        val missingInZh = enKeys - zhKeys - setOf("app_name")
+        val extraInZh = zhKeys - enKeys
+        if (missingInZh.isNotEmpty()) {
+            violations += "Missing Simplified Chinese translations in values-zh-rCN: ${missingInZh.sorted()}"
+        }
+        if (extraInZh.isNotEmpty()) {
+            violations += "Orphan keys in values-zh-rCN missing from values: ${extraInZh.sorted()}"
+        }
+
+        val resourceFiles = buildList {
+            Files.list(enDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
+            Files.list(zhDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
+            val iosCatalog = root.resolve("iosApp/Yoin/Resources/Localizable.xcstrings")
+            if (Files.exists(iosCatalog)) add(iosCatalog)
+        }
+
+        resourceFiles.forEach { file ->
+            val rel = file.rel(root)
+            val text = file.readText()
+            forbiddenTerms.forEach { term ->
+                if (Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                    // Check word boundary for short ascii "nmem"
+                    if (term != "nmem" || Regex("""\bnmem\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+                        violations += "$rel contains forbidden glossary term '$term'"
+                    }
+                }
+            }
+        }
+
+        // Also enforce zero hardcoded UI strings via scripts/check-hardcoded-strings.sh
+        val script = root.resolve("scripts/check-hardcoded-strings.sh")
+        val process = ProcessBuilder("bash", script.toString())
+            .directory(root.toFile())
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        val exitCode = process.waitFor()
+        if (exitCode != 0) {
+            violations += "scripts/check-hardcoded-strings.sh failed:\n$output"
+        }
+
+        assertTrue(
+            "Localization & glossary guardrail violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun should_notLeakInternalIdentifiersBuzzwordsOrGlyphSeparators_when_writingUserCopy() {
+        val root = resolveProjectRoot()
+        val enDir = root.resolve("app/src/main/res/values")
+        val zhDir = root.resolve("app/src/main/res/values-zh-rCN")
+        val violations = mutableListOf<String>()
+        val factory = DocumentBuilderFactory.newInstance()
+
+        val xmlFiles = buildList {
+            Files.list(enDir).use { s ->
+                addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" })
+            }
+            Files.list(zhDir).use { s ->
+                addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" })
+            }
+        }
+
+        xmlFiles.forEach { xmlFile ->
+            val rel = xmlFile.rel(root)
+            val doc = factory.newDocumentBuilder().parse(xmlFile.toFile())
+            val nodes = doc.getElementsByTagName("string")
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i)
+                if (el.attributes?.getNamedItem("translatable")?.nodeValue == "false") continue
+                val key = el.attributes?.getNamedItem("name")?.nodeValue.orEmpty()
+                val value = el.textContent.orEmpty()
+
+                leakedInternalIdentifiers.forEach { id ->
+                    if (Regex(Regex.escape(id), RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                        violations += "$rel [$key]: leaks internal storage/code identifier '$id' into user-facing UI copy"
+                    }
+                }
+                forbiddenCopyBuzzwordsAndImperatives.forEach { term ->
+                    if (Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                        violations += "$rel [$key]: contains imperative hand-holding or buzzword '$term'"
+                    }
+                }
+                if (key !in legacyGlyphSeparatorStringKeys &&
+                    (" · " in value || " • " in value || " | " in value)
+                ) {
+                    violations += "$rel [$key]: joins attributes with inline glyph separator — use MetaLine or spaced Text nodes"
+                }
+            }
+        }
+
+        val playWhatsNewDir = root.resolve("fastlane/metadata/android")
+        if (Files.exists(playWhatsNewDir)) {
+            Files.walk(playWhatsNewDir).use { paths ->
+                paths.asSequence()
+                    .filter { Files.isRegularFile(it) && it.invariantSeparatorsPathString.contains("/changelogs/") && it.extension == "txt" }
+                    .forEach { txtFile ->
+                        val rel = txtFile.rel(root)
+                        val body = txtFile.readText().trim()
+                        if (body.codePointCount(0, body.length) > 500) {
+                            violations += "$rel exceeds Google Play's 500-character release-note limit"
+                        }
+                        (leakedInternalIdentifiers + forbiddenCopyBuzzwordsAndImperatives).forEach { term ->
+                            if (Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(body)) {
+                                violations += "$rel contains leaked identifier or buzzword '$term'"
+                            }
+                        }
+                    }
+            }
+        }
+
+        assertTrue(
+            "User-facing copy hygiene violations (encoded from ablation failure modes):\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    private fun collectTranslatableStringKeys(valuesDir: Path): Set<String> {
+        val keys = mutableSetOf<String>()
+        val factory = DocumentBuilderFactory.newInstance()
+        Files.list(valuesDir).use { stream ->
+            stream.asSequence()
+                .filter { it.name.startsWith("strings") && it.extension == "xml" }
+                .forEach { xmlFile ->
+                    val doc = factory.newDocumentBuilder().parse(xmlFile.toFile())
+                    listOf("string", "plurals").forEach { tag ->
+                        val nodes = doc.getElementsByTagName(tag)
+                        for (i in 0 until nodes.length) {
+                            val el = nodes.item(i)
+                            val translatable = el.attributes?.getNamedItem("translatable")?.nodeValue
+                            if (translatable != "false") {
+                                val name = el.attributes?.getNamedItem("name")?.nodeValue
+                                if (!name.isNullOrBlank()) keys += "$tag:$name"
+                            }
+                        }
+                    }
+                }
+        }
+        return keys
+    }
+
+    private fun walkKotlinFiles(dir: Path): Sequence<Path> =
+        Files.walk(dir).asSequence().filter { Files.isRegularFile(it) && it.extension == "kt" }
+
+    private fun resolveProjectRoot(): Path {
+        val userDir = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
+        return if (Files.exists(userDir.resolve("app/src/main/java"))) userDir else userDir.parent
+    }
+
+    private fun Path.rel(root: Path): String = root.relativize(this.normalize()).invariantSeparatorsPathString
+}

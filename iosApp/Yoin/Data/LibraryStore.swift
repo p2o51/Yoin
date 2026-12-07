@@ -398,6 +398,14 @@ final class LibraryStore {
         }
     }
 
+    #if DEBUG
+    /// `-madeForYouDemo radios` (screenshots, signed out): the shelf a Spotify account would see.
+    func showMadeForYouDemo(_ items: [LibraryItem]) {
+        madeForYou = items
+        phases["madeForYou"] = .loaded
+    }
+    #endif
+
     /// Stage 2 hook for Spotify App Remote ContentApi Made For You containers.
     func setSpotifyMadeForYou(_ items: [LibraryItem]) {
         guard spotify != nil else { return }
@@ -1568,8 +1576,17 @@ final class LibraryStore {
                     // Development Mode app. The page says to open it in Spotify instead of an empty "0 tracks",
                     // kept in memory only so the next visit asks again; any other 404 is a playlist gone.
                     guard SpotifySource.isSpotifyMade(id) else { throw PlaylistGone() }
-                    playlistDetails[id] = Self.spotifyMadeUnavailable(id, row: playlistSummary(id),
-                                                                      palette: placeholderPalette(coverId: id))
+                    // App Remote's content API reads its songs (Android spotifyMadePlaylist; a radio's 50): reads
+                    // only. Not connected, or nothing read: the page says to open it in Spotify.
+                    let items = await SpotifyRemote.shared.fetchContentChildren(SpotifyRadios.playlistURIPrefix + id)
+                    try ensureLive()
+                    guard let made = items.flatMap({ SpotifySource.madePlaylist(id, items: $0, row: playlistSummary(id)) }) else {
+                        playlistDetails[id] = Self.spotifyMadeUnavailable(id, row: playlistSummary(id),
+                                                                          palette: placeholderPalette(coverId: id))
+                        return nil
+                    }
+                    // In memory only, as the unavailable page: the next visit reads App Remote again.
+                    playlistDetails[id] = made
                     return nil
                 }
                 if var d = read {
