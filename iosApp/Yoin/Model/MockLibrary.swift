@@ -113,7 +113,24 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
         return PlaylistInfo(id: MediaId(provider: "mock", rawId: rawId), title: "Night Walks", owner: "51",
                             isPublic: false, description: "Long way home after the last train. Streetlights, slow tempo, nothing too loud.",
                             palette: a[6].palette,
-                            entries: picks.map { PlaylistEntry(album: a[$0.0], track: a[$0.0].tracks[$0.1]) })
+                            entries: Self.demoEntries(picks.map { PlaylistEntry(album: a[$0.0], track: a[$0.0].tracks[$0.1]) }))
+    }
+
+    /// `-playlistDemoLength <n>` (DEBUG, screenshots of a long playlist such as a 755-song Liked Songs): the mock
+    /// playlist's songs and every mock album's after them, repeated (each its own id) to n entries.
+    private static func demoEntries(_ entries: [PlaylistEntry]) -> [PlaylistEntry] {
+        #if DEBUG
+        let n = UserDefaults.standard.integer(forKey: "playlistDemoLength")
+        guard n > entries.count else { return entries }
+        let pool = entries + (allAlbums + fillerAlbums).flatMap { al in al.tracks.map { PlaylistEntry(album: al, track: $0) } }
+        return (0..<n).map { i in
+            var e = pool[i % pool.count]
+            if i >= pool.count { e.track.id = MediaId(provider: e.track.id.provider, rawId: "\(e.track.id.rawId)#\(i)") }
+            return e
+        }
+        #else
+        return entries
+        #endif
     }
 
     func releases(by artist: String) -> [Album] {

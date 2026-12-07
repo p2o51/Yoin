@@ -12,7 +12,7 @@ import com.github.takahirom.roborazzi.roborazziSystemPropertyTaskType
 import java.io.File
 
 /**
- * JUnit category of the Android render goldens (docs/TESTING.md, "Android Render Goldens"). `:app:recordGoldens`
+ * JUnit category of the Android render goldens (docs/ci-cd.md, "Android goldens"). `:app:recordGoldens`
  * and `:app:verifyGoldens` run exactly the tests in it; every other test run leaves them out (app/build.gradle.kts),
  * unless YOIN_RENDER_OUT asks for the review renders.
  */

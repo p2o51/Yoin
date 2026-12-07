@@ -1,6 +1,6 @@
 name: Android goldens
 
-# Compares Android render goldens (app/src/test/goldens, docs/TESTING.md "Android Render Goldens") on changes that
+# Compares Android render goldens (app/src/test/goldens, docs/ci-cd.md "Android goldens") on changes that
 # can move pixels. Not part of the CI gate yet (ci.yml): a failure here is a signal to look at the uploaded diffs,
 # not a merge blocker, until it has proved stable on the runner.
 on:

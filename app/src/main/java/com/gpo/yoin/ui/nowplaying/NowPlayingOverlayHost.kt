@@ -333,11 +333,14 @@ fun NowPlayingOverlayHost(
     }
 
     // The two-column player (DualPane, a landscape handset, Tabletop) has no
-    // Expanded substate (its page is always on screen), so collapse a stale
-    // Expanded to Compact when entering it. Writes ONLY stageMode; the
+    // Expanded substate for the lyrics (its page is always on screen), so collapse
+    // a stale Expanded to Compact when entering it. The one exception is the wide
+    // form's left page: About or Notes opened from its shelf is the Expanded stage
+    // (it collapses on back, like the phone's). Writes ONLY stageMode; the
     // reconcile effect above stays the sole driver of the stage Animatable.
-    LaunchedEffect(pageAtRest, stageMode) {
-        if (pageAtRest && stageMode == NowPlayingStageMode.Expanded) {
+    val leftPage = dualPaneNowPlaying && detailPage != NowPlayingDetailPage.Lyrics
+    LaunchedEffect(pageAtRest, leftPage, stageMode) {
+        if (pageAtRest && !leftPage && stageMode == NowPlayingStageMode.Expanded) {
             // Remembered for the way back: a rotation to one column reopens it (below).
             viewModel.expandedBeforeTwoColumns = true
             viewModel.setStageMode(NowPlayingStageMode.Compact)
@@ -365,7 +368,8 @@ fun NowPlayingOverlayHost(
     }
 
     // Layered back, one level at a time (断点交接 §3.4): the Expanded stage
-    // collapses in place first (single-column only — Immersive is a transient
+    // collapses in place first (single column, and the two-column left page's
+    // About / Notes — Immersive is a transient
     // cover-focus variant of Compact and never enters the chain); the Full
     // player (enlarged phone / two columns) steps back to its side panel; then
     // Now Playing closes. The three levels' `enabled` flags are mutually
@@ -377,7 +381,7 @@ fun NowPlayingOverlayHost(
     val backLive = expanded && !backYields
     val stageBackLevel = backLive && (
         stageMode == NowPlayingStageMode.Immersive ||
-            !pageAtRest && stageMode == NowPlayingStageMode.Expanded
+            (!pageAtRest || leftPage) && stageMode == NowPlayingStageMode.Expanded
         )
     val fullscreenBackLevel = backLive && !stageBackLevel &&
         (presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying) &&

@@ -26,7 +26,8 @@ import com.gpo.yoin.shared.data.model.Lyrics
  *   A part is a role when it holds a role word (吉他, 录音, 编程; Japanese and
  *   Korean too), ends in an instrument or 词 / 曲 (二胡, 作曲), ends in 师 after
  *   two characters (调音师), or, in English, its last word is a role (Electric
- *   Guitars, Recording Engineer) or it ends in "by" before a colon. The label
+ *   Guitars, Recording Engineer, All Instruments; a plural counts as its
+ *   singular) or it ends in "by" before a colon. The label
  *   is a credit when its role parts outnumber the parts it doesn't know, so an
  *   unlisted instrument among listed ones still counts, and singer markers
  *   ("宿涵：", "胡夏：", "小马/雀阳：") don't.
@@ -47,7 +48,11 @@ import com.gpo.yoin.shared.data.model.Lyrics
  *   line, so a sung line in the middle ("她说：别走") is never touched.
  * - A block counts only when it has a headline role, three or more roles, an
  *   unmistakable copyright notice (版权所有, 未经…许可不得, ℗, ©), or (for the
- *   tail and for credit runs between sung lines) the head block counted.
+ *   tail and for credit runs between sung lines) the head block counted. A
+ *   head block of "role：names" lines also counts when each one names people
+ *   the way credits do ("All Instruments：Jesse Shatkin", "Recording
+ *   Engineer：이동근 @ HYBE Studio"; [Kind.Credit.sure]); a CJK name alone
+ *   ("吉他：某人") is not enough, it reads as easily as a sung line.
  * - If fewer than two lines would be left, nothing is taken.
  * - Lyrics that are only a no-lyrics placeholder (「纯音乐，请欣赏」, "Instrumental",
  *   nothing but credits; [InstrumentalLyrics], owner 2026-12-01) lose every
@@ -55,7 +60,9 @@ import com.gpo.yoin.shared.data.model.Lyrics
  *
  * First tuned on 132 NetEase and QQ lyrics of 70 songs in seven languages
  * (prototype: https://claude.ai/artifact/1UMCBUVEQbQi7MG2Q3z9qr); the
- * label-part rule, maybes, timing and notice-only blocks came with YOI-42.
+ * label-part rule, maybes, timing and notice-only blocks came with YOI-42; plural
+ * and instrument roles and lone head credits with its ILLIT "little monster"
+ * follow-up (2026-12-06).
  * Parsing calls this, and the cache keeps the raw text, so a rule change
  * applies to cached songs too.
  *
@@ -122,7 +129,7 @@ object LyricCreditsExtractor {
         val removed = mutableSetOf<Int>()
 
         val head = block(kinds, texts.indices.toList(), head = true, times = times)
-        val headOk = head.isNotEmpty() && head.counts(kinds, extra = false)
+        val headOk = head.isNotEmpty() && head.counts(kinds, extra = false, head = true)
         if (headOk) removed += head
         val tail = block(kinds, texts.indices.reversed().toList(), head = false, times = times)
             .filter { it !in removed }
@@ -207,13 +214,16 @@ object LyricCreditsExtractor {
 
     /**
      * Whether a run is really credits: a headline role, [MIN_ROLES] roles or an unmistakable copyright
-     * notice. A tail run after a head run that was counts as it is (it holds no lyric by construction:
-     * notices, junk such as a lone "-", credits, maybes held by credits).
+     * notice; at the [head], also credit lines that are each [Kind.Credit.sure], with no maybe among them. A
+     * tail run after a head run that was counts as it is (it holds no lyric by construction: notices, junk
+     * such as a lone "-", credits, maybes held by credits).
      */
-    private fun List<Int>.counts(kinds: List<Kind>, extra: Boolean): Boolean {
+    private fun List<Int>.counts(kinds: List<Kind>, extra: Boolean, head: Boolean = false): Boolean {
         val lines = map { kinds[it] }
         val credits = lines.filterIsInstance<Kind.Credit>().filter { it.names.isNotEmpty() }
-        return extra || credits.any { it.headline != null } || credits.size >= MIN_ROLES ||
+        val sure = head && credits.isNotEmpty() && lines.none { it is Kind.Maybe } &&
+            lines.filterIsInstance<Kind.Credit>().all { it.sure }
+        return extra || sure || credits.any { it.headline != null } || credits.size >= MIN_ROLES ||
             lines.any { it is Kind.Notice && it.strong }
     }
 
@@ -224,8 +234,12 @@ object LyricCreditsExtractor {
         /** "Title - Artist": dropped inside the head run, a lyric anywhere else. */
         data object TitleLine : Kind
 
-        /** A credit line: one entry per role it names ("词/曲：李荣浩" credits the lyricist and the composer). */
-        data class Credit(val entries: List<LyricCredit>) : Kind {
+        /**
+         * A credit line: one entry per role it names ("词/曲：李荣浩" credits the lyricist and the composer).
+         * [sure]: a "role：names" line whose names read as credited people (Latin personal names, or someone
+         * "@" a studio), enough to make a head block on its own ([counts]).
+         */
+        data class Credit(val entries: List<LyricCredit>, val sure: Boolean = false) : Kind {
             constructor(role: String, names: String, headline: LyricCreditRole? = null) :
                 this(listOf(LyricCredit(role, names, headline)))
 
@@ -270,7 +284,10 @@ object LyricCreditsExtractor {
             val written = match.groupValues[1].trim()
             val names = match.groupValues[2].trim()
             if (names.isNotEmpty() && SENTENCE_END.containsMatchIn(names)) return Kind.Lyric
-            credit(written, names, colon = true)?.let { return it }
+            credit(written, names, colon = true)?.let { kind ->
+                val sure = !everydayLabel(written) && creditedPeople(names)
+                return if (sure && kind is Kind.Credit) kind.copy(sure = true) else kind
+            }
             if (NOTICE_MARK.containsMatchIn(text)) return notice(text)
             return maybe(written, names) ?: Kind.Lyric
         }
@@ -326,6 +343,48 @@ object LyricCreditsExtractor {
         return Kind.Maybe(key, names, studio = STUDIO.containsMatchIn(names))
     }
 
+    /**
+     * Whether [names] read as the people a credit names, not as words sung after a colon: each name (split
+     * like a label) is a Latin personal name of two to four capitalised words ("Jesse Shatkin", "Felix
+     * Byrne", "Ludwig van Beethoven"), none of them a common lyric word ("Come On", "Oh Baby"); or the
+     * names put someone "@" a studio ("이동근 @ HYBE Studio"). A trailing "(…)" aside is ignored.
+     */
+    private fun creditedPeople(names: String): Boolean {
+        val at = names.indexOf('@')
+        if (at > 0 && STUDIO.containsMatchIn(names.substring(at + 1))) return true
+        val people = parts(names.replace(ASIDE, "").trim())
+        return people.isNotEmpty() && people.size <= MAX_SURE_NAMES && people.all { name ->
+            val words = name.split(SPACES)
+            words.size in 2..4 && words.count { PERSON_WORD.matches(it) } >= 2 &&
+                words.all { PERSON_WORD.matches(it) || it in NAME_PARTICLES } &&
+                words.none { it.lowercase().trimEnd('.') in NOT_NAME_WORDS }
+        }
+    }
+
+    /**
+     * Whether [written] is a one-word English label that is also an everyday word ("Cover", "Mixes", "Keys",
+     * "Solo"): one such line alone could be sung ("Cover: Every Breath"), so it never makes a block alone.
+     */
+    private fun everydayLabel(written: String): Boolean {
+        if (HAS_CJK.containsMatchIn(written)) return false
+        val content = written.lowercase().split(NON_WORD).filter { it.isNotEmpty() && it !in FILLERS }
+        return content.size == 1 && forms(content.single()).any { it in EVERYDAY_ROLE }
+    }
+
+    /** An English role word, plurals included ("Instruments", "Pianos", "Harmonies"). */
+    private fun isLatinRole(word: String): Boolean = forms(word).any { it in LATIN_ROLE }
+
+    /** [word] and, for a plural, its singulars ("instruments" → "instrument", "harmonies" → "harmony"). */
+    private fun forms(word: String): List<String> {
+        if (word.length <= 3 || !word.endsWith('s')) return listOf(word)
+        return listOfNotNull(
+            word,
+            word.dropLast(1),
+            word.dropLast(2).takeIf { word.endsWith("es") },
+            (word.dropLast(3) + "y").takeIf { word.endsWith("ies") },
+        )
+    }
+
     /** [label] split at / & , 、 ・ + | and " and ". */
     private fun parts(label: String): List<String> = label.split(SEPARATOR).map(String::trim).filter(String::isNotEmpty)
 
@@ -363,7 +422,7 @@ object LyricCreditsExtractor {
         return when {
             content.isEmpty() -> Verdict.Filler
             words.size > MAX_LATIN_WORDS -> Verdict.Unknown
-            content.last() in LATIN_ROLE -> Verdict.Role
+            isLatinRole(content.last()) -> Verdict.Role
             // "Rap by：…", "Lettering by：…": a colon after "by" names whoever did it.
             colon && words.last() == "by" && words.size <= MAX_BY_WORDS -> Verdict.Role
             else -> Verdict.Unknown
@@ -380,6 +439,7 @@ object LyricCreditsExtractor {
     private const val MAX_MAYBE_CJK = 8
     private const val MAX_MAYBE_WORDS = 4
     private const val MAX_MAYBE_NAMES = 60
+    private const val MAX_SURE_NAMES = 4
 
     /** Credit lines sit this close together (NetEase: 0.25–1 s apart); sung lines are further apart. */
     private const val CLUSTER_GAP_MS = 1_500L
@@ -425,6 +485,22 @@ object LyricCreditsExtractor {
         """[/／,，、・·+＋|｜]|(?<![A-Za-z])[&＆]|[&＆](?![A-Za-z])|(?<=[A-Za-z]{2})[&＆](?=[A-Za-z]{2})|\s(?:and|x)\s""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** One word of a Latin personal name: "Jesse", "O'Brien", "J.", "Jean-Luc", "McCartney", "Sjöberg". */
+    private val PERSON_WORD = Regex("""\p{Lu}[\p{L}'’.\-]*""")
+    private val SPACES = Regex("""\s+""")
+    private val ASIDE = Regex("""\s*[(（][^()（）]*[)）]$""")
+
+    /** Lower-case words a personal name may hold. */
+    private val NAME_PARTICLES = setOf("de", "van", "von", "der", "den", "da", "di", "du", "del", "la", "le", "bin")
+
+    /** Capitalised words a sung line opens with and a name doesn't hold ("Come On", "Oh Baby", "Let It Go"). */
+    private val NOT_NAME_WORDS = (
+        "i i'm im you me my your we us our he she it it's its they them the a an to on in up out go come let " +
+            "oh ah yeah baby love no yes now down back so get all and of is are be do don't can can't what when " +
+            "where who why how this that here there with for from just like one more never ever stop not"
+        ).split(' ').toSet()
+
     private val MAYBE_NAMES_END = Regex("""[。！？!?…~～]$""")
     private val MAYBE_LABEL_BAN = Regex("""[0-9０-９「」『』“”"《》()（）\[\]【】!?！？。，,]""")
 
@@ -466,10 +542,10 @@ object LyricCreditsExtractor {
             "调声|調聲|調声|调教|調教|调校|翻译|翻譯|经纪|經紀|编辑|編輯|剪辑|剪輯|美术|美術|动画|動畫|插画|插畫|绘画|" +
             "合成器|合成|音效|音频|音頻|声乐|聲樂|指导|指導|顾问|顧問|鸣谢|鳴謝|致谢|致謝|感谢|感謝|配器|管乐|管樂|" +
             "铜管|銅管|打击乐|打擊樂|指挥|指揮|首席|原唱|演唱|翻唱|作者|厂牌|廠牌|监修|監修|导演|導演|制片|製片|造型|" +
-            "笛子|鼓手|" +
+            "笛子|鼓手|乐器|樂器|" +
             "ギター|ベース|ドラム|ピアノ|コーラス|レコーディング|ミックス|マスタリング|プログラミング|シンセ|" +
-            "ストリングス|エンジニア|ディレクター|イラスト|アレンジ|" +
-            "믹싱|마스터링|녹음|기타|베이스|드럼|피아노|코러스|디렉팅|프로그래밍|엔지니어|디렉터|세션)",
+            "ストリングス|エンジニア|ディレクター|イラスト|アレンジ|楽器|" +
+            "믹싱|마스터링|녹음|기타|베이스|드럼|피아노|코러스|디렉팅|프로그래밍|엔지니어|디렉터|세션|악기|연주)",
     )
 
     /** Instruments and 词 / 曲 end a part ("二胡", "作曲"); "胡夏" is a singer. 师 after two characters: 调音师. */
@@ -479,6 +555,12 @@ object LyricCreditsExtractor {
     private val CJK_ROLE_WHOLE = setOf("歌", "唄")
 
     private val FILLERS = setOf("by", "all", "and", "of", "the", "at", "for", "with", "from", "&")
+
+    /** Role words that are everyday words too: a one-word label of one is no lone credit ([everydayLabel]). */
+    private val EVERYDAY_ROLE: Set<String> = (
+        "art beat background backing bell cover credits digital edit electric executive feat featuring keys " +
+            "label lead loop master mix original pad photo sample section solo studio sub thanks video voice"
+        ).split(' ').toSet()
 
     /** English role words; a part is a role when its last word is one ("Electric Guitars", "Mixing Engineer"). */
     private val LATIN_ROLE: Set<String> = (
@@ -498,6 +580,9 @@ object LyricCreditsExtractor {
             "moog sequencing photography photographer photo design designer stylist styling choreographer " +
             "choreography thanks contributor contributors featuring feat performed performer performers " +
             "distribution marketing promotion publicity cover lettering typography vocalist guitarist bassist " +
-            "drummer percussionist pianist violinist cellist keyboardist music"
+            "drummer percussionist pianist violinist cellist keyboardist music instrument instruments " +
+            "instrumentation bassoon oboe tuba marimba vibraphone xylophone glockenspiel celesta harpsichord " +
+            "accordion harmonica sitar theremin kalimba tambourine shaker congas bongos cajon claps handclaps " +
+            "fiddle dobro steel bells chimes ensemble quartet"
         ).split(' ').toSet()
 }

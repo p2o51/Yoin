@@ -72,8 +72,8 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 40
-        versionName = "0.6.4"
+        versionCode = 42
+        versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -502,7 +502,7 @@ tasks.withType<Test>().configureEach {
     jvmArgumentProviders.add(JavaAgentArgument(files(byteBuddyAgent)))
 }
 
-// Android render goldens (docs/TESTING.md, "Android Render Goldens"). GoldenTest-category tests draw a fixed
+// Android render goldens (docs/ci-cd.md, "Android goldens"). GoldenTest-category tests draw a fixed
 // scene under Robolectric's native graphics and compare it with the PNG in src/test/goldens (Roborazzi).
 //   ./gradlew :app:recordGoldens   writes or rewrites the goldens
 //   ./gradlew :app:verifyGoldens   fails on any pixel that moved; diffs land in build/outputs/roborazzi
