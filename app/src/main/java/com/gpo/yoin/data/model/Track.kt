@@ -53,6 +53,9 @@ data class Track(
          */
         const val EXTRA_ARTIST_IDS = "artistIds"
 
+        /** "true" when a catalog track cannot be streamed even though its catalog ID is known. */
+        const val EXTRA_CATALOG_UNAVAILABLE = "appleMusicCatalogUnavailable"
+
         private const val ARTIST_SEPARATOR = '\u001F'
 
         fun joinArtists(names: List<String>): String = names.joinToString(ARTIST_SEPARATOR.toString())

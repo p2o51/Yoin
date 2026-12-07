@@ -44,8 +44,7 @@ We rethought what a music app's Home is made of, and brought the responsive desi
 - **One navigation bar that never leaves.** The same floating bar becomes a bottom bar on a phone, a centered bar on a tablet, and a bar that spans two columns when a detail page opens beside the library. Each slot's width comes from one pure function, so no frame shows a gap.
   [`YoinButtonGroup.kt`](app/src/main/java/com/gpo/yoin/ui/component/YoinButtonGroup.kt) ·
   [`FloatingBottomBar.kt`](app/src/main/java/com/gpo/yoin/ui/component/FloatingBottomBar.kt) ·
-  [`WindowAdaptiveRuntime.kt`](app/src/main/java/com/gpo/yoin/ui/experience/WindowAdaptiveRuntime.kt) ·
-  [`docs/adaptive-principles.md`](docs/adaptive-principles.md)
+  [`WindowAdaptiveRuntime.kt`](app/src/main/java/com/gpo/yoin/ui/experience/WindowAdaptiveRuntime.kt)
 - **Predictive back built from AOSP's own numbers.** Outside the two-column layout, detail pages are separate Activities. Their back gesture ports the platform's cross-activity animation constant for constant, so leaving a page feels like the system did it while the navigation bar stays pixel-still underneath.
   [`BackMotionTokens.kt`](app/src/main/java/com/gpo/yoin/ui/navigation/back/BackMotionTokens.kt) ·
   [`DetailPredictiveBackCollapse.kt`](app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt) ·

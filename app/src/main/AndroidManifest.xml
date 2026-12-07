@@ -15,13 +15,16 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A playlist restore's progress as an Android 16 Live Update (ui/settings/backup/RestoreLiveUpdate). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Inbox song recognition (ShazamKit / YOI-8, requested at runtime only on user tap). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi and Apple MusicKit's bundled
-         auth activities declare screenOrientation="portrait"; keep both optional so tablets,
-         desktop, Chromebook and Android XR devices remain eligible on Google Play. -->
+    <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi, RECORD_AUDIO implies
+         android.hardware.microphone, and Apple MusicKit's bundled auth activities declare
+         screenOrientation="portrait"; keep all three optional so tablets, desktop,
+         Chromebook and Android XR devices remain eligible on Google Play. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <queries>
