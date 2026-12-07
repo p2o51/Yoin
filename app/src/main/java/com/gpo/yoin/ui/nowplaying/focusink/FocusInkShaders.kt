@@ -430,6 +430,7 @@ uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, rig
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
 uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
+uniform vec2 uSubj;       // YOI-65: the right edge's place (share of the cover's width), its band's width ×
 uniform vec2 uScr;
 uniform float uPx;
 uniform float uGrain;
@@ -529,7 +530,9 @@ vec4 coverPass(vec2 P, float gr) {
   float fr = uEntC.x;
   float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
   // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
-  float wD = max(max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x)), uEdgeM.y * smoothstep(H * .5, 0., L.y));
+  // YOI-65: the right edge stands at uSubj.x of the width (clear of the cover's faces), its band uSubj.y as wide
+  float Wd = W * uSubj.x;
+  float wD = max(max(max(uEdgeM.z * smoothstep(Wd * .5, Wd, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x)), uEdgeM.y * smoothstep(H * .5, 0., L.y));
   float wide = 70. * melt * wD;
   // at rest exactly the app's card edge: about a device pixel of antialiasing, not a dp
   float aa = .6 / uPx;
@@ -547,16 +550,17 @@ vec4 coverPass(vec2 P, float gr) {
   sh0 = sh0 * sh0 * (3. - 2. * sh0) * uScrim.x * melt;
   float bD = uFB * H;
   float sD = bD * uSideK;
+  float sDR = sD * uSubj.y;
   // depth into the cover from the dissolving edges, in units of each edge's dissolve
   float eB0 = 1e3;
   if (uEdgeM.w > .001) eB0 = min(eB0, (H - L.y) / (bD * uEdgeM.w));
-  if (uEdgeM.z > .001) eB0 = min(eB0, (W - L.x) / (sD * uEdgeM.z));
+  if (uEdgeM.z > .001) eB0 = min(eB0, (Wd - L.x) / (sDR * uEdgeM.z));
   if (uEdgeM.x > .001) eB0 = min(eB0, L.x / (sD * uEdgeM.x));
   if (uEdgeM.y > .001) eB0 = min(eB0, L.y / (sD * uEdgeM.y));
   // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise
   // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
   float ws = clamp(H / 420., 1., 1.5);
-  if (outside < .5 && (eB0 > 1.3 + 66. * ws / min(bD, sD) || melt < .002)) {
+  if (outside < .5 && (eB0 > 1.3 + 66. * ws / min(bD, min(sD, sDR)) || melt < .002)) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
     float ta = ra * (1. - .14 * uEntC.y);
@@ -583,9 +587,11 @@ vec4 coverPass(vec2 P, float gr) {
     if (tl > 60. * ws) tear *= 60. * ws / tl;
     Lw += tear * uFlowK * melt;
   }
+  // a narrowed band wanders sideways as much less (it has to stay between the cover's subjects)
+  Lw.x = L.x + (Lw.x - L.x) * uSubj.y;
   float eB = 1e3;
   if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
-  if (uEdgeM.z > .001) eB = min(eB, (W - Lw.x) / (sD * uEdgeM.z));
+  if (uEdgeM.z > .001) eB = min(eB, (Wd - Lw.x) / (sDR * uEdgeM.z));
   if (uEdgeM.x > .001) eB = min(eB, Lw.x / (sD * uEdgeM.x));
   if (uEdgeM.y > .001) eB = min(eB, Lw.y / (sD * uEdgeM.y));
   // the profile runs from full cover one dissolve deep to nothing CovReach of a dissolve outside
@@ -1038,6 +1044,7 @@ uniform vec3 uScrim;
 uniform float uBleedSoft;
 uniform vec4 uEdgeM;
 uniform float uSideK;
+uniform vec2 uSubj;
 uniform vec4 uCovX;
 uniform float uFlowK;
 uniform vec2 uCovShape;

@@ -177,6 +177,11 @@ class FocusInkFrameInput(
     val slotsOld: (Int) -> FocusAtlasSlot? = { null },
     /** YOI-47, the like: tap x, y (dp), seconds since it, 1 for reduced motion; null when none shows. */
     val like: FloatArray? = null,
+    /**
+     * YOI-65: where the cover's dissolving right edge stands (a share of its width) and its band's width ×,
+     * already eased in with the melt ([FocusCoverCut.Full]: the rect's own edge, the layout's band).
+     */
+    val coverCut: FocusCoverCut = FocusCoverCut.Full,
 )
 
 /**
@@ -311,11 +316,13 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     pool.f3("uLm", lm, lm + 0.043f, lm - 0.082f)
     val far = 4000f
     val fl = lay.far
+    // YOI-65: the spill's front starts where the cover's right edge now stands
+    val cutW = c[2] * (1f - input.coverCut.k) * lay.edges[2].coerceIn(0f, 1f)
     pool.f4(
         "uBleed",
         (c[0] - far * fl[0]) * px,
         (c[1] - far * fl[1]) * px,
-        (c[2] + far * (fl[0] + fl[2])) * px,
+        (c[2] - cutW + far * (fl[0] + fl[2])) * px,
         (c[3] + far * (fl[1] + fl[3])) * px,
     )
     pool.f3("uBleedK", lay.bleedWobble, lay.bleedReach, lay.bleedSwirl)
@@ -346,6 +353,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f4("uEdgeM", lay.edges[0], lay.edges[1], lay.edges[2], lay.edges[3])
     comp.f1("uSideK", lay.sideFeather)
     comp.f1("uFlowK", lay.flowTear)
+    comp.f2("uSubj", input.coverCut.k, input.coverCut.f)
     focusEntryUniforms(input, comp)
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)

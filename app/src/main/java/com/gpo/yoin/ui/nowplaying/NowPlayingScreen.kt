@@ -2933,6 +2933,8 @@ private fun TwoColumnPlayingContent(
     val focusIdle = rememberLyricToolsIdleState()
     val focusIdleEligible = inFocus && state.isPlaying && hasSyncedLyrics && !lyricsSelection.active
     val focusEntryIdle = rememberFocusEntryIdle(inFocus, FocusIdleMs, FocusEnterIdleMs)
+    // YOI-65: Focus always hands back a list that follows the song (whatever touched it while hidden)
+    LaunchedEffect(inFocus) { if (!inFocus) lyricsAutoScroll = true }
     LyricToolsIdleEffect(focusIdle, focusIdleEligible, FocusIdleMs, focusEntryIdle)
     val focusIdleProgress by animateFloatAsState(
         targetValue = if (focusIdleEligible && focusIdle.idle) 1f else 0f,
@@ -3223,6 +3225,9 @@ private fun TwoColumnPlayingContent(
             noteDraft = noteDraft,
             noteWriting = noteBar.open,
             lyricsFocus = focusNow,
+            // YOI-65 (Rebecca, build 43): in Focus the list under the ink is hidden; a pull-down over it
+            // scrolled it to its top and turned following off, so the lyrics were stuck after Focus.
+            lyricsScrollEnabled = !inFocus,
             // The action row is a slot of its own under the page, so the About list only
             // keeps a little air past its last paragraph (its foot clears the Ask bar).
             aboutBottomPadding = PageEndAir,
@@ -5296,6 +5301,8 @@ private fun ExpandedDetailPage(
     // The About list's room past its last paragraph: the single column's Ask bar rides over the
     // page; the two-column page ends above its own action row.
     aboutBottomPadding: Dp = 96.dp,
+    // YOI-65: false while Focus's ink owns the lyrics — the hidden list must not take a drag.
+    lyricsScrollEnabled: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     when (page) {
@@ -5329,6 +5336,7 @@ private fun ExpandedDetailPage(
             onSeekToMs = onSeekToMs,
             endOverflow = lyricsEndOverflow,
             focus = lyricsFocus,
+            scrollEnabled = lyricsScrollEnabled,
             modifier = modifier,
         )
         NowPlayingDetailPage.About -> AboutFullscreenPane(
