@@ -1,0 +1,121 @@
+name: Android goldens
+
+# Compares Android render goldens (app/src/test/goldens, docs/ci-cd.md "Android goldens") on changes that
+# can move pixels. Not part of the CI gate yet (ci.yml): a failure here is a signal to look at the uploaded diffs,
+# not a merge blocker, until it has proved stable on the runner.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/src/main/java/com/gpo/yoin/ui/**'
+      - 'app/src/main/java/com/gpo/yoin/widget/**'
+      - 'app/src/main/res/**'
+      - 'app/src/test/goldens/**'
+      - 'app/src/test/java/com/gpo/yoin/golden/**'
+      - 'app/src/test/java/**/*Renders.kt'
+      - 'app/build.gradle.kts'
+      - 'shared/src/commonMain/**'
+      - 'ui/**'
+      - 'gradle/libs.versions.toml'
+      - '.github/workflows/goldens.yml'
+  pull_request:
+    paths:
+      - 'app/src/main/java/com/gpo/yoin/ui/**'
+      - 'app/src/main/java/com/gpo/yoin/widget/**'
+      - 'app/src/main/res/**'
+      - 'app/src/test/goldens/**'
+      - 'app/src/test/java/com/gpo/yoin/golden/**'
+      - 'app/src/test/java/**/*Renders.kt'
+      - 'app/build.gradle.kts'
+      - 'shared/src/commonMain/**'
+      - 'ui/**'
+      - 'gradle/libs.versions.toml'
+      - '.github/workflows/goldens.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: goldens-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  goldens:
+    name: Verify Android goldens
+    # The goldens are recorded on macOS arm64; Robolectric's native graphics can anti-alias text differently on
+    # Linux x86, so they are checked on the same platform.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      # The MusicKit AARs can't be redistributed (see ci.yml): without CI_ASSETS_TOKEN (forks, Dependabot) the app
+      # doesn't compile, so the check is skipped with a warning.
+      - name: MusicKit access
+        id: access
+        env:
+          HAS_TOKEN: ${{ secrets.CI_ASSETS_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = true ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Goldens skipped::CI_ASSETS_TOKEN isn't available, so the goldens weren't checked."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: ${{ steps.access.outputs.available == 'true' }}
+      - name: Check out Yoin Symbols
+        if: ${{ steps.access.outputs.available == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          repository: p2o51/yoin-symbols
+          ref: main
+          path: yoin-symbols
+      - name: Fetch Apple MusicKit SDK
+        if: ${{ steps.access.outputs.available == 'true' }}
+        uses: ./.github/actions/apple-musickit
+        with:
+          token: ${{ secrets.CI_ASSETS_TOKEN }}
+      - name: Set up JDK 17
+        if: ${{ steps.access.outputs.available == 'true' }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Gradle
+        if: ${{ steps.access.outputs.available == 'true' }}
+        uses: gradle/actions/setup-gradle@v6.4.0
+      # The macOS arm64 runner has 7 GB and 3 cores (the Linux jobs' gradle-ci-memory sizes for 16 GB). Kotlin
+      # compiles inside the Gradle daemon so only two big heaps exist: Gradle 4.5 GB + the 2 GB test worker.
+      - name: Size Gradle for the macOS runner
+        if: ${{ steps.access.outputs.available == 'true' }}
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
+          org.gradle.jvmargs=-Xmx4608m -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8
+          kotlin.compiler.execution.strategy=in-process
+          org.gradle.workers.max=2
+          PROPS
+          echo "Runner: $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB RAM"
+      - name: Fetch Robolectric android-all jars
+        if: ${{ steps.access.outputs.available == 'true' }}
+        run: |
+          for wait in 30 60 120 0; do
+            ./gradlew :app:robolectricDepsProperties -PyoinSymbolsDir=yoin-symbols && exit 0
+            [ "$wait" -gt 0 ] || break
+            echo "::warning::Fetching the Robolectric jars failed; retrying in ${wait}s."
+            sleep "$wait"
+          done
+          exit 1
+      - name: Verify goldens
+        if: ${{ steps.access.outputs.available == 'true' }}
+        run: ./gradlew :app:verifyGoldens -PyoinSymbolsDir=yoin-symbols
+      - name: Upload golden diffs
+        if: ${{ failure() && steps.access.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-diffs
+          path: |
+            app/build/outputs/roborazzi/**
+            app/build/reports/roborazzi/**
+            app/build/reports/tests/**
+          if-no-files-found: ignore

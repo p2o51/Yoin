@@ -16,19 +16,40 @@ import androidx.core.content.edit
 import com.gpo.yoin.ui.theme.YoinMotion
 
 /**
- * Opt-in prototype flag + iOS-style horizontal slide transitions for full-screen
- * Navigation 3 detail routes (`Album`, `Artist`, `Playlist`) inside `YoinNavHost`
- * (and stacked pushes inside `DetailPaneHost`).
+ * How album / artist / playlist pages open on a window without the Wide detail
+ * column (Settings › Appearance › Page transitions; owner 2026-12-04, YOI-41 option A).
  *
- * Default OFF: when off, detail pages keep their existing standalone Activity
- * launches unchanged. When on, full-screen detail routes push onto the shell's
+ * - [Zoom] (default): the page lives in the shell window's Navigation 3 stack and
+ *   grows out of the Home / Library card that was tapped, shrinking back into it
+ *   on back — iOS's `.navigationTransition(.zoom)` (`ui/navigation/zoom/`). A page
+ *   opened from anywhere without a card (a page link, Now Playing, a widget)
+ *   pushes with [Slide]'s motion, as iOS pushes the plain way without a tile.
+ * - [Slide]: the same in-window stack, every page slides in horizontally (PR #468).
+ * - [Standard]: each page is its own Activity with the AOSP-replica push and
+ *   predictive back (Pattern B in the predictive-back skill) — the default until Zoom.
+ */
+enum class DetailTransitionStyle(internal val storage: String) {
+    Zoom("zoom"),
+    Slide("slide"),
+    Standard("standard"),
+}
+
+/**
+ * The page-transition setting plus the horizontal slide transforms for full-screen
+ * Navigation 3 detail routes (`Album`, `Artist`, `Playlist`) inside `YoinNavHost`
+ * (and, under [DetailTransitionStyle.Slide], stacked pushes inside `DetailPaneHost`).
+ *
+ * In-window styles ([enabled]) push full-screen detail routes onto the shell's
  * Navigation 3 `NavDisplay` so push, pop, and predictive back all run inside one
  * window with 1:1 finger tracking, mid-drag cancel, and preserved ViewModel /
- * scroll state.
+ * scroll state. [DetailTransitionStyle.Standard] keeps the standalone Activities.
  */
 object DetailNav3Transitions {
     private const val PREFS_NAME = "yoin_ui_preferences"
+
+    /** PR #468's boolean ("Slide page transitions (Beta)"): read once to carry a user's choice over. */
     const val KEY_ENABLED = "nav3_detail_slide_transitions"
+    const val KEY_STYLE = "detail_transition_style"
 
     /** How far the covered page shifts toward the start edge during a push/pop (iOS ~30%). */
     const val UnderlayParallaxFraction = 0.30f
@@ -39,31 +60,48 @@ object DetailNav3Transitions {
     /** Linear tween duration used by Nav3's SeekableTransitionState during predictive back. */
     const val PredictivePopDurationMs = 320
 
-    private val enabledState = mutableStateOf(false)
+    private val styleState = mutableStateOf(DetailTransitionStyle.Zoom)
 
     @Volatile
     private var loaded = false
 
-    val enabled: Boolean get() = enabledState.value
+    val style: DetailTransitionStyle get() = styleState.value
+
+    /** Details are hosted in the shell window's Navigation 3 stack (Zoom or Slide), not as Activities. */
+    val enabled: Boolean get() = style != DetailTransitionStyle.Standard
+
+    /** Cards on Home and Library zoom into their pages. */
+    val zoom: Boolean get() = style == DetailTransitionStyle.Zoom
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
-        val app = context.applicationContext
-        val stored = prefs(app).getBoolean(KEY_ENABLED, false)
-        Snapshot.global { enabledState.value = stored }
+        val prefs = prefs(context.applicationContext)
+        val stored = resolveStoredStyle(
+            stored = prefs.getString(KEY_STYLE, null),
+            legacySlide = prefs.getBoolean(KEY_ENABLED, false),
+        )
+        Snapshot.global { styleState.value = stored }
         loaded = true
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    fun setStyle(context: Context, style: DetailTransitionStyle) {
         loaded = true
-        enabledState.value = enabled
-        prefs(context.applicationContext).edit { putBoolean(KEY_ENABLED, enabled) }
+        styleState.value = style
+        prefs(context.applicationContext).edit { putString(KEY_STYLE, style.storage) }
     }
 
-    /** Test-only helper for overriding the in-memory toggle without touching disk. */
-    internal fun resetForTest(enabled: Boolean = false) {
+    /**
+     * The stored choice; before one was stored, PR #468's switch decides: on → [DetailTransitionStyle.Slide]
+     * (the user picked it), off (its default) → the new default, [DetailTransitionStyle.Zoom].
+     */
+    internal fun resolveStoredStyle(stored: String?, legacySlide: Boolean): DetailTransitionStyle =
+        DetailTransitionStyle.entries.firstOrNull { it.storage == stored }
+            ?: if (legacySlide) DetailTransitionStyle.Slide else DetailTransitionStyle.Zoom
+
+    /** Test-only helper for overriding the in-memory style without touching disk. */
+    internal fun resetForTest(style: DetailTransitionStyle = DetailTransitionStyle.Zoom) {
         loaded = true
-        enabledState.value = enabled
+        styleState.value = style
     }
 
     private fun prefs(context: Context) =

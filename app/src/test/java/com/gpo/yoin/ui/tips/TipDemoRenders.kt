@@ -24,13 +24,16 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.ui.home.HomeBubbleTip
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.component.YoinPageWidths
+import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -54,7 +57,7 @@ class TipDemoRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("TipDemo")
 
     @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
     @Test fun phoneDark() = render("phone", "dark")
@@ -68,12 +71,13 @@ class TipDemoRenders {
     @Config(qualifiers = "zh-rCN-w360dp-h800dp-night-xhdpi")
     @Test fun phoneZhDark() = render("phone-zh", "dark")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w360dp-h800dp-notnight-xhdpi")
     @Test fun phoneZhLight() = render("phone-zh", "light")
 
     private fun render(window: String, theme: String) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         val only = System.getenv("YOIN_TIPS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
         val tips = Moments.keys.filter { only == null || it.name in only }
@@ -142,9 +146,10 @@ class TipDemoRenders {
                     x += it.width + gap
                 }
             }
-            File(dir, "tip-${tip.name}-$window-$theme.png").outputStream().use {
-                strip.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
+            // Goldens: the demos of the scrapbook, the rating and the note (the rest stay review only).
+            val golden = tip.name in setOf("AlbumAbout", "ClearRating", "LongPressNote")
+            val file = File(dir, "tip-${tip.name}-$window-$theme.png")
+            Goldens.saveRender(strip, file, "TipDemo/${tip.name}-$window-$theme".takeIf { golden })
         }
     }
 

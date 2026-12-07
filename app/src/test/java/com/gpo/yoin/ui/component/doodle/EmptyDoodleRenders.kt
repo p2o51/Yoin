@@ -18,12 +18,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,8 +46,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.repository.ActivityContext
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.ui.nowplaying.QueueItem
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
@@ -71,6 +72,7 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingPresentation
 import com.gpo.yoin.ui.nowplaying.NowPlayingScreen
 import com.gpo.yoin.ui.nowplaying.NowPlayingStageMode
 import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
+import com.gpo.yoin.ui.nowplaying.QueueItem
 import com.gpo.yoin.ui.settings.SmartAssistHeader
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.defaultColorScheme
@@ -81,6 +83,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -105,9 +108,10 @@ class EmptyDoodleRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("EmptyDoodle")
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
     @Test fun lyricsMissingLight() = page(Page.LyricsMissing, "light")
 
@@ -129,6 +133,7 @@ class EmptyDoodleRenders {
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
     @Test fun emptyLibraryLight() = page(Page.EmptyLibrary, "light")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xhdpi")
     @Test fun emptyLibraryDark() = page(Page.EmptyLibrary, "dark")
 
@@ -216,7 +221,7 @@ class EmptyDoodleRenders {
     /** One page per test: a page with its own windows (the detail pages' bar) keeps its frame into the next. */
     private fun page(page: Page, theme: String) {
         val root = out
-        assumeTrue("YOIN_RENDER_OUT not set", root != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", root != null)
         root!!.mkdirs()
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -430,7 +435,7 @@ class EmptyDoodleRenders {
 
     private fun widget(theme: String) {
         val root = out
-        assumeTrue("YOIN_RENDER_OUT not set", root != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", root != null)
         root!!.mkdirs()
         var shot by mutableStateOf<Pair<Int, RemoteViews>?>(null)
         var size by mutableStateOf(DpSize(180.dp, 192.dp))
@@ -477,7 +482,7 @@ class EmptyDoodleRenders {
 
     private fun sheet() {
         val root = out
-        assumeTrue("YOIN_RENDER_OUT not set", root != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", root != null)
         root!!.mkdirs()
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -532,7 +537,7 @@ class EmptyDoodleRenders {
     /** The friends' apps landing doodle on its own, page-sized, drawn in. */
     private fun elsewhere(theme: String) {
         val root = out
-        assumeTrue("YOIN_RENDER_OUT not set", root != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", root != null)
         root!!.mkdirs()
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -551,7 +556,7 @@ class EmptyDoodleRenders {
     /** Every doodle at 0.6 s, 1.4 s and 2.4 s into its draw-in, then finished (light). */
     private fun drawIn() {
         val root = out
-        assumeTrue("YOIN_RENDER_OUT not set", root != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", root != null)
         root!!.mkdirs()
         rule.mainClock.autoAdvance = false
         val moments = listOf(600L, 1_400L, 2_400L, 4_500L)
@@ -587,6 +592,6 @@ class EmptyDoodleRenders {
     }
 
     private fun save(bitmap: Bitmap, file: File) {
-        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Goldens.saveRender(bitmap, file, "EmptyDoodle/${file.nameWithoutExtension}")
     }
 }

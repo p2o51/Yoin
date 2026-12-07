@@ -6,6 +6,7 @@ Workflow definitions live in [`.github/workflows/ci.yml`](../.github/workflows/c
 
 - **`ktlint` job (runs on all PRs including forks)**: `./gradlew ktlintCheck` + `./scripts/check-hardcoded-strings.sh`.
 - **Unit & Guardrail Suites**: `:shared:testAndroidHostTest` and `:app:testDebugUnitTest` (including `ArchitectureGuardrailTest`, `UiAndCopyGuardrailTest`, `MotionGuardrailTest`, and `TestHygieneGuardrailTest`), plus `:app:lintDebug` and `:app:assembleDebug`.
+- **Android goldens (not in the `CI gate` yet)**: [`.github/workflows/goldens.yml`](../.github/workflows/goldens.yml) runs `./gradlew :app:verifyGoldens` on a macOS arm64 runner for PRs and `main` pushes that touch UI, resources, `:shared` common code, goldens or the build; on failure it uploads the expected / actual / diff images (`golden-diffs`). The 99 PNGs in `app/src/test/goldens` (JUnit category `com.gpo.yoin.golden.GoldenTest`, excluded from every other test run) are recorded on macOS arm64 with `./gradlew :app:recordGoldens`; review the PNG diff and say in the PR why any changed.
 - **HarmonyOS & Apple**: `flutter analyze && flutter test` (`harmony/test/architecture_guardrail_test.dart`) and Xcode unit tests (`iosApp/YoinTests/SourceGuardrailTests.swift`).
 
 ## External Secrets & Proprietary Assets
