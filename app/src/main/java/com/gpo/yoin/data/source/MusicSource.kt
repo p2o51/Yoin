@@ -210,12 +210,44 @@ interface MusicLibrary {
     suspend fun getPlaylistInFull(id: MediaId): Playlist? = getPlaylist(id)
 
     /**
+     * Playlists the user can add songs to, for Add to playlist (YOI-49): their own and, where the
+     * service has them, collaborative ones ([Playlist.collaborative]); in the service's own list
+     * order, which the sheet's Recent sort falls back on; read fresh enough that their
+     * [Playlist.snapshotId] / [Playlist.updatedAt] say whether a cached [playlistContents] still holds.
+     * The default is [getPlaylists] filtered on [Playlist.canWrite].
+     */
+    suspend fun addablePlaylists(): List<Playlist> = getPlaylists().filter { it.canWrite }
+
+    /**
+     * What [playlist] holds, read as cheaply as the service allows, for the sheet's Saved in group:
+     * the raw ids of its songs and, where the service dates its entries, when the newest was added
+     * (Spotify `added_at`, the Recent sort's time there). Null when it can't be read. The default
+     * reads [getPlaylist] (Subsonic: one `getPlaylist` request with every entry).
+     */
+    suspend fun playlistContents(playlist: Playlist): PlaylistContents? =
+        getPlaylist(playlist.id)?.takeUnless { it.tracksUnavailable }?.let { full ->
+            PlaylistContents(trackIds = full.tracks.mapTo(HashSet()) { it.id.rawId }, latestAddedAt = null, complete = true)
+        }
+
+    /**
      * Catalog release dates for albums whose library listing came without a day-precise one (回响 / Echoes'
      * background fill, data/echoes/). A batch read, [ids] at most 100. Ids the service can't date are left
      * out; a service with no such lookup keeps this default (its library listing is all there is).
      */
     suspend fun albumReleaseDates(ids: List<MediaId>): Map<MediaId, ReleaseDate> = emptyMap()
 }
+
+/**
+ * A playlist's songs as Add to playlist's Saved in needs them ([MusicLibrary.playlistContents]).
+ * [trackIds] are raw ids ([MediaId.rawId]) of the songs; [latestAddedAt] the ISO-8601 time the newest
+ * entry was added, where the service dates entries; [complete] false when the read stopped at a
+ * bound, so a song missing from [trackIds] may still be in it.
+ */
+data class PlaylistContents(
+    val trackIds: Set<String>,
+    val latestAddedAt: String?,
+    val complete: Boolean,
+)
 
 interface MusicMetadata {
     suspend fun getLyrics(trackId: MediaId): Lyrics?
