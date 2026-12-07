@@ -9,8 +9,9 @@ package com.gpo.yoin.shared.home
 //     finger out of the row leaves the partner full.
 //  2. Over another block's full row: its top and bottom quarters put the
 //     dragged block in a row of its own above or below it; in its middle half
-//     the outer 30% each side pairs with it, and between them the half-travel
-//     rule moves rows.
+//     the outer 35% each side pairs with it, and between them the target row
+//     holds steady so a finger can slide sideways to pair or continue past to
+//     reorder (never swapping away before the finger reaches it).
 //  3. Over a pair of two others: a row of its own above or below it, by the
 //     row's middle. Never three across, never splitting someone else's pair.
 // Width is the span handle's; a drag changes position and pairing only.
@@ -34,10 +35,10 @@ object HomeDragRuleTokens {
     const val RowGapZone = .25f
 
     /** Over a full row's middle: left of this fraction across the content pairs as [dragged | row]… */
-    const val PairLeft = .30f
+    const val PairLeft = .35f
 
-    /** …right of this one as [row | dragged]. Between the two the half-travel rule decides. */
-    const val PairRight = .70f
+    /** …right of this one as [row | dragged]. Between the two the target row stays put. */
+    const val PairRight = .65f
 }
 
 /** Numbers of the in-place drag (dp unless noted). */
@@ -290,17 +291,21 @@ fun dragSideStep(
             return DragSideStep.Arrange(dragPlaceBeside(ids, pairs, dragged, partner, next), next)
         }
     } else if (own != null && fingerY >= own.top && fingerY <= own.bottom) {
-        return DragSideStep.Vertical
+        return DragSideStep.Stay
     }
     val under = bands.firstOrNull { it !== own && fingerY >= it.top && fingerY <= it.bottom }
     fun ownRow(band: DragRowBand, below: Boolean) = ownRowBy(ids, pairs, dragged, band, below)
     if (under == null) {
-        if (partner == null) return DragSideStep.Vertical
         val above = bands.lastOrNull { it.bottom < fingerY }
         val belowBand = bands.firstOrNull { it.top > fingerY }
         return when {
-            above != null -> ownRow(above, below = true)
-            belowBand != null -> ownRow(belowBand, below = false)
+            partner != null -> when {
+                above != null -> ownRow(above, below = true)
+                belowBand != null -> ownRow(belowBand, below = false)
+                else -> DragSideStep.Stay
+            }
+            above != null && above !== own -> ownRow(above, below = true)
+            belowBand != null && belowBand !== own -> ownRow(belowBand, below = false)
             else -> DragSideStep.Stay
         }
     }
@@ -312,7 +317,7 @@ fun dragSideStep(
             DragRowPart.Middle -> {
                 val zone = if (pairing) dragPairZone(rel) else null
                 if (zone != null) return DragSideStep.Arrange(dragPlaceBeside(ids, pairs, dragged, row.section, zone), zone)
-                if (partner == null) return DragSideStep.Vertical
+                if (partner == null && pairing) return DragSideStep.Stay
                 return ownRow(under, below = fingerY > under.center)
             }
         }

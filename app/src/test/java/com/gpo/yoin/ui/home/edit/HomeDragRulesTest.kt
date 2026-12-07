@@ -80,8 +80,8 @@ class HomeDragRulesTest {
         assertEquals(.45f, HomeDragRuleTokens.SwapToLeft, 0f)
         assertEquals(.55f, HomeDragRuleTokens.SwapToRight, 0f)
         assertEquals(.25f, HomeDragRuleTokens.RowGapZone, 0f)
-        assertEquals(.30f, HomeDragRuleTokens.PairLeft, 0f)
-        assertEquals(.70f, HomeDragRuleTokens.PairRight, 0f)
+        assertEquals(.35f, HomeDragRuleTokens.PairLeft, 0f)
+        assertEquals(.65f, HomeDragRuleTokens.PairRight, 0f)
     }
 
     // ── Rule 2: over another full row ───────────────────────────────────────
@@ -96,12 +96,12 @@ class HomeDragRulesTest {
     }
 
     @Test
-    fun should_pairOnlyInOuterThirtyPercent() {
-        assertEquals(HomeDragLane.Left, dragPairZone(.29f))
-        assertNull(dragPairZone(.31f))
+    fun should_pairOnlyInOuterThirtyFivePercent() {
+        assertEquals(HomeDragLane.Left, dragPairZone(.34f))
+        assertNull(dragPairZone(.36f))
         assertNull(dragPairZone(.5f))
-        assertNull(dragPairZone(.69f))
-        assertEquals(HomeDragLane.Right, dragPairZone(.71f))
+        assertNull(dragPairZone(.64f))
+        assertEquals(HomeDragLane.Right, dragPairZone(.66f))
         assertNull(dragPairZone(Float.NaN))
     }
 
@@ -279,22 +279,35 @@ class HomeDragRulesTest {
     }
 
     @Test
-    fun should_leaveToHalfTravel_when_middleCentreOwnRowOrGap() {
-        assertEquals(DragSideStep.Vertical, full(.5f, 150f))
-        assertEquals(DragSideStep.Vertical, full(.31f, 150f))
-        // Over its own row, any x.
-        assertEquals(DragSideStep.Vertical, full(.05f, 400f))
-        // In the gap between rows.
-        assertEquals(DragSideStep.Vertical, full(.05f, 309f))
+    fun should_holdSteady_when_middleCentreOwnRowOrAdjacentGap() {
+        // Middle corridor over another full row stays put so the finger can slide sideways to pair.
+        assertEquals(DragSideStep.Stay, full(.5f, 150f))
+        assertEquals(DragSideStep.Stay, full(.36f, 150f))
+        // Over its own row, any x: never swaps prematurely before the finger leaves it.
+        assertEquals(DragSideStep.Stay, full(.05f, 400f))
+        // In the gap immediately above its own row: anchors below Activities (its current slot).
+        assertEquals(DragArrangement(ids, pairs), (full(.05f, 309f) as DragSideStep.Arrange).arrangement)
+        // Above the very first row: inserts at the top.
+        val aboveAll = full(.5f, -20f) as DragSideStep.Arrange
+        assertNull(aboveAll.side)
+        assertEquals(listOf(MadeForYou, Activities, RecentlyAdded, RecentlyPlayed, MemoryGrid), aboveAll.arrangement.ids)
+        // Below the very last row: inserts at the bottom.
+        val belowAll = full(.5f, 1120f) as DragSideStep.Arrange
+        assertNull(belowAll.side)
+        assertEquals(listOf(Activities, RecentlyAdded, RecentlyPlayed, MemoryGrid, MadeForYou), belowAll.arrangement.ids)
     }
 
     @Test
     fun should_pairWithNothing_but_stillPlaceByRows_while_edgeScrollRuns() {
         fun scrolling(rel: Float, fingerY: Float) =
             dragSideStep(ids, pairs, MadeForYou, side = null, rel = rel, fingerY = fingerY, bands = bands, bufferPx = 16f, pairing = false)
-        // A full row's middle, either side: the half-travel rule moves it past, no pair.
-        assertEquals(DragSideStep.Vertical, scrolling(.8f, 150f))
-        assertEquals(DragSideStep.Vertical, scrolling(.2f, 150f))
+        // A full row's middle while scrolling: places by the row's middle, no pair.
+        val aboveMid = scrolling(.8f, 100f) as DragSideStep.Arrange
+        assertNull(aboveMid.side)
+        assertEquals(listOf(MadeForYou, Activities, RecentlyAdded, RecentlyPlayed, MemoryGrid), aboveMid.arrangement.ids)
+        val belowMid = scrolling(.2f, 200f) as DragSideStep.Arrange
+        assertNull(belowMid.side)
+        assertEquals(DragArrangement(ids, pairs), belowMid.arrangement)
         // Its top and bottom quarters still put it in a row of its own.
         assertEquals(full(.9f, 50f), scrolling(.9f, 50f))
         assertEquals(full(.9f, 1080f), scrolling(.9f, 1080f))

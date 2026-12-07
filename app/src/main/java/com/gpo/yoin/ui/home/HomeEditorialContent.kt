@@ -358,6 +358,7 @@ internal fun HomeEditorialContent(
     // the Memories bubble keeps quiet.
     homeCovered: Boolean = false,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
+    homeLayout: HomeLayout? = null,
     onNavigateToSettings: () -> Unit,
     // The account in use (null = none yet) and opening the account switcher.
     activeAccount: ProfileCard? = null,
@@ -398,7 +399,8 @@ internal fun HomeEditorialContent(
 
     // Edit mode: shell controller plus page-local Expressive motion specs, press, carry, and hit targets.
     // Rebuilt when reduced-motion changes.
-    val controller = editController ?: rememberStandaloneHomeEditController(HomeLayout(sections))
+    val resolvedLayout = remember(homeLayout, sections) { resolveHomeLayout(homeLayout, sections) }
+    val controller = editController ?: rememberStandaloneHomeEditController(resolvedLayout)
     val editReduced = rememberHomeEditReducedMotion()
     val currentEditReduced by rememberUpdatedState(editReduced)
     val specs = rememberHomeEditSpecs(editReduced)
@@ -659,9 +661,9 @@ internal fun HomeEditorialContent(
     // stays under the finger while it does (HomePlateSpacingAnchor), from the
     // lift until the finger lifts, a carry starts or P comes to rest.
     if (plateLook.variant == HomePlateVariant.V1) {
-        LaunchedEffect(spacingAnchor, plateLook, controller, motion, listState, density, itemSpacing) {
+        LaunchedEffect(spacingAnchor, plateLook, controller, motion, engine, listState, density, itemSpacing) {
             snapshotFlow {
-                motion.heldSection?.takeIf { !motion.placeholdersAboveOpen && controller.progress.isAnimating }
+                motion.heldSection?.takeIf { !motion.placeholdersAboveOpen && !engine.isCarrying && controller.progress.isAnimating }
             }.collectLatest { held ->
                 if (held == null) return@collectLatest
                 spacingAnchor.hold(
@@ -850,7 +852,7 @@ internal fun HomeEditorialContent(
     // What the feed lays out (the draft's arrangement, or a drag's live one) is read in the feed's
     // own scope below: a drag step recomposes the feed, not this page (every lambda in it, the
     // sections' content first, would otherwise hand each cell a new instance).
-    val feedLayout = remember { mutableStateOf(HomeLayout(sections)) }
+    val feedLayout = remember { mutableStateOf(resolvedLayout) }
 
     // The Home layer the controller drives (plan C4); a layer that arrives
     // while editing (an Activity recreation, a new motion) starts its session.
@@ -1407,7 +1409,7 @@ internal fun HomeEditorialContent(
         // The vote's flag is read in its own scope (see editAnimating).
         HomeFrameRateVote(active = editAnimating, modifier = Modifier.fillMaxSize()) {
             // A drag renders its live arrangement in place of the draft's: the order and pairs it will write.
-            val drafted = controller.layoutToRender(HomeLayout(sections), twoColumn)
+            val drafted = controller.layoutToRender(resolvedLayout, twoColumn)
             val dragArrangement = engine.arrangement
             val liveLayout = remember(drafted, dragArrangement, twoColumn, feedUnseen) {
                 dragArrangement?.let { drafted.withDrag(it, twoColumn, feedUnseen) } ?: drafted
@@ -3847,6 +3849,15 @@ internal fun homeFeedHasSomethingToReveal(
     recentlyAddedTracks.isNotEmpty() || recentlyAddedAlbums.isNotEmpty() ||
     rediscover.isNotEmpty() || recentlyPlayed.isNotEmpty() || playlists.isNotEmpty() ||
     memoryPill != null
+
+/**
+ * Keep the full [HomeLayout] (including `widePairs` and `isDefault`) when passed;
+ * callers that pass only [sections] still recover [HomeLayout.Default] instead of
+ * losing its two-column pair memory (which caused normal mode to render 1-column
+ * order and jump to [HomeLayout.WideDefault] on entering edit mode).
+ */
+internal fun resolveHomeLayout(homeLayout: HomeLayout?, sections: List<HomeSectionState>): HomeLayout =
+    homeLayout ?: if (sections == HomeLayout.Default.sections) HomeLayout.Default else HomeLayout(sections)
 
 internal fun dedupeActivitiesForHome(
     activities: List<ActivityEvent>,
