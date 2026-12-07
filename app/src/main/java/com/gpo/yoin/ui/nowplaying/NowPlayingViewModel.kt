@@ -475,6 +475,16 @@ class NowPlayingViewModel(
         }
     }
 
+    /**
+     * YOI-47 (51): Focus belongs to the session it was entered in — a player closed from Focus opens again
+     * on the resting player (and lyrics opened from Focus step back to it no more). Called on a re-open
+     * only: a rotation or a pull-down that springs back keeps Focus.
+     */
+    fun resetFocusForOpen() {
+        if (_stageMode.value == NowPlayingStageMode.Immersive) _stageMode.value = NowPlayingStageMode.Compact
+        expandedFromFocus = false
+    }
+
     fun setDetailPage(page: NowPlayingDetailPage) {
         _detailPage.value = page
     }
