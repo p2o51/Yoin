@@ -22,6 +22,8 @@ import UIKit
 final class FocusInkTrackArt: @unchecked Sendable {
     let songId: String
     let key: String
+    /// The artwork itself: consecutive songs of one album share it (YOI-47: no reload, no sink / rise).
+    let coverKey: String
     let cover: MTLTexture?
     let coverWidth: Float
     let coverHeight: Float
@@ -34,11 +36,12 @@ final class FocusInkTrackArt: @unchecked Sendable {
     let bandLight: MTLTexture
     let bandDark: MTLTexture
 
-    init(songId: String, key: String, cover: MTLTexture?, coverWidth: Float, coverHeight: Float,
+    init(songId: String, key: String, coverKey: String, cover: MTLTexture?, coverWidth: Float, coverHeight: Float,
          light: FocusInkPalette, dark: FocusInkPalette, topLuminance: Float, edge: FocusEdgeShape,
          smallLight: MTLTexture, smallDark: MTLTexture, bandLight: MTLTexture, bandDark: MTLTexture) {
         self.songId = songId
         self.key = key
+        self.coverKey = coverKey
         self.cover = cover
         self.coverWidth = coverWidth
         self.coverHeight = coverHeight
@@ -57,7 +60,8 @@ final class FocusInkTrackArt: @unchecked Sendable {
     func band(_ dark: Bool) -> MTLTexture { dark ? bandDark : bandLight }
 
     /// Reads one cover off the main thread: its palette in both themes and its textures.
-    static func load(songId: String, key: String, image: CGImage?, device: MTLDevice) async -> FocusInkTrackArt? {
+    static func load(songId: String, key: String, coverKey: String, image: CGImage?,
+                     device: MTLDevice) async -> FocusInkTrackArt? {
         await Task.detached(priority: .userInitiated) { () -> FocusInkTrackArt? in
             var source: FocusInkSource?
             if let image, let px = Self.pixels(image) {
@@ -76,9 +80,10 @@ final class FocusInkTrackArt: @unchecked Sendable {
             if cover == nil {
                 FocusInkLog.log.error("Focus v15: no cover texture (image \(image == nil ? "missing" : "unreadable", privacy: .public))")
             }
-            return FocusInkTrackArt(songId: songId, key: key, cover: cover,
+            // the edge keyed on the artwork, not the song: one album's songs share their cover's wave edge (YOI-47)
+            return FocusInkTrackArt(songId: songId, key: key, coverKey: coverKey, cover: cover,
                                     coverWidth: Float(cover?.width ?? 1), coverHeight: Float(cover?.height ?? 1),
-                                    light: light, dark: dark, topLuminance: src.topLuminance, edge: FocusEdgeShape.of(key),
+                                    light: light, dark: dark, topLuminance: src.topLuminance, edge: FocusEdgeShape.of(coverKey),
                                     smallLight: sl, smallDark: sd, bandLight: bl, bandDark: bd)
         }.value
     }
@@ -159,9 +164,8 @@ final class FocusInkEngine {
     // track change
     private let change = FocusTrackChange()
     private var oldArt: FocusInkTrackArt?
-    private var oldLyrics: FocusInkTrackLyrics?
-    private var oldSongSec = 0.0
-    private var oldAtlas: FocusInkAtlas?
+    /// YOI-47: the lyrics' own track change (Now Playing's), whatever the cover does.
+    private let swap = FocusLyricSwap()
     private var incoming: FocusInkTrackArt?
     private var lingering: FocusInks?
     private var paletteSeed: Float = 0
@@ -182,11 +186,13 @@ final class FocusInkEngine {
     private let interactions = FocusInkInteractions()
     private var lastLines: [FocusLineState] = []
     private var lastTapSeen = 0.0
-    private var pendingSweep: (x: Float, y: Float, dir: Float, at: Double)?
-    private var sweepNow = false
     private var seekTarget = Double.nan
     private var seekHoldUntil = 0.0
     private var motionSec = Double.nan
+    // YOI-47: the like's heart and ring (stage points, its clock in s; NaN = none)
+    private var likeX: Float = 0, likeY: Float = 0
+    private var likeT = Double.nan
+    private var likeStill = false
 
     // the transition
     private var lastOutward = false
@@ -251,6 +257,14 @@ final class FocusInkEngine {
     private func syncSong(density: CGFloat) {
         guard let song = host.song else { return }
         let key = "\(song.id)|\(song.coverKey)"
+        // YOI-47: the next song of the same album — its cover is the one showing (and no other is on its way): nothing
+        // to load, decode or swap; the cover, its edge and the pool stay exactly as they are
+        let pendingOther = pendingArt.map { $0 !== art && $0.coverKey != song.coverKey } ?? false
+        if key != songKey, art?.coverKey == song.coverKey, !pendingOther {
+            songKey = key
+            requestDir = host.skipDirection < 0 ? -1 : 1
+            artTask?.cancel()
+        }
         if key != songKey {
             songKey = key
             requestDir = host.skipDirection < 0 ? -1 : 1
@@ -258,10 +272,12 @@ final class FocusInkEngine {
             let source = host.coverSource
             let device = renderer.device
             let id = song.id
+            let coverKey = song.coverKey
             artTask = Task { [weak self] in
                 let image = await source?()
                 guard !Task.isCancelled else { return }
-                let loaded = await FocusInkTrackArt.load(songId: id, key: key, image: image, device: device)
+                let loaded = await FocusInkTrackArt.load(songId: id, key: key, coverKey: coverKey, image: image,
+                                                         device: device)
                 guard !Task.isCancelled, let self, let loaded else { return }
                 self.pendingArt = loaded
                 self.wake()
@@ -340,7 +356,7 @@ final class FocusInkEngine {
 
     /// At rest: the song's pool texture and glyphs are ready for focus.
     private func prepared(_ a: FocusInkTrackArt?) -> Bool {
-        guard let a, poolArtKey == a.key, renderer.poolB != nil else { return false }
+        guard let a, poolArtKey == a.coverKey, renderer.poolB != nil else { return false }
         guard let l = lyricsNow, l.lineCount > 0 else { return true }
         return atlas != nil || atlasFailed
     }
@@ -497,7 +513,9 @@ final class FocusInkEngine {
         perf.mark("A")
         // ---- tracks: the first one cuts in; later ones sink / rise while focus shows ----
         if let pending = pendingArt, pending !== art, pending !== incoming {
-            if art == nil || reduced || e < 0.3 {
+            // YOI-47 (51): the same cover (the album going on) has nothing to sink or rise: it stays, only the lyrics
+            // change hands
+            if art == nil || reduced || e < 0.3 || art?.coverKey == pending.coverKey {
                 art = pending
                 change.settle()
                 incoming = nil
@@ -508,12 +526,8 @@ final class FocusInkEngine {
             } else {
                 change.request(requestDir)
                 change.begin(reducedMotion: false)
-                sweepNow = !reduced && e >= 0.999
                 oldArt = art
                 incoming = pending
-                oldLyrics = lyricsNow
-                oldSongSec = songSec
-                oldAtlas = lyricsNow != nil && atlasLyrics === lyricsNow ? atlas : nil
                 trackSeed = Float.random(in: 0..<40)
             }
         }
@@ -522,20 +536,24 @@ final class FocusInkEngine {
             lingering = shown?.inks()
             paletteSeed = Float.random(in: 0..<20)
             art = incoming
-            lastReported = -Double.greatestFiniteMagnitude
         }
         if !change.on && incoming != nil {
             incoming = nil
             oldArt = nil
-            oldLyrics = nil
-            oldAtlas = nil
         }
-        // the words follow the cover: a song's lines show once its cover has taken over
-        if !(change.on && !change.swapped) {
+        // the words: YOI-47 (51) — a new song's lines take over as Now Playing's lyrics do (FocusLyricSwap), whatever
+        // the cover does (it may not change at all)
+        do {
             let pl = pendingLyrics
-            let song = art?.songId
-            let relayHold = pl != nil && lyricsNow != nil && pl !== lyricsNow && pl!.key == lyricsNow!.key
-                && lyricsNow!.lineCount > 0 && pl!.lineCount > 0 && e > 1e-5 && atlasLyrics !== pl
+            let now = lyricsNow
+            let songId = host.song?.id
+            let relayHold = pl != nil && now != nil && pl !== now && pl!.key == now!.key
+                && now!.lineCount > 0 && pl!.lineCount > 0 && e > 1e-5 && atlasLyrics !== pl
+            func leave(_ from: FocusInkTrackLyrics?, to toKey: String?) {
+                guard e > 1e-3, !reduced, let from, from.key != toKey, swap.inKey != toKey else { return }
+                swap.start(from: from, fromAtlas: atlasLyrics === from ? atlas : nil, fromSec: songSec, toKey: toKey,
+                           direction: requestDir)
+            }
             if relayHold, let pl {
                 // the same song re-laid (its column moved) while its lines show: keep the old layout until the new
                 // one's glyphs are built, then swap in one frame
@@ -543,10 +561,15 @@ final class FocusInkEngine {
                 let last = pl.lineCount - 1
                 rebuildAtlas(pl.layouts, pl, regular: max(0, min(last, i - Self.atlasBehind - 2))...min(last, i + Self.atlasAhead + 4),
                              bold: max(0, min(last, i - 1))...min(last, i + 2 + Self.atlasBoldAhead))
-            } else if let pl, pl !== lyricsNow, pl.key == song {
-                if lyricsNow?.key != pl.key { lastReported = -Double.greatestFiniteMagnitude }
+            } else if let pl, pl !== now, pl.key == songId {
+                if now?.key != pl.key {
+                    leave(now, to: pl.key)
+                    lastReported = -Double.greatestFiniteMagnitude
+                }
                 lyricsNow = pl
-            } else if lyricsNow != nil, lyricsNow?.key != song {
+            } else if let now, now.key != songId {
+                // the song moved on before its lyrics are laid out: the old lines leave all the same
+                leave(now, to: songId)
                 lyricsNow = nil
             }
         }
@@ -558,7 +581,7 @@ final class FocusInkEngine {
             if host.poolActive { host.poolActive = false }
             return StepOut(prepared: false)
         }
-        if poolSeed == nil { poolSeed = focusPoolSeed(a.key) }
+        if poolSeed == nil { poolSeed = focusPoolSeed(a.coverKey) }
         let target = a.palette(dark)
         let tTitle = Color(focusArgb: FocusInkColor.toArgb(target.title))
         let tDim = Color(focusArgb: FocusInkColor.toArgb(target.dim))
@@ -622,7 +645,7 @@ final class FocusInkEngine {
         // another width (two columns: the rest pose's column, then the focus pose's) until the re-lay lands must not
         // squeeze or stretch the glyphs in their boxes
         var frame = geo.frame
-        if let w = (change.phase.old ? oldLyrics : lyricsNow)?.widthDp { frame.lyricWidth = w }
+        if let w = lyricsNow?.widthDp { frame.lyricWidth = w }
         let titleDp = dpY(host.titleTop)
         let restRow = Float(builder?.activeSize ?? CGFloat(FocusInkParams.fsActive)) * Float(FocusInkParams.lineHeight)
             * Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
@@ -637,7 +660,9 @@ final class FocusInkEngine {
             // of the title's clearance, and the cut ends 24 pt above the artist line, so the last line never
             // touches it.
             frame.winBottom = titleDp - 24
-            frame.emergeAt = titleDp - Float(focusTitleClearance) - restRow
+            // YOI-47 (51): the column runs on down to just above the title, fading out toward it (focusLyricCutLine)
+            frame.emergeAt = geo.spine != nil ? titleDp - Float(focusTitleClearance) - restRow
+                : frame.winBottom - focusTitleRunOn
         }
 
         if perf.on, now - widthLogAt > 2 {
@@ -650,7 +675,7 @@ final class FocusInkEngine {
                                  width: CGFloat(cover[2]), height: CGFloat(cover[3]))
 
         // ---- the pool's first texture for this song: bleed in when it lands ----
-        let poolReady = renderer.poolB != nil && poolArtKey == a.key
+        let poolReady = renderer.poolB != nil && poolArtKey == a.coverKey
         poolIn = !poolReady ? 0 : reduced ? 1 : min(1, poolIn + Float(dt) / 0.3)
         if e <= 0.001 && poolReady { poolIn = 1 }
         let fronts = focusEntryFronts(en, cover, wDp, hDp, poolIn: poolIn)
@@ -666,25 +691,14 @@ final class FocusInkEngine {
         // ---- interactions: taps on the ink lyrics, the transport, the stage ----
         let ix = interactions
         if e > 1e-5 { ix.step(dt, playing: playing) } else { ix.clear() }
-        if sweepNow {
-            sweepNow = false
-            let sw = pendingSweep.flatMap { now - $0.at < 4 ? $0 : nil }
-            let fc = geo.coverFull
-            let dirS = sw?.dir ?? Float(requestDir)
-            ix.ripple(sw?.x ?? (fc[0] + fc[2] / 2), sw?.y ?? (fc[1] + fc[3]), dirS < 0 ? "prev" : "next")
-            pendingSweep = nil
-        }
         let settledIn = e >= 0.999
         if let tap = host.transportTap, tap.at != lastTapSeen {
             lastTapSeen = tap.at
             if settledIn && !reduced {
                 let tx = Float(tap.center.x - origin.x), ty = Float(tap.center.y - origin.y)
-                switch tap.kind {
-                // the tap comes before the toggle: playing now means it is about to pause
-                case .playPause: ix.ripple(tx, ty, playing ? "pause" : "play")
-                case .next: pendingSweep = (tx, ty, 1, now)
-                case .previous: pendingSweep = (tx, ty, -1, now)
-                }
+                // the tap comes before the toggle: playing now means it is about to pause. YOI-47 (51): skips make no
+                // ripple any more (the lyrics' own track change carries them)
+                if tap.kind == .playPause { ix.ripple(tx, ty, playing ? "pause" : "play") }
             }
         }
         if let summon = host.summonRequest {
@@ -697,67 +711,82 @@ final class FocusInkEngine {
                         sg: 120, period: 0.7)
             }
         }
-        if host.seekRequest >= 0 {
-            let seekReq = host.seekRequest
-            host.seekRequest = -1
-            if let lyrS = lyricsNow, lyrS.lineCount > 0, !change.phase.old, seekReq < lyrS.lineCount {
-                let fromIdx = lyrS.lineAt(songSec)
-                if seekReq == fromIdx {
-                    // the current line: a small local push
-                    if !reduced, let t = host.seekTap {
-                        ix.push(Float(t.x - origin.x), Float(t.y - origin.y), total: FocusInteractParams.summon * 0.5,
-                                sg: 40, period: 0.45)
-                    }
-                } else {
-                    let to = lyrS.startSec(seekReq) + 1e-3
-                    let settled = Dictionary(uniqueKeysWithValues: focusLineStates(
-                        lyrS, lyrS.metrics, frame, to + FocusInkParams.scrollSec + 0.05, reducedMotion: true
-                    ).map { ($0.index, $0.y) })
-                    ix.seek(lastLines, lyrS.metrics, frame, fromIdx: fromIdx, toIdx: seekReq, settledY: { settled[$0] }, reduced: reduced)
-                    songSec = to
-                    motionSec = to
-                    seekTarget = to
-                    seekHoldUntil = now + 1.5
-                }
+        if let like = host.likeRequest {
+            host.likeRequest = nil
+            if e > 0.5 {
+                likeX = Float(like.x - origin.x)
+                likeY = Float(like.y - origin.y)
+                likeT = 0
+                likeStill = reduced
+                // the ring rides on the pool's own ripple (the play key's); Reduce Motion: the heart alone
+                if !reduced { ix.ripple(likeX, likeY, "play") }
+            }
+        }
+        if !likeT.isNaN {
+            likeT += dt
+            if likeT > (likeStill ? focusLikeStillSec : focusLikeSec) || e < 1e-5 { likeT = .nan }
+        }
+        if let stir = host.stirRequest {
+            host.stirRequest = nil
+            // YOI-47: a tap on the lyrics stirs the ink a little where it landed (no seek)
+            if settledIn && !reduced {
+                ix.push(Float(stir.x - origin.x), Float(stir.y - origin.y), total: FocusInteractParams.summon * 0.5,
+                        sg: 40, period: 0.45)
             }
         }
         perf.mark("D")
         let songRaw = lyricsNow?.key == host.song?.id
             ? songClock(dt, reported: host.position(), playing: playing, now: now) : songSec
         let song = lyricsNow.map { motionClock($0, raw: songRaw, dt: dt, playing: playing) } ?? songRaw
-        let phase = change.phase
-        let lyr = phase.old ? oldLyrics : lyricsNow
-        let songAt = phase.old ? oldSongSec : song
-        let shownAtlas = phase.old ? oldAtlas : (lyr != nil && atlasLyrics === lyr ? atlas : nil)
-        var lines: [FocusLineState] = []
+        let lyr = lyricsNow
+        let songAt = song
+        let shownAtlas = lyr != nil && atlasLyrics === lyr ? atlas : nil
+        swap.step(dt, inReady: shownAtlas != nil && lyr != nil && lyr!.key == swap.inKey)
+        let swapIn = lyr != nil && swap.entering(lyr!.key)
+        let travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.travel
+        var ownLines: [FocusLineState] = []
         if let lyr, lyr.lineCount > 0 {
-            lines = focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reducedMotion: reduced,
-                                                                   track: phase),
-                                                   en, cover, inkFront: fronts[1], dir: frame.dir), ix.seek)
-            if ix.reducedFade < 1 { lines = lines.map { var l = $0; l.entryOp *= ix.reducedFade; return l } }
-        }
-        lastLines = lines
-        perf.mark("E")
-        // where a tap finds a line (global): the lines on screen that are settled enough to aim at
-        var hits: [CGRect] = [], hitIdx: [Int] = [], hitStart: [Double] = []
-        if settledIn && !phase.old, let lyr, host.ownsLyrics {
-            for l in lines {
-                if hits.count >= FocusInkHost.maxHits || l.rel < -1 || l.exitOn || l.entry > 0.6 || l.index >= lyr.lineCount {
-                    continue
+            ownLines = focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reducedMotion: reduced),
+                                                      en, cover, inkFront: fronts[1], dir: frame.dir), ix.seek)
+            if ix.reducedFade < 1 { ownLines = ownLines.map { var l = $0; l.entryOp *= ix.reducedFade; return l } }
+            if swapIn {
+                // a new song's lines rise in from a quarter below (YOI-47, Now Playing's lyric track change)
+                let drop = travel * Float(swap.dir) * swap.inDrop()
+                let alpha = swap.inAlpha()
+                ownLines = ownLines.map {
+                    var l = $0
+                    l.y += drop
+                    l.yCenter += drop
+                    l.entryOp *= alpha
+                    l.moving = true
+                    return l
                 }
-                let m = lyr.metrics[l.index]
-                hits.append(CGRect(x: origin.x + CGFloat(frame.lyricX), y: origin.y + CGFloat(l.y),
-                                   width: CGFloat(max(min(m.widthDp, frame.lyricWidth) * l.scale, 160)),
-                                   height: CGFloat(m.heightDp * l.scale)))
-                hitIdx.append(l.index)
-                hitStart.append(lyr.startSec(l.index))
             }
         }
-        host.lineHits = hits
-        host.lineHitIndex = hitIdx
-        host.lineHitStart = hitStart
-        host.lineHitGap = CGFloat(FocusInkParams.gap)
-        if let lyr, !lines.isEmpty, !phase.old, let win0 = focusAtlasWindow(lines, lyr.lineCount) {
+        // the song before, leaving: frozen at its last playhead, drifting up and dissolving
+        var leavingLines: [FocusLineState] = []
+        if let old = swap.old, swap.leaving {
+            let lift = travel * Float(swap.dir) * swap.outLift()
+            let alpha = swap.outAlpha()
+            leavingLines = focusLineStates(old, old.metrics, frame, swap.oldSec, reducedMotion: reduced).map {
+                var l = $0
+                l.y -= lift
+                l.yCenter -= lift
+                l.entryOp *= alpha
+                l.moving = true
+                l.set = 1
+                return l
+            }
+        }
+        let lines = leavingLines.isEmpty ? ownLines : focusSwapLines(ownLines, leavingLines, max: focusInkMaxLines)
+        lastLines = ownLines
+        perf.mark("E")
+        // the lyric column (global): a tap there belongs to the lyrics (it stirs the ink; no seek)
+        host.lyricArea = settledIn && (lyr?.lineCount ?? 0) > 0
+            ? CGRect(x: origin.x + CGFloat(frame.lyricX - 12), y: origin.y + CGFloat(frame.winTop - 24),
+                     width: CGFloat(frame.lyricWidth + 24), height: CGFloat(frame.winBottom - frame.winTop + 24))
+            : nil
+        if let lyr, !ownLines.isEmpty, let win0 = focusAtlasWindow(ownLines, lyr.lineCount) {
             let win = win0.lowerBound...min(lyr.lineCount - 1, win0.upperBound + 1)
             let boldWin = focusBoldWindow(max(0, lyr.lineAt(songAt)), lyr.lineCount)
             let have = atlasLyrics === lyr ? atlas : nil
@@ -780,13 +809,20 @@ final class FocusInkEngine {
         if drawing != drawNow { drawing = drawNow }
         view.layer.opacity = drawNow ? 1 : 0
         // settled, the pool covers the screen: an opaque layer the compositor needn't blend over the room
+        // (YOI-65: a pull-down moves the whole scene, intact; nothing fades under the finger)
         let opaque = e >= 0.999
         if view.layer.isOpaque != opaque { view.layer.isOpaque = opaque }
         // the hand-over to the app's own cover and list follows the stage
-        let ho = focusHandover(e, artReady: a.cover != nil, hasLyrics: (lyr?.lineCount ?? 0) > 0,
+        // the stage keeps the lyric area through a lyric track change and while the song's lines are on their way
+        // (YOI-47: the app's list flashed the next song's lines before the ink took them); unsynced text or no
+        // lyrics at all stay the app's
+        let songNow = host.song
+        let linesComing = songNow.map { $0.lyricsLoading || (!$0.lines.isEmpty && lyr?.key != $0.id) } ?? false
+        let inkLyrics = (lyr?.lineCount ?? 0) > 0 || swap.leaving || (swap.inKey != nil && linesComing)
+        let ho = focusHandover(e, artReady: a.cover != nil, hasLyrics: inkLyrics,
                                glyphsFailed: atlasFailed, poolReady: poolReady, reduced: reduced)
         let ownsCover = ho.coverOwned > 0.5
-        let ownsLyrics = drawNow && (lyr?.lineCount ?? 0) > 0 && !atlasFailed
+        let ownsLyrics = drawNow && inkLyrics && !atlasFailed
         if host.ownsCover != ownsCover { host.ownsCover = ownsCover }
         if host.ownsLyrics != ownsLyrics { host.ownsLyrics = ownsLyrics }
         // the same through a track change's first texture of the next song
@@ -796,6 +832,7 @@ final class FocusInkEngine {
         // ---- pace: ≤ 60 Hz while something glides, the rung's quiet rate while only the pool moves ----
         let moving = change.on || (e > 1e-5 && e < 0.999) || poolIn < 1 || ix.active || ix.seek != nil
             || ix.reducedFade < 1 || abs(controlsK - cTarget) > 0.001
+            || !likeT.isNaN || swap.leaving || swapIn
             || lines.contains { $0.entry > 0 || ($0.rel == 0 && $0.cur < 0.999) || ($0.rel == -2 && $0.soak < 0.5) }
         // a compositor that hands drawables back slowly (measured below) gets a frame every other vsync, so the
         // main thread never waits on it
@@ -824,6 +861,7 @@ final class FocusInkEngine {
         hasher.combine(renderer.poolB.map { ObjectIdentifier($0.texture) })
         hasher.combine(level)
         hasher.combine(controlsK)
+        hasher.combine(likeT)
         let sig = hasher.finalize()
         if sig == lastSig && !poolDue { return StepOut(prepared: preparedNow) }
 
@@ -837,9 +875,9 @@ final class FocusInkEngine {
             coverSizeA: SIMD2(coverA.coverWidth, coverA.coverHeight),
             coverSizeB: SIMD2(coverB.coverWidth, coverB.coverHeight),
             edge: a.edge, coverTopLuminance: a.topLuminance, track: change, trackSeed: trackSeed,
-            frame: frame, lines: shownAtlas == nil ? [] : lines,
+            frame: frame, lines: shownAtlas == nil ? leavingLines : lines,
             metrics: lyr?.metrics ?? [], slots: { shownAtlas?.slot($0) },
-            stirs: Self.entryStirs(lyr != nil && !reduced ? focusStirs(lines, lyr!.metrics, frame, trackOn: change.on) : [],
+            stirs: Self.entryStirs(lyr != nil && !reduced ? focusStirs(ownLines, lyr!.metrics, frame, trackOn: change.on) : [],
                                    en, cover, trackOn: change.on),
             poolMix: poolMix,
             quality: lvl.quality,
@@ -853,7 +891,12 @@ final class FocusInkEngine {
             coverCorner: coverCorner,
             melt: melt,
             lyricsAlpha: 1,
-            controlsShown: controlsK
+            // the lines under the controls dim while they show — where the controls sit over the lyrics (not in two
+            // columns, where they sit beside them)
+            controlsShown: host.twoColumn ? 0 : controlsK,
+            metricsOld: swap.old?.metrics ?? [],
+            slotsOld: { [oldAtlas = swap.oldAtlas] in oldAtlas?.slot($0) },
+            like: likeT.isNaN ? nil : SIMD4(likeX, likeY, Float(likeT), likeStill ? 1 : 0)
         )
         perf.mark("H")
         focusInkUniforms(input, into: &uniforms)
@@ -869,10 +912,10 @@ final class FocusInkEngine {
         guard let cb = renderer.queue.makeCommandBuffer() else { return StepOut(prepared: preparedNow) }
         cb.label = "FocusInk"
         // the pool: a new texture when it is due and something in it changed (also at rest, to be ready)
-        if poolDue && (!poolSame(uniforms.pool) || poolArtKey != a.key) {
+        if poolDue && (!poolSame(uniforms.pool) || poolArtKey != a.coverKey) {
             // this song's first texture: the cross-fade starts from it
-            let startOver = poolArtKey != a.key
-            poolArtKey = a.key
+            let startOver = poolArtKey != a.coverKey
+            poolArtKey = a.coverKey
             renderer.renderPool(cb, uniforms: uniforms.pool, impulses: uniforms.impulses, small: a.small(dark),
                                 band: a.band(dark), smallB: old.small(dark), w: poolSize.0, h: poolSize.1, stamp: now,
                                 startOver: startOver)
@@ -906,7 +949,8 @@ final class FocusInkEngine {
             enc.label = "FocusInk.composite"
             renderer.composite(enc, set: uniforms,
                                textures: .init(coverA: coverA.cover, coverB: coverB.cover,
-                                               atlasR: shownAtlas?.regular, atlasB: shownAtlas?.bold),
+                                               atlasR: shownAtlas?.regular, atlasB: shownAtlas?.bold,
+                                               oldAtlasR: swap.oldAtlas?.regular, oldAtlasB: swap.oldAtlas?.bold),
                                targetPx: SIMD2(Float(drawable.texture.width), Float(drawable.texture.height)))
             enc.endEncoding()
         }

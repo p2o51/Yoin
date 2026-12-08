@@ -1,39 +1,105 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Done" : {
-      "comment" : "Closes the share confirmation.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完成"
+  "sourceLanguage": "en",
+  "strings": {
+    "Done": {
+      "comment": "Closes the share confirmation.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
           }
         }
       }
     },
-    "Open Yoin to continue" : {
-      "comment" : "Share extension confirmation line. Copy: Rebecca, 2026-11-25.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开 Yoin 即可继续"
+    "Saved to Inbox": {
+      "comment": "Share extension: the share was kept for the Inbox (Android share_inbox_saved).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存入收件箱"
           }
         }
       }
     },
-    "Saved to Yoin" : {
-      "comment" : "Share extension confirmation title. Copy: Rebecca, 2026-11-25.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已存到 Yoin"
+    "Find it in Library › Inbox": {
+      "comment": "Share extension: where the shared link is (Android share_inbox_where).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可在「资料库 › 收件箱」查看"
+          }
+        }
+      }
+    },
+    "No music link found": {
+      "comment": "Share extension: nothing Yoin can keep (Android share_inbox_no_link).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未识别到音乐链接"
+          }
+        }
+      }
+    },
+    "Only links from music apps can be saved to the Inbox.": {
+      "comment": "Share extension (Android share_inbox_no_link_body).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有音乐 App 的链接才能存入收件箱。"
+          }
+        }
+      }
+    },
+    "Song": {
+      "comment": "A shared link's kind (Android inbox_kind_song).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌曲"
+          }
+        }
+      }
+    },
+    "Album": {
+      "comment": "A shared link's kind.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专辑"
+          }
+        }
+      }
+    },
+    "Playlist": {
+      "comment": "A shared link's kind (Android inbox_kind_playlist).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌单"
+          }
+        }
+      }
+    },
+    "Artist": {
+      "comment": "A shared link's kind (Android inbox_kind_artist).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "艺人"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

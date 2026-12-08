@@ -154,6 +154,7 @@ internal fun LibraryCollection(
     modifier: Modifier = Modifier,
 ) {
     val tab = state.selectedTab
+    val entityLongClick = LocalLibraryEntityLongClick.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -325,6 +326,16 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onArtistClick(cell.artist.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.ArtistTarget(
+                                            cell.artist,
+                                            libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.AlbumCell -> AlbumCell(
@@ -339,6 +350,18 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onAlbumClick(cell.album.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.AlbumTarget(
+                                            cell.album,
+                                            libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
+                                                ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
+                                                    ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.PlaylistCell -> PlaylistCell(
@@ -567,6 +590,7 @@ private fun ArtistCell(
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val albumCount = artist.albumCount
@@ -576,6 +600,7 @@ private fun ArtistCell(
         metrics = metrics,
         interactionSource = interactionSource,
         onClick = onClick,
+        onLongClick = onLongClick,
         centered = true,
         artwork = {
             WidgetBackdropArtwork(
@@ -626,6 +651,7 @@ private fun AlbumCell(
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val kindTag = coverKindTag(album.releaseType)
@@ -636,6 +662,7 @@ private fun AlbumCell(
         metrics = metrics,
         interactionSource = interactionSource,
         onClick = onClick,
+        onLongClick = onLongClick,
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,

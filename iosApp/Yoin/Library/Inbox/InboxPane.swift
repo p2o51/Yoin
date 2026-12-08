@@ -70,6 +70,8 @@ struct InboxPane: View {
             // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
             coordinator.pruneProfiles()
             coordinator.matchMissing()
+            // Shared links not read yet are read again (at most once a minute each).
+            ShareToInbox.shared.rereadPending()
         }
         .task {
             while !Task.isCancelled {
@@ -91,7 +93,8 @@ struct InboxPane: View {
                                      onToggle: { withAnimation(Yoin.spatial) { expanded = expanded == row.id ? nil : row.id } },
                                      onAddToLibrary: { addToLibrary(row.id, profileId: $0) },
                                      onResearch: { coordinator.research(row.id, profileId: $0) },
-                                     onArchive: { archive(row.id) })
+                                     onArchive: { archive(row.id) },
+                                     onOpen: { openInYoin(row.entry) })
                             .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                     }
                 }
@@ -159,6 +162,13 @@ struct InboxPane: View {
 
     /// Archives [id] (a pull to the end, or the opened row's 归档): a toast offers Undo; the free Inbox's first
     /// archive also shows the one-time note that archived items aren't kept there.
+    /// A shared entry opened through Open in Yoin's routing (its own service's account, else a search), with no
+    /// card (Android #493: the row's end button and 在 Yoin 中打开).
+    private func openInYoin(_ entry: InboxEntry) {
+        guard let url = entry.linkUrl, let link = OpenInLink.findFirst(url) else { return }
+        model.openIn.open(link)
+    }
+
     private func archive(_ id: String) {
         guard let result = coordinator.archive(id) else { return }
         if !result.kept, !store.entitlement.archiveNoteSeen {
@@ -279,6 +289,8 @@ struct InboxRowView: View {
     var onAddToLibrary: (_ profileId: String?) -> Void
     var onResearch: (_ profileId: String) -> Void
     var onArchive: () -> Void
+    /// Open in Yoin (a shared playlist, artist or link not read yet; and any entry kept from a link).
+    var onOpen: () -> Void = {}
 
     @Environment(AppModel.self) private var model
     @Environment(\.layoutDirection) private var direction
@@ -304,10 +316,12 @@ struct InboxRowView: View {
                 .background { pills }
                 .gesture(InboxRowPan(changed: dragged, ended: released))
             if expanded {
-                InboxMatchPanel(accounts: row.accounts, scheme: scheme,
+                InboxMatchPanel(accounts: row.entry.kind.matchable && !row.entry.pending ? row.accounts : [],
+                                scheme: scheme,
                                 onAdd: { account in account.isActive ? commit(add: true) : onAddToLibrary(account.profileId) },
                                 onResearch: { onResearch($0.profileId) },
-                                onArchive: { commit(add: false) })
+                                onArchive: { commit(add: false) },
+                                onOpen: row.entry.linkUrl != nil ? onOpen : nil)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -317,6 +331,7 @@ struct InboxRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityActions {
             if row.canAddHere { Button(InboxCopy.addToLibrary) { commit(add: true) } }
+            if row.entry.linkUrl != nil { Button(InboxCopy.openInYoin, action: onOpen) }
             Button(InboxCopy.archive) { commit(add: false) }
         }
     }
@@ -331,7 +346,7 @@ struct InboxRowView: View {
                 .animation(Yoin.slowEffects, value: rollsOffNext)
             Spacer().frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.entry.title)
+                Text(InboxCopy.title(row.entry))
                     .yoinRole(Tokens.type.titleMedium)
                     .foregroundStyle(scheme.onSurface)
                     .lineLimit(1)
@@ -351,6 +366,18 @@ struct InboxRowView: View {
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(InboxCopy.addToLibrary)
+            } else if row.entry.opensFromLink {
+                // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
+                Button(action: onOpen) {
+                    YoinIcon("launch", size: 22)
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .frame(width: 40, height: 40)
+                        .background(scheme.secondaryContainer, in: .circle)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(InboxCopy.openInYoin)
             } else {
                 Button(action: onToggle) {
                     YoinIcon("refresh", size: 24)
@@ -369,11 +396,14 @@ struct InboxRowView: View {
         .background(Color.clear)
     }
 
-    /// "Artist · album" for a song; "Album · artist" for an album, the second part quieter.
+    /// "Artist · album" for a song; "Album · artist", "Playlist · curator", "Artist" otherwise, the second part
+    /// quieter; a link not read yet "Will match later".
     private var byline: Text {
         let muted = scheme.onSurfaceVariant
-        let first = row.entry.kind == .album ? InboxCopy.albumKind : row.entry.artist
-        let second = row.entry.kind == .album ? row.entry.artist : row.entry.album
+        if row.entry.pending { return Text(InboxCopy.matchLater).foregroundStyle(muted) }
+        let kindWord = InboxCopy.kind(row.entry.kind)
+        let first = kindWord ?? row.entry.artist
+        let second = kindWord != nil ? row.entry.artist : row.entry.album
         var t = Text(first).foregroundStyle(muted)
         if let second, !second.isEmpty { t = Text("\(t)\(Text(" · \(second)").foregroundStyle(muted.opacity(0.72)))") }
         return t
@@ -391,7 +421,8 @@ struct InboxRowView: View {
                 .foregroundStyle(muted)
                 .lineLimit(1)
             Spacer().frame(width: 8)
-            ForEach(row.accounts) { account in
+            // A playlist, an artist or a link not read yet isn't matched: no account glyphs.
+            ForEach(row.entry.kind.matchable && !row.entry.pending ? row.accounts : []) { account in
                 YoinIcon(InboxCovers.glyph(account.provider), size: 12)
                     .foregroundStyle(account.isFound ? muted : scheme.outlineVariant.opacity(0.7))
                     .padding(.leading, 3)
@@ -482,16 +513,34 @@ struct InboxMatchPanel: View {
     var onAdd: (InboxAccountUI) -> Void
     var onResearch: (InboxAccountUI) -> Void
     var onArchive: () -> Void
+    /// 在 Yoin 中打开, for an entry kept from a link.
+    var onOpen: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(InboxCopy.matchesHeader)
-                .yoinRole(Tokens.type.labelMedium)
-                .foregroundStyle(scheme.onSurfaceVariant)
-                .padding(.leading, 14)
-                .padding(.top, 6)
-                .padding(.bottom, 2)
+            if !accounts.isEmpty {
+                Text(InboxCopy.matchesHeader)
+                    .yoinRole(Tokens.type.labelMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .padding(.leading, 14)
+                    .padding(.top, 6)
+                    .padding(.bottom, 2)
+            }
             ForEach(accounts) { account in matchRow(account) }
+            if let onOpen {
+                Button(action: onOpen) {
+                    HStack(spacing: 8) {
+                        YoinIcon("launch", size: 18)
+                        Text(InboxCopy.openInYoin).yoinRole(Tokens.type.labelLarge)
+                    }
+                    .foregroundStyle(scheme.primary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(PressScale())
+                .padding(.leading, 4)
+            }
             Button(action: onArchive) {
                 HStack(spacing: 8) {
                     YoinIcon("folder", size: 18)

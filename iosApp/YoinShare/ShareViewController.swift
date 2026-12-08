@@ -2,12 +2,14 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// "Open in Yoin" in the share sheet (docs/open-in-yoin.md; Android OpenInShareActivity). Tiny on purpose and
-/// public API only (owner 2026-11-25: it must pass App Review). It takes the shared link or text, keeps it in
-/// the App Group (OpenInInbox) and says so with a small confirmation and Done (ShareConfirmation). Yoin opens
-/// a music link in the account on its service (or searches the account in use), or puts other text into
-/// Search, the next time it comes to the front (within ten minutes). A share extension can't open its app: Apple documents
-/// `NSExtensionContext.open` for Today and iMessage extensions only. Nothing is sent anywhere from here.
+/// "Save to Inbox" in the share sheet (docs/open-in-yoin.md; Android ShareToInboxActivity, #493 / YOI-46). Tiny on
+/// purpose and public API only (owner 2026-11-25: it must pass App Review). It takes the shared link or text, keeps
+/// it in the App Group's Inbox queue (OpenInInbox.enqueue) and says so (ShareConfirmation): "Saved to Inbox", the
+/// link's kind and service as far as its address tells, where to find it. Yoin saves it to the Inbox, reads it and
+/// matches it the next time it comes to the front (at once when it is already in front). Text with no music link
+/// isn't kept ("No music link found"). A share extension can't open its app (Apple documents
+/// `NSExtensionContext.open` for Today and iMessage extensions only), so there is no "Open in Yoin" here, and
+/// nothing is sent anywhere from here.
 final class ShareViewController: UIViewController {
     private var handled = false
 
@@ -27,14 +29,17 @@ final class ShareViewController: UIViewController {
                 extensionContext?.completeRequest(returningItems: nil)
                 return
             }
-            OpenInInbox.put(text)
-            OpenInInbox.postShared()
-            showConfirmation()
+            let glance = OpenInInbox.glance(text)
+            if glance != nil {
+                OpenInInbox.enqueue(text)
+                OpenInInbox.postShared()
+            }
+            showConfirmation(glance.map(ShareConfirmation.Outcome.saved) ?? .noLink)
         }
     }
 
-    private func showConfirmation() {
-        let host = UIHostingController(rootView: ShareConfirmation { [weak self] in
+    private func showConfirmation(_ outcome: ShareConfirmation.Outcome) {
+        let host = UIHostingController(rootView: ShareConfirmation(outcome: outcome) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         })
         host.view.backgroundColor = .clear

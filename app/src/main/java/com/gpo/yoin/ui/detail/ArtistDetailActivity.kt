@@ -156,6 +156,7 @@ class ArtistDetailActivity : ComponentActivity() {
                     tracks = { viewModel.getAllTracks() },
                     onMessage = nowPlayingViewModel::postMessage,
                     onAddToPlaylist = null,
+                    onAddToInbox = artistInboxAdd(app.container, artistId),
                 )
 
                 DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->

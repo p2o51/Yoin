@@ -119,8 +119,13 @@ struct FocusInkFrameInput {
     var melt: Float = 1
     /// The ink lyrics' share of the hand-off from the app's list (0…1).
     var lyricsAlpha: Float = 1
-    /// How much of the transport shows (0…1).
+    /// How much of the transport shows over the lyrics (0…1): the lines under it dim by this much.
     var controlsShown: Float = 0
+    /// YOI-47: the leaving song's lines (`FocusLineState.set` 1): their metrics and glyph slots.
+    var metricsOld: [FocusLineMetric] = []
+    var slotsOld: (Int) -> FocusAtlasSlot? = { _ in nil }
+    /// YOI-47, the like: tap x, y (points), seconds since it, 1 for Reduce Motion; nil when none shows.
+    var like: SIMD4<Float>? = nil
 
     var resolvedLayout: FocusInkLayout { layout ?? .phone(widthDp, heightDp) }
 }
@@ -132,6 +137,8 @@ struct FocusInkUniformSet {
     var comp = FocusInkCompU()
     /// One per line drawn (≤ `focusInkMaxLines`), in draw order.
     var lines: [FocusInkLineU] = []
+    /// Each drawn line's glyph set (0 this song's, 1 the leaving song's): the line draws bind its atlas.
+    var lineSets: [Int] = []
     /// The cover pass's reach (uCovX) in screen px, for the cover draw.
     var coverReachPx = SIMD4<Float>()
 }
@@ -271,8 +278,19 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     } else {
         u.uLyrInk = v1(1)
     }
-    let cut = focusLyricCutLine(fr, input.controlsShown)
+    let cut = focusLyricCutLine(fr)
     u.uLyrCut = v3(cut[0] * dn, cut[2] * dn, cut[1])
+    let dim = focusLyricDimLine(fr, input.controlsShown)
+    u.uLyrDim = v3(dim[0] * dn, dim[2] * dn, dim[1])
+    if let lk = input.like {
+        u.uLike = SIMD4(lk.x * dn, lk.y * dn, lk.z, lk.w)
+    } else {
+        u.uLike = SIMD4(0, 0, -1, 0)
+    }
+    // the like's accent, deep enough to read as ink on the paper (light enough on the dark one)
+    var acc = shown.accent
+    acc[0] = dark ? max(acc[0], 0.66) : min(acc[0], 0.56)
+    u.uLikeAcc = d3(FocusInkColor.labToRgb(acc))
     u.uCovOn = v1(input.coverOn ? 1 : 0)
     u.uCovR = SIMD4(c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
     let fb = Float(FocusInkParams.coverFadeBottom * Double(input.edge.depth)) * lay.bottomFeather
@@ -288,7 +306,8 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     if let t = input.track, t.on { m = min(max(Float(t.m), 0.0001), 0.9999) }
     u.uTr = SIMD4(m, 0, Float(input.fieldTime), input.trackSeed)
     u.uWater = d3(shown.water)
-    u.uScrim = v3(Float(FocusInkParams.scrim), input.coverTopLuminance < 0.42 ? 1 : -1, 72)
+    // the status bar's scrim is for a cover under it: one whose top dissolves has none
+    u.uScrim = v3(Float(FocusInkParams.scrim) * min(max(1 - lay.edges[1], 0), 1), input.coverTopLuminance < 0.42 ? 1 : -1, 72)
     u.uBleedSoft = v1(Float(FocusInkParams.bleedSoft))
     u.uUnderB = v1(input.track?.on == true && input.track?.swapped == true ? 1 : 0)
     u.uColA = d3(shown.colA)
@@ -301,10 +320,16 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
 
     // ---- the lines ----
     out.lines.removeAll(keepingCapacity: true)
+    out.lineSets.removeAll(keepingCapacity: true)
     for l in input.lines {
         if out.lines.count >= focusInkMaxLines { break }
-        guard let slot = input.slots(l.index) else { continue }
-        let metric = input.metrics[l.index]
+        // a line that can't show takes no slot (nor a line pass): YOI-47, the coming song's lines wait unseen while
+        // the old ones dissolve
+        if l.opacityIn * l.entryOp <= 1e-4 { continue }
+        guard let slot = l.set == 1 ? input.slotsOld(l.index) : input.slots(l.index) else { continue }
+        let ms = l.set == 1 ? input.metricsOld : input.metrics
+        guard l.index < ms.count else { continue }
+        let metric = ms[l.index]
         let b = focusLineBox(l, metric, fr, dn)
         let q = focusLineQuad(b, l, metric, fr)
         var line = FocusInkLineU()
@@ -317,6 +342,7 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
         line.uLB4 = SIMD4(l.start, l.exitOn ? 1 : 0, l.opacityIn * l.entryOp, Float(((l.index % 97) + 97) % 97) * 7.31)
         line.uLC4 = SIMD4(l.advX, l.advY, l.scale, metric.heightDp)
         out.lines.append(line)
+        out.lineSets.append(l.set)
     }
 }
 

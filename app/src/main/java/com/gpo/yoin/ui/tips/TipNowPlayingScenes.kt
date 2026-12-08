@@ -144,7 +144,6 @@ import com.gpo.yoin.ui.nowplaying.lightRoomOf
 import com.gpo.yoin.ui.nowplaying.nowPlayingAuroraBackground
 import com.gpo.yoin.ui.theme.CoverSeedExtractor
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -501,8 +500,9 @@ internal class DemoCoverRoom(val light: ColorScheme, val dark: ColorScheme, val 
 @Composable
 internal fun rememberDemoCoverRoom(@DrawableRes cover: Int): DemoCoverRoom? {
     val context = LocalContext.current
-    return produceState<DemoCoverRoom?>(null, cover) {
-        value = withContext(Dispatchers.Default) {
+    val work = LocalDemoWorkContext.current
+    return produceState<DemoCoverRoom?>(null, cover, work) {
+        value = withContext(work) {
             val size = CoverSeedExtractor.BitmapSizePx
             val bitmap = ContextCompat.getDrawable(context, cover)
                 ?.toBitmap(size, size, Bitmap.Config.ARGB_8888) ?: return@withContext null

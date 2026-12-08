@@ -811,7 +811,7 @@ internal fun InboxRow(
                     FilledTonalIconButton(onClick = commit, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.LibraryAdd, contentDescription = stringResource(R.string.inbox_add_to_library))
                     }
-                } else if (row.opensFromLink) {
+                } else if (row.opensInYoin) {
                     // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
                     FilledTonalIconButton(onClick = onOpen, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.Launch, contentDescription = stringResource(R.string.inbox_open_in_yoin))
@@ -838,7 +838,7 @@ internal fun InboxRow(
                     onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
                     onResearch = { account -> onResearch(account.profileId) },
                     onArchive = archive,
-                    onOpen = onOpen.takeIf { row.linkUrl != null },
+                    onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null },
                 )
             }
         }
@@ -1200,6 +1200,7 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
     InboxOrigin.Searched -> stringResource(R.string.inbox_source_searched)
     InboxOrigin.Shared -> stringResource(R.string.inbox_source_shared, service.orEmpty())
     InboxOrigin.Link -> stringResource(R.string.inbox_source_link, service.orEmpty())
+    InboxOrigin.Added -> stringResource(R.string.inbox_source_added)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1208,6 +1209,7 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Searched -> YoinSymbols.Search
     InboxOrigin.Shared -> YoinSymbols.Share
     InboxOrigin.Link -> YoinSymbols.Link
+    InboxOrigin.Added -> YoinSymbols.Add
 }
 
 @Composable

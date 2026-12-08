@@ -156,11 +156,54 @@ private struct ActiveLyricLineWatcher: View {
     }
 }
 
+/// One row of the expanded lyrics list (Android `LyricsListRow`, YOI-48). Its `id` is the row's ScrollView id
+/// and depends only on what the row is, never on the playhead, so a row keeps its id (and its place) for the
+/// song's whole life: through loading, the lyrics arriving and the lines lighting up.
+enum LyricsListRow: Hashable {
+    /// The song's title card (title + artist): item 0 whenever the page has one.
+    case header
+    /// The loading indicator, or the no-lyrics sheet, under the title card.
+    case status
+    case line(Int)
+    /// The room under the last line.
+    case tail
+
+    /// The header is -1 (a tap on it seeks to the start, `lyricLineTapped(-1)`); line i is i.
+    var id: Int {
+        switch self {
+        case .header: -1
+        case .status: -2
+        case .line(let i): i
+        case .tail: -3
+        }
+    }
+
+    /// The list's rows in order (Android `lyricsListRows`): the title card (when the page has one), then the
+    /// lines — or, until there are any, the status row — then the tail. iOS's expanded list has no up-next
+    /// block (the outro lives in the resting lyric window), so Android's `UpNext*` rows have no counterpart.
+    static func rows(hasHeader: Bool, lineCount: Int) -> [LyricsListRow] {
+        var rows: [LyricsListRow] = hasHeader ? [.header] : []
+        if lineCount == 0 && hasHeader { rows.append(.status) }
+        rows += (0..<max(lineCount, 0)).map(LyricsListRow.line)
+        rows.append(.tail)
+        return rows
+    }
+}
+
 struct ExpandedLyricsList: View {
     var lines: [String]
     var times: [Int64]
     var translations: [String?]
-    var loaded: NowPlayingData.LoadedLyrics
+    /// Nil while the song's lyrics load, or when it has none (`status` says which).
+    var loaded: NowPlayingData.LoadedLyrics?
+    /// The song's title card (Android YOI-48): faint (`titleCardAlpha`), never lit, always the first row.
+    /// Nil: no card.
+    var title: String? = nil
+    var artist: String? = nil
+    /// What the status row under the card shows while there are no lines.
+    var status: Status? = nil
+    /// The page's height: the status row takes `statusShare` of it, arriving lines rise a twelfth of it.
+    var pageHeight: CGFloat = 0
     /// Follows the playhead (Android `autoScrollEnabled && !selecting`).
     var follow: Bool
     var recenterTick: Int
@@ -193,6 +236,18 @@ struct ExpandedLyricsList: View {
     /// Android LyricsRowInset: rows reach this far past the page edge.
     static let rowInset: CGFloat = 12
 
+    enum Status: Equatable {
+        case loading
+        case missing
+    }
+    /// Android TitleCardAlpha: about a line two away from the focus, so it labels the page without reading as
+    /// a lyric.
+    static let titleCardAlpha: Double = 0.5
+    /// Android LyricsStatusRowFraction: the loading / no-lyrics row's share of the page under the card.
+    static let statusShare: CGFloat = 0.75
+    /// Android LyricsArrivalRiseDivisor: arriving lines rise from this fraction of the page below their place.
+    static let arrivalRiseDivisor: CGFloat = 12
+
     /// The list's top and bottom fades.
     struct Edges: Equatable {
         var top: CGFloat
@@ -209,13 +264,16 @@ struct ExpandedLyricsList: View {
 
     @Environment(AppModel.self) private var model
 
-    var synced: Bool { loaded.synced }
+    var synced: Bool { loaded?.synced ?? false }
     /// The playhead's active line (-1 = before the first line, or unsynced).
     /// Updated by `ActiveLyricLineWatcher` only when the line index actually changes so
     /// the 4 Hz playback position tick never rebuilds the entire lyric list 4×/sec.
     @State private var active: Int = -1
     @State private var cachedLyricScript: YoinCJKScript? = nil
     @State private var cachedTranslationScript: YoinCJKScript? = nil
+    /// The lines' arrival under a card that holds still (Android linesArrivalAlpha / RisePx): 0 while the
+    /// song's lyrics load, springing to 1 as they arrive.
+    @State private var arrival: CGFloat = 1
 
     /// Where the list is right now (a box, so scrolling doesn't re-render the rows).
     @State private var offset = OffsetBox()
@@ -260,11 +318,24 @@ struct ExpandedLyricsList: View {
             }
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(lines.indices, id: \.self) { i in
-                            row(i, lyricScript: lyricScript, translationScript: translationScript).id(i)
-                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { offset.rows[i] = $0 }
+                        ForEach(LyricsListRow.rows(hasHeader: title != nil, lineCount: lines.count), id: \.self) { r in
+                            switch r {
+                            case .header:
+                                titleCard
+                                    .id(r.id)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { offset.rows[r.id] = $0 }
+                            case .status:
+                                statusRow
+                            case .line(let i):
+                                row(i, lyricScript: lyricScript, translationScript: translationScript).id(i)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { offset.rows[i] = $0 }
+                                    // The lines arriving under the card that stays put.
+                                    .animation(Yoin.effects) { $0.opacity(arrival) }
+                                    .animation(Yoin.spatial) { $0.offset(y: (1 - arrival) * pageHeight / Self.arrivalRiseDivisor) }
+                            case .tail:
+                                Color.clear.frame(height: tailRoom)
+                            }
                         }
-                        Color.clear.frame(height: tailRoom)
                     }
                     .scrollTargetLayout()
                     .padding(.top, 48)
@@ -292,13 +363,20 @@ struct ExpandedLyricsList: View {
                     }
                 }
                 .mask(NowPlayingAboutView.fade(top: edges.top, bottom: edges.bottom))
-                .background { ActiveLyricLineWatcher(loaded: loaded, active: $active) }
+                .background {
+                    if let loaded { ActiveLyricLineWatcher(loaded: loaded, active: $active) }
+                }
                 .onAppear {
+                    // A list opened while its song's lyrics load waits for them (they rise in under the card).
+                    if lines.isEmpty { arrival = 0 }
                     cachedLyricScript = YoinCJKScript.detect(forLines: lines)
                     cachedTranslationScript = YoinCJKScript.detect(forLines: translations.compactMap { $0 })
                     seat(animated: false)
                 }
                 .onChange(of: lines) { _, newLines in
+                    // Loading → lyrics arriving: the rows were laid out at 0 a frame ago; now they rise and fade
+                    // into place (a lyrics swap on a loaded song stays in place).
+                    arrival = newLines.isEmpty ? 0 : 1
                     cachedLyricScript = YoinCJKScript.detect(forLines: newLines)
                     offset.rows.removeAll(keepingCapacity: true)
                     seat(animated: false)
@@ -532,9 +610,70 @@ struct ExpandedLyricsList: View {
                                contentHeight: offset.contentHeight, seatShare: share, edges: edges)
     }
 
-    /// The first row the list seats. No title row any more (Android 2026-11-27: the expanded lyrics drop the
-    /// title card — every layout keeps the title and artist in view beside or under the page).
+    /// The first row the list seats: line 0. The title card (row -1) is never seated or lit; during the intro
+    /// (no line yet) the list rests at its top, the card in view (Android YOI-48, reversing 2026-11-27's
+    /// "drop the title card": without it the song change jumped the lines up by its height).
     private var firstSeat: Int { 0 }
+
+    /// Android LyricRow with `titleCard = true`: the title in the lines' type, the artist in the translations'
+    /// under it, one faint strength wherever the focus is, never lit. A tap on a timed song seeks to its start.
+    private var titleCard: some View {
+        let title = title ?? ""
+        let artist = artist ?? ""
+        let script = YoinCJKScript.detect(forLines: [title, artist])
+        let tappable = synced && !selecting
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(title.isEmpty ? " " : title)
+                .font(.gsf(lineSize, .medium, script: script))
+                .tracking(0)
+                .lineSpacing(4)
+            if !artist.isEmpty {
+                Text(artist)
+                    .font(.gsf(translationSize, .regular, script: script))
+                    .tracking(0)
+                    .opacity(0.7)
+                    .padding(.top, 4)
+            }
+        }
+        .foregroundStyle(scheme.onSurfaceVariant)
+        .scaleEffect(0.96, anchor: .leading)
+        .modifier(LyricHalftone(radius: halftone && !selecting ? LyricHalftone.restLarge : LyricHalftone.solid,
+                                space: Self.contentSpace))
+        .opacity(Self.titleCardAlpha)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Self.rowInset)
+        .padding(.vertical, Self.rowPadding(lineSize: lineSize))
+        .hoverLayer(in: RoundedRectangle(cornerRadius: 16, style: .continuous), ink: scheme.onSurface, enabled: tappable)
+        .contentShape(.rect)
+        .onTapGesture { if tappable { onTap(-1) } }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("np.lyricsTitleCard")
+    }
+
+    /// Android's status row under the title card: the loading indicator (after a beat), or the blank lyric sheet
+    /// and its pencil over "No lyrics available".
+    @ViewBuilder
+    private var statusRow: some View {
+        Group {
+            switch status {
+            case .missing:
+                EmptyDoodleColumn(doodle: .lyricsMissing, scheme: scheme, reserve: 64) {
+                    Text(String(localized: "No lyrics available"))
+                        .yoinRole(Tokens.type.titleMedium)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 24)
+            case .loading, nil:
+                DelayedSpinner(tint: scheme.primary)
+                    .accessibilityLabel("Loading lyrics")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: max(pageHeight * Self.statusShare, 120))
+        .transition(.opacity)
+    }
 
     @ViewBuilder
     private func row(_ i: Int, lyricScript: YoinCJKScript, translationScript: YoinCJKScript) -> some View {

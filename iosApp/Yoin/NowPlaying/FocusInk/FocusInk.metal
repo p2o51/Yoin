@@ -18,7 +18,8 @@ struct PoolU {
 struct CompU {
     float4 uQuality, uEntA, uEntR, uEntR2, uEntF, uDampC, uEntC, uDens, uCovShape, uLyrAlpha, uLyrTop, uLyrInk, uLyrCut,
         uEdgeM, uCovX, uFlowK, uSideK, uScr, uPx, uGrain, uGran, uDark, uT, uPoolMix, uCovOn, uCovR, uCovLod, uFB,
-        uFBLyr, uEdgeV, uEdgeT, uTr, uWater, uScrim, uBleedSoft, uUnderB, uColA, uColR, uColInv, uAdapt, uPale, uZoneT;
+        uFBLyr, uEdgeV, uEdgeT, uTr, uWater, uScrim, uBleedSoft, uUnderB, uColA, uColR, uColInv, uAdapt, uPale, uZoneT,
+        uLyrDim, uLike, uLikeAcc;
 };
 
 struct LineU {
@@ -230,8 +231,12 @@ static float3 inkAt(constant PoolU& u, texture2d<float> smallB, float2 spq, floa
     float f = .5 + .85 * fbm2(sp * .62 + 1.7 * r, z * .8 + 11.);
     qo = q;
     ro = r;
-    float fq = sst(.24, .76, f + .25 * q.y) + u.uRough.x * .16 * tooth;
-    float ew = .09;
+    // YOI-47 (Android #508, 51's square-cornered boundary): the hue areas' fronts are iso-lines of a field whose
+    // structure is wider than a phone (~700 pt), so across the screen they ran as straight lines, ±.09 narrow — flat
+    // ink regions with ruler edges, meeting other fronts at corners. A smaller-scale wander bends them, and they
+    // feather a little wider: ink that has run, not a cut.
+    float fq = sst(.24, .76, f + .25 * q.y + .16 * fbm2(sp * 5.5 + 1.3 * r, z * .9 + 21.)) + u.uRough.x * .16 * tooth;
+    float ew = .13;
     float3 c = u.uA0.xyz;
     c = mix(c, u.uA1.xyz, sst(u.uCum.x - ew, u.uCum.x + ew, fq));
     c = mix(c, u.uA2.xyz, sst(u.uCum.y - ew, u.uCum.y + ew, fq));
@@ -244,10 +249,15 @@ static float3 inkAt(constant PoolU& u, texture2d<float> smallB, float2 spq, floa
         cB = mix(cB, u.uB1.xyz, sst(u.uCumB.x - ew, u.uCumB.x + ew, fq));
         cB = mix(cB, u.uB2.xyz, sst(u.uCumB.y - ew, u.uCumB.y + ew, fq));
         cB = mix(cB, u.uB3.xyz, sst(u.uCumB.z - ew, u.uCumB.z + ew, fq));
-        float2 su = abs(fract((sp * .31 + r * .6 + u.uPalMix.z) * .5) * 2. - 1.);
+        // YOI-47 (#508): the old cover's colours were read through a triangle fold and the front was a clamped,
+        // near-linear field with a narrow edge — on a phone straight seams, flat plateaus meeting at hard corners.
+        // A smooth mirrored repeat (no crease), a soft saturation (no kink), and a front that wanders at a smaller
+        // scale and feathers wider.
+        float2 su = .5 - .5 * cos(3.14159 * (sp * .31 + r * .6 + u.uPalMix.z));
         float3 oc = lin2lab(s2l(smallB.sample(fiLin, su).rgb));
         cB.yz = mix(cB.yz, oc.yz * 1.25, u.uPalMix.y);
-        palG = sst(-.13, .13, u.uPalMix.x - clamp(.5 + 1.25 * (q.x * .6 - r.x * .5 + q.y * .35), 0., 1.));
+        float front = .5 + 1.25 * (q.x * .6 - r.x * .5 + q.y * .35) + .3 * (fbm2(sp * 2.1 + 1.3 * q, z * .9 + 17.) - .1);
+        palG = sst(-.24, .14, u.uPalMix.x - sst(-.35, 1.35, front));
         c = mix(cB, c, palG);
     }
     float lf = fbm2(pl * .34 + drift * .5 + u.uSeed.yx * .5, z * .6 + 4.);
@@ -363,7 +373,7 @@ fragment float4 focusInkPool(FocusInkVOut vin [[stage_in]],
     float3 L = mix(c, bl, w * u.uSpill.x);
     // readable band from inside the cover's dissolve down (lightness only)
     float2 zone = u.uZone.xy;
-    float yEq = u.uLay.x > .5 ? cover.y + cover.w + sdr * unit : P.y;
+    float yEq = mix(P.y, cover.y + cover.w + sdr * unit, u.uLay.x);
     float zw = sst(zone.x - zone.y, zone.x, yEq + (q.y + .6 * r.x) * zone.y * 1.05);
     zw *= u.uReadK.x;
     // the accent ink: the cover's primary at full depth, flowing in
@@ -395,11 +405,20 @@ fragment float4 focusInkPool(FocusInkVOut vin [[stage_in]],
     float C = length(L.yz);
     float cap = dark < .5 ? .17 : .19;
     if (C > cap) L.yz *= cap / C;
-    // keep L, give up chroma until the colour fits sRGB
+    // keep L, give up chroma until the colour fits sRGB — continuously (YOI-47, #508): the chroma used to drop in
+    // ×0.8 steps, and where the light paper's saturated spill crossed the gamut the step count changed along
+    // straight contours — flat regions with hard edges and corners. The largest chroma that fits, by bisection.
     float3 lin = lab2lin(L);
-    for (int i = 0; i < 7; i++) {
-        if (min(min(lin.r, lin.g), lin.b) >= -.003 && max(max(lin.r, lin.g), lin.b) <= 1.003) break;
-        L.yz *= .8;
+    if (min(min(lin.r, lin.g), lin.b) < -.003 || max(max(lin.r, lin.g), lin.b) > 1.003) {
+        float2 ab = L.yz;
+        float lo = 0.;
+        float hi = 1.;
+        for (int i = 0; i < 9; i++) {
+            float mid = .5 * (lo + hi);
+            float3 tt = lab2lin(float3(L.x, ab * mid));
+            if (min(min(tt.r, tt.g), tt.b) >= -.003 && max(max(tt.r, tt.g), tt.b) <= 1.003) lo = mid; else hi = mid;
+        }
+        L.yz = ab * lo;
         lin = lab2lin(L);
     }
     float3 col = l2s(lin) + (hash12(P) - .5) / 255.;
@@ -429,6 +448,37 @@ fragment float4 focusInkPool(FocusInkVOut vin [[stage_in]],
 static inline float3 fieldAt(constant CompU& u, texture2d<float> poolA, texture2d<float> poolB, float2 fc) {
     float2 st = fc / u.uScr.xy;
     return mix(poolA.sample(fiLin, st).rgb, poolB.sample(fiLin, st).rgb, u.uPoolMix.x);
+}
+
+// YOI-47 (51's 锯齿感, Android #499): the pool is ~0.35 px per point, so on screen one pool texel is ~7 px. Bilinear
+// magnifies an edge sharper than a texel (the ink bands' fronts) into a staircase of texel-tall steps. The base reads
+// it through a cubic B-spline instead (C2-smooth, no texel grid), as four bilinear taps per texture.
+static inline float3 poolSmooth(texture2d<float> t, float2 st) {
+    float2 sz = float2(t.get_width(), t.get_height());
+    float2 p = st * sz;
+    float2 tc = p - .5;
+    float2 i = floor(tc);
+    float2 f = tc - i;
+    float2 f2 = f * f;
+    float2 f3 = f2 * f;
+    float2 w0 = (1. - 3. * f + 3. * f2 - f3) / 6.;
+    float2 w1 = (4. - 6. * f2 + 3. * f3) / 6.;
+    float2 w2 = (1. + 3. * f + 3. * f2 - 3. * f3) / 6.;
+    float2 w3 = f3 / 6.;
+    float2 g0 = w0 + w1;
+    float2 g1 = 1. - g0;
+    float2 h0 = (i - .5 + w1 / g0) / sz;
+    float2 h1 = (i + 1.5 + w3 / (w2 + w3)) / sz;
+    return g0.y * (g0.x * t.sample(fiLin, h0).rgb + g1.x * t.sample(fiLin, float2(h1.x, h0.y)).rgb) +
+           g1.y * (g0.x * t.sample(fiLin, float2(h0.x, h1.y)).rgb + g1.x * t.sample(fiLin, h1).rgb);
+}
+
+static inline float3 fieldSmooth(constant CompU& u, texture2d<float> poolA, texture2d<float> poolB, float2 fc) {
+    float2 st = fc / u.uScr.xy;
+    float m = u.uPoolMix.x;
+    if (m <= .001) return poolSmooth(poolA, st);
+    if (m >= .999) return poolSmooth(poolB, st);
+    return mix(poolSmooth(poolA, st), poolSmooth(poolB, st), m);
 }
 
 static inline float grainAt(texture2d<float> grain, float2 fc) {
@@ -503,7 +553,8 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float fr = u.uEntC.x;
     float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
     // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
-    float wD = max(max(edgeM.z * sst(W * .5, W, L.x), edgeM.w * sst(H * .5, H, L.y)), edgeM.x * sst(W * .5, 0., L.x));
+    float wD = max(max(max(edgeM.z * sst(W * .5, W, L.x), edgeM.w * sst(H * .5, H, L.y)), edgeM.x * sst(W * .5, 0., L.x)),
+                   edgeM.y * sst(H * .5, 0., L.y));
     // iOS (review of the v2 captures): the card's straight edge and the dissolve's profile were cross-faded linearly
     // with the melt, so for a moment the card's edge showed as a straight line through the melting side. The profile
     // takes over in the melt's first third, and the card's edge widens with it.
@@ -514,7 +565,9 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float ra = 1. - sst(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
     float outside = step(sdc, 0.) < .5 ? 1. : 0.;
     // past a side that doesn't dissolve only the card's own feather reaches
-    bool sideOnly = L.y < 0. || (L.x < 0. && edgeM.x < .5) || (L.x > W && edgeM.z < .5) || (L.y > H && edgeM.w < .5);
+    // (each edge's share, 0..1, scales its dissolve: Android YOI-47 — no switch)
+    bool sideOnly = (L.y < 0. && edgeM.y < .001) || (L.x < 0. && edgeM.x < .001) || (L.x > W && edgeM.z < .001) ||
+                    (L.y > H && edgeM.w < .001);
     if (outside > .5 && (sideOnly || melt < .002)) {
         if (ra < .002) return float4(0.);
         float3 ce = covC(u, covA, covB, clamp(uv, 0., 1.));
@@ -526,9 +579,10 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float sD = bD * u.uSideK.x;
     // depth into the cover from the dissolving edges, in units of each edge's dissolve
     float eB0 = 1e3;
-    if (edgeM.w > .5) eB0 = min(eB0, (H - L.y) / bD);
-    if (edgeM.z > .5) eB0 = min(eB0, (W - L.x) / sD);
-    if (edgeM.x > .5) eB0 = min(eB0, L.x / sD);
+    if (edgeM.w > .001) eB0 = min(eB0, (H - L.y) / (bD * edgeM.w));
+    if (edgeM.z > .001) eB0 = min(eB0, (W - L.x) / (sD * edgeM.z));
+    if (edgeM.x > .001) eB0 = min(eB0, L.x / (sD * edgeM.x));
+    if (edgeM.y > .001) eB0 = min(eB0, L.y / (sD * edgeM.y));
     // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise;
     // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
     float ws = clamp(H / 420., 1., 1.5);
@@ -563,9 +617,10 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
         Lw += tear * flowK * melt;
     }
     float eB = 1e3;
-    if (edgeM.w > .5) eB = min(eB, (H - Lw.y) / bD);
-    if (edgeM.z > .5) eB = min(eB, (W - Lw.x) / sD);
-    if (edgeM.x > .5) eB = min(eB, Lw.x / sD);
+    if (edgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * edgeM.w));
+    if (edgeM.z > .001) eB = min(eB, (W - Lw.x) / (sD * edgeM.z));
+    if (edgeM.x > .001) eB = min(eB, Lw.x / (sD * edgeM.x));
+    if (edgeM.y > .001) eB = min(eB, Lw.y / (sD * edgeM.y));
     // the profile runs from full cover one dissolve deep to nothing half a dissolve outside
     float v = (eB + .5) / 1.5;
     // tendrils: fine streaks riding the warp, strongest at the edge itself
@@ -590,9 +645,10 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float2 rx = (P - covX.xy) / px;
     float2 rw = covX.zw / px;
     float toReach = 1e3;
-    if (edgeM.x > .5) toReach = min(toReach, rx.x);
-    if (edgeM.z > .5) toReach = min(toReach, rw.x - rx.x);
-    if (edgeM.w > .5) toReach = min(toReach, rw.y - rx.y);
+    if (edgeM.x > .001) toReach = min(toReach, rx.x / edgeM.x);
+    if (edgeM.z > .001) toReach = min(toReach, (rw.x - rx.x) / edgeM.z);
+    if (edgeM.w > .001) toReach = min(toReach, (rw.y - rx.y) / edgeM.w);
+    if (edgeM.y > .001) toReach = min(toReach, rx.y / edgeM.y);
     a *= sst(0., 40. + 50. * flowK, toReach);
     if (a < .002) return float4(0.);
     // the colour: the cover, blurring toward the edge and past it (its edge colours carried out)
@@ -694,6 +750,48 @@ static float3 applyDens(constant CompU& u, constant float4* imp, float3 c, float
     return clamp(u.uDens.rgb + (c - u.uDens.rgb) * (1. + u.uDens.w * dn), 0., 1.);
 }
 
+// ---- the like (YOI-47, 51's pick: the prototype's A + C) ----
+// A small heart of accent ink blooms where the cover was double-tapped and slowly dissolves into what is under it,
+// while one ring of accent rides out with the pool's own ripple (same speed). Reduce Motion: the heart fades in and
+// out, still; no ring. uLike: px tap x, y; s since the like (< 0: none); 1 = reduced. uLikeAcc: the accent (sRGB).
+static inline float likeDot2(float2 v) { return dot(v, v); }
+// iq's heart: the tip at the origin, the lobes up to y ~ 1.1, x within ~ .6
+static inline float sdHeart(float2 p) {
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.) return sqrt(likeDot2(p - float2(.25, .75))) - .35355;
+    return sqrt(min(likeDot2(p - float2(0., 1.)), likeDot2(p - .5 * max(p.x + p.y, 0.)))) * sign(p.x - p.y);
+}
+
+static float3 likeInk(constant CompU& u, float3 under, float2 P) {
+    float t = u.uLike.z;
+    if (t < 0.) return under;
+    float2 d = (P - u.uLike.xy) / u.uPx.x;
+    bool still = u.uLike.w > .5;
+    float3 acc = u.uLikeAcc.xyz;
+    float3 c = under;
+    if (!still) {
+        // one ring of accent on the pool's ripple front (FocusInteractParams.ripSpeed), thinning as it goes
+        float r = length(d);
+        float ra = (r - 240. * t) / 15.;
+        c = mix(c, acc, .5 * exp(-t / .75) * exp(-ra * ra) * sst(12., 54., r));
+    }
+    // the drop: blooms in ~.45 s, holds, then from ~.9 s its edge loosens and it runs into the colours under it
+    float bloom = still ? 1. : .35 + .65 * (1. - pow(1. - clamp(t / .45, 0., 1.), 3.));
+    float m = still ? 0. : sst(.9, 3.6, t);
+    float S = 40. * bloom * (1. + .22 * m);
+    float2 w = d + (float2(vn(d / 9. + t * .3), vn(d / 9. + 7.1 - t * .25)) - .5) * (3. + 24. * m);
+    float sd = sdHeart(float2(w.x, -w.y) / S + float2(0., .55)) * S;
+    float edge = 1.4 + 7. * m;
+    float inside = 1. - sst(-edge, edge, sd);
+    float a = still ? sst(0., .15, t) * (1. - sst(.9, 1.4, t)) : sst(0., .07, t) * (1. - m);
+    if (inside * a <= .002) return c;
+    // wet ink: paler inside, a little more pigment where the front dried
+    float rim = exp(-pow(max(-sd, 0.) / (3. + 3. * m), 2.));
+    float3 ink = mix(mix(acc, under, .25), acc * .8, rim);
+    ink = mix(ink, under, .55 * m);
+    return mix(c, ink, inside * a * .94);
+}
+
 // Pass 2a — the base, full screen: the pool (two textures cross-faded), the paper's grain and granulation from
 // two small tiles, the pulp mottling, the interactions' density and the transition's reveal.
 fragment float4 focusInkBase(FocusInkVOut vin [[stage_in]],
@@ -705,7 +803,7 @@ fragment float4 focusInkBase(FocusInkVOut vin [[stage_in]],
                              texture2d<float> gran [[texture(T_GRAN)]]) {
     float2 fc = vin.position.xy;
     float px = u.uPx.x;
-    float3 fld = fieldAt(u, poolA, poolB, fc);
+    float3 fld = fieldSmooth(u, poolA, poolB, fc);
     float gr = grainAt(grain, fc);
     float3 col = fld + gr * u.uGrain.x;
     if (u.uGran.x > 0.) {
@@ -719,6 +817,7 @@ fragment float4 focusInkBase(FocusInkVOut vin [[stage_in]],
     float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
     col *= 1. + .045 * pm;
     col = applyDens(u, imp, col, fc);
+    col = likeInk(u, col, fc);
     // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then the
     // pool's colour ink (premultiplied: the room shows through where nothing is yet)
     float3 em = entMask(u, fc);
@@ -737,7 +836,10 @@ fragment float4 focusInkCover(FocusInkVOut vin [[stage_in]],
                               texture2d<float> covB [[texture(T_COVB)]]) {
     float2 fc = vin.position.xy;
     float gr = grainAt(grain, fc);
-    return coverPass(u, poolA, poolB, covA, covB, fc, gr);
+    float4 o = coverPass(u, poolA, poolB, covA, covB, fc, gr);
+    // the like's heart and ring over the cover where it shows (the base draws them where it doesn't)
+    if (u.uLike.z >= 0. && o.a > .002) o.rgb = likeInk(u, o.rgb / o.a, fc) * o.a;
+    return o;
 }
 
 // ---- glyphs ----
@@ -935,7 +1037,9 @@ fragment float4 focusInkLine(FocusInkVOut vin [[stage_in]],
     float2 fc = vin.position.xy;
     float4 o = linePass(u, l, fc, poolA, poolB, grain, covA, covB, atlasR, atlasB);
     if (o.a <= 0.) return float4(0.);
-    float cut = 1. - u.uLyrCut.z * sst(u.uLyrCut.x - u.uLyrCut.y, u.uLyrCut.x, fc.y);
+    // the column's long fade down to the title, and the dimming under the controls while they show (YOI-47)
+    float cut = (1. - u.uLyrCut.z * sst(u.uLyrCut.x - u.uLyrCut.y, u.uLyrCut.x, fc.y)) *
+                (1. - u.uLyrDim.z * sst(u.uLyrDim.x - u.uLyrDim.y, u.uLyrDim.x, fc.y));
     // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
     return giveWay(o, cut) * (u.uLyrAlpha.x * max(sst(.2, .75, entMask(u, fc).x), u.uLyrInk.x));
 }

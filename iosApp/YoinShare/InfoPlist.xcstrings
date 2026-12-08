@@ -2,19 +2,19 @@
   "sourceLanguage" : "en",
   "strings" : {
     "CFBundleDisplayName" : {
-      "comment" : "The share sheet's entry (Android open_in_share_label). Copy: Rebecca, 2026-11-24.",
+      "comment" : "The share sheet's entry (Android share_inbox_label, #493 / YOI-46).",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open in Yoin"
+            "value" : "Save to Inbox"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Yoin 中打开"
+            "value" : "存入收件箱"
           }
         }
       }
