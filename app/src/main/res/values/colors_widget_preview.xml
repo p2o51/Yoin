@@ -11,4 +11,8 @@
     <color name="widget_preview_memory_ink">#FF5A2E26</color>
     <color name="widget_preview_backing">#FFD3DEFA</color>
     <color name="widget_preview_pill">#FFD6FBD3</color>
+    <!-- Inbox (YOI-63): the widget's surface and its keys. -->
+    <color name="widget_preview_inbox_surface">#FFF1F4F9</color>
+    <color name="widget_preview_inbox_key">#FFD6E4F1</color>
+    <color name="widget_preview_inbox_on_key">#FF0F1D2A</color>
 </resources>

@@ -196,6 +196,36 @@ class InboxViewModelRecognitionTest {
     }
 
     @Test
+    fun should_openStraightIntoListening_when_theInboxWidgetsIdentifyIsTapped() = runTest {
+        val recognizer = FakeSongRecognizer(RecognitionState.NoMatch, listenMs = 2_500, matchMs = 800)
+        val vm = viewModel(backgroundScope, recognition(recognizer))
+
+        vm.openToIdentify(micGranted = true)
+        val sheet = eventually({ vm.sheet.value }) { it.recognize == InboxRecognizeState.Listening }
+        assertTrue(sheet.open)
+        assertEquals(InboxSheetMode.Recognize, sheet.mode)
+        assertEquals(1, recognizer.starts)
+    }
+
+    @Test
+    fun should_askForTheMicrophoneFirst_when_theWidgetsIdentifyIsTappedWithoutIt() = runTest {
+        val vm = viewModel(backgroundScope, recognition(FakeSongRecognizer(RecognitionState.NoMatch, 100, 100)))
+
+        vm.openToIdentify(micGranted = false)
+        val sheet = eventually({ vm.sheet.value }) { it.mode == InboxSheetMode.Recognize }
+        assertEquals(InboxRecognizeState.Rationale, sheet.recognize)
+    }
+
+    @Test
+    fun should_stayOnTheWaysIn_when_theWidgetsIdentifyIsTappedInABuildWithoutRecognition() = runTest {
+        val vm = viewModel(backgroundScope, recognition = null)
+
+        vm.openToIdentify(micGranted = true)
+        assertTrue(vm.sheet.value.open)
+        assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
+    }
+
+    @Test
     fun should_addWhatWasHeard_when_theAccountInUseDoesntHaveIt() = runTest {
         val vm = viewModel(backgroundScope, recognition(FakeSongRecognizer(RecognitionState.Match(heard), 100, 100)))
         openReady(vm)

@@ -115,6 +115,7 @@ import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxViewModel
+import com.gpo.yoin.ui.inbox.TakeInboxLaunch
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -293,6 +294,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
         }
     }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
+    TakeInboxLaunch(viewModel, onShowInbox = { selected = true })
     val chip = LibraryInboxChip(
         selected = selected,
         full = state.full,
