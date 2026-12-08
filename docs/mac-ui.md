@@ -1055,6 +1055,20 @@ a card and goes Back; `phase` lines group the results, `restore <slot> <before> 
 back. New marks: `page.tracks` (the first song row), `home.scroll` / `album.scroll` (read while drawing,
 `Modifier.latencyLive`).
 
+Measured 2026-12-09 on this Mac (gradle run, fake player, the demo Subsonic server — directly, and behind a proxy that
+answers every API call 80 ms later, a server across a network; 1280×820; 8 rounds each; medians, ms from the press or
+key reaching the event thread; "before" = main with only the probe; the Mac was otherwise quiet, load ≈ 12):
+
+| Step | before, 80 ms server | after, 80 ms server | before, local | after, local |
+|---|---|---|---|---|
+| Open an album card (cold): head / songs | 119 / 120 | **8** / 112 | 24 / 25 | **8** / 27 |
+| Open the same album again: songs | 119 | **13** | 27 | **12** |
+| Open a card rested on 500 ms: songs | 126 | **18** | 38 | **18** |
+| Back to Home: content | 126 | **21** | 35 | **22** |
+| ⌘] Forward to the album: songs | 126 | **17** | 26 | **17** |
+| One wheel notch: moved / settled | 2 / 2 | 2 / 2 | 2 / 2 | 2 / 2 |
+| Home's scroll after Back | lost (8 / 8) | **kept (8 / 8)** | lost | **kept** |
+
 Not here yet: Focus mode's recomposition on every mouse move, seek on press with no slop on the wave, the menu-row
 highlight timing, `animateItem` placement in Library / the rail / Inbox, the toast's per-frame countdown.
 
