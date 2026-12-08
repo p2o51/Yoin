@@ -83,6 +83,9 @@ final class FocusInkHost {
     @ObservationIgnored var seekTap: CGPoint?
     /// A tap that brought the controls back (global): the ink parts from the finger.
     @ObservationIgnored var summonRequest: CGPoint?
+    /// The transport (its keys, the progress bar and the times), global, or nil: while it shows, a tap there and within
+    /// `controlsTapMargin` of it is the controls', never a lyric line's (YOI-66; Android YOI-47's controls first).
+    @ObservationIgnored var controlsRect: CGRect?
 
     // MARK: Written by the stage
 
@@ -131,6 +134,15 @@ final class FocusInkHost {
             }
         }
         return best
+    }
+
+    /// Round the transport, while it shows, a tap is the controls' (points).
+    static let controlsTapMargin: CGFloat = 16
+
+    /// A tap at `p` (global) is the transport's: it shows, and the tap is on it or within the margin round it.
+    func onControls(_ p: CGPoint) -> Bool {
+        guard !controlsAway, let r = controlsRect, !r.isEmpty else { return false }
+        return r.insetBy(dx: -Self.controlsTapMargin, dy: -Self.controlsTapMargin).contains(p)
     }
 
     /// Clears what a layout reported (another layout takes over).

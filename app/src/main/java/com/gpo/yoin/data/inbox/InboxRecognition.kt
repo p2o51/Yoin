@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.inbox
 
+import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
@@ -38,6 +39,35 @@ fun inboxSongDraft(track: Track, profileId: String?, origin: InboxOrigin): Inbox
                     detail = track.album,
                     year = track.year,
                     inLibrary = track.isStarred,
+                ),
+            ),
+        )
+    },
+)
+
+/** An album of the account in use as the Inbox keeps it: already found there (its match known). */
+fun inboxAlbumDraft(album: Album, profileId: String?, origin: InboxOrigin): InboxDraft = InboxDraft(
+    kind = InboxKind.Album,
+    title = album.name,
+    artist = album.artist.orEmpty(),
+    artworkUrl = (album.coverArt as? CoverRef.Url)?.url,
+    coverKey = (album.coverArt as? CoverRef.SourceRelative)?.let(CoverRef::toStorageKey),
+    coverProfileId = profileId,
+    origin = origin,
+    originProvider = album.id.provider,
+    originId = album.id.rawId,
+    known = profileId?.let {
+        InboxKnownMatch(
+            it,
+            InboxMatch(
+                provider = album.id.provider,
+                state = InboxMatch.State.Found(
+                    mediaId = album.id.rawId,
+                    title = album.name,
+                    detail = album.artist,
+                    year = album.year,
+                    trackCount = album.songCount,
+                    inLibrary = album.isStarred,
                 ),
             ),
         )

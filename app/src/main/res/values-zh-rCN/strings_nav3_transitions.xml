@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_motion_page_transitions_title">页面转场</string>
-    <string name="settings_motion_page_transitions_zoom">缩放</string>
-    <string name="settings_motion_page_transitions_zoom_summary">专辑、艺人、歌单从点开的封面放大展开，返回时缩回原处</string>
-    <string name="settings_motion_page_transitions_slide">横向推入</string>
-    <string name="settings_motion_page_transitions_slide_summary">页面从右侧推入，支持跟手滑动返回</string>
-    <string name="settings_motion_page_transitions_standard">系统默认</string>
-    <string name="settings_motion_page_transitions_standard_summary">使用系统默认的打开与返回动画</string>
+    <string name="settings_motion_nav3_transitions_title">页面横向位移转场（实验性）</string>
+    <string name="settings_motion_nav3_transitions_summary">专辑、歌手与歌单页在主窗口内横向推入，支持跟手滑动返回和中途取消</string>
 </resources>
