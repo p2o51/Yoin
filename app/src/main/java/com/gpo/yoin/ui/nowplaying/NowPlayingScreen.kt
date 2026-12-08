@@ -40,6 +40,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -167,6 +168,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -1953,14 +1956,9 @@ private fun CompactPlayingContent(
                         -> onDismiss()
                     }
                 },
-                // The docked cover goes to focus where focus exists, else
-                // back to the resting player.
-                onEnterImmersive = {
-                    onDetailPageChange(NowPlayingDetailPage.Lyrics)
-                    onStageModeChange(
-                        if (focusOffered) NowPlayingStageMode.Immersive else NowPlayingStageMode.Compact,
-                    )
-                },
+                // YOI-62: the docked cover is part of the back button (it no longer enters Focus); the
+                // arrow shows the back preview's turn.
+                arrowPreview = { backPreview.collapseArrow.value },
                 onAlbumClick = navigationActions.onAlbumClick,
                 onArtistClick = navigationActions.onArtistClick,
                 onPlaylistClick = navigationActions.onPlaylistClick,
@@ -2055,6 +2053,7 @@ private fun CompactPlayingContent(
                                             .graphicsLayer { alpha = 1f - ratingRetreatProgress },
                                     )
                                 }
+                                val coverTap = stageCoverTap(stageMode, focusOffered)
                                 AlbumCover(
                                     songId = state.songId,
                                     coverArtUrl = state.coverArtUrl,
@@ -2087,22 +2086,26 @@ private fun CompactPlayingContent(
                                         .nowPlayingCoverGestures(
                                             interactionSource = coverClickSource,
                                             menu = coverMenu,
-                                            onClickLabel = if (stageMode == NowPlayingStageMode.Immersive) {
-                                                stringResource(R.string.np_cd_show_lyrics_rating)
-                                            } else {
-                                                stringResource(R.string.np_cd_focus_artwork)
+                                            onClickLabel = when (coverTap) {
+                                                StageCoverTap.LeaveFocus -> stringResource(R.string.np_cd_show_lyrics_rating)
+                                                StageCoverTap.Collapse -> stringResource(R.string.np_cd_stage_back_now_playing)
+                                                StageCoverTap.EnterFocus, null -> stringResource(R.string.np_cd_focus_artwork)
                                             },
-                                            onClick = if (focusOffered || stageMode == NowPlayingStageMode.Immersive) {
-                                                {
-                                                    if (stageMode == NowPlayingStageMode.Immersive) {
-                                                        onStageModeChange(NowPlayingStageMode.Compact)
-                                                    } else {
+                                            onClick = when (coverTap) {
+                                                null -> null
+                                                StageCoverTap.LeaveFocus -> {
+                                                    { onStageModeChange(NowPlayingStageMode.Compact) }
+                                                }
+                                                StageCoverTap.EnterFocus -> {
+                                                    {
                                                         onDetailPageChange(NowPlayingDetailPage.Lyrics)
                                                         onStageModeChange(NowPlayingStageMode.Immersive)
                                                     }
                                                 }
-                                            } else {
-                                                null
+                                                // YOI-62: never Focus from the expanded page — back, like the docked cover.
+                                                StageCoverTap.Collapse -> {
+                                                    { if (!onStageBack()) onStageModeChange(NowPlayingStageMode.Compact) }
+                                                }
                                             },
                                             onDoubleClick = focusLike.takeIf { stageMode == NowPlayingStageMode.Immersive },
                                             likeLabel = stringResource(R.string.np_focus_like),
@@ -3723,10 +3726,8 @@ private fun TwoColumnPlayingContent(
                             page = if (detailPage.opensSpine) detailPage else NowPlayingDetailPage.About,
                             dismissFraction = dismissFraction,
                             onBack = { if (!onStageBack()) onStageModeChange(NowPlayingStageMode.Compact) },
-                            onEnterImmersive = {
-                                onDetailPageChange(NowPlayingDetailPage.Lyrics)
-                                onStageModeChange(NowPlayingStageMode.Immersive)
-                            },
+                            arrowPreview = { backPreview.collapseArrow.value },
+                            arrowDock = leftPageNow,
                             onSelect = onDetailPageChange,
                             onAlbumClick = onAlbumClick,
                             onArtistClick = onArtistClick,
@@ -4161,6 +4162,12 @@ private val ShelfTabGap = 4.dp
 /** A Column weight can't be 0: the share the shelf (or the room under the controls) keeps at the least. */
 private const val ShelfWeightFloor = 0.0001f
 
+/** Test tag of the stage top bar's back button: the arrow and, on an expanded page, the docked cover (YOI-62). */
+internal const val StageBackTargetTag = "np_stage_back_target"
+
+/** Test tag of the docked cover inside [StageBackTargetTag]. */
+internal const val StageDockedCoverTag = "np_stage_docked_cover"
+
 /** Test tag of the two-column player's resting About / Notes. */
 internal const val TwoColumnShelfTag = "np_two_column_shelf"
 
@@ -4177,7 +4184,8 @@ private fun TwoColumnLeftPage(
     page: NowPlayingDetailPage,
     dismissFraction: () -> Float,
     onBack: () -> Unit,
-    onEnterImmersive: () -> Unit,
+    arrowPreview: () -> Float,
+    arrowDock: () -> Float,
     onSelect: (NowPlayingDetailPage) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
@@ -4197,11 +4205,12 @@ private fun TwoColumnLeftPage(
             detailProgress = 1f,
             dismissFraction = dismissFraction,
             onBack = onBack,
-            onEnterImmersive = onEnterImmersive,
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onPlaylistClick = onPlaylistClick,
             height = WideTopBarHeight,
+            arrowPreview = arrowPreview,
+            arrowDock = arrowDock,
             // The bar's arrow sits where the resting player's does.
             modifier = Modifier.offset(x = (-4).dp),
         )
@@ -4609,7 +4618,6 @@ internal fun StageTopBar(
     detailProgress: Float,
     dismissFraction: () -> Float,
     onBack: () -> Unit,
-    onEnterImmersive: () -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
@@ -4617,6 +4625,11 @@ internal fun StageTopBar(
     trailingAction: (@Composable () -> Unit)? = null,
     // The height budget may tighten the bar to its 48dp touch target.
     height: Dp = ExpandedTopBarHeight,
+    // YOI-62: the back preview's turn of the arrow (StageBackPreview.collapseArrow), read at draw time.
+    arrowPreview: () -> Float = { 0f },
+    // How expanded the page is for the arrow's turn (1 = pointing left), read at draw time. Defaults to
+    // [detailProgress]; the two-column left page keeps its layout docked and fades out on its own progress.
+    arrowDock: (() -> Float)? = null,
     // Writing a note with the keyboard up: the song's title and artist take
     // the "playing from" slot beside the docked cover (0 → 1, read at draw
     // time). Null = never.
@@ -4635,47 +4648,74 @@ internal fun StageTopBar(
             .padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.handPointer()) {
-            Icon(
-                imageVector = YoinSymbols.ChevronDown,
-                contentDescription = if (stageMode == NowPlayingStageMode.Compact) {
-                    stringResource(R.string.np_cd_stage_close_now_playing)
-                } else {
-                    stringResource(R.string.np_cd_stage_back_now_playing)
-                },
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(28.dp)
-                    .graphicsLayer {
-                        rotationZ = 180f * dismissFraction() + 90f * dockProgress
-                    },
-            )
+        // YOI-62 (51): the back arrow and the docked cover are ONE back button — a tap on either collapses the
+        // page through the stage's back controller (the host's onStageBack: the arrow's preview turn, then the
+        // collapse), never Focus. One target, one description; the press shows on both (the arrow's ripple, the
+        // cover's press). The cover's slot is 0 wide at rest, so there the target is the arrow alone.
+        val backInteraction = remember { MutableInteractionSource() }
+        val backDescription = if (stageMode == NowPlayingStageMode.Compact) {
+            stringResource(R.string.np_cd_stage_close_now_playing)
+        } else {
+            stringResource(R.string.np_cd_stage_back_now_playing)
         }
-        Spacer(modifier = Modifier.width(4.dp))
-        StageHeightSlot(
-            height = DockedCoverSlot,
-            width = lerpDp(0.dp, DockedCoverSlot, dockProgress),
-            alpha = dockProgress,
+        Row(
+            modifier = Modifier
+                .testTag(StageBackTargetTag)
+                .semantics { contentDescription = backDescription }
+                .handPointer()
+                .clickable(
+                    interactionSource = backInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onBack,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val interactionSource = remember { MutableInteractionSource() }
-            DockedAlbumCover(
-                coverArtUrl = state.coverArtUrl,
-                interactionSource = interactionSource,
+            Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .graphicsLayer {
-                        alpha = dockCoverAlpha
-                        translationY = 18.dp.toPx() * (1f - dockProgress)
-                        val coverScale = 0.78f + 0.22f * dockProgress
-                        scaleX = coverScale
-                        scaleY = coverScale
-                    }
-                    .pointerPressPreview(interactionSource)
-                    .noRippleClickable(
-                        interactionSource = interactionSource,
-                        onClick = onEnterImmersive,
-                    ),
-            )
+                    .size(StageBackArrowTarget)
+                    .indication(backInteraction, ripple(bounded = false, radius = StageBackArrowRipple)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = YoinSymbols.ChevronDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .graphicsLayer {
+                            rotationZ = stageBackArrowRotation(
+                                dismiss = dismissFraction(),
+                                dock = arrowDock?.invoke() ?: dockProgress,
+                                preview = arrowPreview(),
+                            )
+                        },
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            StageHeightSlot(
+                height = DockedCoverSlot,
+                width = lerpDp(0.dp, DockedCoverSlot, dockProgress),
+                alpha = dockProgress,
+                // The button's description speaks for the cover.
+                modifier = Modifier.clearAndSetSemantics { },
+            ) {
+                DockedAlbumCover(
+                    coverArtUrl = state.coverArtUrl,
+                    interactionSource = backInteraction,
+                    modifier = Modifier
+                        .testTag(StageDockedCoverTag)
+                        .size(44.dp)
+                        .graphicsLayer {
+                            alpha = dockCoverAlpha
+                            translationY = 18.dp.toPx() * (1f - dockProgress)
+                            val coverScale = 0.78f + 0.22f * dockProgress
+                            scaleX = coverScale
+                            scaleY = coverScale
+                        }
+                        .pointerPressPreview(backInteraction),
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -5835,6 +5875,10 @@ private val LyricKeySize = 52.dp
 /** The wide layout's right-column action bar (lyric tools / Ask Gemini) at rest. */
 private val WideAccessoryHeight = 68.dp
 private val DockedCoverSlot = 48.dp
+
+// The stage top bar's back arrow: the 48dp touch target and the 40dp state layer an M3 IconButton draws.
+private val StageBackArrowTarget = 48.dp
+private val StageBackArrowRipple = 20.dp
 
 /** Caps a child at [fraction] of the width offered to it, keeping it no wider than its content. */
 private fun Modifier.maxWidthFraction(fraction: Float): Modifier = layout { measurable, constraints ->

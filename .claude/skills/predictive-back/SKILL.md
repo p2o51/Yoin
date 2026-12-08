@@ -391,6 +391,19 @@ Layered back, all gated on `expanded` (+ layout mode):
   complete layout cannot truncate. COMMIT calls `stepBackStage()` and the real
   reshape (detail 1→0) runs through the reconcile effect — the single settle
   owner — while the scale springs home. CANCEL just springs the scale back.
+- **The expanded page's back button (YOI-62, owner 2026-12-07)** — lyrics,
+  About and Note alike, and the two-column left page: the top bar's arrow
+  (pointing left) and the docked cover beside it are ONE back target (one
+  description, ≥48dp; the docked cover never enters Focus — the resting
+  cover still does, `stageCoverTap`). One controller in the host
+  (`collapseStage`) serves the arrow, the cover and system back: the arrow's
+  preview turn is `StageBackPreview.collapseArrow` — snapped from the eased
+  finger, but shown as only `StageBackArrowPreviewDepth` (0.2) of the left →
+  down turn (`stageBackArrowRotation`). On commit it HOLDS (it does not spring
+  home) and the detail spring turns the arrow the rest of the way down — the
+  angle is `dock × (1 − 0.2 × preview)`, so it only ever falls; it clears once
+  detail is 0. Cancel springs it home. A tap (or a progress-less back:
+  3-button / a11y) runs the preview turn on its own fast spring, then commits.
 - **Compact (or Wide) → dismiss**: progress drives a capped slide-down —
   target = `nowPlayingBackPreviewTravelPx(progress, windowHeight)` = progress ×
   min(1200px, 20% of the window height) through a spatial
