@@ -192,6 +192,9 @@ struct InboxAddSheet: View {
     /// The receipt has waited long enough for a slow read: it may leave all the same.
     @State private var waitedOut = false
     var initialMode: InboxSheetModel.Mode = .pick
+    /// Opened from the Inbox widget's Paste link: the clipboard is read once Yoin is in front (iOS only lets the
+    /// app in front read it, and may ask to allow it), and the receipt or the field follows.
+    var pasteOnOpen = false
     /// Screenshots (DEBUG): a paste as if it came off the clipboard (`-inboxSheetDemo paste|pastefield|pastebad`).
     var demoPaste: (text: String?, fromField: Bool)? = nil
 
@@ -199,6 +202,18 @@ struct InboxAddSheet: View {
     /// own timing); a read slower than [readWait] doesn't hold it up.
     static let idleLeave: Duration = .milliseconds(2500)
     static let readWait: Duration = .seconds(8)
+
+    /// The sheet's way in for a widget key.
+    static func mode(_ way: WidgetLink.InboxWay) -> InboxSheetModel.Mode {
+        switch way {
+        case .add, .paste: .pick
+        case .identify: InboxFeatures.recognitionEnabled ? .identify : .pick
+        case .scan: .barcode
+        }
+    }
+
+    /// The widget's paste, still to read (once Yoin is in front).
+    @State private var pendingPaste = false
 
     private var scheme: CoverScheme {
         model.isIdle ? .brand(dark: colorScheme == .dark) : CoverScheme(album: model.playback.album, dark: colorScheme == .dark)
@@ -268,7 +283,14 @@ struct InboxAddSheet: View {
         .onAppear {
             if initialMode == .identify { return openIdentify() }
             sheet.mode = initialMode
+            if initialMode == .barcode { sheet.barcode = .scanning }
             if let demoPaste { sheet.paste(demoPaste.text, fromField: demoPaste.fromField) }
+            if pasteOnOpen { pendingPaste = true }
+        }
+        .onChange(of: PasteLaunch(pending: pendingPaste, active: scenePhase == .active), initial: true) { _, now in
+            guard now.pending, now.active else { return }
+            pendingPaste = false
+            readClipboard()
         }
         .onDisappear { sheet.close() }
         // The camera, asked for once when the barcode pane opens; read again on coming back (from Settings, say),
@@ -294,6 +316,11 @@ struct InboxAddSheet: View {
             try? await Task.sleep(for: Self.idleLeave)
             if !Task.isCancelled { dismiss() }
         }
+    }
+
+    private struct PasteLaunch: Equatable {
+        var pending: Bool
+        var active: Bool
     }
 
     private struct LeaveKey: Hashable {

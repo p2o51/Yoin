@@ -31,6 +31,9 @@ struct LibraryView: View {
     @State private var albumKind: ReleaseMarks.Filter = .all
     /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
     @State private var inboxAdding = false
+    /// The way the Inbox widget asked for (nil: the "+" button's sheet), and which launch it was.
+    @State private var inboxWay: WidgetLink.InboxWay?
+    @State private var inboxSheetSerial = 0
     @State private var inboxCapacity = false
 
     /// Filter, sorts and positions outlive the page (Android keeps them in
@@ -280,9 +283,22 @@ struct LibraryView: View {
                 newPlaylistButton.transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
-        .sheet(isPresented: $inboxAdding) {
-            InboxAddSheet(initialMode: InboxDemo.sheet == "barcode" ? .barcode : InboxDemo.sheet == "identify" ? .identify : .pick,
+        .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
+            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet == "barcode" ? .barcode
+                              : InboxDemo.sheet == "identify" ? .identify : .pick),
+                          pasteOnOpen: inboxWay == .paste,
                           demoPaste: InboxDemo.paste)
+                // A new launch from the widget while the sheet is up opens it afresh in that way.
+                .id(inboxSheetSerial)
+        }
+        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the sheet in
+        // that way, once.
+        .onChange(of: memory.inboxLaunch, initial: true) { _, launch in
+            guard launch != nil, let taken = memory.takeInboxLaunch() else { return }
+            inboxCapacity = false
+            inboxWay = taken.way
+            inboxSheetSerial = taken.serial
+            inboxAdding = true
         }
         .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
@@ -1499,6 +1515,28 @@ final class LibraryMemory {
     /// Each view's chosen order, kept per account across launches (Android LibrarySortStore).
     /// The Inbox chip (Library's first, Android #472): on, the collection gives way to the Inbox.
     var inbox = LaunchConfig.screen == "library-inbox"
+    /// A way into the Inbox asked for from its widget (Android `InboxLaunches`), taken once by LibraryView; the
+    /// newest wins.
+    private(set) var inboxLaunch: InboxLaunch?
+    private var inboxLaunches = 0
+
+    struct InboxLaunch: Equatable {
+        var way: WidgetLink.InboxWay
+        var serial: Int
+    }
+
+    /// The Inbox chip on, and [way] left for Library's Inbox to take.
+    func openInbox(_ way: WidgetLink.InboxWay) {
+        inbox = true
+        inboxLaunches += 1
+        inboxLaunch = InboxLaunch(way: way, serial: inboxLaunches)
+    }
+
+    /// The launch waiting, once.
+    func takeInboxLaunch() -> InboxLaunch? {
+        defer { inboxLaunch = nil }
+        return inboxLaunch
+    }
     var sorts: [Tab: LibrarySortOrder] = [:] {
         didSet { if sorts != oldValue { Self.save(sorts, scope: scope, defaults: defaults) } }
     }
