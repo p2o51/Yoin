@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -157,9 +159,11 @@ class PlaylistBackupViewModel(
     private val searchTarget: suspend (RestoreTarget, String) -> List<Track> = { _, _ -> emptyList() },
     private val backUpNow: suspend (PlaylistBackupRecord) -> Unit = {},
     private val progress: RestoreProgressSink = RestoreProgressSink.None,
+    /** What the page shows: the stored backup, or a shared playlist kept in the Inbox ([inboxFactory]). */
+    record: Flow<PlaylistBackupRecord?> = store.observe(backupId),
 ) : ViewModel() {
 
-    val uiState: StateFlow<PlaylistBackupUiState> = store.observe(backupId)
+    val uiState: StateFlow<PlaylistBackupUiState> = record
         .map { record -> record?.let(PlaylistBackupUiState::Content) ?: PlaylistBackupUiState.Missing }
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaylistBackupUiState.Loading)
 
@@ -372,14 +376,42 @@ class PlaylistBackupViewModel(
         _restore.value = review.copy(rows = change(review.rows))
     }
 
-    private companion object {
-        const val SEARCH_DEBOUNCE_MS = 350L
+    companion object {
+        private const val SEARCH_DEBOUNCE_MS = 350L
+
+        /**
+         * A shared NetEase / QQ Music playlist (or NetEase radio program) kept in the Inbox, on the backup page
+         * (YOI-63): its songs, and the restore sheet to find them in an account and make a playlist of them there.
+         * Its songs are read from the link now if they weren't kept yet; nothing is stored as a backup.
+         */
+        fun inboxFactory(
+            container: AppContainer,
+            entryId: String,
+            progress: RestoreProgressSink = RestoreProgressSink.None,
+        ): ViewModelProvider.Factory = Factory(container, "", progress, inboxPlaylistRecord(container, entryId))
+
+        private fun inboxPlaylistRecord(container: AppContainer, entryId: String): Flow<PlaylistBackupRecord?> = flow {
+            val repository = container.inboxCoordinator.repository
+            val entry = repository.entry(entryId)
+            if (entry == null) {
+                emit(null)
+                return@flow
+            }
+            // Reads the songs from the link when the share kept only the title.
+            if (container.shareToInbox.playlistOf(entryId) == null) emit(null)
+            emitAll(
+                repository.observePlaylist(entryId).map { playlist ->
+                    (repository.entry(entryId) ?: entry).let { playlist?.toBackupRecord(it) }
+                },
+            )
+        }
     }
 
     class Factory(
         private val container: AppContainer,
         private val backupId: String,
         private val progress: RestoreProgressSink = RestoreProgressSink.None,
+        private val record: Flow<PlaylistBackupRecord?>? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -393,6 +425,7 @@ class PlaylistBackupViewModel(
                 searchTarget = { target, query -> service.search(target, query) },
                 backUpNow = { backup -> service.followNow(backup) },
                 progress = progress,
+                record = record ?: container.playlistBackupStore.observe(backupId),
             ) as T
         }
     }

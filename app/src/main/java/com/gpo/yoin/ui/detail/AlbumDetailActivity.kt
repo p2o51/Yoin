@@ -216,6 +216,7 @@ class AlbumDetailActivity : ComponentActivity() {
                         onMessage = nowPlayingViewModel::postMessage,
                     ),
                     albumLink = albumLink,
+                    onAddToInbox = albumInboxAdd(app.container, albumId),
                 )
 
                 // A song row's long-press menu; the page is the album, so no Go to album.

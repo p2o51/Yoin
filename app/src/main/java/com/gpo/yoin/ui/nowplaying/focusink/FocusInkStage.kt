@@ -8,12 +8,14 @@ import android.graphics.ColorSpace
 import android.graphics.HardwareRenderer
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PointF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.hardware.HardwareBuffer
+import android.media.FaceDetector
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
@@ -247,6 +249,8 @@ private class FocusTrackArt(
     val smallDark: Bitmap,
     val bandLight: Bitmap,
     val bandDark: Bitmap,
+    /** YOI-65: its faces and column detail, read once when the cover loads (where a side edge may stand). */
+    val subjects: FocusCoverSubjects = FocusCoverSubjects.None,
 ) {
     /** The artwork itself (its URL; the key is "song|url"): consecutive songs of one album share it. */
     val coverKey: String get() = key.substringAfter('|').ifEmpty { key }
@@ -482,12 +486,17 @@ fun FocusInkStage(
                 // wake for focus, or when a new song's cover or lyrics arrive after this point
                 val art0 = state.pendingArt
                 val lyrics0 = state.pendingLyrics
+                // YOI-65: and when the app's cover moves at rest (Now Playing still rising, a relayout): one
+                // step re-latches its resting rect, so Focus never starts from where the cover was mid-rise
+                val cover0 = latestCoverRoot()
                 snapshotFlow {
-                    focusNow() > 0.001f || state.pendingArt !== art0 || state.pendingLyrics !== lyrics0
+                    focusNow() > 0.001f || state.pendingArt !== art0 || state.pendingLyrics !== lyrics0 ||
+                        latestCoverRoot() != cover0
                 }.first { it }
             }
             if (atRest) restFrames++ else restFrames = 0
             withFrameNanos { now ->
+                if (state.mayIdle(now, focusNow(), host, latestTap())) return@withFrameNanos
                 val dt = if (last == 0L) 0.0 else min(0.1, (now - last) / 1e9)
                 last = now
                 val t0 = System.nanoTime()
@@ -1356,6 +1365,22 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val fronts = focusEntryFronts(en, cover, wDp, hDp, poolIn)
         val coverCorner = 16f * densityPx * (1f - if (reduced) e else en.geo)
         val melt = if (reduced) e else en.melt
+        // YOI-65: where a dissolving right edge stands for this cover (clear of its faces), eased in with the
+        // melt and out for the centred composition; a new cover's edge glides to its own place
+        val cutTarget = coverCutFor(a, layout, full)
+        val cutGlide = if (reduced || cutK.isNaN()) 1f else 1f - kotlin.math.exp(-dt.toFloat() / CutGlideSec)
+        cutK = if (cutK.isNaN()) cutTarget.k else cutK + (cutTarget.k - cutK) * cutGlide
+        cutF = if (cutF.isNaN()) cutTarget.f else cutF + (cutTarget.f - cutF) * cutGlide
+        if (abs(cutK - cutTarget.k) < 1e-3f && abs(cutF - cutTarget.f) < 1e-3f) {
+            cutK = cutTarget.k
+            cutF = cutTarget.f
+        }
+        val cutOn = melt * (1f - absent)
+        val coverCut = FocusCoverCut(
+            1f - (1f - cutK) * cutOn,
+            1f - (1f - cutF) * cutOn,
+            if (cutTarget.bottom.isNaN()) Float.NaN else layoutFadeBottom(a, layout) * (1f - cutOn) + cutTarget.bottom * cutOn,
+        )
 
         // ---- clocks ----
         // the pool slows to a quarter while paused (eased over ~1.2 s) and comes back on play
@@ -1478,7 +1503,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             }
         }
 
-        val periodNs = (1e9 / lvl.poolHz).toLong()
+        // YOI-65 (cooler): paused, the pool turns at a quarter of its pace (focus-interact) — it renders and is
+        // composited proportionally less often, so each frame still moves it as far as when playing
+        val pace = if (uncapped) 1f else ix.flowK.coerceIn(FocusPausedPaceMin, 1f)
+        val periodNs = (1e9 / (lvl.poolHz * pace)).toLong()
         val pa = poolA
         val pb = poolB
         val poolMix = if (pa == null || pb == null || pb.stampNanos <= pa.stampNanos) {
@@ -1502,20 +1530,27 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
         val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
             (absent > 0f && absent < 1f) || !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
-            !host.backScrub.isNaN() ||
+            !host.backScrub.isNaN() || cutK != cutTarget.k || cutF != cutTarget.f ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
             uncapped -> 0L
             moving -> 14_500_000L
-            else -> (1e9 / lvl.quietHz).toLong() - 2_000_000L
+            else -> (1e9 / (lvl.quietHz * pace)).toLong() - 2_000_000L
         }
+        // YOI-65: settled and quiet, the frame loop needn't run this step again until something is due
+        quietSettled = !moving && !uncapped && e >= 0.999f
+        quietGap = gap
+        poolPeriod = periodNs
+        quietControls = host.controlsShown
         val poolDue = nowNanos - lastPoolRequest >= periodNs
         if (nowNanos - lastDraw < gap && !(poolDue && !drawNow)) return false
         // the lines under the controls dim while they show — where the controls sit over the lyrics (not in
         // two columns, where they sit beside them)
         val controlsShown = if (host.twoColumn) 0f else host.controlsShown
-        val sig = (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 +
-            controlsShown.toBits()) * 31 + likeT.hashCode()
+        val sig = (
+            (signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 + controlsShown.toBits()) * 31 +
+                likeT.hashCode()
+            ) * 31 + (coverCut.k.toBits() * 31 + coverCut.f.toBits())
         if (sig == lastSig && !poolDue) return false
 
         val coverA = (if (change.on) oldArt else a) ?: a
@@ -1547,6 +1582,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             lyricsAlpha = 1f,
             controlsShown = controlsShown,
             like = if (likeT.isNaN()) null else floatArrayOf(likeX, likeY, likeT.toFloat(), if (likeStill) 1f else 0f),
+            coverCut = coverCut,
         )
         focusInkUniforms(input, uniforms)
         val old = oldArt ?: a
@@ -1593,6 +1629,48 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         tick.longValue++
         return true
+    }
+
+    // YOI-65 (cooler): the last step was settled and quiet — its cadence, for [mayIdle]
+    private var quietSettled = false
+    private var quietGap = 0L
+    private var poolPeriod = 0L
+    private var quietControls = 0f
+
+    /**
+     * YOI-65 (cooler): this vsync can be skipped — Focus is settled, nothing glides, no draw or pool texture
+     * is due yet and nothing asks for a response (a tap, a gesture, a new song). The step used to run on every
+     * vsync (120 Hz on a phone) only to find nothing due; skipped, its dt carries over to the next step.
+     */
+    fun mayIdle(now: Long, appFocus: Float, host: FocusInkHost, tap: FocusTransportTap?): Boolean {
+        if (!quietSettled || appFocus < 0.999f || handoff.e < 0.999f) return false
+        if (!host.backScrub.isNaN() || host.backCommitted || host.dismissProgress() > 0f) return false
+        if (host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
+        if (tap != null && tap.uptimeMs != lastTapSeen) return false
+        if (pendingArt !== art || pendingLyrics !== lyricsNow || host.controlsShown != quietControls) return false
+        if (now >= minOf(lastDraw + quietGap, lastPoolRequest + poolPeriod) - IdleMarginNs) return false
+        // a skipped vsync is not a missed one: the governor measures from here
+        lastVsync = now
+        return true
+    }
+
+    // YOI-65: the cover's right-edge cut (FocusInkSubjects), chosen once per cover and layout, and its glide
+    private var cutK = Float.NaN
+    private var cutF = Float.NaN
+    private var cutArt: FocusTrackArt? = null
+    private var cutValue = FocusCoverCut.Full
+
+    private fun coverCutFor(a: FocusTrackArt, lay: FocusInkLayout, full: FloatArray): FocusCoverCut {
+        // only where the cover's right edge runs into the pool beside it (two columns, the big cover)
+        if (lay.edges[2] < 0.5f || lay.edges[0] > 0.5f || !lay.general || full[2] <= 1f || full[3] <= 1f) return FocusCoverCut.Full
+        if (a !== cutArt) {
+            cutArt = a
+            cutValue = focusCoverCut(a.subjects)
+        }
+        // the band is FocusWideBand of the cover at the bottom (uFB × height) and at the right: the shader's
+        // side depth is uFB × height × the layout's side feather × f
+        val f = full[2] / (full[3] * lay.sideFeather)
+        return FocusCoverCut(cutValue.k, f, FocusWideBand)
     }
 
     private fun poolSame(pool: Map<String, FloatArray>): Boolean {
@@ -1686,6 +1764,15 @@ private suspend fun loadTrackArt(
         } ?: FocusInkSource(IntArray(40 * 40) { 0xFF808080.toInt() }, IntArray(32 * 32) { 0xFF808080.toInt() }, 0.2f)
         val art128 = art?.scale(128, 128)
         val art32 = art128?.scale(64, 64)?.scale(32, 32)
+        // YOI-65: the cover's subjects, once per cover, here off the main thread (cached with the art)
+        val subjects = art?.let { b ->
+            val detail = art128?.let { s ->
+                val px = IntArray(s.width * s.height)
+                s.getPixels(px, 0, s.width, 0, 0, s.width, s.height)
+                focusColumnDetail(px, s.width, s.height)
+            } ?: FloatArray(0)
+            FocusCoverSubjects(detectFaces(b), detail)
+        } ?: FocusCoverSubjects.None
         val light = focusInkPalette(source, dark = false)
         val darkPal = focusInkPalette(source, dark = true)
         FocusTrackArt(
@@ -1703,9 +1790,42 @@ private suspend fun loadTrackArt(
             smallDark = bitmapOf(darkPal.small, 32).toHardware(),
             bandLight = bitmapOf(light.band, 32).toHardware(),
             bandDark = bitmapOf(darkPal.band, 32).toHardware(),
+            subjects = subjects,
         )
     }
 }
+
+/**
+ * YOI-65: the cover's frontal faces (Android's own detector, on a copy at most [FaceScanPx] wide), as uv.
+ * Empty when there are none or the detector can't run.
+ */
+private fun detectFaces(art: Bitmap): List<FocusFace> = runCatching {
+    Trace.beginSection("FocusInk.faces")
+    try {
+        val scale = min(1f, FaceScanPx.toFloat() / art.width)
+        // the detector wants RGB_565 at an even width
+        val w = ((art.width * scale).roundToInt() / 2 * 2).coerceAtLeast(2)
+        val h = (art.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = if (w == art.width && h == art.height) art else art.scale(w, h)
+        val rgb565 = scaled.copy(Bitmap.Config.RGB_565, false) ?: return@runCatching emptyList()
+        val found = arrayOfNulls<FaceDetector.Face>(MaxFaces)
+        val n = FaceDetector(w, h, MaxFaces).findFaces(rgb565, found)
+        if (rgb565 !== art) rgb565.recycle()
+        if (scaled !== art && scaled !== rgb565) scaled.recycle()
+        val mid = PointF()
+        (0 until n).mapNotNull { i ->
+            val f = found[i]?.takeIf { it.confidence() >= FaceDetector.Face.CONFIDENCE_THRESHOLD } ?: return@mapNotNull null
+            f.getMidPoint(mid)
+            // a face is about 2.2 eye distances wide; with the hair, the ears, a little more
+            FocusFace(cx = mid.x / w, cy = mid.y / h, halfW = f.eyesDistance() * 1.4f / w)
+        }
+    } finally {
+        Trace.endSection()
+    }
+}.onFailure { Log.w(TAG, "focus face scan", it) }.getOrDefault(emptyList())
+
+private const val FaceScanPx = 480
+private const val MaxFaces = 8
 
 /** API < 33: the pool's colours as a still gradient (no shader), under the app's own cover and lyrics. */
 @Composable
@@ -1736,6 +1856,19 @@ private fun StillPool(state: FocusInkStageState, dark: Boolean, focus: () -> Flo
 }
 
 private const val TAG = "FocusInk"
+
+/** The layout's own bottom dissolve depth (a share of the cover's height): the shader's uFB. */
+private fun layoutFadeBottom(a: FocusTrackArt, lay: FocusInkLayout): Float =
+    (FocusInkParams.CoverFadeBottom * a.edge.depth).toFloat() * lay.bottomFeather
+
+/** YOI-65 (cooler): paused, Focus renders at no less than this share of its playing rate. */
+private const val FocusPausedPaceMin = 0.4f
+
+/** YOI-65: an idle vsync is skipped only if the next due step is further away than this. */
+private const val IdleMarginNs = 4_000_000L
+
+/** YOI-65: a new cover's right edge glides to its own place over about this (s). */
+private const val CutGlideSec = 0.35f
 
 /** At rest, at most this many frames go into preparing a song before the loop sleeps. */
 private const val RestPrepareFrames = 90

@@ -1,0 +1,20 @@
+{
+ "code": 0,
+ "subcode": 0,
+ "cdnum": 1,
+ "cdlist": [
+  {
+   "disstid": "7326220501",
+   "dissname": "Spring &#127808;&#726; synthetic &amp; more",
+   "logo": "http://qpic.y.qq.com/music_cover/synthetic/300?n=1",
+   "desc": "<br>A synthetic&#160;playlist<br>for tests",
+   "nickname": "Synthetic curator",
+   "songnum": 2,
+   "total_song_num": 2,
+   "songlist": [
+    {"id": 2, "mid": "000SyntheticB", "name": "Smooth Operator", "title": "Smooth Operator", "interval": 298, "singer": [{"name": "Sade"}], "album": {"name": "Diamond Life"}},
+    {"songid": 4, "songmid": "000SyntheticD", "songname": "出路", "interval": 251, "singer": [{"name": "王菲"}], "albumname": "寓言"}
+   ]
+  }
+ ]
+}
