@@ -2,11 +2,6 @@
 
 package com.gpo.yoin.ui.library
 
-import com.gpo.yoin.ui.detail.DetailPageKind
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
-import com.gpo.yoin.ui.navigation.zoom.tapThen
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -159,6 +154,7 @@ internal fun LibraryCollection(
     modifier: Modifier = Modifier,
 ) {
     val tab = state.selectedTab
+    val entityLongClick = LocalLibraryEntityLongClick.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -330,6 +326,16 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onArtistClick(cell.artist.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.ArtistTarget(
+                                            cell.artist,
+                                            libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.AlbumCell -> AlbumCell(
@@ -344,6 +350,18 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onAlbumClick(cell.album.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.AlbumTarget(
+                                            cell.album,
+                                            libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
+                                                ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
+                                                    ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.PlaylistCell -> PlaylistCell(
@@ -572,18 +590,17 @@ private fun ArtistCell(
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the cover, grid or list (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = DetailZoomKey(DetailZoomSurface.LibraryCollection, DetailPageKind.Artist, artist.id.toString())
     val albumCount = artist.albumCount
     LibraryMorphCell(
         progress = progress,
         list = list,
         metrics = metrics,
         interactionSource = interactionSource,
-        onClick = { zoom.tapThen(zoomKey, coverArtUrl, artist.name, null, onClick) },
+        onClick = onClick,
+        onLongClick = onLongClick,
         centered = true,
         artwork = {
             WidgetBackdropArtwork(
@@ -593,7 +610,6 @@ private fun ArtistCell(
                 extractBackdropColors = false,
                 interactionSource = interactionSource,
                 requestSizePx = requestSizePx,
-                zoomKey = zoomKey,
             )
         },
         title = { CellTitle(artist.name) },
@@ -635,11 +651,9 @@ private fun AlbumCell(
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the cover, grid or list (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = DetailZoomKey(DetailZoomSurface.LibraryCollection, DetailPageKind.Album, album.id.toString())
     val kindTag = coverKindTag(album.releaseType)
     val hasEndMarks = album.version != null || album.isExplicit || (kindTag != null && !inAll)
     LibraryMorphCell(
@@ -647,7 +661,8 @@ private fun AlbumCell(
         list = list,
         metrics = metrics,
         interactionSource = interactionSource,
-        onClick = { zoom.tapThen(zoomKey, coverArtUrl, album.name, album.artist, onClick) },
+        onClick = onClick,
+        onLongClick = onLongClick,
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,
@@ -661,7 +676,6 @@ private fun AlbumCell(
                 kindTag = kindTag,
                 pressMorph = false,
                 bandAlpha = { 1f - progress().coerceIn(0f, 1f) },
-                zoomKey = zoomKey,
             )
         },
         // The name alone: the kind, the version and the "E" are marks of their own.
@@ -703,9 +717,6 @@ private fun PlaylistCell(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    // The page it opens zooms out of the cover, grid or list (ui/navigation/zoom).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = DetailZoomKey(DetailZoomSurface.LibraryCollection, DetailPageKind.Playlist, playlist.id.toString())
     val fallback = stringResource(R.string.library_playlist_fallback)
     val owner = playlist.owner?.takeIf { it.isNotBlank() }
     LibraryMorphCell(
@@ -713,7 +724,7 @@ private fun PlaylistCell(
         list = list,
         metrics = metrics,
         interactionSource = interactionSource,
-        onClick = { zoom.tapThen(zoomKey, coverArtUrl, playlist.name, playlist.owner, onClick) },
+        onClick = onClick,
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,
@@ -723,7 +734,6 @@ private fun PlaylistCell(
                 interactionSource = interactionSource,
                 requestSizePx = requestSizePx,
                 pressMorph = false,
-                zoomKey = zoomKey,
             )
         },
         title = { CellTitle(playlist.name) },

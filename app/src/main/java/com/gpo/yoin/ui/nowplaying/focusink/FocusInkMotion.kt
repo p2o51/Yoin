@@ -861,8 +861,11 @@ class FocusInkHandoff {
 /** A cancelled predictive back gesture settles back into Focus over this (s, at full depth): light, quick. */
 const val FocusBackSettleSec = 0.32
 
-/** How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). */
-const val FocusBackScrubDepth = 0.85f
+/**
+ * How far a full predictive back gesture takes Focus's exit before the release decides (YOI-47). The owner's
+ * back rule (YOI-65): the finger only previews about the first 20% of the motion; the release plays the rest.
+ */
+const val FocusBackScrubDepth = 0.2f
 
 /** Who draws what on one frame: the stage, or the app's own cover and lyric list. */
 data class FocusHandover(val drawing: Boolean, val coverOwned: Float, val lyricsOwned: Float, val poolActive: Boolean)

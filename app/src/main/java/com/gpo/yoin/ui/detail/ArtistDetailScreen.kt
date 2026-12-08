@@ -1,13 +1,5 @@
 package com.gpo.yoin.ui.detail
 
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
-import com.gpo.yoin.shared.tokens.YoinTokens
-import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomPageScope
-import com.gpo.yoin.ui.navigation.zoom.rememberDetailZoomSource
-import com.gpo.yoin.ui.navigation.zoom.tapThen
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -71,6 +63,7 @@ import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.nowplaying.rememberWindowWidthDp
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.AlbumVersionTitle
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
@@ -242,8 +235,7 @@ fun ArtistDetailScreen(
                         // Loading/Error/Content (it carries the back affordance).
                         ArtistTopHeader(
                             artistName = content?.artistName.orEmpty(),
-                            // A seed keeps the span line (blank) so the header — and the portrait under it — keep their place.
-                            activeSpan = content?.let { if (it.isSeed) "" else artistActiveSpan(it.albums) },
+                            activeSpan = content?.let { artistActiveSpan(it.albums) },
                             titleColor = titleColor,
                             showIdentity = !heroCarriesIdentity,
                             showFollow = supportsFollow && !heroCarriesIdentity,
@@ -507,8 +499,11 @@ private fun ArtistBody(
     onMostPlayedClick: (Int) -> Unit,
     follow: (@Composable () -> Unit)? = null,
 ) {
+    // The window's own width, to tell a narrow column in a wide window from a phone.
+    val windowWidth = rememberWindowWidthDp()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val maxW = maxWidth
+        val maxH = maxHeight
         // PANE-relative (an embedded activity sees its own container). Height
         // first: a landscape handset turns the hero sideways (§5).
         val windowInfo = LocalYoinWindowInfo.current
@@ -564,14 +559,24 @@ private fun ArtistBody(
                     modifier = if (desktop) Modifier else Modifier.yoinPageContentWidth(),
                 )
                 else -> {
-                    // Portrait in the middle of its ring.
-                    val portraitSize = minOf(maxW * 0.52f, 216.dp)
+                    // Portrait in the middle of its ring. A narrow column in a wider window (the shell's detail
+                    // column, the page beside the Now Playing panel) is not a phone: the phone's hero took about
+                    // half its height there and pushed the discography's chips under the floating bar (YOI-65).
+                    // It gets a smaller portrait, held to its height too, in the tighter landscape ring.
+                    val inColumn = windowWidth > maxW + ArtistColumnSlack
+                    val portraitSize = if (inColumn) {
+                        minOf(maxW * 0.4f, ArtistColumnPortraitMax, maxH * ArtistColumnPortraitHeightShare)
+                    } else {
+                        minOf(maxW * 0.52f, 216.dp)
+                    }
                     ArtistRingHero(
                         heroUrl = heroUrl,
                         artistName = content.artistName,
                         colors = colors,
                         portraitSize = portraitSize,
                         ring = ArtistRingMotion(turn = ringTurn, leaving = ringLeaving),
+                        reach = if (inColumn) ArtistRingLandscapeReach else ArtistRingReach,
+                        bandExtra = if (inColumn) portraitSize * (2f * ArtistRingLandscapeReach - 1f) + 24.dp else ArtistRingBandExtra,
                     )
                 }
             }
@@ -611,8 +616,7 @@ private fun ArtistBody(
                                 .width(ArtistDesktopMostPlayedWidth),
                         )
                     }
-                    // A seed has no releases yet: no "no releases" line while the artist loads.
-                    if (!content.isSeed) ArtistDiscography(
+                    ArtistDiscography(
                         albums = content.albums,
                         accent = colors.accent,
                         onAlbumClick = onAlbumClick,
@@ -641,7 +645,7 @@ private fun ArtistBody(
                     }
                 }
 
-                if (!content.isSeed) ArtistDiscography(
+                ArtistDiscography(
                     albums = content.albums,
                     accent = colors.accent,
                     onAlbumClick = onAlbumClick,
@@ -720,11 +724,13 @@ private fun ArtistRingHero(
     portraitSize: Dp,
     ring: ArtistRingMotion,
     modifier: Modifier = Modifier,
+    reach: Float = ArtistRingReach,
+    bandExtra: Dp = ArtistRingBandExtra,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(portraitSize + ArtistRingBandExtra)
+            .height(portraitSize + bandExtra)
             .seamDissolve(),
         contentAlignment = Alignment.Center,
     ) {
@@ -736,6 +742,7 @@ private fun ArtistRingHero(
             portraitSize = portraitSize,
             rotationDegrees = ring.turn,
             leaving = ring.leaving,
+            reach = reach,
         )
         ArtistPortrait(heroUrl = heroUrl, artistName = artistName, modifier = Modifier.size(portraitSize))
     }
@@ -743,14 +750,10 @@ private fun ArtistRingHero(
 
 @Composable
 private fun ArtistPortrait(heroUrl: String?, artistName: String, modifier: Modifier = Modifier) {
-    // A page zoomed out of an artist card: its portrait is where that card's lands, and
-    // shows that card's picture until its own loads (DetailZoomHero).
-    val zoomHero = LocalDetailZoomHero.current
     ExpressiveMediaArtwork(
         model = heroUrl,
         contentDescription = artistName,
-        modifier = modifier.then(zoomHero?.anchor ?: Modifier).seamDissolve(),
-        placeholderModel = zoomHero?.placeholderModel,
+        modifier = modifier.seamDissolve(),
         shape = CircleShape,
         fallbackIcon = YoinSymbols.Artist,
         border = null,
@@ -826,6 +829,13 @@ private fun ArtistWideHero(
 
 /** The ring's two draw-time inputs: its scroll-linked turn and how far it has dissolved. */
 private class ArtistRingMotion(val turn: () -> Float, val leaving: () -> Float)
+
+// A narrow column in a wider window (see ArtistBody): at most this big, and this share of the column's height.
+private val ArtistColumnPortraitMax = 168.dp
+private const val ArtistColumnPortraitHeightShare = 0.22f
+
+// The window is this much wider than the page: the page is a column beside another pane, not the whole window.
+private val ArtistColumnSlack = 48.dp
 
 // Height the band adds around the portrait: room for the ring (0.84 × 216 ≈
 // 181dp from the centre, inside the band's 183) above and below.
@@ -1158,12 +1168,6 @@ private fun ArtistReleaseRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
-    // On an in-window artist page the album page zooms out of this row's cover (and back into it).
-    val zoom = LocalDetailZoom.current
-    val zoomKey = LocalDetailZoomPageScope.current?.let { page ->
-        DetailZoomKey(DetailZoomSurface.artistReleases(page), DetailPageKind.Album, album.id)
-    }
-    val zoomSource = rememberDetailZoomSource(zoomKey, coverCorner = YoinTokens.Shape.COVER.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1171,7 +1175,7 @@ private fun ArtistReleaseRow(
             .handPointer()
             .clickable {
                 haptics.performClick()
-                zoom.tapThen(zoomKey, album.coverArtUrl, album.name, null, onClick)
+                onClick()
             }
             .padding(end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1198,8 +1202,6 @@ private fun ArtistReleaseRow(
             contentDescription = name,
             modifier = Modifier
                 .size(56.dp)
-                .then(zoomSource.container)
-                .then(zoomSource.cover)
                 .seamDissolve(),
             shape = YoinArtworkShapes.Cover,
             fallbackIcon = YoinSymbols.Album,

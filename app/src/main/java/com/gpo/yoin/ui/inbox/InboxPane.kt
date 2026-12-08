@@ -278,6 +278,9 @@ internal fun InboxPane(
     landing: InboxLanding? = null,
     landingTarget: InboxLandingTarget? = null,
     onLandingShown: () -> Unit = {},
+    // False while the "+" sheet is up: on a tablet the sheet is a centred panel, and the button beside it under the
+    // scrim read as part of the sheet (YOI-65). It shrinks away and comes back as the sheet goes.
+    addVisible: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -336,22 +339,31 @@ internal fun InboxPane(
                 )
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = {
-                haptics.performTick()
-                onAddClick()
-            },
-            expanded = true,
-            icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
-            text = { Text(stringResource(R.string.inbox_add_fab)) },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        AnimatedVisibility(
+            visible = addVisible,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = .6f),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = .6f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = bottom)
-                .handPointer()
-                .demoTarget("inboxAdd"),
-        )
+                .padding(end = 16.dp, bottom = bottom),
+        ) {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    haptics.performTick()
+                    onAddClick()
+                },
+                expanded = true,
+                icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
+                text = { Text(stringResource(R.string.inbox_add_fab)) },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .handPointer()
+                    .demoTarget("inboxAdd"),
+            )
+        }
     }
 }
 
@@ -799,7 +811,7 @@ internal fun InboxRow(
                     FilledTonalIconButton(onClick = commit, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.LibraryAdd, contentDescription = stringResource(R.string.inbox_add_to_library))
                     }
-                } else if (row.opensFromLink) {
+                } else if (row.opensInYoin) {
                     // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
                     FilledTonalIconButton(onClick = onOpen, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.Launch, contentDescription = stringResource(R.string.inbox_open_in_yoin))
@@ -826,7 +838,7 @@ internal fun InboxRow(
                     onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
                     onResearch = { account -> onResearch(account.profileId) },
                     onArchive = archive,
-                    onOpen = onOpen.takeIf { row.linkUrl != null },
+                    onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null },
                 )
             }
         }
@@ -1188,6 +1200,7 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
     InboxOrigin.Searched -> stringResource(R.string.inbox_source_searched)
     InboxOrigin.Shared -> stringResource(R.string.inbox_source_shared, service.orEmpty())
     InboxOrigin.Link -> stringResource(R.string.inbox_source_link, service.orEmpty())
+    InboxOrigin.Added -> stringResource(R.string.inbox_source_added)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1196,6 +1209,7 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Searched -> YoinSymbols.Search
     InboxOrigin.Shared -> YoinSymbols.Share
     InboxOrigin.Link -> YoinSymbols.Link
+    InboxOrigin.Added -> YoinSymbols.Add
 }
 
 @Composable

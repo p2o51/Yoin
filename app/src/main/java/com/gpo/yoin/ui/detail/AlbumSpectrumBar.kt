@@ -1,7 +1,5 @@
 package com.gpo.yoin.ui.detail
 
-import androidx.compose.ui.layout.onPlaced
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import android.os.SystemClock
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
@@ -580,11 +578,7 @@ internal fun AlbumFlyingCover(
     val density = LocalDensity.current
     val restingPx = with(density) { restingCorner.toPx() }
     val stampPx = with(density) { stampCorner.toPx() }
-    // A page zooming out of its card carries that card's cover onto this one: it is
-    // placed by its layer, so it reports where it shows itself (DetailZoomHero).
-    val zoomHero = LocalDetailZoomHero.current
-    val zoomAnchor = if (zoomHero != null) Modifier.onPlaced { zoomHero.reportCoordinates(it) } else Modifier
-    Layout(content = content, modifier = modifier.then(zoomAnchor)) { measurables, constraints ->
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
         val g = geometry()
         val side = g?.cover?.width?.roundToInt()?.coerceAtLeast(1) ?: 1
         val placeable = measurables.single().measure(Constraints.fixed(side, side))
@@ -616,7 +610,6 @@ internal fun AlbumFlyingCover(
                 }
                 // Landed: the page's own cover (tilted, under its emblem) takes over.
                 if (target != null && toPage >= 0.999f) alpha = 0f
-                zoomHero?.reportRect(flown)
                 val scale = flown.width / side
                 // Scale and tilt about the centre, so the tilt lands as the page holds it.
                 transformOrigin = TransformOrigin.Center

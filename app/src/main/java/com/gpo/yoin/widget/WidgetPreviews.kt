@@ -33,9 +33,12 @@ internal object WidgetPreviews {
             val manager = GlanceAppWidgetManager(context)
             val play = manager.setWidgetPreviews(PlayWidgetReceiver::class)
             val memory = manager.setWidgetPreviews(MemoryWidgetReceiver::class)
+            // Inbox draws no data; its generated preview only needs publishing once in a while like the others.
+            val inbox = manager.setWidgetPreviews(InboxWidgetReceiver::class)
             // A rate-limited answer leaves the stamp alone: the next data change tries again.
             if (play == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS ||
-                memory == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
+                memory == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS ||
+                inbox == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
             ) {
                 prefs.edit { putLong(KEY_LAST, now) }
             }

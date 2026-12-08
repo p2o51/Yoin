@@ -7,8 +7,6 @@ sealed interface PlaylistDetailUiState {
 
     data class Content(
         val playlistId: String,
-        /** Not the playlist yet: the tapped card's seed under a zoom (DetailZoomSeeding). */
-        val isSeed: Boolean = false,
         val playlistName: String,
         val owner: String,
         val comment: String?,
