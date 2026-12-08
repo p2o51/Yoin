@@ -282,11 +282,11 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $inboxAdding) {
             InboxAddSheet(initialMode: InboxDemo.sheet == "barcode" ? .barcode : InboxDemo.sheet == "identify" ? .identify : .pick,
-                          demoQuery: InboxDemo.sheet == "search" ? "Night" : nil)
+                          demoPaste: InboxDemo.paste)
         }
         .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
-            // Screenshots (DEBUG): `-inboxSheetDemo search|barcode`, `-inboxCapacityDemo YES`.
+            // Screenshots (DEBUG): `-inboxSheetDemo pick|paste|pastefield|pastebad|barcode|identify`, `-inboxCapacityDemo YES`.
             guard memory.inbox else { return }
             try? await Task.sleep(for: .milliseconds(600))
             if InboxDemo.sheet != nil { inboxAdding = true } else if InboxDemo.capacity { inboxCapacity = true }
