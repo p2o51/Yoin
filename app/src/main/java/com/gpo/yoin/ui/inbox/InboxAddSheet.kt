@@ -65,6 +65,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.dismiss
@@ -83,10 +84,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -103,6 +107,7 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
+import com.gpo.yoin.ui.inbox.share.LeaveWhenIdle
 import com.gpo.yoin.ui.inbox.share.ShareToInboxSheetContent
 import com.gpo.yoin.ui.openin.serviceNameRes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -217,6 +222,7 @@ internal fun InboxAddSheet(
             onPasteTyping = onPasteTyping,
             onOpenShared = onOpenShared,
             onDone = hideThenDismiss,
+            autoLeave = true,
             onAdd = onAdd,
             onScan = { launchInboxBarcodeScan(context, onBarcode) },
             onModeChange = onModeChange,
@@ -309,6 +315,8 @@ internal fun InboxAddSheetContent(
     onPasteTyping: () -> Unit = {},
     onOpenShared: () -> Unit = {},
     onDone: () -> Unit = {},
+    // The receipt leaves on its own once settled (off in renders and previews, which hold a still frame).
+    autoLeave: Boolean = false,
     onIdentify: () -> Unit = {},
     onAllowMic: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
@@ -351,15 +359,30 @@ internal fun InboxAddSheetContent(
                     onScan = onScan,
                     onIdentify = onIdentify,
                 )
-                // The pasted link, kept: the share sheet's receipt, as sharing the link in shows it.
-                InboxSheetMode.Link -> ShareToInboxSheetContent(
-                    state = state.shared ?: ShareToInboxState.Saving,
-                    onOpen = onOpenShared,
-                    onDone = onDone,
-                    reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced,
-                    inInbox = true,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                // The pasted link, kept: the share sheet's receipt, as sharing the link in shows it, and it leaves as
+                // that one does ([LeaveWhenIdle]: 2.5 s settled and untouched), the new row then in view.
+                InboxSheetMode.Link -> {
+                    val shared = state.shared ?: ShareToInboxState.Saving
+                    var touches by remember { mutableIntStateOf(0) }
+                    if (autoLeave) LeaveWhenIdle(shown = shared, touches = touches, leave = onDone)
+                    ShareToInboxSheetContent(
+                        state = shared,
+                        onOpen = onOpenShared,
+                        onDone = onDone,
+                        reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced,
+                        inInbox = true,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                        touches++
+                                    }
+                                }
+                            },
+                    )
+                }
                 InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
                     state = state.recognize,
@@ -495,7 +518,7 @@ private fun PasteLink(
         }
         if (services.isNotEmpty()) {
             Text(
-                text = stringResource(R.string.inbox_sheet_paste_sources, linkServicesLine(services)),
+                text = linkSourcesText(services),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
@@ -504,11 +527,40 @@ private fun PasteLink(
     }
 }
 
-/** The services as one line, in the parser's order ("Spotify, Apple Music, …" / "Spotify、Apple Music、…"). */
+/**
+ * The sources line (owner's call, YOI-63): the first [LINK_SOURCES_NAMED] services Yoin reads now, the big four
+ * first ([LeadingLinkServices]), then the rest as a count — "… NetEase Cloud Music and 5 more" (the rest) /
+ * 「…网易云音乐等 9 个平台的链接」 (all of them). Two lines at most on a phone.
+ */
 @Composable
-internal fun linkServicesLine(services: List<YoinMusicLinkService>): String {
+internal fun linkSourcesText(services: List<YoinMusicLinkService>): String {
+    val line = linkSourcesLine(services)
     val separator = stringResource(R.string.inbox_sheet_paste_sources_separator)
-    return services.map { stringResource(serviceNameRes(it)) }.joinToString(separator)
+    val names = line.named.map { stringResource(serviceNameRes(it)) }.joinToString(separator)
+    return if (line.more == 0) {
+        stringResource(R.string.inbox_sheet_paste_sources, names)
+    } else {
+        pluralStringResource(R.plurals.inbox_sheet_paste_sources_more, line.more, names, line.more, line.total)
+    }
+}
+
+/** The services the line names, how many more it counts, and how many there are in all. */
+internal data class LinkSourcesLine(val named: List<YoinMusicLinkService>, val more: Int, val total: Int)
+
+/** Named first when they are on, in this order; the rest follow in the parser's order. */
+internal val LeadingLinkServices = listOf(
+    YoinMusicLinkService.Spotify,
+    YoinMusicLinkService.AppleMusic,
+    YoinMusicLinkService.QQMusic,
+    YoinMusicLinkService.NetEaseMusic,
+)
+
+internal const val LINK_SOURCES_NAMED = 4
+
+internal fun linkSourcesLine(enabled: List<YoinMusicLinkService>): LinkSourcesLine {
+    val ordered = (LeadingLinkServices + YoinMusicLinkService.entries).distinct().filter { it in enabled }
+    val named = ordered.take(LINK_SOURCES_NAMED)
+    return LinkSourcesLine(named, more = ordered.size - named.size, total = ordered.size)
 }
 
 /** The pill: 粘贴链接, read from the clipboard on the tap. */
