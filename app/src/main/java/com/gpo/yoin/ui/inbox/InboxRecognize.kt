@@ -129,9 +129,10 @@ import kotlinx.coroutines.withContext
  *
  * Listening is Pixel Now Playing's structure made Yoin's: the sheet takes a faint primary tint, a dark Cookie9 sits in
  * the middle with a tiny abstract mark (a dot and two bars, the bars on the microphone's level), a lighter Cookie9 halo
- * breathes behind it and follows the level a little, and the whole sheet is the bottom field's halftone
- * (SeamHalftone / SeamDissolveTokens: 6dp staggered lattice, 40% print, opening up toward the foot, 16–32% eased to the
- * page) with a faint ring crossing it once a breath.
+ * breathes behind it and follows the level a little, and the whole sheet (handle and navigation bar included) is the
+ * bottom field's halftone (SeamHalftone / SeamDissolveTokens: 6dp staggered lattice, opening up toward the foot, 16–32%
+ * eased to the page), printed sparse and loose in slow drifts rather than as an even screen (YOI-65), with a faint ring
+ * crossing it once a breath.
  *
  * Found: those dots are the cover's own cells. They gather from anywhere on the sheet while the mark shrinks away, grow
  * to whole print inside the cover's square (its edge is the clip from the first grown cell, so nothing snaps straight
@@ -145,6 +146,7 @@ internal val RecognizeArtBox = 208.dp
 private val MarkRadius = 52.dp
 private val StageHeight = 268.dp
 private val FootBand = 92.dp
+private val HeadBand = 64.dp
 private val RingWidth = 26.dp
 private const val BreathSeconds = 2.8f
 
@@ -180,6 +182,7 @@ internal class RecognizeVisuals {
     fun artBoundsOnScreen(): Rect? = artCoords?.takeIf { it.isAttached }?.let { Rect(it.positionOnScreen(), it.size.toSize()) }
 
     internal val buckets = HashMap<Int, PointBucket>()
+    internal val drift = RecognizeDrift()
     internal val paint = AndroidPaint().apply {
         isAntiAlias = true
         strokeCap = AndroidPaint.Cap.ROUND
@@ -326,8 +329,12 @@ private fun smooth(x: Float): Float {
 }
 
 /**
- * The sheet's whole background while recognizing: the bottom field's halftone over every lattice site of the sheet,
- * a faint ring once a breath, and — while a cover gathers — its cells flying in from wherever they were.
+ * The sheet's whole background while recognizing — all of it, the handle's band and the strip under the navigation
+ * bar included: the bottom field's halftone (its 6dp lattice, its print and 退色), but sparse and loose rather than a
+ * solid screen (owner 2026-12-08, YOI-65: 「太浓、太死板」). Two slow, crossing swells decide which sites print and how
+ * big, so the dots gather in soft drifts with open paper between them; the foot opens up toward the bottom edge as the
+ * app's bottom field does, and the handle's band carries a lighter edge of it. A faint ring crosses it once a breath,
+ * and — while a cover gathers — its cells fly in from wherever they were.
  */
 internal fun Modifier.recognizeField(visuals: RecognizeVisuals, colors: () -> RecognizeColors): Modifier = this
     .onGloballyPositioned { visuals.fieldCoords = it }
@@ -342,6 +349,7 @@ private fun DrawScope.drawRecognizeField(visuals: RecognizeVisuals, colors: Reco
     val rows = (size.height / lattice.rowHeight).toInt() + 1
     val k0 = SeamHalftone.radiusForCoverage(SeamDissolveTokens.FieldCoverage)
     val foot = FootBand.toPx()
+    val head = HeadBand.toPx()
     val ringW = RingWidth.toPx()
     val mark = markCentre(visuals)
     val breath = visuals.breath.value
@@ -349,24 +357,39 @@ private fun DrawScope.drawRecognizeField(visuals: RecognizeVisuals, colors: Reco
     val ring = phase * max(size.width, size.height) * .55f
     val swell = breath * (.1f + .1f * visuals.haloLevel.value)
     val thin = smooth((gather - .05f) / .55f)
+    val dark = colors.page.luminance() < .4f
+    val drift = drift(visuals, lattice.columns, rows, cell, lattice.rowHeight)
     visuals.buckets.values.forEach { it.count = 0 }
     for (r in 0 until rows) {
         val y = (r + .5f) * lattice.rowHeight
         val depth = smooth((y - (size.height - foot)) / foot)
-        val stagger = if (r % 2 == 1) .5f else 0f
+        val crown = 1f - smooth(y / head)
+        val edge = max(depth, CrownWeight * crown)
+        val odd = r % 2
+        val rowSin = drift.rowSin[r]
+        val rowCos = drift.rowCos[r]
+        val warpSin = drift.warpSin[r]
+        val warpCos = drift.warpCos[r]
         for (q in -1 until lattice.columns + 1) {
-            val x = (q + .5f + stagger) * cell
+            val h = 2 * (q + 1) + odd
+            // Two swells, each bent by the other axis: sin(a(x) + w(y)) and sin(b(y) + w(x)), by the angle sum.
+            val a = drift.colSin[h] * warpCos + drift.colCos[h] * warpSin
+            val b = rowSin * drift.colWarpCos[h] + rowCos * drift.colWarpSin[h]
+            val n = .5f + .25f * (a + b) + (siteHash(q, r) - .5f) * SiteJitter
+            // Which sites print, and how big: open paper where the swells are low, the edges fuller.
+            val printed = smooth((n + EdgeLift * edge - PrintFloor) / PrintSoftness)
             // Toward the foot the dots open up along the field's approach, short of touching (no solid strip).
-            var k = k0 + (SeamDissolveTokens.FieldApproachRadius * FootReach - k0) * depth
+            var k = (k0 + (SeamDissolveTokens.FieldApproachRadius * FootReach - k0) * depth) * printed
+            val x = (q + .5f + if (odd == 1) .5f else 0f) * cell
             if (swell > 0f && mark != null) {
                 val d = hypot(x - mark.x, y - mark.y)
                 k += swell * exp(-((d - ring) / ringW).let { it * it })
             }
             // The sites a cover is made of leave the field as it gathers; the foot keeps a little of it.
             k *= 1f - thin * (1f - .55f * depth)
-            if (k <= .02f) continue
+            if (k <= .03f) continue
             val fade = SeamDissolveTokens.FieldFadeAtBar + (SeamDissolveTokens.FieldFadeAtEdge - SeamDissolveTokens.FieldFadeAtBar) * depth
-            val strength = (if (colors.page.luminance() < .4f) .34f + .26f * depth else .16f + .3f * depth) * (1f - fade)
+            val strength = (if (dark) .34f + .26f * edge else .16f + .3f * edge) * (1f - fade)
             val tone = (strength.coerceIn(0f, 1f) * ToneSteps).roundToInt()
             val radiusStep = (k * RadiusSteps).roundToInt()
             val key = tone * 1000 + radiusStep
@@ -390,9 +413,95 @@ private fun DrawScope.drawRecognizeField(visuals: RecognizeVisuals, colors: Reco
     drawFlyingCells(visuals, colors, lattice.columns, rows, lattice.rowHeight, cell, k0)
 }
 
+/**
+ * The swells' terms for this frame, per column (half-cell steps, for the staggered rows) and per row, so a site costs
+ * a few multiplies, not a sine. They drift on the breath's clock while listening and hold still otherwise.
+ */
+private fun DrawScope.drift(visuals: RecognizeVisuals, columns: Int, rows: Int, cell: Float, rowHeight: Float): RecognizeDrift {
+    val d = visuals.drift
+    d.ensure(2 * (columns + 3), rows)
+    val t = visuals.time
+    val px = 1f / density
+    for (h in 0 until 2 * (columns + 3)) {
+        val x = ((h - 2) * .5f + .5f) * cell * px
+        val a = x * TwoPi / SwellAWavelength + t * TwoPi / SwellASeconds
+        d.colSin[h] = sin(a)
+        d.colCos[h] = cos(a)
+        val w = WarpB * sin(x * TwoPi / WarpBWavelength - t * TwoPi / WarpSeconds)
+        d.colWarpSin[h] = sin(w)
+        d.colWarpCos[h] = cos(w)
+    }
+    for (r in 0 until rows) {
+        val y = (r + .5f) * rowHeight * px
+        val b = y * TwoPi / SwellBWavelength - t * TwoPi / SwellBSeconds
+        d.rowSin[r] = sin(b)
+        d.rowCos[r] = cos(b)
+        val w = WarpA * sin(y * TwoPi / WarpAWavelength + t * TwoPi / WarpSeconds)
+        d.warpSin[r] = sin(w)
+        d.warpCos[r] = cos(w)
+    }
+    return d
+}
+
+/** The swells' per-column and per-row terms, kept between frames (sized to the sheet). */
+internal class RecognizeDrift {
+    var colSin = FloatArray(0)
+    var colCos = FloatArray(0)
+    var colWarpSin = FloatArray(0)
+    var colWarpCos = FloatArray(0)
+    var rowSin = FloatArray(0)
+    var rowCos = FloatArray(0)
+    var warpSin = FloatArray(0)
+    var warpCos = FloatArray(0)
+
+    fun ensure(columns: Int, rows: Int) {
+        if (colSin.size < columns) {
+            colSin = FloatArray(columns)
+            colCos = FloatArray(columns)
+            colWarpSin = FloatArray(columns)
+            colWarpCos = FloatArray(columns)
+        }
+        if (rowSin.size < rows) {
+            rowSin = FloatArray(rows)
+            rowCos = FloatArray(rows)
+            warpSin = FloatArray(rows)
+            warpCos = FloatArray(rows)
+        }
+    }
+}
+
+/** A site's own small offset to the swells (0..1), fixed: no two neighbours print quite alike. */
+private fun siteHash(q: Int, r: Int): Float {
+    var h = q * 374_761_393 + r * 668_265_263
+    h = (h xor (h ushr 13)) * 1_274_126_177
+    h = h xor (h ushr 16)
+    return (h and 0xFFFF) / 65_535f
+}
+
 private const val ToneSteps = 12
 private const val RadiusSteps = 50
 private const val FootReach = .78f
+private const val TwoPi = 6.2831855f
+
+/** The swells (dp, s): long and slow, crossing, each bent by the other axis. */
+private const val SwellAWavelength = 170f
+private const val SwellBWavelength = 130f
+private const val SwellASeconds = BreathSeconds * 5f
+private const val SwellBSeconds = BreathSeconds * 4f
+private const val WarpA = 1.4f
+private const val WarpB = 1.1f
+private const val WarpAWavelength = 240f
+private const val WarpBWavelength = 290f
+private const val WarpSeconds = BreathSeconds * 7f
+
+/** A site prints once the swells (plus its edge lift) pass the floor, fully over the next [PrintSoftness]. */
+private const val PrintFloor = .56f
+private const val PrintSoftness = .38f
+private const val EdgeLift = .55f
+private const val SiteJitter = .22f
+
+/** The handle's band carries a lighter edge of the field than the foot (its share of the foot's lift). */
+private const val CrownWeight = .6f
 
 /** The stage's centre in the field (the mark's place), or null before both are laid out. */
 private fun markCentre(visuals: RecognizeVisuals): Offset? {

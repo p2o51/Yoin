@@ -52,10 +52,12 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
 
 /*
@@ -93,6 +95,14 @@ internal class DemoTargets {
 }
 
 internal val LocalDemoTargets = staticCompositionLocalOf<DemoTargets?> { null }
+
+/**
+ * Where a demo's one-off work beside its frames runs (reading a cover's colours): a background thread in the app.
+ * The demo renders and goldens provide [kotlin.coroutines.EmptyCoroutineContext], so it runs on the composition's
+ * own dispatcher, on the test clock. On a thread it lands on whatever frame the thread happens to finish by, and
+ * the screen it changes (the cover's colours, Now Playing's colour wash) shifted the frames after it.
+ */
+internal val LocalDemoWorkContext = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
 
 /** Names this element [key] for the demo touch. */
 internal fun Modifier.demoTarget(key: String): Modifier = composed {

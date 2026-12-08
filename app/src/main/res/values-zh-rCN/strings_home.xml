@@ -296,7 +296,7 @@
     <string name="home_tip_inbox_title">收件箱</string>
     <string name="home_tip_inbox">在资料库顶部点「收件箱」，先存下想听的歌或专辑；点开即可在各个账号里匹配，左滑加入资料库，右滑归档</string>
     <string name="tip_inbox_step_1">在资料库顶部轻点「收件箱」</string>
-    <string name="tip_inbox_step_2">通过搜索、扫专辑条形码，或从分享卡片加入</string>
+    <string name="tip_inbox_step_2">粘贴链接、从音乐 App 分享，或扫描专辑条码</string>
     <string name="tip_inbox_step_3">点开条目，查看各账号中的匹配结果</string>
     <string name="tip_inbox_step_4">向左滑动，直接加入资料库</string>
     <string name="tip_inbox_step_5">向右滑动归档，让列表保持清爽</string>

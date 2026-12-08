@@ -119,6 +119,9 @@ struct FocusInkTapLayer: UIViewRepresentable {
             MainActor.assumeIsolated {
                 guard active, let host, host.ownsLyrics || host.ownsCover, host.stageProgress >= 0.999 else { return false }
                 let g = convert(point, to: nil)
+                // the controls first (YOI-66): the ink lines run on under the transport, and their tap rects took
+                // PLAY / PAUSE's taps (a seek instead of a pause)
+                if host.onControls(g) { return false }
                 wasHidden = host.controlsAway
                 if wasHidden { return true }
                 if host.hitLine(g) != nil { return true }

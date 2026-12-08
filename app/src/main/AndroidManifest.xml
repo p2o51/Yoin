@@ -112,6 +112,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_memory_info" />
         </receiver>
+        <receiver
+            android:name=".widget.InboxWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_inbox_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_inbox_info" />
+        </receiver>
         <!-- The media notification / lock screen player's tap: Yoin as it was, Now Playing open. -->
         <activity
             android:name=".player.OpenNowPlayingActivity"

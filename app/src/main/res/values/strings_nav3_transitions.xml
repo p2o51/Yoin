@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_motion_page_transitions_title">Page transitions</string>
-    <string name="settings_motion_page_transitions_zoom">Zoom</string>
-    <string name="settings_motion_page_transitions_zoom_summary">Album, artist, and playlist pages grow out of the cover you tap and shrink back into it</string>
-    <string name="settings_motion_page_transitions_slide">Slide</string>
-    <string name="settings_motion_page_transitions_slide_summary">Pages slide in from the side with finger-tracking back</string>
-    <string name="settings_motion_page_transitions_standard">System default</string>
-    <string name="settings_motion_page_transitions_standard_summary">Uses the system\'s default open and back animations</string>
+    <string name="settings_motion_nav3_transitions_title">Slide page transitions (Beta)</string>
+    <string name="settings_motion_nav3_transitions_summary">Slide album, artist and playlist pages in horizontally with finger-tracking back swipe</string>
 </resources>
