@@ -391,6 +391,10 @@ internal fun TrackMenuSheet(
             TrackMenuRow(addToPlaylistLabel, YoinSymbols.Playlist, onClick = it.onClick)
         },
         offline?.let { TrackMenuRow(it.label, it.icon, onClick = it.onClick) },
+        // 加入收件箱 (YOI-63): the song as the sheet has it, into the Inbox (a notice says so, with Undo).
+        track?.takeIf { !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->
+            TrackMenuRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) { host.container.inboxQuickAdd.song(song) }
+        },
     )
     val goRows = listOfNotNull(
         host.onGoToAlbum?.let { go ->

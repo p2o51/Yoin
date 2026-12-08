@@ -189,6 +189,9 @@ data class InboxAddResult(
     internal val evicted: List<InboxEntryRow>,
 ) {
     val evictedIds: List<String> get() = evicted.map { it.id }
+
+    /** It was in the list already (not archived): the add only moved it to the top. */
+    val wasListed: Boolean get() = previous?.state == InboxEntryRow.STATE_INBOX
 }
 
 /**

@@ -68,6 +68,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.ui.component.RowEndBadges
@@ -384,6 +385,17 @@ fun LibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it) }
+    // An album's or artist's long-press (the collection, search results): its sheet, with 加入收件箱 (YOI-63).
+    val appContainer = (LocalContext.current.applicationContext as? com.gpo.yoin.YoinApplication)?.container
+    var entityMenu by remember { mutableStateOf<LibraryEntityMenuTarget?>(null) }
+    val entityLongClick: ((LibraryEntityMenuTarget) -> Unit)? = remember(appContainer) {
+        appContainer?.let { { target: LibraryEntityMenuTarget -> entityMenu = target } }
+    }
+    entityMenu?.let { target ->
+        appContainer?.let { container ->
+            LibraryEntityMenuSheet(target = target, container = container, onDismissRequest = { entityMenu = null })
+        }
+    }
     val notedSongIds by viewModel.notedSongIds.collectAsState()
     val trackLibraryStates by viewModel.trackLibraryStates.collectAsState()
     val workingLibraryTrackIds by viewModel.workingLibraryTrackIds.collectAsState()
@@ -502,55 +514,57 @@ fun LibraryScreen(
             }
         }
         Box(modifier = modifier.then(inView)) {
-            LibraryContent(
-                uiState = uiState,
-                activeSongId = activeSongId,
-                isPlaying = isPlaying,
-                notedSongIds = notedSongIds,
-                trackLibraryStates = trackLibraryStates,
-                workingLibraryTrackIds = workingLibraryTrackIds,
-                onTabSelected = viewModel::selectTab,
-                onPlaylistsByYouChange = viewModel::selectPlaylistsByYou,
-                onSortSelected = viewModel::selectSort,
-                onSearchScopeSelected = viewModel::selectSearchScope,
-                onSearchFilterSelected = viewModel::selectSearchFilter,
-                onSearchQueryChanged = viewModel::search,
-                onSearchSubmitted = viewModel::submitSearch,
-                onClearSearch = viewModel::clearSearch,
-                onRetrySearch = viewModel::retrySearch,
-                onLoadMoreSearch = viewModel::loadMoreSearchResults,
-                onReshuffleSongs = viewModel::reshuffleSongs,
-                onLoadMoreSongs = viewModel::loadMoreSongs,
-                onNavigateToSettings = onNavigateToSettings,
-                onArtistClick = openArtist,
-                onAlbumClick = openAlbum,
-                onPlaylistClick = openPlaylist,
-                onSearchArtistClick = openSearchArtist,
-                onSearchAlbumClick = openSearchAlbum,
-                onSearchPlaylistClick = openSearchPlaylist,
-                onSongClick = onSongClick,
-                onFavoriteSongClick = onFavoriteSongClick,
-                onSongsListClick = onSongsListClick,
-                onSearchSongClick = onSearchSongClick,
-                onSearchNoteClick = onSearchNoteClick,
-                onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
-                onSongLongClick = onSongLongClick,
-                collapseSearchOnOpen = collapseSearchOnOpen,
-                searchCollapseTrigger = searchCollapseTrigger,
-                onAddSongToLibrary = viewModel::addSongToLibrary,
-                onCreatePlaylist = viewModel::createPlaylist,
-                onRetry = viewModel::refresh,
-                onRefresh = viewModel::pullRefresh,
-                coverArtUrlBuilder = viewModel::buildCoverArtUrl,
-                headerAction = accountButton,
-                modifier = Modifier.fillMaxSize(),
-                libraryLayout = libraryLayout,
-                onLibraryLayoutChange = { picked ->
-                    libraryLayout = picked
-                    layoutStore.setLayout(picked)
-                },
-                inbox = inbox,
-            )
+            CompositionLocalProvider(LocalLibraryEntityLongClick provides entityLongClick) {
+                LibraryContent(
+                    uiState = uiState,
+                    activeSongId = activeSongId,
+                    isPlaying = isPlaying,
+                    notedSongIds = notedSongIds,
+                    trackLibraryStates = trackLibraryStates,
+                    workingLibraryTrackIds = workingLibraryTrackIds,
+                    onTabSelected = viewModel::selectTab,
+                    onPlaylistsByYouChange = viewModel::selectPlaylistsByYou,
+                    onSortSelected = viewModel::selectSort,
+                    onSearchScopeSelected = viewModel::selectSearchScope,
+                    onSearchFilterSelected = viewModel::selectSearchFilter,
+                    onSearchQueryChanged = viewModel::search,
+                    onSearchSubmitted = viewModel::submitSearch,
+                    onClearSearch = viewModel::clearSearch,
+                    onRetrySearch = viewModel::retrySearch,
+                    onLoadMoreSearch = viewModel::loadMoreSearchResults,
+                    onReshuffleSongs = viewModel::reshuffleSongs,
+                    onLoadMoreSongs = viewModel::loadMoreSongs,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onArtistClick = openArtist,
+                    onAlbumClick = openAlbum,
+                    onPlaylistClick = openPlaylist,
+                    onSearchArtistClick = openSearchArtist,
+                    onSearchAlbumClick = openSearchAlbum,
+                    onSearchPlaylistClick = openSearchPlaylist,
+                    onSongClick = onSongClick,
+                    onFavoriteSongClick = onFavoriteSongClick,
+                    onSongsListClick = onSongsListClick,
+                    onSearchSongClick = onSearchSongClick,
+                    onSearchNoteClick = onSearchNoteClick,
+                    onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
+                    onSongLongClick = onSongLongClick,
+                    collapseSearchOnOpen = collapseSearchOnOpen,
+                    searchCollapseTrigger = searchCollapseTrigger,
+                    onAddSongToLibrary = viewModel::addSongToLibrary,
+                    onCreatePlaylist = viewModel::createPlaylist,
+                    onRetry = viewModel::refresh,
+                    onRefresh = viewModel::pullRefresh,
+                    coverArtUrlBuilder = viewModel::buildCoverArtUrl,
+                    headerAction = accountButton,
+                    modifier = Modifier.fillMaxSize(),
+                    libraryLayout = libraryLayout,
+                    onLibraryLayoutChange = { picked ->
+                        libraryLayout = picked
+                        layoutStore.setLayout(picked)
+                    },
+                    inbox = inbox,
+                )
+            }
             HomeAccountAvatarHold(
                 hold = avatarHold,
                 holding = holdingAvatar,
