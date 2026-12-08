@@ -17,6 +17,25 @@ enum InboxCopy {
         String.localizedStringWithFormat(NSLocalizedString("inbox.match.tracks %lld", value: "%lld songs", comment: ""), n)
     }
     static var albumKind: String { String(localized: "inbox.kind.album", defaultValue: "Album") }
+    static var playlistKind: String { String(localized: "inbox.kind.playlist", defaultValue: "Playlist") }
+    static var artistKind: String { String(localized: "inbox.kind.artist", defaultValue: "Artist") }
+    static var openInYoin: String { String(localized: "inbox.open_in_yoin", defaultValue: "Open in Yoin") }
+    static var matchLater: String { String(localized: "share_inbox.match_later", defaultValue: "Will match later") }
+
+    /// The kind's word ("Album", "Playlist"); nil for a song, whose line starts with its artist.
+    static func kind(_ kind: InboxKind) -> String? {
+        switch kind {
+        case .song: nil
+        case .album: albumKind
+        case .playlist: playlistKind
+        case .artist: artistKind
+        }
+    }
+
+    /// The row's title; a link not read yet is named by its service ("Spotify link").
+    static func title(_ entry: InboxEntry) -> String {
+        entry.pending ? origin(.link, service: entry.originService).trimmingCharacters(in: .whitespaces) : entry.title
+    }
 
     static func origin(_ origin: InboxOrigin, service: String?) -> String {
         switch origin {
@@ -185,7 +204,8 @@ struct InboxCover: View {
     var stroke: Color
 
     var body: some View {
-        let shape = LibraryCoverShape(round: kind == .song)
+        // A song and an artist round, an album and a playlist the rounded square (Library's shapes).
+        let shape = LibraryCoverShape(round: kind == .song || kind == .artist)
         Color.clear
             .frame(width: size, height: size)
             .overlay { CoverArt(palette: palette, cornerRadius: 0, seed: 0) }

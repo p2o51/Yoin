@@ -85,6 +85,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.unit.toSize
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
@@ -259,6 +264,7 @@ internal fun InboxPane(
     onArchive: (rowId: String) -> Unit = {},
     onUnarchive: (rowId: String) -> Unit = {},
     onArchiveNoteDismiss: () -> Unit = {},
+    onOpen: (rowId: String) -> Unit = {},
     now: Long = rememberInboxNow(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
@@ -268,6 +274,13 @@ internal fun InboxPane(
     expandedOverride: (() -> String?)? = null,
     // Debug builds: the capacity page (its debug switch) stays one link away even when the Inbox has no cap.
     debugCapacityLink: Boolean = false,
+    // A recognized song flying in from the "+" sheet (听歌识曲's 加入收件箱): its row hides its cover until it lands.
+    landing: InboxLanding? = null,
+    landingTarget: InboxLandingTarget? = null,
+    onLandingShown: () -> Unit = {},
+    // False while the "+" sheet is up: on a tablet the sheet is a centred panel, and the button beside it under the
+    // scrim read as part of the sheet (YOI-65). It shrinks away and comes back as the sheet goes.
+    addVisible: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -317,27 +330,40 @@ internal fun InboxPane(
                     onArchive = onArchive,
                     onUnarchive = onUnarchive,
                     onArchiveNoteDismiss = onArchiveNoteDismiss,
+                    onOpen = onOpen,
                     archiveOpen = archiveOpen,
                     onArchiveOpenChange = { archiveOpen = it },
+                    landing = landing,
+                    landingTarget = landingTarget,
+                    onLandingShown = onLandingShown,
                 )
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = {
-                haptics.performTick()
-                onAddClick()
-            },
-            expanded = true,
-            icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
-            text = { Text(stringResource(R.string.inbox_add_fab)) },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        AnimatedVisibility(
+            visible = addVisible,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = .6f),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = .6f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = bottom)
-                .handPointer()
-                .demoTarget("inboxAdd"),
-        )
+                .padding(end = 16.dp, bottom = bottom),
+        ) {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    haptics.performTick()
+                    onAddClick()
+                },
+                expanded = true,
+                icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
+                text = { Text(stringResource(R.string.inbox_add_fab)) },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .handPointer()
+                    .demoTarget("inboxAdd"),
+            )
+        }
     }
 }
 
@@ -378,9 +404,19 @@ private fun InboxList(
     onArchive: (String) -> Unit,
     onUnarchive: (String) -> Unit,
     onArchiveNoteDismiss: () -> Unit,
+    onOpen: (String) -> Unit,
     archiveOpen: Boolean,
     onArchiveOpenChange: (Boolean) -> Unit,
+    landing: InboxLanding?,
+    landingTarget: InboxLandingTarget?,
+    onLandingShown: () -> Unit,
 ) {
+    // While a recognized song lands, the rows make room on the recognition's own spring.
+    val placement = if (landing != null) {
+        YoinMotion.recognitionRowSpring(IntOffset.VisibilityThreshold)
+    } else {
+        YoinMotion.itemPlacementSpring(IntOffset.VisibilityThreshold)
+    }
     val wide = LocalYoinWindowInfo.current.layoutMode != LayoutMode.Compact &&
         !LocalYoinWindowInfo.current.isCompactHeight
     val phase = rememberInboxDissolvePhase()
@@ -417,7 +453,21 @@ private fun InboxList(
                 onAddToLibrary = { profileId -> onAddToLibrary(row.id, profileId) },
                 onResearch = { profileId -> onResearch(row.id, profileId) },
                 onArchive = { onArchive(row.id) },
-                modifier = Modifier.animateItem().demoTarget("inboxRow-${row.id}"),
+                onOpen = { onOpen(row.id) },
+                // The landing row itself doesn't slide or fade in: the flight brings its cover to wherever the grid
+                // puts it, so its reported place is always its real one.
+                modifier = Modifier
+                    .then(
+                        if (landing?.entryId == row.id && !landing.landed) {
+                            Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+                        } else {
+                            Modifier.animateItem(placementSpec = placement)
+                        },
+                    )
+                    .demoTarget("inboxRow-${row.id}"),
+                landing = landing?.takeIf { it.entryId == row.id },
+                landingTarget = landingTarget,
+                onLandingShown = onLandingShown,
             )
         }
         if ((limit != null || debugCapacityLink) && state.rows.isNotEmpty()) {
@@ -533,8 +583,8 @@ private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier:
         Box(Modifier.size(48.dp).graphicsLayer { alpha = 0.72f }) {
             WidgetBackdropArtwork(
                 model = row.coverUrl,
-                kind = if (row.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
-                contentDescription = row.title,
+                kind = row.kind.shapeKind(),
+                contentDescription = rowTitle(row),
                 extractBackdropColors = true,
                 requestSizePx = 200,
                 pressMorph = false,
@@ -544,7 +594,7 @@ private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier:
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                row.title,
+                rowTitle(row),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -621,8 +671,22 @@ internal fun InboxRow(
     onResearch: (profileId: String) -> Unit,
     modifier: Modifier = Modifier,
     onArchive: () -> Unit = {},
+    onOpen: () -> Unit = {},
+    landing: InboxLanding? = null,
+    landingTarget: InboxLandingTarget? = null,
+    onLandingShown: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    // A recognized song landing here: its cover arrives by flight, then its words fade in.
+    val words = remember(row.id) { Animatable(if (landing != null && !landing.landed) 0f else 1f) }
+    val landed = landing?.landed
+    val wordsSpec = YoinMotion.slowEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    LaunchedEffect(landed) {
+        if (landed == true) {
+            words.animateTo(1f, wordsSpec)
+            onLandingShown()
+        }
+    }
     val haptics = rememberYoinHaptics()
     val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
@@ -700,11 +764,25 @@ internal fun InboxRow(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(RowCover).inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase)) {
+                val title = rowTitle(row)
+                Box(
+                    Modifier
+                        .size(RowCover)
+                        .then(
+                            if (landing != null) {
+                                Modifier
+                                    .onGloballyPositioned { landingTarget?.bounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+                                    .graphicsLayer { alpha = if (landing.landed) 1f else 0f }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase),
+                ) {
                     WidgetBackdropArtwork(
                         model = row.coverUrl,
-                        kind = if (row.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
-                        contentDescription = row.title,
+                        kind = row.kind.shapeKind(),
+                        contentDescription = title,
                         extractBackdropColors = true,
                         requestSizePx = 256,
                         pressMorph = false,
@@ -712,9 +790,9 @@ internal fun InboxRow(
                     )
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f).graphicsLayer { alpha = words.value }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = row.title,
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -732,6 +810,11 @@ internal fun InboxRow(
                 if (canAdd) {
                     FilledTonalIconButton(onClick = commit, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.LibraryAdd, contentDescription = stringResource(R.string.inbox_add_to_library))
+                    }
+                } else if (row.opensInYoin) {
+                    // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
+                    FilledTonalIconButton(onClick = onOpen, modifier = Modifier.handPointer()) {
+                        Icon(YoinSymbols.Launch, contentDescription = stringResource(R.string.inbox_open_in_yoin))
                     }
                 } else {
                     IconButton(onClick = onToggle, modifier = Modifier.handPointer()) {
@@ -755,20 +838,49 @@ internal fun InboxRow(
                     onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
                     onResearch = { account -> onResearch(account.profileId) },
                     onArchive = archive,
+                    onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null },
                 )
             }
         }
     }
 }
 
+/** The row's title; a link not read yet is named by its service ("Spotify link"). */
+@Composable
+internal fun rowTitle(row: InboxRowUi): String =
+    if (row.pending) stringResource(R.string.inbox_source_link, row.originService.orEmpty()).trim() else row.title
+
+/** The cover's shape for a kind: a song's circle, an album's bun, a playlist's and an artist's own, as in Library. */
+internal fun InboxKind.shapeKind(): WidgetShapeKind = when (this) {
+    InboxKind.Song -> WidgetShapeKind.Song
+    InboxKind.Album -> WidgetShapeKind.Album
+    InboxKind.Playlist -> WidgetShapeKind.Playlist
+    InboxKind.Artist -> WidgetShapeKind.Artist
+}
+
+/** The kind's word ("Album", "Playlist"); null for a song, whose line starts with its artist. */
+@Composable
+internal fun kindLabel(kind: InboxKind): String? = when (kind) {
+    InboxKind.Song -> null
+    InboxKind.Album -> stringResource(R.string.inbox_kind_album)
+    InboxKind.Playlist -> stringResource(R.string.inbox_kind_playlist)
+    InboxKind.Artist -> stringResource(R.string.inbox_kind_artist)
+}
+
 @Composable
 private fun bylineOf(row: InboxRowUi) = buildAnnotatedString {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val quieter = muted.copy(alpha = 0.72f)
-    withStyle(SpanStyle(color = muted)) {
-        append(if (row.kind == InboxKind.Album) stringResource(R.string.inbox_kind_album) else row.artist)
+    if (row.pending) {
+        withStyle(SpanStyle(color = muted)) { append(stringResource(R.string.share_inbox_match_later)) }
+        return@buildAnnotatedString
     }
-    val second = if (row.kind == InboxKind.Album) row.artist else row.album
+    val kindWord = kindLabel(row.kind)
+    withStyle(SpanStyle(color = muted)) {
+        append(kindWord ?: row.artist)
+    }
+    // Album · artist, Playlist · curator, Artist; a song's artist · album.
+    val second = if (kindWord != null) row.artist else row.album
     if (!second.isNullOrBlank()) {
         withStyle(SpanStyle(color = quieter)) {
             append("   ")
@@ -827,6 +939,7 @@ private fun InboxMatchPanel(
     onAdd: (InboxAccountUi) -> Unit,
     onResearch: (InboxAccountUi) -> Unit,
     onArchive: () -> Unit,
+    onOpen: (() -> Unit)? = null,
 ) {
     Surface(
         shape = YoinContainerShapes.Card,
@@ -834,23 +947,32 @@ private fun InboxMatchPanel(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp + RowCover + 14.dp, end = 16.dp, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
-            Text(
-                text = stringResource(R.string.inbox_matches_header),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 2.dp),
-            )
+            if (accounts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.inbox_matches_header),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 2.dp),
+                )
+            }
             accounts.forEach { account ->
                 InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
             }
-            // 归档 as a button too, for those who don't pull.
-            TextButton(
-                onClick = onArchive,
-                modifier = Modifier.padding(start = 4.dp).handPointer(),
-            ) {
-                Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.inbox_archive))
+            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A shared entry opens from its link (on its service's account, else searched in the one in use).
+                if (onOpen != null) {
+                    TextButton(onClick = onOpen, modifier = Modifier.handPointer()) {
+                        Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.inbox_open_in_yoin))
+                    }
+                }
+                // 归档 as a button too, for those who don't pull.
+                TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
+                    Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.inbox_archive))
+                }
             }
         }
     }
@@ -1078,6 +1200,7 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
     InboxOrigin.Searched -> stringResource(R.string.inbox_source_searched)
     InboxOrigin.Shared -> stringResource(R.string.inbox_source_shared, service.orEmpty())
     InboxOrigin.Link -> stringResource(R.string.inbox_source_link, service.orEmpty())
+    InboxOrigin.Added -> stringResource(R.string.inbox_source_added)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1086,6 +1209,7 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Searched -> YoinSymbols.Search
     InboxOrigin.Shared -> YoinSymbols.Share
     InboxOrigin.Link -> YoinSymbols.Link
+    InboxOrigin.Added -> YoinSymbols.Add
 }
 
 @Composable

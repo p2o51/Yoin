@@ -57,8 +57,12 @@ class InboxCoordinator(
 
     suspend fun undo(result: InboxAddResult) = outlivingThePage { repository.undo(result) }
 
-    /** Searches every account [entryId] has no answer from yet. */
+    /**
+     * Searches every account [entryId] has no answer from yet. Not for an entry that isn't looked for per account
+     * ([InboxEntry.matchable]: a playlist, an artist, a shared link not read yet).
+     */
     fun matchMissing(entryId: String): Job = scope.launch {
+        if (repository.entry(entryId)?.matchable != true) return@launch
         val known = repository.matches(entryId).keys
         accounts.profiles().filterNot { it.id in known }.forEach { search(entryId, it.id) }
     }
@@ -67,7 +71,7 @@ class InboxCoordinator(
     fun matchMissing(items: List<InboxItem>) {
         scope.launch {
             val profiles = accounts.profiles()
-            items.forEach { item ->
+            items.filter { it.entry.matchable }.forEach { item ->
                 profiles.filter { it.id !in item.matches }.forEach { search(item.entry.id, it.id) }
             }
         }
@@ -90,7 +94,7 @@ class InboxCoordinator(
         if (!started) return
         scope.launch {
             try {
-                val entry = repository.entry(entryId) ?: return@launch
+                val entry = repository.entry(entryId)?.takeIf { it.matchable } ?: return@launch
                 if (!force && profileId in repository.matches(entryId)) return@launch
                 val found = try {
                     accounts.withSource(profileId) { source -> matcher.find(entry, source) }

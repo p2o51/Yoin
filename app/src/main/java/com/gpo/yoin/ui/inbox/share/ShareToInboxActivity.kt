@@ -1,0 +1,287 @@
+package com.gpo.yoin.ui.inbox.share
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.annotation.VisibleForTesting
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
+import com.gpo.yoin.MainActivity
+import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.inbox.ShareToInbox
+import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.enableYoinEdgeToEdge
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.theme.YoinTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Share to Yoin (YOI-46): Yoin in another app's share sheet ("存入收件箱 / Save to Inbox"), for text with a music
+ * link in it. Readwise-style "save for later": the link goes into the Inbox at once ([ShareToInbox]) and a small
+ * sheet says so over the app it came from — no app shell, no Yoin opening. The sheet leaves on its own about
+ * 2.5 s after it has settled and nothing touched it (longer under TalkBack), on a tap outside, a drag down, back,
+ * or 完成 / Done; while the link is being read it stays until the read ends or 8 s pass. The work goes on in
+ * the app's scope whatever the sheet does.
+ *
+ * Its own task, out of Recents, see-through (`Theme.Yoin.ShareSheet`: the sheet draws its scrim and rises on its
+ * own spring), finished with the sheet. 在 Yoin 中打开 / Open in Yoin is the old share target's way: the link
+ * opened (or searched) in Yoin now. Back surface: a modal sheet over another app; back closes it.
+ */
+class ShareToInboxActivity : ComponentActivity() {
+    private val model: ShareToInboxViewModel by viewModels { ShareToInboxViewModel.Factory }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableYoinEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val text = sharedText(intent)
+        // Brought back after the process went (the share was already kept then), or nothing to read: no sheet.
+        val state = model.session ?: if (savedInstanceState == null && text != null) model.start(text) else null
+        if (state == null) {
+            finish()
+            return
+        }
+        show(state)
+    }
+
+    // A second share while the sheet is still up (its own single task): that one is shown instead.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val text = sharedText(intent) ?: return
+        setIntent(intent)
+        show(model.start(text, again = true))
+    }
+
+    private fun show(state: StateFlow<ShareToInboxState>) {
+        setContent {
+            YoinTheme {
+                androidx.compose.runtime.key(state) {
+                    ShareToInboxHost(
+                        state = state,
+                        onOpen = { shown -> open(shown) },
+                        onFinished = { finish() },
+                    )
+                }
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun open(state: ShareToInboxState) {
+        val hooks = dependencies()
+        when (state) {
+            is ShareToInboxState.Kept -> hooks.openLink(state.link, state.metadata)
+            is ShareToInboxState.NoLink -> hooks.openText(state.text)
+            ShareToInboxState.Saving -> return
+        }
+        MainActivity.bringForward(this)
+        finish()
+    }
+
+    override fun finish() {
+        super.finish()
+        // The sheet's own fall is the motion: no window animation on top of it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    /** What the sheet reaches: the app's share-to-Inbox and Open in Yoin; tests put fakes in. */
+    internal class Dependencies(
+        val share: (String) -> StateFlow<ShareToInboxState>,
+        val openLink: (YoinMusicLink, MusicLinkMetadata?) -> Unit,
+        val openText: (String) -> Unit,
+    )
+
+    private fun dependencies(): Dependencies = testDependencies ?: (application as YoinApplication).container.let { container ->
+        Dependencies(
+            share = container.shareToInbox::share,
+            openLink = container.openInCoordinator::open,
+            openText = container.openInCoordinator::openShared,
+        )
+    }
+
+    internal companion object {
+        @VisibleForTesting
+        @Volatile
+        var testDependencies: Dependencies? = null
+
+        /** Settled and untouched this long, the sheet goes (TalkBack asks for longer: the system's own time). */
+        const val IDLE_DISMISS_MS = 2_500L
+
+        /** No link found: a little longer to read why and choose Search. */
+        const val NO_LINK_DISMISS_MS = 5_000L
+
+        /** The longest the sheet waits for the link to be read before it counts as settled. */
+        const val READ_WAIT_MS = 8_000L
+
+        /**
+         * The text shared, the subject after it: some apps put the title in one and the link in the other. The
+         * clip's text when there is no extra text.
+         */
+        fun sharedText(intent: Intent?): String? {
+            val send = intent?.takeIf { it.action == Intent.ACTION_SEND } ?: return null
+            val text = send.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                ?: send.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+            val subject = send.getStringExtra(Intent.EXTRA_SUBJECT)
+            return listOfNotNull(text, subject)
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .joinToString("\n")
+                .takeIf(String::isNotEmpty)
+        }
+    }
+
+    /** Holds the share's state across a configuration change; the work itself is the app's ([ShareToInbox]). */
+    internal class ShareToInboxViewModel(private val app: YoinApplication) : ViewModel() {
+        var session: StateFlow<ShareToInboxState>? = null
+            private set
+
+        fun start(text: String, again: Boolean = false): StateFlow<ShareToInboxState> {
+            if (!again) session?.let { return it }
+            val share = testDependencies?.share ?: app.container.shareToInbox::share
+            return share(text).also { session = it }
+        }
+
+        companion object {
+            val Factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+                    val app = extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as YoinApplication
+                    return ShareToInboxViewModel(app) as T
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The sheet over the see-through window, and its leaving: [ShareToInboxActivity.IDLE_DISMISS_MS] after it settles
+ * with no touch (a touch starts the wait again), a tap outside, a drag down, back, Done.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ShareToInboxHost(
+    state: StateFlow<ShareToInboxState>,
+    onOpen: (ShareToInboxState) -> Unit,
+    onFinished: () -> Unit,
+) {
+    val shown by state.collectAsState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (!leaving) {
+            leaving = true
+            scope.launch { sheetState.hide() }.invokeOnCompletion { onFinished() }
+        }
+    }
+    var touches by remember { mutableIntStateOf(0) }
+    LeaveWhenIdle(shown = shown, touches = touches, leave = leave)
+    val reduced = rememberReducedMotion()
+    YoinModalBottomSheet(
+        onDismissRequest = onFinished,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
+    ) {
+        ShareToInboxSheetContent(
+            state = shown,
+            onOpen = { onOpen(shown) },
+            onDone = leave,
+            reducedMotion = reduced,
+            modifier = Modifier
+                .navigationBarsPadding()
+                // Any touch on the sheet is the listener still here: the idle wait starts over.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            touches++
+                        }
+                    }
+                },
+        )
+    }
+}
+
+/**
+ * The receipt's leaving, shared by the share sheet and the Inbox's own "+" sheet after a pasted link (YOI-63):
+ * [leave] runs [ShareToInboxActivity.IDLE_DISMISS_MS] after [shown] has settled (the link read, or
+ * [ShareToInboxActivity.READ_WAIT_MS] gone by) with no touch — [touches] going up starts the wait again — and
+ * longer where TalkBack asks for it (the system's recommended timeout).
+ */
+@Composable
+internal fun LeaveWhenIdle(shown: ShareToInboxState, touches: Int, leave: () -> Unit) {
+    var waitedOut by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(ShareToInboxActivity.READ_WAIT_MS)
+        waitedOut = true
+    }
+    val settled = when (shown) {
+        ShareToInboxState.Saving -> waitedOut
+        is ShareToInboxState.NoLink -> true
+        is ShareToInboxState.Kept -> !shown.resolving || waitedOut
+    }
+    val accessibility = LocalAccessibilityManager.current
+    val idle = if (shown is ShareToInboxState.NoLink) ShareToInboxActivity.NO_LINK_DISMISS_MS else ShareToInboxActivity.IDLE_DISMISS_MS
+    val timeout = accessibility?.calculateRecommendedTimeoutMillis(
+        idle,
+        containsIcons = true,
+        containsText = true,
+        containsControls = true,
+    ) ?: idle
+    val currentLeave by rememberUpdatedState(leave)
+    LaunchedEffect(settled, touches, timeout) {
+        if (!settled) return@LaunchedEffect
+        delay(timeout)
+        currentLeave()
+    }
+}
+
+/** Battery saver or low RAM (the reduced motion profile), or the system's "remove animations". */
+@Composable
+private fun rememberReducedMotion(): Boolean {
+    val profile = LocalMotionProfile.current
+    val scale = rememberCoroutineScope().coroutineContext[androidx.compose.ui.MotionDurationScale]
+    return profile == MotionProfile.AdaptiveReduced || scale?.scaleFactor == 0f
+}
+
+/** A fixed state, for previews, renders and tests. */
+internal fun fixedShareState(state: ShareToInboxState): StateFlow<ShareToInboxState> = MutableStateFlow(state)

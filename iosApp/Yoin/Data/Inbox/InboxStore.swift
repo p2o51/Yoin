@@ -67,6 +67,7 @@ struct InboxBook: Codable, Hashable, Sendable {
             originService: draft.originService,
             originProvider: draft.originProvider ?? existing?.originProvider,
             originId: draft.originId ?? existing?.originId,
+            linkUrl: draft.linkUrl ?? existing?.linkUrl,
             dedupeKey: key, state: .inbox,
             // First found stays first found: 回响's date.
             addedAt: existing?.addedAt ?? now, listedAt: now, updatedAt: now)
@@ -74,6 +75,74 @@ struct InboxBook: Codable, Hashable, Sendable {
         if let known = draft.known { matches[id, default: [:]][known.profileId] = known.match }
         return InboxAddResult(entryId: id, created: existing == nil, previous: existing,
                               evicted: evictOverflow(limit: limit, now: now))
+    }
+
+    // MARK: Shared links (Android ShareToInbox, #493 / YOI-46)
+
+    /// The key a shared link is kept under until it is read.
+    static func linkKey(_ url: String) -> String { "link|\(url)" }
+
+    /// A shared link, kept at once, before it is read: the same link shared again is the same row brought back to
+    /// the top (created false: "Already in your Inbox"); otherwise a new row named by its service until it is read.
+    mutating func addLink(_ draft: InboxDraft, limit: Int?, now: Int64, newId: () -> String) -> InboxAddResult {
+        guard let url = draft.linkUrl else { return add(draft, limit: limit, now: now, newId: newId) }
+        if var same = entries.values.first(where: { $0.linkUrl == url }) {
+            let previous = same
+            same.state = .inbox
+            same.listedAt = now
+            same.updatedAt = now
+            same.origin = draft.origin
+            same.originService = draft.originService ?? same.originService
+            entries[same.id] = same
+            return InboxAddResult(entryId: same.id, created: false, previous: previous,
+                                  evicted: evictOverflow(limit: limit, now: now))
+        }
+        let id = newId()
+        entries[id] = InboxEntry(
+            id: id, kind: draft.kind, title: draft.title, artist: draft.artist, album: draft.album,
+            artworkUrl: draft.artworkUrl, coverKey: nil, coverProfileId: nil, isrc: draft.isrc, upc: nil,
+            durationSec: draft.durationSec, origin: draft.origin, originService: draft.originService,
+            originProvider: draft.originProvider, originId: draft.originId, linkUrl: url,
+            dedupeKey: draft.title.isEmpty ? Self.linkKey(url) : InboxDedupe.key(draft.kind, draft.title, draft.artist),
+            state: .inbox, addedAt: now, listedAt: now, updatedAt: now)
+        return InboxAddResult(entryId: id, created: true, previous: nil, evicted: evictOverflow(limit: limit, now: now))
+    }
+
+    /// What reading the link found, laid over the kept row [id]. A link that turns out to be a song or album kept
+    /// another way joins that entry (brought to the top, the link on it), and whatever the kept row had pushed off a
+    /// full Inbox comes back ([evicted]). Returns the id the entry lives under now.
+    mutating func fillLink(_ id: String, kind: InboxKind, title: String, artist: String, album: String?,
+                           artworkUrl: String?, isrc: String?, durationSec: Int?, evicted: [InboxEntry],
+                           now: Int64) -> String {
+        guard var row = entries[id] else { return id }
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return id }
+        let key = InboxDedupe.key(kind, title, artist)
+        if var other = entries.values.first(where: { $0.dedupeKey == key && $0.id != id }) {
+            other.linkUrl = other.linkUrl ?? row.linkUrl
+            other.artworkUrl = other.artworkUrl ?? artworkUrl
+            other.state = .inbox
+            other.listedAt = max(row.listedAt, now)
+            other.updatedAt = now
+            entries[other.id] = other
+            entries[id] = nil
+            matches[id] = nil
+            // The room the kept row took goes back to what it pushed off.
+            for e in evicted where entries[e.id]?.state == .evicted { entries[e.id] = e }
+            return other.id
+        }
+        row.kind = kind
+        row.title = title
+        row.artist = artist
+        row.album = album ?? row.album
+        row.artworkUrl = artworkUrl ?? row.artworkUrl
+        row.isrc = isrc ?? row.isrc
+        row.durationSec = durationSec ?? row.durationSec
+        row.dedupeKey = key
+        row.updatedAt = now
+        entries[id] = row
+        return id
     }
 
     /// Rolls the oldest listed entries off until the list fits the cap; returns them as they were.
@@ -290,6 +359,25 @@ final class InboxStore {
     }
 
     func undo(_ result: InboxAddResult) { change { $0.undo(result) } }
+
+    @discardableResult
+    func addLink(_ draft: InboxDraft) -> InboxAddResult {
+        let (limit, now) = (limit, clock())
+        return change { $0.addLink(draft, limit: limit, now: now, newId: newId) }
+    }
+
+    @discardableResult
+    func fillLink(_ id: String, kind: InboxKind, title: String, artist: String, album: String?, artworkUrl: String?,
+                  isrc: String?, durationSec: Int?, evicted: [InboxEntry]) -> String {
+        let now = clock()
+        return change {
+            $0.fillLink(id, kind: kind, title: title, artist: artist, album: album, artworkUrl: artworkUrl, isrc: isrc,
+                        durationSec: durationSec, evicted: evicted, now: now)
+        }
+    }
+
+    /// Kept links not read yet (the Inbox reads them again when it is shown).
+    var pendingLinks: [InboxEntry] { book.listed.filter(\.pending) }
 
     func markInLibrary(_ id: String) {
         let now = clock()

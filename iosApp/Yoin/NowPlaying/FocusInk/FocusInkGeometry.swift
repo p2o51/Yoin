@@ -126,26 +126,54 @@ let focusPaperGrain: Float = 0.87
 /// How damp the room goes before the ink comes (the prototype's dampK).
 let focusDampK: Float = 0.14
 
-/// The ink lyrics' alpha at `yDp` from the transport cut — the shader's `uLyrCut`.
+/// The ink lyrics' alpha at `yDp` (points): the column's long fade down to the title, times the dimming under the
+/// controls while they show — the shader's `uLyrCut` and `uLyrDim`.
 func focusLyricCut(_ yDp: Float, _ frame: FocusLyricFrame, _ controlsShown: Float) -> Float {
-    let line = focusLyricCutLine(frame, controlsShown)
-    let end = line[0]
-    let start = end - line[2]
-    let t = min(max((yDp - start) / (end - start), 0), 1)
-    return 1 - line[1] * t * t * (3 - 2 * t)
+    func at(_ line: [Float]) -> Float {
+        let end = line[0]
+        let start = end - line[2]
+        let t = min(max((yDp - start) / (end - start), 0), 1)
+        return 1 - line[1] * t * t * (3 - 2 * t)
+    }
+    return at(focusLyricCutLine(frame)) * at(focusLyricDimLine(frame, controlsShown))
 }
 
-/// Where the lyrics are gone (points) and how strongly, and the fade's length: above the transport while it shows;
-/// in the big-cover layouts above the title once the controls have stepped away, sliding between the two.
-func focusLyricCutLine(_ frame: FocusLyricFrame, _ controlsShown: Float) -> [Float] {
-    let k = min(max(controlsShown, 0), 1)
-    let fade = Float(FocusInkParams.lyricCutFade)
-    let atControls = frame.row1 - Float(FocusInkParams.lyricCutGap)
-    if frame.emergeAt.isNaN { return [atControls, k, fade] }
-    let atTitle = frame.winBottom - 4
-    let titleFade: Float = 28
-    return [atTitle + (atControls - atTitle) * k, 1, titleFade + (fade - titleFade) * k]
+/// YOI-47 (51, Android #499): the lyric column runs on down to just above the title and fades out toward it over a
+/// long stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; points.)
+func focusLyricCutLine(_ frame: FocusLyricFrame) -> [Float] {
+    let end = frame.winBottom - 4
+    let win = frame.winBottom - frame.winTop
+    // (a window of two lines — the big square cover's — keeps a short fade at the title: there is no room)
+    let long = win < focusLongFadeMinWindow ? focusLyricFadeMin
+        : min(max(win * focusLyricFadeShare, focusLyricFadeMin), focusLyricFadeMax)
+    // where the controls sit over the column (one column), the fade starts no higher than their top: the lines above
+    // them stay whole, those running on under them go faint toward the title (and dim further while they show)
+    let fade = frame.edgeFade > 0 ? long
+        : min(long, max(end - (frame.row1 - Float(FocusInkParams.lyricCutGap)), focusLyricFadeMin))
+    return [end, 1, fade]
 }
+
+/// YOI-47 (51): while the controls show over the lyrics, the lines under them are dimmed further so the controls read
+/// clearly (`controlsDim` 0…1: how much they show there; 0 where they sit beside the lyrics).
+func focusLyricDimLine(_ frame: FocusLyricFrame, _ controlsDim: Float) -> [Float] {
+    let k = min(max(controlsDim, 0), 1)
+    let top = frame.row1 - Float(FocusInkParams.lyricCutGap)
+    return [top, focusControlsDim * k, Float(FocusInkParams.lyricCutFade)]
+}
+
+/// The long fade toward the title: this share of the window, within these bounds (points).
+let focusLyricFadeShare: Float = 0.36
+let focusLyricFadeMin: Float = 28
+let focusLyricFadeMax: Float = 260
+/// Below this window height (points) the column has only its two lines' room: no long fade.
+let focusLongFadeMinWindow: Float = 220
+/// How far the lines under the shown controls are dimmed (their alpha × 1 − this).
+let focusControlsDim: Float = 0.82
+/// Where an upcoming line may still show above the window's foot in the single column (points; Android
+/// FocusTitleRunOn, measured there from the title).
+let focusTitleRunOn: Float = 16
+/// Where the song's last line rests above the window's bottom (points): clear of the long fade's faintest part.
+let focusEndTail: Float = 56
 
 /// The cover pass's reach (points, x y w h): the cover's rect grown past each dissolving edge.
 func focusCoverReach(_ cover: [Float], _ layout: FocusInkLayout, _ fadeDepth: Float, _ melt: Float) -> [Float] {
@@ -155,10 +183,12 @@ func focusCoverReach(_ cover: [Float], _ layout: FocusInkLayout, _ fadeDepth: Fl
     let warp = focusCoverWarpReach * scale + layout.flowTear * (60 * scale + 50)
     let bottom = 0.5 * fadeDepth * cover[3] + warp
     let side = 0.5 * fadeDepth * cover[3] * layout.sideFeather + warp
-    let l: Float = layout.edges[0] > 0.5 ? side : 0
-    let r: Float = layout.edges[2] > 0.5 ? side : 0
-    let b: Float = layout.edges[3] > 0.5 ? bottom : 0
-    return [cover[0] - l - pad, cover[1] - pad, cover[2] + l + r + 2 * pad, cover[3] + b + 2 * pad]
+    // each edge's share scales its reach (Android YOI-47: an edge may ease in, the top one too)
+    let l = side * layout.edges[0]
+    let t = side * layout.edges[1]
+    let r = side * layout.edges[2]
+    let b = bottom * layout.edges[3]
+    return [cover[0] - l - pad, cover[1] - t - pad, cover[2] + l + r + 2 * pad, cover[3] + t + b + 2 * pad]
 }
 
 /// The layout for one window: the cover's focus rect, the pool's layout and the lyric frame; the spine (points,

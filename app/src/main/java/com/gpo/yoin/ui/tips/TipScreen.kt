@@ -3,16 +3,14 @@ package com.gpo.yoin.ui.tips
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,24 +45,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.FloatingActionsBox
+import com.gpo.yoin.ui.component.FloatingBarItemGap
 import com.gpo.yoin.ui.component.MorphProgressShape
-import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.YoinPageWidths
-import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.floatingActionsField
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.home.shownText
@@ -100,22 +102,14 @@ internal fun TipScreen(
     val current = tips[pager.currentPage]
     val nextUnread = nextUnreadTip(current, read, tips)
     val pageSpring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    val bars = WindowInsets.systemBars.asPaddingValues()
-    val direction = LocalLayoutDirection.current
+    val page = MaterialTheme.colorScheme.surface
 
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(
-                PaddingValues(
-                    start = bars.calculateStartPadding(direction),
-                    top = bars.calculateTopPadding(),
-                    end = bars.calculateEndPadding(direction),
-                    // A window with no navigation bar (a bubble, a desktop
-                    // window) still keeps the buttons off its rounded edge.
-                    bottom = maxOf(bars.calculateBottomPadding(), TipBottomFloor),
-                ),
-            ),
+            .background(page)
+            // The bottom is the floating pill's: it clears the navigation bar itself, and the
+            // tips scroll on under it.
+            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
     ) {
         Row(
             modifier = Modifier
@@ -132,75 +126,82 @@ internal fun TipScreen(
                 modifier = Modifier.padding(end = 24.dp),
             )
         }
-        HorizontalPager(
-            state = pager,
+        // Read and Next float in the bar's pill (YOI-54: no fixed bottom bar); a tip scrolls on
+        // under it, its picture breaking into the pill's halftone field as Home's feed does.
+        FloatingActionsBox(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            beyondViewportPageCount = 1,
-        ) { page ->
-            TipPage(
-                tip = tips[page],
-                page = page,
-                pager = pager,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .widthIn(max = YoinPageWidths.Prose)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val isRead = current in read
-            ToggleButton(
-                checked = isRead,
-                onCheckedChange = { checked ->
-                    haptics.performClick()
-                    store.setRead(current, checked)
-                },
-                shapes = ToggleButtonDefaults.shapesFor(ButtonDefaults.MinHeight),
-                modifier = Modifier.height(TipButtonHeight).handPointer(),
-            ) {
-                if (isRead) {
-                    Icon(
-                        imageVector = YoinSymbols.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                }
-                Text(stringResource(R.string.tip_read))
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Button(
-                onClick = {
-                    haptics.performConfirm()
-                    store.setRead(current, true)
-                    val target = nextUnread
-                    if (target == null) {
-                        onBackClick()
-                    } else {
-                        scope.launch {
-                            pager.animateScrollToPage(tips.indexOf(target), animationSpec = pageSpring)
-                        }
+            actions = { buttonHeight ->
+                val isRead = current in read
+                ToggleButton(
+                    checked = isRead,
+                    onCheckedChange = { checked ->
+                        haptics.performClick()
+                        store.setRead(current, checked)
+                    },
+                    shapes = ToggleButtonDefaults.shapesFor(buttonHeight),
+                    modifier = Modifier.height(buttonHeight).handPointer(),
+                ) {
+                    if (isRead) {
+                        Icon(
+                            imageVector = YoinSymbols.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
                     }
-                },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.height(TipButtonHeight).handPointer(),
-            ) {
-                Text(stringResource(if (nextUnread == null) R.string.tip_done else R.string.tip_next))
-                if (nextUnread != null) {
-                    Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                    Icon(
-                        imageVector = YoinSymbols.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
-                    )
+                    Text(stringResource(R.string.tip_read), maxLines = 1)
                 }
+                Spacer(modifier = Modifier.width(FloatingBarItemGap))
+                Button(
+                    onClick = {
+                        haptics.performConfirm()
+                        store.setRead(current, true)
+                        val target = nextUnread
+                        if (target == null) {
+                            onBackClick()
+                        } else {
+                            scope.launch {
+                                pager.animateScrollToPage(tips.indexOf(target), animationSpec = pageSpring)
+                            }
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(buttonHeight)
+                        .handPointer(),
+                ) {
+                    Text(
+                        stringResource(if (nextUnread == null) R.string.tip_done else R.string.tip_next),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (nextUnread != null) {
+                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                        Icon(
+                            imageVector = YoinSymbols.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                    }
+                }
+            },
+        ) { bottomPadding ->
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+            ) { index ->
+                TipPage(
+                    tip = tips[index],
+                    page = index,
+                    pager = pager,
+                    background = page,
+                    bottomPadding = bottomPadding,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }
@@ -212,13 +213,16 @@ private fun TipPage(
     tip: HomeBubbleTip,
     page: Int,
     pager: PagerState,
+    background: Color,
+    bottomPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
     Box(
-        // A long tip scrolls under the tide line below the back button's row, as any page under fixed chrome.
+        // A long tip scrolls under the tide line below the back button's row, as any page under fixed
+        // chrome, and on under the floating pill at the bottom.
         modifier = modifier
-            .seamDissolveViewport(top = SeamTop.Chrome) { scroll.value.toFloat() }
+            .floatingActionsField(scroll, background)
             .verticalScroll(scroll),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -227,9 +231,10 @@ private fun TipPage(
                 .widthIn(max = YoinPageWidths.Prose)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(top = 24.dp, bottom = 24.dp),
+                .padding(top = 24.dp, bottom = bottomPadding),
         ) {
-            TipIllustration(tip = tip, playing = pager.settledPage == page)
+            // The picture is the page's graphic: under the pill it breaks into the halftone.
+            TipIllustration(tip = tip, playing = pager.settledPage == page, modifier = Modifier.seamDissolve())
             Spacer(modifier = Modifier.height(28.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TipTile(tip = tip, page = page, pager = pager)
@@ -329,8 +334,6 @@ private val TipTileSize = 64.dp
 private val TipSymbolSize = 30.dp
 private const val TipTileTurnDegrees = 40f
 private const val TipTileShrink = 0.2f
-private val TipButtonHeight = 56.dp
-private val TipBottomFloor = 16.dp
 
 @Preview(showBackground = true)
 @Composable
