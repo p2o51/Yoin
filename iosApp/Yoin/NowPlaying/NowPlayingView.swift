@@ -1387,6 +1387,8 @@ struct NowPlayingView: View, Equatable {
                 // The single column: the time labels under the wave (no width threshold).
                 transport(p, control: controlSize, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: false))
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.controlsTop = $0 }
+                    // Focus: taps here (and round them) are the controls', never the ink lyrics' (YOI-66)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { focusInk.controlsRect = $0 }
                     // Focus v15 at ease: the controls step away and the ink lyrics run on through their slot
                     // (Android focus at ease); a tap anywhere brings them back.
                     .animation(focusIdleSpring) { $0.opacity(inkFocus && focusIdle ? 0 : 1) }
@@ -4907,6 +4909,8 @@ extension NowPlayingView {
         .onChange(of: focusOffered && demo == nil, initial: true) { _, on in
             focusInk.eligible = on
             focusInk.twoColumn = true
+            // (the transport sits beside the lyrics here, not under them)
+            focusInk.controlsRect = nil
             focusInk.controlsShown = 1
         }
         .onChange(of: (budget.focus ?? budget.rest).cover, initial: true) { _, c in focusInk.focusCoverSize = c }

@@ -1,0 +1,23 @@
+{
+ "code": 0,
+ "req": {
+  "code": 0,
+  "data": {
+   "code": 0,
+   "dirinfo": {
+    "id": 7326220501,
+    "title": "Spring 🍀 synthetic",
+    "picurl": "http://qpic.y.qq.com/music_cover/synthetic/300?n=1",
+    "desc": "A synthetic playlist for tests",
+    "songnum": 3,
+    "creator": {"nick": "Synthetic curator", "musicid": 0, "encrypt_uin": "oSynthetic0000**"}
+   },
+   "total_song_num": 3,
+   "songlist": [
+    {"id": 1, "mid": "000SyntheticA", "name": "How Sweet", "interval": 219, "singer": [{"name": "NewJeans"}], "album": {"name": "How Sweet"}},
+    {"id": 2, "mid": "000SyntheticB", "name": "Smooth Operator", "interval": 298, "singer": [{"name": "Sade"}], "album": {"name": "Diamond Life"}},
+    {"id": 3, "mid": "000SyntheticC", "name": "Ditto", "interval": 185, "singer": [{"name": "NewJeans"}], "album": {"name": "OMG"}}
+   ]
+  }
+ }
+}

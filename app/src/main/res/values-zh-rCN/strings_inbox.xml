@@ -3,6 +3,7 @@
 <resources>
     <string name="inbox_tab">收件箱</string>
     <string name="inbox_empty">遇到想听的歌，都可以先留在这里</string>
+    <string name="inbox_cd_close_sheet">关闭</string>
     <string name="inbox_add_fab">添加</string>
     <string name="inbox_add_to_library">加入资料库</string>
     <string name="inbox_added_to_library">已加入资料库</string>
@@ -28,7 +29,18 @@
     <string name="inbox_time_weeks">%1$d 周前</string>
 
     <string name="inbox_sheet_title">加入收件箱</string>
-    <string name="inbox_sheet_search_hint">歌名、专辑或艺术家</string>
+    <!-- YOI-63: the "+" sheet's paste-a-link way in (for when the share sheet didn't offer Yoin), and the line of
+         services whose links it reads (the names are the link parser's, joined with the separator). -->
+    <string name="inbox_sheet_paste">粘贴链接</string>
+    <string name="inbox_sheet_paste_hint">粘贴音乐链接</string>
+    <string name="inbox_sheet_paste_clipboard_empty">剪贴板里没有音乐链接，可以粘贴到这里。</string>
+    <string name="inbox_sheet_paste_no_link">未识别到音乐链接。请在音乐 App 的分享菜单中复制链接。</string>
+    <string name="inbox_sheet_paste_sources">支持 %1$s 的链接</string>
+    <string name="inbox_sheet_paste_sources_separator">、</string>
+    <!-- 名单之外还有平台：%3$d 是全部平台数（英文用 %2$d，即其余的数）。 -->
+    <plurals name="inbox_sheet_paste_sources_more">
+        <item quantity="other">支持 %1$s等 %3$d 个平台的链接</item>
+    </plurals>
     <string name="inbox_sheet_scan">扫描专辑条码</string>
     <string name="inbox_sheet_scan_hint">CD 或黑胶唱片条码</string>
     <string name="inbox_sheet_add">加入收件箱</string>
@@ -36,7 +48,6 @@
     <string name="inbox_sheet_added">已在收件箱</string>
     <string name="inbox_sheet_barcode_none">未找到此条形码对应的专辑</string>
     <string name="inbox_sheet_scan_again">重新扫描</string>
-    <string name="inbox_sheet_no_results">未找到结果</string>
 
     <string name="inbox_card_add">加入收件箱</string>
     <string name="inbox_card_added">已在收件箱</string>
@@ -93,4 +104,11 @@
     <string name="inbox_identify_mic_denied">识别歌曲需要使用麦克风。</string>
     <string name="inbox_identify_mic_allow">允许使用麦克风</string>
     <string name="inbox_identify_mic_settings">打开设置</string>
+
+    <!-- YOI-63: 加入收件箱 in the song, album and artist menus (long-press, the pages' ▾), and the notice after it. -->
+    <string name="inbox_menu_add">加入收件箱</string>
+    <string name="inbox_quick_add_added">已加入收件箱</string>
+    <string name="inbox_quick_add_moved">已在收件箱，移到了最前面</string>
+    <string name="inbox_source_added">在 Yoin 中添加</string>
+    <string name="inbox_artist_other_account">这位艺术家在另一个账号里，切换到该账号后即可打开。</string>
 </resources>

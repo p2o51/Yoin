@@ -12,6 +12,7 @@ import com.gpo.yoin.ui.detail.ArtistDetailActivity
 import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.detail.prefetchDetail
 import com.gpo.yoin.ui.experience.HomeSurface
+import com.gpo.yoin.ui.inbox.InboxLaunch
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -85,7 +86,8 @@ internal object WidgetRefresher {
 
 /**
  * MainActivity's side of [WidgetIntents]: a widget tap lands on the shell, which then shows the target — a
- * detail routed by the resumed shell (a Wide column or a pushed page), or Memories at that memory.
+ * detail routed by the resumed shell (a Wide column or a pushed page), Memories at that memory, or Library's
+ * Inbox with its sheet opened on the Inbox widget's way in ([com.gpo.yoin.ui.inbox.InboxLaunches]).
  */
 internal object WidgetLaunch {
     fun handle(
@@ -103,6 +105,11 @@ internal object WidgetLaunch {
                 store.setSelectedSection(YoinSection.HOME)
                 store.requestMemoriesFocus(session)
                 store.setHomeSurface(HomeSurface.Memories)
+            }
+            WidgetIntents.ACTION_OPEN_INBOX -> {
+                val launch = InboxLaunch.parse(intent.getStringExtra(WidgetIntents.EXTRA_INBOX_WAY)) ?: return false
+                container.experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
+                container.inboxLaunches.request(launch)
             }
             WidgetIntents.ACTION_OPEN_DETAIL -> {
                 val request = WidgetDetailRequest.parse(
