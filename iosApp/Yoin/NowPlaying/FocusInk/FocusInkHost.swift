@@ -20,9 +20,11 @@ struct FocusInkSong: Equatable {
     var coverKey: String
     /// Synced lines only, sorted: start (s) and text. Empty: no ink lyrics (the app's own list shows).
     var lines: [FocusInkLyric]
+    /// The song's lyrics are still being fetched (the stage keeps the lyric area through a track change meanwhile).
+    var lyricsLoading = false
 
     static func == (a: FocusInkSong, b: FocusInkSong) -> Bool {
-        a.id == b.id && a.coverKey == b.coverKey && a.lines == b.lines
+        a.id == b.id && a.coverKey == b.coverKey && a.lines == b.lines && a.lyricsLoading == b.lyricsLoading
     }
 }
 
@@ -42,9 +44,6 @@ struct FocusInkTransportTap {
 @MainActor
 @Observable
 final class FocusInkHost {
-    /// At most this many lines answer taps.
-    static let maxHits = 16
-
     // MARK: Reported by the layouts
 
     /// A layout is showing a focus v15 can lay out (the phone column, the enlarged column, the two columns).
@@ -78,13 +77,15 @@ final class FocusInkHost {
     /// Which way the last skip went (+1 next, −1 previous).
     @ObservationIgnored var skipDirection = 1
     @ObservationIgnored var transportTap: FocusInkTransportTap?
-    /// A lyric tap's seek (the line's index) and where it landed (global), read by the stage's next frame.
-    @ObservationIgnored var seekRequest = -1
-    @ObservationIgnored var seekTap: CGPoint?
     /// A tap that brought the controls back (global): the ink parts from the finger.
     @ObservationIgnored var summonRequest: CGPoint?
-    /// The transport (its keys, the progress bar and the times), global, or nil: while it shows, a tap there and within
-    /// `controlsTapMargin` of it is the controls', never a lyric line's (YOI-66; Android YOI-47's controls first).
+    /// YOI-47 (51): a tap on the lyrics no longer seeks — it brings the controls back like a tap anywhere and stirs
+    /// the ink a little where it landed (global).
+    @ObservationIgnored var stirRequest: CGPoint?
+    /// YOI-47: a double tap on the cover liked the song here (global): the heart and the ring, next frame.
+    @ObservationIgnored var likeRequest: CGPoint?
+    /// The transport (its keys, the progress bar and the times), global, or nil: while it shows, a tap there and
+    /// within a margin round it is the controls', never the lyrics' (YOI-47, controls first).
     @ObservationIgnored var controlsRect: CGRect?
 
     // MARK: Written by the stage
@@ -110,46 +111,35 @@ final class FocusInkHost {
 
     /// The stage's own progress (0 rest … 1 focus), the chrome's and the edge dots' (per frame).
     @ObservationIgnored var stageProgress: Float = 0
-    /// The ink lines a tap can find (global rects), their indices and start times (s).
-    @ObservationIgnored var lineHits: [CGRect] = []
-    @ObservationIgnored var lineHitIndex: [Int] = []
-    @ObservationIgnored var lineHitStart: [Double] = []
-    @ObservationIgnored var lineHitGap: CGFloat = 13
+    /// The lyric column (global) while the stage draws lines: a tap there belongs to the lyrics (it stirs the ink).
+    @ObservationIgnored var lyricArea: CGRect?
     /// The stage cover's rect now (global), for taps on it.
     @ObservationIgnored var stageCover: CGRect = .zero
     /// The engine asks the frame loop to run (focus moved, a song arrived).
     @ObservationIgnored var wake: () -> Void = {}
-
-    /// The line a tap at `p` (global) aims at (the prototype's lineAt), or nil: its slot in `lineHits`.
-    func hitLine(_ p: CGPoint) -> Int? {
-        var best: Int?
-        var bd = CGFloat.greatestFiniteMagnitude
-        let g = lineHitGap / CGFloat(FocusInkParams.gap)
-        for (k, b) in lineHits.enumerated() {
-            if p.x < b.minX - 16 * g || p.x > b.maxX + 20 * g { continue }
-            let d = p.y < b.minY ? b.minY - p.y : p.y > b.maxY ? p.y - b.maxY : 0
-            if d <= lineHitGap / 2 + 3 * g && d < bd {
-                bd = d
-                best = k
-            }
-        }
-        return best
-    }
 
     /// Round the transport, while it shows, a tap is the controls' (points).
     static let controlsTapMargin: CGFloat = 16
 
     /// A tap at `p` (global) is the transport's: it shows, and the tap is on it or within the margin round it.
     func onControls(_ p: CGPoint) -> Bool {
-        guard !controlsAway, let r = controlsRect, !r.isEmpty else { return false }
-        return r.insetBy(dx: -Self.controlsTapMargin, dy: -Self.controlsTapMargin).contains(p)
+        focusTapOnControls(p, controls: controlsAway ? nil : controlsRect, margin: Self.controlsTapMargin)
     }
+
+    /// A tap at `p` (global) is on the lyric column.
+    func onLyrics(_ p: CGPoint) -> Bool { lyricArea?.contains(p) == true }
 
     /// Clears what a layout reported (another layout takes over).
     func resign() {
         eligible = false
         request = false
     }
+}
+
+/// The controls' tap priority in Focus (YOI-47, Android focusTapOnControls): their rect and a margin round it.
+func focusTapOnControls(_ p: CGPoint, controls: CGRect?, margin: CGFloat) -> Bool {
+    guard let r = controls, !r.isEmpty else { return false }
+    return r.insetBy(dx: -margin, dy: -margin).contains(p)
 }
 
 /*
