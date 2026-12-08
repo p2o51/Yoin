@@ -2,7 +2,7 @@
 
 Yoin runs natively across **four operating systems** — **Android**, **iOS & iPadOS**, **macOS** (a native Compose desktop app, `desktopApp/`, plus the iPad-on-Mac multiplatform build), and **HarmonyOS** — backed by three music providers (**Subsonic / OpenSubsonic**, **Spotify**, and **Apple Music**).
 
-> **Branch Note:** All four platforms — `app/` (Android `0.6.4`, build `36`), `harmony/` (HarmonyOS), `shared/` (KMP), and `iosApp/` (`0.6.4`, build `41`), are unified on `main`. Native `YoinMac` (SwiftUI) is **frozen**. macOS now has a **native desktop app**, `desktopApp/` (Compose Multiplatform desktop on the JVM, `:shared`'s `jvm()` target and a Swift player library; aimed at `0.8.0`, see [§1a](#1a-macos-desktop-app-desktopapp)); until it ships, macOS users run the iPadOS multiplatform target ("Designed for iPad", `Platform.current.isMac`). The "macOS" columns below describe that iPad-on-Mac build unless they say otherwise.
+> **Branch Note:** All four platforms — `app/` (Android `0.6.5`, build `44`), `harmony/` (HarmonyOS), `shared/` (KMP), and `iosApp/` (`0.6.5`, build `45`), are unified on `main`. Native `YoinMac` (SwiftUI) is **frozen**. macOS now has a **native desktop app**, `desktopApp/` (Compose Multiplatform desktop on the JVM, `:shared`'s `jvm()` target and a Swift player library; aimed at `0.8.0`, see [§1a](#1a-macos-desktop-app-desktopapp)); until it ships, macOS users run the iPadOS multiplatform target ("Designed for iPad", `Platform.current.isMac`). The "macOS" columns below describe that iPad-on-Mac build unless they say otherwise.
 
 ---
 
