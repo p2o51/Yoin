@@ -184,6 +184,13 @@ final class OpenInCoordinator {
         prompt = card
     }
 
+    /// Opens [link] through the card's routing without showing the card (an Inbox entry kept from a share, Android
+    /// #493 "open without the card"): its service's account when there is one, else a search in the account in use.
+    func open(_ link: OpenInLink) {
+        guard offer(link, fromShare: true) else { return }
+        accept()
+    }
+
     /// The card's primary button: execute on the prompt's default account. The card goes either way.
     func accept() {
         executePrompt(expectedProfileId: nil)
