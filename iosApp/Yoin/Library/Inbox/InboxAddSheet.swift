@@ -22,7 +22,7 @@ struct InboxHit: Hashable, Identifiable {
 @MainActor
 @Observable
 final class InboxSheetModel {
-    enum Mode: Equatable { case pick, search, barcode }
+    enum Mode: Equatable { case pick, search, barcode, identify }
     enum Barcode: Equatable {
         case idle, scanning, looking(String), found(String, InboxHit), none(String)
     }
@@ -197,6 +197,8 @@ struct InboxAddSheet: View {
     /// The camera scanner, or the digits field when there is none (re-read as camera access changes).
     @State private var scanner: InboxScannerState = InboxCameraGate().now
     @FocusState private var searchFocused: Bool
+    /// 识别歌曲 while it is on (the sheet is the recognition then).
+    @State private var recognize: InboxRecognizeModel?
     var initialMode: InboxSheetModel.Mode = .pick
     var demoQuery: String? = nil
 
@@ -208,6 +210,37 @@ struct InboxAddSheet: View {
 
 
     var body: some View {
+        Group {
+            if sheet.mode == .identify, let recognize {
+                InboxRecognizeView(model: recognize, scheme: scheme, dark: colorScheme == .dark,
+                                   onNotNow: { closeIdentify() },
+                                   onAdded: { dismiss() })
+                    .transition(.opacity)
+            } else {
+                content
+            }
+        }
+        .animation(Yoin.effects, value: sheet.mode == .identify)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .onDisappear { recognize?.stop() }
+    }
+
+    private func openIdentify() {
+        searchFocused = false
+        let model = InboxRecognizeModel()
+        recognize = model
+        sheet.mode = .identify
+        model.begin()
+    }
+
+    private func closeIdentify() {
+        recognize?.stop()
+        recognize = nil
+        sheet.mode = .pick
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(InboxCopy.sheetTitle)
                 .yoinRole(Tokens.type.titleLarge)
@@ -220,9 +253,12 @@ struct InboxAddSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     switch sheet.mode {
-                    case .pick: scanRow
+                    case .pick:
+                        if InboxFeatures.recognitionEnabled { identifyRow }
+                        scanRow
                     case .search: searchResults
                     case .barcode: barcodePane
+                    case .identify: EmptyView()
                     }
                 }
                 .padding(.vertical, 12)
@@ -231,9 +267,8 @@ struct InboxAddSheet: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background(scheme.surfaceContainerLow.ignoresSafeArea())
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
         .onAppear {
+            if initialMode == .identify { return openIdentify() }
             sheet.mode = initialMode
             if let demoQuery {
                 typed = demoQuery
@@ -283,6 +318,27 @@ struct InboxAddSheet: View {
         .padding(.horizontal, 16)
         .frame(height: 56)
         .background(scheme.surfaceContainerHigh, in: .capsule)
+    }
+
+    /// 识别歌曲 (Android #488): the sheet becomes the recognition.
+    private var identifyRow: some View {
+        Button(action: openIdentify) {
+            HStack(spacing: 16) {
+                YoinIcon("mic", size: 24)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .frame(width: 48, height: 48)
+                    .background(scheme.secondaryContainer, in: .rect(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(InboxRecognizeCopy.title).yoinRole(Tokens.type.titleMedium).foregroundStyle(scheme.onSurface)
+                    Text(InboxRecognizeCopy.hint).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 8)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressScale())
     }
 
     private var scanRow: some View {

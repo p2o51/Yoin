@@ -162,6 +162,8 @@ targets:
         NSAppleMusicUsageDescription: Yoin plays and shows your Apple Music library.
         # The Inbox's "Scan album barcode" (VisionKit DataScannerViewController reads an EAN / UPC; nothing is kept).
         NSCameraUsageDescription: Yoin uses the camera to read an album's barcode for your Inbox.
+        # The Inbox's Identify song (ShazamKit; Android #488). Localized in Yoin/InfoPlist.xcstrings.
+        NSMicrophoneUsageDescription: Yoin listens to identify the song playing nearby for your Inbox. ShazamKit matches a signature of the sound; the audio isn't saved.
         # Cloud sync's Google sign-in (Config/GoogleSignIn.xcconfig).
         GIDClientID: $(YOIN_GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:

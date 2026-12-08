@@ -281,7 +281,7 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(InboxRelease.mode, .cap10)
         XCTAssertFalse(InboxRelease.showsPurchase)
         XCTAssertEqual(InboxCapacity.freeLimit, 10)
-        XCTAssertFalse(InboxFeatures.recognitionEnabled)
+        XCTAssertTrue(InboxFeatures.recognitionEnabled, "ShazamKit is native on iOS (#488)")
     }
 
     func test_should_letTheDebugSwitchFlipEitherMode_onlyInADebugBuild() {
