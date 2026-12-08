@@ -33,18 +33,21 @@ final class PlaylistActions {
         var anchor: CGRect? = nil
     }
 
-    /// The songs the Add to playlist sheet is for.
-    struct AddTarget: Identifiable {
-        let id = UUID()
-        var entries: [PlaylistEntry]
-    }
-
     /// A playlist the picker can add to (fresh from the server, writable only).
     struct Pick: Identifiable, Hashable {
         var id: String
         var name: String
         var songCount: Int?
         var palette: CoverPalette
+        /// What Saved in's cache is kept under (Spotify `snapshot_id`, Subsonic `changed` + count); nil: none.
+        var version: String? = nil
+        /// When it last changed, where the service can tell (Subsonic `changed`; Spotify its newest item's
+        /// `added_at`, read with Saved in): Recent's order.
+        var updatedAt: Date? = nil
+        /// Its place in the service's own list: Recent's tie-break and fallback.
+        var libraryIndex: Int = 0
+        /// Someone else's collaborative playlist ("Collaborative").
+        var collaborative: Bool = false
     }
 
     struct Toast: Identifiable, Equatable {
@@ -63,20 +66,18 @@ final class PlaylistActions {
     }
 
     var menu: MenuTarget?
-    var adding: AddTarget?
+    /// The open Add to playlist sheet ("Saved in"); dismissing it writes what it staged (`commitPicker`).
+    var picker: PlaylistPickerSession?
+    /// Whether Add to playlist is up.
+    var adding: Bool { picker != nil }
     var renaming: PlaylistInfo?
     var deleting: PlaylistInfo?
     private(set) var toast: Toast?
 
-    /// The picker's rows (nil = not fetched yet this time).
-    private(set) var picks: [Pick]?
-    /// Why the picker's last read failed (its rows are then empty, not "no playlists"); nil when it didn't.
-    private(set) var picksFailure: String?
-
     /// Songs the menu handed to Add to playlist; shown once the menu is down.
     @ObservationIgnored private var pendingAdd: [PlaylistEntry]?
     @ObservationIgnored private var tail: Task<Void, Never>?
-    @ObservationIgnored private let log = Logger(subsystem: "com.gpo.yoin", category: "playlists")
+    @ObservationIgnored let log = Logger(subsystem: "com.gpo.yoin", category: "playlists")
 
     // MARK: Opening
 
@@ -84,11 +85,15 @@ final class PlaylistActions {
         menu = MenuTarget(entry: entry, context: context, anchor: LastTouch.recent.map(AnchoredPopover.anchor(at:)))
     }
 
-    /// Add to playlist straight away (the ▾ menu; nothing else is up).
+    /// Add to playlist straight away (the ▾ menu; nothing else is up). A sheet still open is left as a
+    /// dismiss leaves it: its staged changes are written.
     func requestAdd(_ entries: [PlaylistEntry]) {
         guard !entries.isEmpty else { return }
-        picks = nil
-        adding = AddTarget(entries: entries)
+        commitPicker()
+        let model = AppModel.shared
+        let session = PlaylistPickerSession(entries: entries, canCreate: canCreate(model.store) || !model.store.isReal)
+        session.task = Task { await session.load(model) }
+        picker = session
     }
 
     /// From inside a sheet: Add to playlist once that sheet is down. The root
@@ -125,7 +130,7 @@ final class PlaylistActions {
     // MARK: Rules
 
     /// The account in use's playlist writer: its Subsonic server or its Spotify Web API.
-    private enum Writer {
+    enum Writer {
         case subsonic(SubsonicClient)
         case spotify(SpotifySource)
 
@@ -137,7 +142,7 @@ final class PlaylistActions {
         }
     }
 
-    private func writer(_ store: LibraryStore) -> Writer? {
+    func writer(_ store: LibraryStore) -> Writer? {
         if let spotify = store.spotify { return .spotify(spotify) }
         return store.client.map(Writer.subsonic)
     }
@@ -169,54 +174,10 @@ final class PlaylistActions {
         return store.spotify != nil && !p.tracksUnavailable && (p.ownedByMe == true || p.collaborative)
     }
 
-    // MARK: Picker
-
-    /// The writable playlists, fresh each time the sheet opens (Android
-    /// refetches too, so a playlist made elsewhere shows up).
-    func loadPicks(_ store: LibraryStore, library: any MusicLibrary) async {
-        let gen = store.generation
-        picksFailure = nil
-        if let spotify = store.spotify {
-            do {
-                let read = try await spotify.writablePlaylists()
-                // Another account since: its list isn't this one's.
-                guard gen == store.generation else { return }
-                store.patchPlaylists { rows, _ in rows = read.all }
-                picks = read.writable.map {
-                    Pick(id: $0.id.rawId, name: $0.title, songCount: $0.count, palette: $0.palette)
-                }
-            } catch {
-                log.error("playlists failed: \(SpotifySource.message(for: error), privacy: .public)")
-                picksFailure = SpotifySource.message(for: error)
-                picks = []
-            }
-            return
-        }
-        guard let client = store.client else {
-            picks = store.isReal ? [] : library.libraryItems().filter { $0.kind == .playlist }.map {
-                Pick(id: $0.id.rawId, name: $0.title, songCount: $0.count, palette: $0.palette)
-            }
-            return
-        }
-        let mapping = SubsonicMapping(client: client)
-        do {
-            let all = try await client.getPlaylists()
-            guard gen == store.generation else { return }
-            store.patchPlaylists { rows, _ in rows = all.map(mapping.playlistItem) }
-            picks = all.filter(\.canWrite).map {
-                Pick(id: $0.id, name: $0.name, songCount: $0.songCount.map { Int($0.int32Value) },
-                     palette: mapping.palette(coverId: $0.coverArtId))
-            }
-        } catch {
-            log.error("playlists failed: \(ServerSession.message(for: error), privacy: .public)")
-            picksFailure = ServerSession.message(for: error)
-            picks = []
-        }
-    }
-
     // MARK: Writes
 
-    private func serial(_ body: @escaping @MainActor () async -> Void) {
+    /// Writes run one after another (index-based removals stay in step with the server).
+    func serial(_ body: @escaping @MainActor () async -> Void) {
         let before = tail
         tail = Task { @MainActor in
             await before?.value
@@ -234,14 +195,34 @@ final class PlaylistActions {
         return ServerSession.message(for: error)
     }
 
-    /// Adds [entries] to playlist [pick]; "Added to …" or "Couldn't add to …".
+    /// Adds [entries] to playlist [pick]; "Added to …" or "Couldn't add to …" (a drop on a playlist).
     func add(_ entries: [PlaylistEntry], to pick: Pick, store: LibraryStore) {
-        guard let writer = writer(store) else { return show(String(localized: "Added to \(pick.name)")) }
+        guard writer(store) != nil else { return show(String(localized: "Added to \(pick.name)")) }
+        let id = pick.id
+        let name = pick.name
+        serial { [self] in
+            show(await addNow(entries, to: id, store: store) ? String(localized: "Added to \(name)")
+                                                              : String(localized: "Couldn't add to \(name)"))
+        }
+    }
+
+    /// Adds [entries] to playlist [id] now (run it on the serial queue): the Library row and the cached page
+    /// change at once and go back when the server refuses. Whether it landed.
+    func addNow(_ entries: [PlaylistEntry], to id: String, store: LibraryStore) async -> Bool {
+        guard let writer = writer(store) else {
+            // Signed out: the mock pages show the rows.
+            withAnimation(Yoin.spatial) {
+                store.patchPlaylists { rows, details in
+                    details[id]?.entries += entries
+                    Self.bump(&rows, id, by: entries.count)
+                }
+            }
+            return true
+        }
         let mine = entries.filter { $0.track.id.provider == writer.provider }
         let songIds = ids(mine, for: writer)
-        guard !songIds.isEmpty else { return }
+        guard !songIds.isEmpty else { return false }
         let entries = mine
-        let id = pick.id
         let gen = store.generation
         let before = store.playlist(id)
         store.patchPlaylists { rows, details in
@@ -250,52 +231,95 @@ final class PlaylistActions {
             if case .spotify = writer { details[id]?.positions = nil }
             Self.bump(&rows, id, by: songIds.count)
         }
-        serial { [self] in
-            do {
-                switch writer {
-                case .subsonic(let client):
-                    try await client.updatePlaylist(id: id, name: nil, comment: nil, isPublic: nil,
-                                                    songIdsToAdd: songIds, songIndexesToRemove: [])
-                case .spotify(let spotify):
-                    let snapshot = try await spotify.addTracks(songIds, to: id)
-                    // Its new snapshot and positions, for a removal later (none queued: nothing to clobber):
-                    // the new rows are the playlist's last items, so the page is patched; read again only
-                    // when it can't be.
-                    if gen == store.generation, let now = store.playlist(id), (queuedRemovals[id] ?? 0) == 0 {
-                        if let patched = Self.appended(before, now: now, added: songIds.count, snapshot: snapshot) {
-                            store.patchPlaylists { _, details in details[id] = patched }
-                            spotify.notePlaylistAppended(id, offsets: Array(patched.positions?.suffix(songIds.count) ?? []))
-                        } else {
-                            await store.loadPlaylist(id, force: true)
-                        }
-                    }
-                }
-                show(String(localized: "Added to \(pick.name)"))
-            } catch {
-                log.error("add failed: \(self.message(error, writer), privacy: .public)")
-                guard gen == store.generation else { return show(String(localized: "Couldn't add to \(pick.name)")) }
-                if case .spotify = writer {
-                    // Spotify adds 100 a request: earlier batches may have landed. Read what it holds.
-                    if store.playlist(id) != nil, (queuedRemovals[id] ?? 0) == 0 {
+        do {
+            switch writer {
+            case .subsonic(let client):
+                try await client.updatePlaylist(id: id, name: nil, comment: nil, isPublic: nil,
+                                                songIdsToAdd: songIds, songIndexesToRemove: [])
+            case .spotify(let spotify):
+                let snapshot = try await spotify.addTracks(songIds, to: id)
+                // Its new snapshot and positions, for a removal later (none queued: nothing to clobber):
+                // the new rows are the playlist's last items, so the page is patched; read again only
+                // when it can't be.
+                if gen == store.generation, let now = store.playlist(id), (queuedRemovals[id] ?? 0) == 0 {
+                    if let patched = Self.appended(before, now: now, added: songIds.count, snapshot: snapshot) {
+                        store.patchPlaylists { _, details in details[id] = patched }
+                        spotify.notePlaylistAppended(id, offsets: Array(patched.positions?.suffix(songIds.count) ?? []))
+                    } else {
                         await store.loadPlaylist(id, force: true)
                     }
-                    await store.loadPlaylists(force: true)
-                    return show(String(localized: "Couldn't add to \(pick.name)"))
                 }
-                // Only this write's part comes back out (others may have landed since).
-                withAnimation(Yoin.spatial) {
-                    store.patchPlaylists { rows, details in
-                        if var d = details[id] {
-                            for e in entries.reversed() {
-                                if let i = d.entries.lastIndex(of: e) { d.entries.remove(at: i) }
-                            }
-                            details[id] = d
-                        }
-                        Self.bump(&rows, id, by: -songIds.count)
-                    }
-                }
-                show(String(localized: "Couldn't add to \(pick.name)"))
             }
+            return true
+        } catch {
+            log.error("add failed: \(self.message(error, writer), privacy: .public)")
+            guard gen == store.generation else { return false }
+            if case .spotify = writer {
+                // Spotify adds 100 a request: earlier batches may have landed. Read what it holds.
+                if store.playlist(id) != nil, (queuedRemovals[id] ?? 0) == 0 {
+                    await store.loadPlaylist(id, force: true)
+                }
+                await store.loadPlaylists(force: true)
+                return false
+            }
+            // Only this write's part comes back out (others may have landed since).
+            withAnimation(Yoin.spatial) {
+                store.patchPlaylists { rows, details in
+                    if var d = details[id] {
+                        for e in entries.reversed() {
+                            if let i = d.entries.lastIndex(of: e) { d.entries.remove(at: i) }
+                        }
+                        details[id] = d
+                    }
+                    Self.bump(&rows, id, by: -songIds.count)
+                }
+            }
+            return false
+        }
+    }
+
+    /// Takes every copy of [entries]' songs out of playlist [id] now (Add to playlist's untick, Android
+    /// `removeTracks`; run it on the serial queue). Subsonic removes by position, read fresh from the server
+    /// right before; Spotify by URI, which takes every occurrence. The page loses the rows once it lands.
+    func removeEveryCopyNow(_ entries: [PlaylistEntry], from id: String, store: LibraryStore) async -> Bool {
+        let gen = store.generation
+        let drop: () -> Void = {
+            guard gen == store.generation else { return }
+            let tracks = Set(entries.map(\.track.id))
+            withAnimation(Yoin.spatial) {
+                store.patchPlaylists { rows, details in
+                    guard var d = details[id] else { return }
+                    let before = d.entries.count
+                    d.entries.removeAll { tracks.contains($0.track.id) }
+                    d.positions = nil
+                    let gone = before - d.entries.count
+                    details[id] = d
+                    if gone > 0 { Self.bump(&rows, id, by: -gone) }
+                }
+            }
+        }
+        guard let writer = writer(store) else { drop(); return true }
+        let songIds = ids(entries, for: writer)
+        guard !songIds.isEmpty else { return false }
+        do {
+            switch writer {
+            case .subsonic(let client):
+                guard let server = try await store.serverPlaylistEntries(id, client: client) else { return false }
+                let wanted = Set(songIds)
+                let at = server.indices.filter { wanted.contains(server[$0].track.id.rawId) }
+                if !at.isEmpty {
+                    try await client.updatePlaylist(id: id, name: nil, comment: nil, isPublic: nil, songIdsToAdd: [],
+                                                    songIndexesToRemove: at.map { KotlinInt(int: Int32($0)) })
+                }
+            case .spotify(let spotify):
+                let snapshot = try await spotify.removeEveryCopy(songIds, from: id)
+                if gen == store.generation { store.patchPlaylists { _, details in details[id]?.snapshotId = snapshot } }
+            }
+            drop()
+            return true
+        } catch {
+            log.error("remove every copy failed: \(self.message(error, writer), privacy: .public)")
+            return false
         }
     }
 
@@ -313,64 +337,112 @@ final class PlaylistActions {
         return page
     }
 
-    /// Android createPlaylistAndAddTargets: a new playlist holding [entries].
+    /// How a new playlist went: made (its id), made but the songs didn't land (kept, as Android keeps it),
+    /// or not made.
+    enum Created: Equatable {
+        case made(String)
+        case unfilled(String)
+        case failed
+    }
+
+    /// Android createPlaylistAndAddTargets: a new playlist holding [entries]; "Added to …" or why not.
     func create(_ name: String, with entries: [PlaylistEntry], store: LibraryStore) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        guard let writer = writer(store) else { return show(String(localized: "Added to \(name)")) }
-        let songIds = ids(entries, for: writer)
+        guard writer(store) != nil else { return show(String(localized: "Added to \(name)")) }
+        serial { [self] in
+            switch await createNow(name, with: entries, store: store) {
+            case .made: show(String(localized: "Added to \(name)"))
+            case .unfilled: show(String(localized: "Couldn't add to \(name)"))
+            case .failed: show(String(localized: "Couldn't create \"\(name)\""))
+            }
+        }
+    }
+
+    /// Makes playlist [name] holding [entries] now (run it on the serial queue): a row at once, its real id
+    /// when the server answers, gone again when it refuses.
+    func createNow(_ name: String, with entries: [PlaylistEntry], store: LibraryStore) async -> Created {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .failed }
+        let writer = writer(store)
+        let provider = writer?.provider ?? "mock"
+        let songIds = writer.map { ids(entries, for: $0) } ?? entries.map(\.track.id.rawId)
         // A row at once, its real id when the server answers.
         let temp = "pending:\(UUID().uuidString)"
         let palette = entries.first?.album.palette ?? store.placeholderPalette(coverId: nil)
-        let row = LibraryItem(id: MediaId(provider: writer.provider, rawId: temp), kind: .playlist,
+        let row = LibraryItem(id: MediaId(provider: provider, rawId: temp), kind: .playlist,
                               title: name, subtitle: String(localized: "Playlist · \(songIds.count) songs"), palette: palette,
                               count: songIds.count)
         withAnimation(Yoin.spatial) { store.patchPlaylists { rows, _ in rows.insert(row, at: 0) } }
+        guard let writer else { return .made(temp) }
         let gen = store.generation
-        serial { [self] in
-            do {
-                switch writer {
-                case .subsonic(let client):
-                    let made = try await client.createPlaylist(name: name, comment: nil, songIds: songIds)
-                    guard gen == store.generation else { return show(String(localized: "Added to \(name)")) }
-                    let mapping = SubsonicMapping(client: client)
-                    store.patchPlaylists { rows, details in
-                        rows.removeAll { $0.id.rawId == temp }
-                        if let made {
-                            rows.insert(mapping.playlistItem(made.summary), at: 0)
-                            details[made.summary.id] = mapping.playlist(made)
-                        }
-                    }
-                    if made == nil { await store.loadPlaylists(force: true) }
-                case .spotify(let spotify):
-                    // Android createPlaylistAndAddTargets: made private and empty, then the songs added.
-                    let made = try await spotify.createPlaylist(name: name)
-                    do {
-                        try await spotify.addTracks(songIds, to: made.id)
-                    } catch {
-                        // The playlist stands; only the songs didn't land.
-                        log.error("create add failed: \(SpotifySource.message(for: error), privacy: .public)")
-                        if gen == store.generation { await store.loadPlaylists(force: true) }
-                        show(String(localized: "Couldn't add to \(name)"))
-                        return
-                    }
-                    var item = SpotifyMapping.playlistItem(made)
-                    item.count = songIds.count
-                    item.subtitle = SpotifyMapping.playlistSubtitle(songIds.count)
-                    if item.palette.cover == nil { item.palette = palette }
-                    guard gen == store.generation else { return show(String(localized: "Added to \(name)")) }
-                    store.patchPlaylists { rows, _ in
-                        rows.removeAll { $0.id.rawId == temp }
-                        rows.insert(item, at: 0)
+        do {
+            switch writer {
+            case .subsonic(let client):
+                let made = try await client.createPlaylist(name: name, comment: nil, songIds: songIds)
+                guard gen == store.generation else { return made.map { .made($0.summary.id) } ?? .made(temp) }
+                let mapping = SubsonicMapping(client: client)
+                store.patchPlaylists { rows, details in
+                    rows.removeAll { $0.id.rawId == temp }
+                    if let made {
+                        rows.insert(mapping.playlistItem(made.summary), at: 0)
+                        details[made.summary.id] = mapping.playlist(made)
                     }
                 }
-                show(String(localized: "Added to \(name)"))
-            } catch {
-                log.error("create failed: \(self.message(error, writer), privacy: .public)")
-                guard gen == store.generation else { return show(String(localized: "Couldn't create \"\(name)\"")) }
-                withAnimation(Yoin.spatial) { store.patchPlaylists { rows, _ in rows.removeAll { $0.id.rawId == temp } } }
-                show(String(localized: "Couldn't create \"\(name)\""))
+                if made == nil { await store.loadPlaylists(force: true) }
+                return made.map { .made($0.summary.id) } ?? .made(temp)
+            case .spotify(let spotify):
+                // Android createPlaylistAndAddTargets: made private and empty, then the songs added.
+                let made = try await spotify.createPlaylist(name: name)
+                do {
+                    try await spotify.addTracks(songIds, to: made.id)
+                } catch {
+                    // The playlist stands; only the songs didn't land.
+                    log.error("create add failed: \(SpotifySource.message(for: error), privacy: .public)")
+                    if gen == store.generation { await store.loadPlaylists(force: true) }
+                    return .unfilled(made.id)
+                }
+                var item = SpotifyMapping.playlistItem(made)
+                item.count = songIds.count
+                item.subtitle = SpotifyMapping.playlistSubtitle(songIds.count)
+                if item.palette.cover == nil { item.palette = palette }
+                guard gen == store.generation else { return .made(made.id) }
+                store.patchPlaylists { rows, _ in
+                    rows.removeAll { $0.id.rawId == temp }
+                    rows.insert(item, at: 0)
+                }
+                return .made(made.id)
             }
+        } catch {
+            log.error("create failed: \(self.message(error, writer), privacy: .public)")
+            if gen == store.generation {
+                withAnimation(Yoin.spatial) { store.patchPlaylists { rows, _ in rows.removeAll { $0.id.rawId == temp } } }
+            }
+            return .failed
+        }
+    }
+
+    /// Deletes playlist [id] now (an Undo of a playlist the picker made; run it on the serial queue).
+    func deleteNow(_ id: String, store: LibraryStore) async -> Bool {
+        let gen = store.generation
+        let undo = store.snapshotPlaylist(id)
+        withAnimation(Yoin.spatial) {
+            store.patchPlaylists { rows, details in
+                rows.removeAll { $0.id.rawId == id }
+                details[id] = nil
+            }
+        }
+        guard let writer = writer(store) else { return true }
+        do {
+            switch writer {
+            case .subsonic(let client): try await client.deletePlaylist(id: id)
+            case .spotify(let spotify): try await spotify.unfollowPlaylist(id)
+            }
+            return true
+        } catch {
+            log.error("delete failed: \(self.message(error, writer), privacy: .public)")
+            if gen == store.generation { withAnimation(Yoin.spatial) { store.restorePlaylist(id, undo) } }
+            return false
         }
     }
 
@@ -666,6 +738,26 @@ final class PlaylistActions {
         case "menu": openMenu(p.entries[1], context: .playlist(id, index: 1))
         case "np-menu": openMenu(p.entries[1], context: .nowPlaying)
         case "add": requestAdd([p.entries[1]])
+        case "saved-in":
+            // Open, tick two playlists and untick the first Saved in one, then swipe-dismiss (writes + Undo toast).
+            requestAdd([p.entries[1]])
+            for _ in 0..<40 where picker?.checking != false || picker?.list != .ready {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard let s = picker else { return }
+            let saved = s.sections.savedIn
+            let others = s.sections.others
+            for id in others.prefix(2) {
+                withAnimation(Yoin.spatial) { s.toggle(id) }
+                try? await Task.sleep(for: .milliseconds(900))
+            }
+            if let first = saved.first {
+                withAnimation(Yoin.spatial) { s.toggle(first) }
+                try? await Task.sleep(for: .milliseconds(1400))
+            }
+            picker = nil
+        case "add-album": requestAdd(Array(p.entries.prefix(3)))
         case "rename": renaming = p
         case "delete": deleting = p
         case "writes":

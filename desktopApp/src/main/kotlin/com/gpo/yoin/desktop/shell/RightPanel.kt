@@ -1,0 +1,442 @@
+package com.gpo.yoin.desktop.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.app.NoteRef
+import com.gpo.yoin.desktop.app.PanelTab
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.testTag
+import com.gpo.yoin.desktop.ported.component.NoteInk
+import com.gpo.yoin.desktop.ported.component.noteText
+import com.gpo.yoin.desktop.res.note_actions
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.data.TrackLyrics
+import com.gpo.yoin.desktop.ported.component.AboutReceipt
+import com.gpo.yoin.desktop.ported.component.LyricsList
+import com.gpo.yoin.desktop.ported.component.ReceiptRow
+import com.gpo.yoin.desktop.ported.component.formatTrackDuration
+import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.desktop.res.Res
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import com.gpo.yoin.desktop.res.about_added
+import com.gpo.yoin.desktop.res.about_album
+import com.gpo.yoin.desktop.res.about_arranger
+import com.gpo.yoin.desktop.res.about_artist
+import com.gpo.yoin.desktop.res.about_composer
+import com.gpo.yoin.desktop.res.about_empty
+import com.gpo.yoin.desktop.res.about_format
+import com.gpo.yoin.desktop.res.about_genre
+import com.gpo.yoin.desktop.res.about_less
+import com.gpo.yoin.desktop.res.about_lyricist
+import com.gpo.yoin.desktop.res.about_lyrics_from
+import com.gpo.yoin.desktop.res.about_more
+import com.gpo.yoin.desktop.res.about_plays
+import com.gpo.yoin.desktop.res.about_producer
+import com.gpo.yoin.desktop.res.about_score
+import com.gpo.yoin.desktop.res.about_server_rating
+import com.gpo.yoin.desktop.res.about_source
+import com.gpo.yoin.desktop.res.about_track
+import com.gpo.yoin.desktop.res.about_year
+import com.gpo.yoin.desktop.res.lyrics_loading
+import com.gpo.yoin.desktop.res.lyrics_none
+import com.gpo.yoin.desktop.res.lyrics_translate
+import com.gpo.yoin.desktop.res.note_empty
+import com.gpo.yoin.desktop.res.note_placeholder
+import com.gpo.yoin.desktop.res.note_save
+import com.gpo.yoin.desktop.res.nothing_playing
+import com.gpo.yoin.desktop.res.panel_about
+import com.gpo.yoin.desktop.res.panel_close
+import com.gpo.yoin.desktop.res.panel_lyrics
+import com.gpo.yoin.desktop.res.panel_note
+import com.gpo.yoin.shared.data.model.LyricCreditRole
+import com.gpo.yoin.symbols.YoinSymbols
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The optional right panel (SPEC item 8): only the three tabs, Lyrics / About / Note, and their content —
+ * no cover, rating, transport or note row (the bottom bar has those). ⌘⇧P opens and closes it.
+ */
+@Composable
+fun RightPanel(app: YoinApp, width: Float, modifier: Modifier = Modifier) {
+    val s by app.playback.collectAsState()
+    val item = s.current?.let(app::itemFor)
+    Column(
+        modifier.fillMaxHeight().width(width.dp).clip(YoinShapeTokens.ExtraLarge)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PanelTab.entries.forEach { tab ->
+                    TabLabel(
+                        stringResource(
+                            when (tab) {
+                                PanelTab.LYRICS -> Res.string.panel_lyrics
+                                PanelTab.ABOUT -> Res.string.panel_about
+                                PanelTab.NOTE -> Res.string.panel_note
+                            },
+                        ),
+                        app.panelTab == tab,
+                    ) { app.selectTab(tab) }
+                }
+            }
+            // Translate (Android's lyrics action bar key): on the Lyrics tab once there are lyrics.
+            val ly by app.lyrics.collectAsState()
+            val hasLines = item != null && ly?.takeIf { it.first == item.key }?.second?.lyrics?.lines?.isNotEmpty() == true
+            androidx.compose.animation.AnimatedVisibility(
+                app.panelTab == PanelTab.LYRICS && hasLines,
+                enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec()),
+            ) {
+                TranslateKey(app, size = 36.dp, iconSize = 20.dp)
+            }
+            RoundKey(YoinSymbols.Close, stringResource(Res.string.panel_close), { app.togglePanel() }, keys = "$CMD ⇧ P", size = 36.dp, iconSize = 20.dp)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (item == null) {
+                Text(
+                    stringResource(Res.string.nothing_playing), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center),
+                )
+            } else {
+                AnimatedContent(app.panelTab, transitionSpec = { fadeIn(YoinMotion.defaultEffectsSpec()) togetherWith fadeOut(YoinMotion.fastEffectsSpec()) }) { tab ->
+                    when (tab) {
+                        PanelTab.LYRICS -> LyricsTab(app, item)
+                        PanelTab.ABOUT -> AboutTab(app, item)
+                        PanelTab.NOTE -> NoteTab(app, item)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabLabel(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        YoinMotion.fastEffectsSpec(),
+    )
+    Text(
+        label,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+        color = c,
+        // VoiceOver: Lyrics / About / Note are tabs, the open one selected.
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
+    val ly by app.lyrics.collectAsState()
+    val s by app.playback.collectAsState()
+    val pos = rememberPositionMs(s)
+    val mine: TrackLyrics? = ly?.takeIf { it.first == item.key }?.second
+    val lines = mine?.lyrics?.lines.orEmpty()
+    when {
+        ly?.first == item.key && mine == null -> Hint(stringResource(Res.string.lyrics_loading), modifier)
+        lines.isEmpty() -> Hint(stringResource(Res.string.lyrics_none), modifier)
+        else -> LyricsList(
+            lines = lines,
+            currentIndex = mine?.lyrics?.lineIndexAt(pos) ?: -1,
+            onSeek = { app.player.seekTo(it) },
+            modifier = modifier.fillMaxSize(),
+            // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
+            // headlineSmall): the panel is read from a desk, not held in a hand (YOI-43).
+            lineStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 29.sp),
+            anchor = 0.42f,
+            linePadding = 7.dp,
+            fadeTop = 36.dp,
+            fadeBottom = 72.dp,
+            horizontalPadding = 20.dp,
+            translations = mine?.translations.orEmpty(),
+            showTranslation = app.showTranslation,
+        )
+    }
+}
+
+/**
+ * The lyrics' Translate key (Android's LyricsActionBar Translate): 文A, turning while a translation is fetched, lit while
+ * one shows; ⌘T.
+ */
+@Composable
+fun TranslateKey(app: YoinApp, size: androidx.compose.ui.unit.Dp = 40.dp, iconSize: androidx.compose.ui.unit.Dp = 22.dp, tipAbove: Boolean = false) {
+    RoundKey(
+        com.gpo.yoin.symbols.rememberTranslateSymbolPainter(app.translating),
+        stringResource(Res.string.lyrics_translate),
+        { app.translateLyrics() },
+        modifier = Modifier.testTag(LyricsKeyTags.TRANSLATE),
+        keys = "$CMD T",
+        selected = app.showTranslation,
+        size = size, iconSize = iconSize, tipAbove = tipAbove,
+    )
+}
+
+object LyricsKeyTags {
+    const val TRANSLATE = "lyrics.translateKey"
+}
+
+@Composable
+private fun Hint(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The About receipt for a song: credits from its lyrics, then everything the service says. */
+@Composable
+fun aboutRows(app: YoinApp, item: TrackItem): Triple<List<ReceiptRow>, List<com.gpo.yoin.shared.data.model.LyricCredit>, List<String>> {
+    val ly by app.lyrics.collectAsState()
+    val store by app.store.data.collectAsState()
+    val lyrics = ly?.takeIf { it.first == item.key }?.second
+    val credits = lyrics?.lyrics?.credits
+    val t = item.track
+    val rows = buildList {
+        fun add(label: String, v: String?) { if (!v.isNullOrBlank()) add(ReceiptRow(label, v)) }
+        add(stringResource(Res.string.about_lyricist), credits?.namesFor(LyricCreditRole.Lyricist))
+        add(stringResource(Res.string.about_composer), credits?.namesFor(LyricCreditRole.Composer) ?: item.composer)
+        add(stringResource(Res.string.about_arranger), credits?.namesFor(LyricCreditRole.Arranger))
+        add(stringResource(Res.string.about_producer), credits?.namesFor(LyricCreditRole.Producer))
+        add(stringResource(Res.string.about_artist), t.artist)
+        add(stringResource(Res.string.about_album), t.album)
+        add(stringResource(Res.string.about_track), listOfNotNull(item.disc?.takeIf { it > 1 }?.let { "$it-" }, item.number?.toString()).joinToString("").ifBlank { null })
+        add(stringResource(Res.string.about_year), item.year?.toString())
+        add(stringResource(Res.string.about_genre), item.genre)
+        add(
+            stringResource(Res.string.about_format),
+            listOfNotNull(
+                item.format,
+                item.bitDepth?.let { b -> item.sampleRate?.let { "$b-bit / ${it / 1000.0} kHz" } } ?: item.sampleRate?.let { "${it / 1000.0} kHz" },
+                item.bitRate?.let { "$it kbps" },
+            ).joinToString(" · ").ifBlank { null },
+        )
+        add(stringResource(Res.string.about_score), store.ratings[item.key]?.let { ratingLabel(it) })
+        // What the server holds (Android's About receipt: Subsonic's 1–5 stars, as loaded).
+        add(stringResource(Res.string.about_server_rating), item.serverRating?.takeIf { it in 1..5 }?.let { "★".repeat(it) + "☆".repeat(5 - it) })
+        add(stringResource(Res.string.about_plays), item.playCount?.toString())
+        add(stringResource(Res.string.about_added), item.addedAt?.take(10))
+        add(stringResource(Res.string.about_source), t.source.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+        add(stringResource(Res.string.about_lyrics_from), lyrics?.provider?.takeIf { lyrics.lyrics != null })
+    }
+    return Triple(rows, credits?.others.orEmpty(), credits?.notices.orEmpty())
+}
+
+@Composable
+fun AboutTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
+    val (rows, others, notices) = aboutRows(app, item)
+    val more = stringResource(Res.string.about_more, others.size)
+    val moreFmt: (Int) -> String = { _ -> more }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        if (rows.isEmpty()) {
+            Hint(stringResource(Res.string.about_empty))
+        } else {
+            AboutReceipt(rows, others, notices, moreFmt, stringResource(Res.string.about_less))
+        }
+    }
+}
+
+@Composable
+fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
+    val store by app.store.data.collectAsState()
+    val s by app.playback.collectAsState()
+    val pos = rememberPositionMs(s)
+    val notes = store.notes[item.key].orEmpty().sortedBy { it.atMs ?: -1 }
+    val menuLabels = noteMenuLabels()
+    var text by remember(item.key) { mutableStateOf("") }
+    var pinnedAt by remember(item.key) { mutableStateOf<Long?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(app.noteRequestAtMs) {
+        app.noteRequestAtMs?.let {
+            pinnedAt = it
+            runCatching { focus.requestFocus() }
+            app.noteRequestAtMs = null
+        }
+    }
+    val at = pinnedAt ?: pos
+    Column(modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (notes.isEmpty()) {
+                item { Text(stringResource(Res.string.note_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(notes, key = { it.id }) { n ->
+                val ref = NoteRef(item.key, n.id)
+                if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
+                    val playingHere = s.current?.id == item.track.id
+                    NoteEditCard(
+                        initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
+                        onDelete = { app.deleteNote(ref) },
+                        onDone = { text -> if (text.trim() != n.text.trim()) app.editNote(ref, text); app.editingNote = null },
+                        onCancel = { app.editingNote = null },
+                        nowMs = if (playingHere) app::positionNow else null,
+                        onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { n.text }, atMs); app.editingNote = null },
+                        onTyping = { app.typing = it },
+                        modifier = Modifier.animateItem(),
+                    )
+                } else {
+                    NoteLine(
+                        app, ref, n, menuLabels, playingHere = s.current?.id == item.track.id, modifier = Modifier.animateItem(),
+                    ) { n.atMs?.let { app.player.seekTo(it) } }
+                }
+            }
+        }
+        // The writing field: a pill with the second it will stick to.
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(start = 6.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
+            }
+            Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) {
+                    Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                fun save() {
+                    app.addNote(item, at, text)
+                    text = ""
+                    pinnedAt = null
+                }
+                BasicTextField(
+                    text, { text = it; if (pinnedAt == null) pinnedAt = pos },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        .onFocusChanged { app.typing = it.isFocused }
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isMetaPressed) {
+                                save(); true
+                            } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                                text = ""; pinnedAt = null; false
+                            } else {
+                                false
+                            }
+                        },
+                )
+            }
+            Tip(stringResource(Res.string.note_save), RETURN_KEY, above = true) {
+                Box(
+                    Modifier.size(36.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.primary)
+                        .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = text.isNotBlank()) {
+                            app.addNote(item, at, text)
+                            text = ""
+                            pinnedAt = null
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(YoinSymbols.Send, stringResource(Res.string.note_save), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
+            }
+        }
+    }
+}
+
+/**
+ * One note in the Note panel: its second and its words (mentions as "@Title" chips). Click seeks there; double-click
+ * (or Edit in its menu) opens the note card in place; right-click or the ⋯ key that shows on hover opens the note's
+ * menu (Edit, Align to now, Delete).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels, playingHere: Boolean, modifier: Modifier = Modifier, onSeek: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    val shape = RoundedCornerShape(14.dp)
+    var keyAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Row(
+        modifier.fillMaxWidth().clip(shape).menuTargetRing(app, "note:" + n.id, shape).background(MaterialTheme.colorScheme.primaryContainer)
+            .testTag(NoteEditTags.row(n.id))
+            .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, labels, at, ref, n, playingHere) }
+            // YOI-61: the press seeks at once; the second click of a double-click (macOS's click count) edits.
+            .desktopClickable(interactionSource = source, indication = null, onDoubleClick = { app.startEditing(ref, com.gpo.yoin.desktop.app.NotePlace.PANEL) }, onClick = onSeek)
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+        Text(
+            n.atMs?.let { formatTrackDuration(it) } ?: "—",
+            style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold),
+            color = ink.copy(alpha = 0.7f),
+            modifier = Modifier.width(48.dp),
+        )
+        Text(
+            noteText(n.text, NoteInk(MaterialTheme.colorScheme.primary)),
+            style = MaterialTheme.typography.bodyMedium, color = ink, modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.size(28.dp).onGloballyPositioned { c -> keyAt = c.positionInWindow() + androidx.compose.ui.geometry.Offset(0f, c.size.height.toFloat()) }
+                .clip(YoinShapeTokens.Full).testTag(NoteEditTags.more(n.id))
+                .then(if (hovered || app.menu?.target == "note:" + n.id) Modifier.background(ink.copy(alpha = 0.08f)).clickable { app.openMenu(noteMenu(app, labels, keyAt, ref, n, playingHere)) } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (hovered || app.menu?.target == "note:" + n.id) Icon(YoinSymbols.MoreHorizontal, stringResource(Res.string.note_actions), Modifier.size(18.dp), tint = ink.copy(alpha = 0.8f))
+        }
+    }
+}

@@ -1,0 +1,855 @@
+package com.gpo.yoin.desktop.pages
+
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.gpo.yoin.desktop.app.Overlay
+import com.gpo.yoin.desktop.app.Route
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.Activity
+import com.gpo.yoin.desktop.data.HomeLayouts
+import com.gpo.yoin.desktop.data.MacEchoes
+import com.gpo.yoin.desktop.data.MacRediscover
+import com.gpo.yoin.desktop.data.MusicLibrary
+import com.gpo.yoin.desktop.data.RediscoverWords
+import com.gpo.yoin.desktop.data.StoreData
+import com.gpo.yoin.desktop.data.rediscoverBand
+import com.gpo.yoin.desktop.data.HomeFeed
+import com.gpo.yoin.desktop.data.ItemKind
+import com.gpo.yoin.desktop.data.JumpCell
+import com.gpo.yoin.desktop.data.LibraryItem
+import com.gpo.yoin.desktop.data.memories.MacMemory
+import androidx.compose.ui.platform.testTag
+import com.gpo.yoin.desktop.shell.hoverCard
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import org.jetbrains.compose.resources.pluralStringResource
+import com.gpo.yoin.desktop.image.CoverImage
+import com.gpo.yoin.desktop.ported.component.BackdropArtwork
+import com.gpo.yoin.desktop.ported.component.MemoryMark
+import com.gpo.yoin.desktop.ported.component.ScoreCookie
+import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
+import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.edit_home
+import com.gpo.yoin.desktop.res.home_activities
+import com.gpo.yoin.desktop.res.home_jump_back_in
+import com.gpo.yoin.desktop.res.home_all_memories
+import com.gpo.yoin.desktop.res.mem_card_excerpt_quote
+import com.gpo.yoin.desktop.res.mem_empty_title
+import com.gpo.yoin.desktop.res.mem_topbar_last_heard
+import com.gpo.yoin.desktop.res.memory_ledger_open
+import com.gpo.yoin.desktop.res.memory_ledger_scores_label
+import com.gpo.yoin.desktop.res.memory_ledger_writings_label
+import com.gpo.yoin.desktop.res.home_memories_empty
+import com.gpo.yoin.desktop.res.home_playlists
+import com.gpo.yoin.desktop.res.home_recently_added
+import com.gpo.yoin.desktop.res.home_recently_played
+import com.gpo.yoin.desktop.res.echoes_anniversary
+import com.gpo.yoin.desktop.res.echoes_card_eyebrow
+import com.gpo.yoin.desktop.res.echoes_card_footer
+import com.gpo.yoin.desktop.res.echoes_kind_note
+import com.gpo.yoin.desktop.res.echoes_kind_rating
+import com.gpo.yoin.desktop.res.echoes_kind_review
+import com.gpo.yoin.desktop.res.echoes_listened
+import com.gpo.yoin.desktop.res.echoes_plays
+import com.gpo.yoin.desktop.res.echoes_released_today
+import com.gpo.yoin.desktop.res.echoes_title_date_pattern
+import com.gpo.yoin.desktop.res.echoes_years_ago
+import com.gpo.yoin.desktop.res.home_rediscover_eyebrow_months
+import com.gpo.yoin.desktop.res.home_rediscover_eyebrow_years
+import com.gpo.yoin.desktop.res.home_rediscover_notes
+import com.gpo.yoin.desktop.res.home_rediscover_reviewed
+import com.gpo.yoin.desktop.res.home_rediscover_tracks_rated
+import com.gpo.yoin.desktop.res.jbi_na
+import com.gpo.yoin.desktop.res.kind_album
+import com.gpo.yoin.desktop.res.kind_artist
+import com.gpo.yoin.desktop.res.kind_playlist
+import com.gpo.yoin.desktop.res.n_plays
+import com.gpo.yoin.desktop.res.n_minutes
+import com.gpo.yoin.desktop.res.n_songs
+import com.gpo.yoin.desktop.res.welcome_body
+import com.gpo.yoin.desktop.res.welcome_sign_in
+import com.gpo.yoin.desktop.res.welcome_title
+import com.gpo.yoin.desktop.shell.FailedState
+import com.gpo.yoin.desktop.shell.Load
+import com.gpo.yoin.desktop.shell.LoadingState
+import com.gpo.yoin.desktop.shell.LocalMainWidth
+import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.SectionTitle
+import com.gpo.yoin.desktop.shell.ShellLayout
+import com.gpo.yoin.desktop.shell.contextMenu
+import com.gpo.yoin.desktop.shell.itemMenu
+import com.gpo.yoin.desktop.shell.lerpTo
+import com.gpo.yoin.desktop.shell.menuLabels
+import com.gpo.yoin.desktop.shell.rememberLoad
+import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.shared.echoes.EchoesHomeMode
+import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.HomeSection
+import com.gpo.yoin.shared.home.homeFeedRows
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+import com.gpo.yoin.desktop.app.latencyTarget
+import com.gpo.yoin.desktop.res.menu_play
+import com.gpo.yoin.desktop.shell.ClickFire
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.desktopClickable
+
+private class HomeData(
+    val recent: List<LibraryItem>,
+    val newest: List<LibraryItem>,
+    val frequent: List<LibraryItem>,
+    val playlists: List<LibraryItem>,
+)
+
+private suspend fun loadHome(app: YoinApp): HomeData? {
+    val lib = app.library.value ?: return null
+    return coroutineScope {
+        val recent = async { runCatching { lib.recentlyPlayed(20) }.getOrDefault(emptyList()) }
+        val newest = async { lib.recentlyAdded(24) }
+        val frequent = async { runCatching { lib.frequent(20) }.getOrDefault(emptyList()) }
+        val playlists = async { runCatching { lib.playlists() }.getOrDefault(emptyList()) }
+        HomeData(recent.await(), newest.await(), frequent.await(), playlists.await())
+    }
+}
+
+/**
+ * Home (prototype V1 dkHome, owner's 2026-12-03 changes): no "Home" title or greeting block (the greeting
+ * sits by the avatar). Android's sections in the account's layout (Mac 0.8 WP13: :shared HomeLayout, synced with the
+ * phone as `home_layout`; Edit Home changes it): Activities, Jump Back In, Recently Added, 回响 / Echoes (Rediscover's
+ * slot), Recently Played, Your Playlists, and the Memories deck in All Memories' slot, each in the Mac's own
+ * composition; two columns when wide, paired as the layout pairs them.
+ */
+@Composable
+fun HomePage(app: YoinApp) {
+    val lib by app.library.collectAsState()
+    if (lib == null) {
+        Welcome(app)
+        return
+    }
+    val (load, retry) = rememberLoad(app.libraryEpoch) { loadHome(app) }
+    when (load) {
+        Load.Loading -> LoadingState()
+        is Load.Failed -> FailedState(load.error, retry)
+        is Load.Ready -> load.value?.let { HomeContent(app, it) } ?: Welcome(app)
+    }
+}
+
+@Composable
+private fun Welcome(app: YoinApp) {
+    Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+        Text(
+            stringResource(Res.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+        )
+        Button(onClick = { app.nav.go(Route.SignIn) }) { Text(stringResource(Res.string.welcome_sign_in)) }
+    }
+}
+
+/** What Home shows of each section today: whether it has anything (Android's `hasContent` per section). */
+private class HomeSections(
+    val activities: List<Activity>,
+    val jbi: List<JumpCell>,
+    val recentlyPlayed: List<LibraryItem>,
+    val playlists: List<LibraryItem>,
+    val echoes: HomeEchoes?,
+    val newest: List<LibraryItem>,
+) {
+    fun hasContent(s: HomeSection): Boolean = when (s) {
+        HomeSection.Activities -> activities.isNotEmpty()
+        HomeSection.JumpBackIn -> jbi.isNotEmpty()
+        HomeSection.RecentlyAdded -> newest.isNotEmpty()
+        HomeSection.Rediscover -> echoes != null && echoes.mode != EchoesHomeMode.Hidden
+        HomeSection.RecentlyPlayed -> recentlyPlayed.isNotEmpty()
+        HomeSection.YourPlaylists -> playlists.isNotEmpty()
+        HomeSection.MemoryGrid -> true
+        // Not drawn on the Mac (HomeLayouts.DRAWN): kept in the layout, shown on the phone.
+        HomeSection.OtherProfiles, HomeSection.LyricHighlight, HomeSection.MadeForYou -> false
+    }
+}
+
+/** 回响's words from the app's strings (Android's resources). */
+private object ResourceEchoWords : MacEchoes.Words {
+    override suspend fun yearsAgo(years: Int) = getPluralString(Res.plurals.echoes_years_ago, years, years)
+    override suspend fun turns(years: Int) = getPluralString(Res.plurals.echoes_anniversary, years, years)
+    override suspend fun plays(count: Int) = getPluralString(Res.plurals.echoes_plays, count, count)
+    override suspend fun cardEyebrow(years: Int) = getPluralString(Res.plurals.echoes_card_eyebrow, years, years)
+    override suspend fun cardFooter(kind: String, year: Int) = getString(Res.string.echoes_card_footer, kind, year)
+    override suspend fun kindReview() = getString(Res.string.echoes_kind_review)
+    override suspend fun kindNote() = getString(Res.string.echoes_kind_note)
+    override suspend fun kindRating() = getString(Res.string.echoes_kind_rating)
+    override suspend fun releasedToday() = getString(Res.string.echoes_released_today)
+    override suspend fun listened() = getString(Res.string.echoes_listened)
+}
+
+private object ResourceRediscoverWords : RediscoverWords {
+    override suspend fun monthsAway(months: Int) = getPluralString(Res.plurals.home_rediscover_eyebrow_months, months, months)
+    override suspend fun yearsAway(years: Int) = getPluralString(Res.plurals.home_rediscover_eyebrow_years, years, years)
+    override suspend fun reviewed() = getString(Res.string.home_rediscover_reviewed)
+    override suspend fun notes(count: Int) = getPluralString(Res.plurals.home_rediscover_notes, count, count)
+    override suspend fun tracksRated(count: Int) = getPluralString(Res.plurals.home_rediscover_tracks_rated, count, count)
+}
+
+/**
+ * Today's 回响 (Android `EchoesViewModel` + `HomeRediscoverEngine`'s fallback): the day from the store and the libraries'
+ * albums, worded; Rediscover's picks for the account in use (without the albums Recently Added shows).
+ */
+private suspend fun loadEchoes(app: YoinApp, d: StoreData, lib: MusicLibrary, newest: List<LibraryItem>): HomeEchoes {
+    val now = app.clock()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(app.zone).toLocalDate()
+    val albums = withContext(Dispatchers.IO) { app.echoAlbums() }
+    val day = MacEchoes.day(today, MacEchoes.inputs(d, albums, app.zone))
+    val copy = MacEchoes.Copy.of(day, ResourceEchoWords)
+    val active = d.activeAccount
+    fun cover(card: MacEchoes.Card): String? {
+        val ref = MacEchoes.AlbumRef.parse(card.albumKey ?: card.songKey) ?: return null
+        return if (ref.accountId == active?.id && ref.source == lib.source) lib.coverUrl(card.coverKey, 400) else null
+    }
+    val covers = (copy.cards + copy.row).associate { it.key to cover(it) }
+    val fallback = if (active == null) emptyList() else MacRediscover.shelf(
+        d, active, lib.source, albums[active.id].orEmpty(), now,
+        excludeAlbumIds = newest.filter { it.kind == ItemKind.ALBUM }.mapTo(HashSet()) { it.id },
+    )
+    val tiles = fallback.map { f ->
+        EchoTileModel(
+            key = f.key, title = f.title, subtitle = f.artistName?.takeIf(String::isNotBlank) ?: f.albumName,
+            band = rediscoverBand(f, now, ResourceRediscoverWords), coverUrl = lib.coverUrl(f.coverRef, 400),
+            song = f.song != null, score = f.score,
+        )
+    }
+    val date = if (copy.cards.isEmpty() && copy.row.isEmpty()) {
+        null
+    } else {
+        val pattern = getString(Res.string.echoes_title_date_pattern)
+        today.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()))
+    }
+    return HomeEchoes(copy, date, covers, active?.id, fallback, tiles)
+}
+
+@Composable
+private fun HomeContent(app: YoinApp, d: HomeData) {
+    val store by app.store.data.collectAsState()
+    val feed by app.libraryFeed.state.collectAsState()
+    val lib = app.library.value ?: return
+    val mainW = LocalMainWidth.current
+    val two = ShellLayout.homeTwoColumns(mainW)
+    SideEffect { app.homeTwoColumns = two }
+    // 回响's anniversaries read the library's albums: read them again when they are missing or old (Library's rule).
+    LaunchedEffect(lib) { app.libraryFeed.open() }
+    val w = mainW - 64f
+    val half = if (two) (w - 32f) / 2 else w
+    val activities = remember(store.plays, d) { HomeFeed.activities(store.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
+    val jbi = remember(d, store.albumScores, store.albumRatings, store.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.shownAlbumScores, store.albumNotes) }
+    // Memories (Mac 0.8 WP16): Android's album Memories, read once a run (their albums' songs for the account in use).
+    LaunchedEffect(app.libraryEpoch) { app.memories.open() }
+    val recentlyPlayed = remember(d, activities) { HomeFeed.recentlyPlayed(d.recent, activities) }
+    val playlists = d.playlists.filterNot { it.id in app.hiddenPlaylists }.map(app::shownPlaylist)
+    val dayStamp = java.time.Instant.ofEpochMilli(app.clock()).atZone(app.zone).toLocalDate()
+    val echoes by produceState<HomeEchoes?>(null, store, feed.contents?.albums, lib, d, dayStamp) {
+        value = withContext(Dispatchers.Default) { loadEchoes(app, store, lib, d.newest) }
+    }
+    val sections = HomeSections(activities, jbi, recentlyPlayed, playlists, echoes, d.newest)
+    // The account's layout (the phone's, through cloud sync), as Home shows it at this width: Android's
+    // HomeLayout.forTwoColumn, then the sections this Mac draws that have something today, then the rows the pairs make.
+    val layout = remember(store.homeLayouts, store.activeAccount?.id, two) { HomeLayouts.of(store, store.activeAccount?.id).forTwoColumn(two) }
+    val displayed = layout.enabledSections.filter { it in HomeLayouts.DRAWN && sections.hasContent(it) }
+    val rows = homeFeedRows(displayed, layout.pairs, two)
+    @Composable
+    fun section(s: HomeSection, width: Float, modifier: Modifier = Modifier) {
+        if (s == HomeSection.Rediscover) {
+            echoes?.let { EchoesSection(app, it, width, modifier) }
+            return
+        }
+        val title = stringResource(
+            when (s) {
+                HomeSection.Activities -> Res.string.home_activities
+                HomeSection.JumpBackIn -> Res.string.home_jump_back_in
+                HomeSection.RecentlyAdded -> Res.string.home_recently_added
+                HomeSection.RecentlyPlayed -> Res.string.home_recently_played
+                HomeSection.YourPlaylists -> Res.string.home_playlists
+                else -> Res.string.home_all_memories
+            },
+        )
+        Column(modifier) {
+            SectionTitle(title, Modifier.height(40.dp))
+            Spacer(Modifier.height(8.dp))
+            when (s) {
+                HomeSection.Activities -> Activities(app, activities, width)
+                HomeSection.JumpBackIn -> JumpBackIn(app, jbi, width)
+                HomeSection.RecentlyAdded -> RecentlyAdded(app, d.newest, width)
+                HomeSection.RecentlyPlayed -> Shelf(app, recentlyPlayed)
+                HomeSection.YourPlaylists -> Shelf(app, playlists)
+                else -> MemoriesSection(app, width)
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            rows.forEach { row ->
+                when (row) {
+                    is HomeFeedRow.Halves -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                        section(row.left, half, Modifier.weight(1f))
+                        section(row.right, half, Modifier.weight(1f))
+                    }
+                    is HomeFeedRow.Full -> section(row.section, w)
+                }
+            }
+        }
+        PageScrollbar(scroll)
+        // The compact Edit Home key (owner: Edit Home still needed, in a compact place).
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 20.dp)) {
+            RoundKey(YoinSymbols.Edit, stringResource(Res.string.edit_home), { app.overlay = Overlay.EditHome }, size = 36.dp, iconSize = 18.dp)
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ pieces
+
+/**
+ * A click opens — on the press, never held back for a double-click (YOI-61) — and a right-click opens the menu: every
+ * Home, Library, Artist and Search cell. Play is the cover's hover key ([CoverWithPlay], owner 2026-12-07: Spotify's,
+ * instead of double-click to play). [source] shares the cell's hover with that key.
+ */
+@Composable
+fun Modifier.itemGestures(app: YoinApp, item: LibraryItem, source: MutableInteractionSource? = null): Modifier {
+    val scope = rememberCoroutineScope()
+    val labels = menuLabels()
+    return this.latencyTarget("item:" + item.key)
+        .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) }
+        .clip(CellShape)
+        .desktopClickable(interactionSource = source) { app.open(item) }
+}
+
+private val CellShape = RoundedCornerShape(12.dp)
+
+/**
+ * A cell's cover with Spotify's play key over its bottom-end corner while the cell ([hover], the source passed to
+ * [itemGestures]) is hovered; the key plays the album / playlist / artist (on release) and the click under it never
+ * reaches the cell. Songs have no key (their row plays).
+ */
+@Composable
+fun CoverWithPlay(
+    app: YoinApp,
+    item: LibraryItem,
+    hover: MutableInteractionSource,
+    modifier: Modifier = Modifier,
+    keySize: Dp = 36.dp,
+    cover: @Composable () -> Unit,
+) {
+    Box(modifier) {
+        cover()
+        val hovered by hover.collectIsHoveredAsState()
+        if (hovered && item.kind != ItemKind.SONG) {
+            HoverPlayKey(app, item, Modifier.align(Alignment.BottomEnd).padding(4.dp), keySize)
+        }
+    }
+}
+
+/** The play key itself (a primary disc, the play glyph), for [CoverWithPlay]. */
+@Composable
+fun HoverPlayKey(app: YoinApp, item: LibraryItem, modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    val scope = rememberCoroutineScope()
+    val label = stringResource(Res.string.menu_play)
+    val on = MaterialTheme.colorScheme.onPrimary
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides on) {
+        Box(
+            modifier.testTag(HomeTags.playKey(item.key)).size(size).shadow(4.dp, CircleShape).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .desktopClickable(fire = ClickFire.Release, onClickLabel = label) { scope.launch { app.playItem(item) } }
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(YoinSymbols.PlayFilled, null, tint = on, modifier = Modifier.size(size * 0.5f))
+        }
+    }
+}
+
+/** Test tags of Home's (and every cell's) pieces. */
+object HomeTags {
+    fun playKey(key: String) = "cell.play.$key"
+}
+
+@Composable
+private fun tintedCard(coverUrl: String?): androidx.compose.ui.graphics.Color {
+    val c = rememberBackdropColors(coverUrl)
+    return lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, c.base, 0.32f)
+}
+
+@Composable
+private fun Activities(app: YoinApp, acts: List<Activity>, width: Float) {
+    val gap = 12.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        val r1 = acts.take(2)
+        // The newest card (year · songs · minutes) takes the wide slot, 3 : 2 (prototype .act-row.r1),
+        // though the second never truncates its title.
+        ActivitiesFirstRow(
+            gap = gap,
+            first = { r1.getOrNull(0)?.let { ActivityHero(app, it, Modifier) } },
+            second = r1.getOrNull(1)?.let { a -> { ActivityWide(app, a, Modifier) } },
+            modifier = Modifier.height(124.dp),
+        )
+        val r2 = acts.drop(2).take(3)
+        if (r2.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(116.dp)) {
+                r2.forEachIndexed { i, a ->
+                    if (i == 1) ActivityWide(app, a, Modifier.weight(0.46f)) else ActivitySmall(app, a, Modifier.weight(0.27f))
+                }
+            }
+        }
+        val strips = acts.drop(5)
+        if (strips.isNotEmpty() && width < 700) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) { strips.take(2).forEach { ActivityStrip(app, it, Modifier.weight(1f)) } }
+        }
+    }
+}
+
+/**
+ * Two cards side by side, 3 : 2, but the second widens to its title's natural width (up to half the
+ * row) so it is never cut off; without a second card the first takes the row.
+ */
+@Composable
+private fun ActivitiesFirstRow(gap: Dp, first: @Composable () -> Unit, second: (@Composable () -> Unit)?, modifier: Modifier = Modifier) {
+    Layout(contents = listOf(first, second ?: {}), modifier = modifier.fillMaxWidth()) { (a, b), c ->
+        val h = c.maxHeight
+        val g = gap.roundToPx()
+        if (b.isEmpty()) {
+            val p = a.map { it.measure(Constraints.fixed(c.maxWidth, h)) }
+            return@Layout layout(c.maxWidth, h) { p.forEach { it.place(0, 0) } }
+        }
+        val avail = c.maxWidth - g
+        val w2 = activitiesSecondWidth(avail, b.maxOf { it.maxIntrinsicWidth(h) })
+        val pa = a.map { it.measure(Constraints.fixed(avail - w2, h)) }
+        val pb = b.map { it.measure(Constraints.fixed(w2, h)) }
+        layout(c.maxWidth, h) {
+            pa.forEach { it.place(0, 0) }
+            pb.forEach { it.place(avail - w2 + g, 0) }
+        }
+    }
+}
+
+/** The second card's width in a row [avail] wide (gap taken out): 2/5, or what its title needs, up to half. */
+internal fun activitiesSecondWidth(avail: Int, natural: Int): Int = maxOf(avail * 2 / 5, minOf(natural, avail / 2))
+
+@Composable
+private fun kindLabel(k: ItemKind) = when (k) {
+    ItemKind.ALBUM -> stringResource(Res.string.kind_album)
+    ItemKind.PLAYLIST -> stringResource(Res.string.kind_playlist)
+    ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
+    ItemKind.SONG -> ""
+}
+
+@Composable
+private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
+    val it = a.item
+    val hover = remember { MutableInteractionSource() }
+    Row(
+        modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverWithPlay(app, it, hover) { BackdropArtwork(it.coverUrl, it.kind, size = 92.dp) }
+        Column(Modifier.padding(start = 14.dp)) {
+            timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            it.subtitle?.let { s -> Text(s, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                it.year?.let { y -> Text("$y", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+                it.songCount?.let { n -> Text(stringResource(Res.string.n_songs, n), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium) }
+                it.durationSec?.takeIf { d -> d >= 60 }?.let { d -> Text(stringResource(Res.string.n_minutes, d / 60), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
+    val it = a.item
+    val hover = remember { MutableInteractionSource() }
+    Row(
+        modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverWithPlay(app, it, hover) { BackdropArtwork(it.coverUrl, it.kind, size = 84.dp) }
+        Column(Modifier.padding(start = 14.dp)) {
+            timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (it.kind == ItemKind.ALBUM) it.subtitle.orEmpty() else kindLabel(it.kind),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActivitySmall(app: YoinApp, a: Activity, modifier: Modifier) {
+    val it = a.item
+    val hover = remember { MutableInteractionSource() }
+    Column(modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            CoverWithPlay(app, it, hover, keySize = 28.dp) { BackdropArtwork(it.coverUrl, it.kind, size = 48.dp) }
+            Column(Modifier.padding(start = 8.dp)) {
+                Text(kindLabel(it.kind), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
+                timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ActivityStrip(app: YoinApp, a: Activity, modifier: Modifier) {
+    val it = a.item
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(tintedCard(it.coverUrl)).itemGestures(app, it).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+        it.subtitle?.let { s -> Text(" $s", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        Spacer(Modifier.weight(1f))
+        timeAgo(a.atMs)?.let { t -> Text(t, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall) }
+    }
+}
+
+/** Jump Back In (Android HomeGridJbi): covers on backdrop shapes; marked ones get the wide card with score, day and note. */
+@Composable
+private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
+    val cols = ShellLayout.gridColumns(width, 112f, 12f).coerceIn(4, 8)
+    val cell = (width - 12f * (cols - 1)) / cols
+    val px = minOf(112f, cell * 0.92f)
+    val na = stringResource(Res.string.jbi_na)
+    val rows = remember(cells, cols) { packJumpRows(cells, cols) }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (c, span) ->
+                    val wd = (cell * span + 12f * (span - 1)).dp
+                    val hover = remember { MutableInteractionSource() }
+                    Row(Modifier.width(wd).itemGestures(app, c.item, hover)) {
+                        Column(Modifier.width(cell.dp)) {
+                            CoverWithPlay(app, c.item, hover) {
+                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
+                            }
+                            Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                            Text(c.item.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (span == 2) {
+                            Column(Modifier.padding(start = 12.dp, top = 4.dp).weight(1f)) {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        c.score?.let { ratingLabel(it) } ?: na,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold).withTabularFigures(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    c.atMs?.let { Text(monthDay(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) }
+                                }
+                                Text(
+                                    c.note ?: listOfNotNull(c.item.year?.toString(), c.item.playCount?.let { stringResource(Res.string.n_plays, it) }).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Jump Back In's rows over [cols] grid columns: a wide cell takes two, and becomes a plain cover when it
+ * no longer fits its row (so no row is left with a hole at its end).
+ */
+fun packJumpRows(cells: List<JumpCell>, cols: Int): List<List<Pair<JumpCell, Int>>> {
+    val rows = ArrayList<List<Pair<JumpCell, Int>>>()
+    var row = ArrayList<Pair<JumpCell, Int>>()
+    var used = 0
+    for (c in cells) {
+        var span = if (c.wide) 2 else 1
+        if (used + span > cols) {
+            if (span == 2 && used + 1 == cols) span = 1 else { rows += row; row = ArrayList(); used = 0 }
+        }
+        row += c to span
+        used += span
+        if (used == cols) { rows += row; row = ArrayList(); used = 0 }
+    }
+    if (row.isNotEmpty()) rows += row
+    return rows
+}
+
+/** Recently Added (prototype ra-shelf): two rows of compact tiles, then the rest as shelf covers. */
+@Composable
+private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) {
+    // Two columns can pair it as a half: the tiles take what fits beside a shelf of at least one cover.
+    val cols = when {
+        width >= 1100 -> 4
+        width >= 800 -> 3
+        width >= 560 -> 2
+        else -> 1
+    }
+    val tiles = items.take(cols * 2)
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.width((cols * 200).dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tiles.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { a ->
+                        val hover = remember { MutableInteractionSource() }
+                        Row(Modifier.width(190.dp).clip(RoundedCornerShape(10.dp)).itemGestures(app, a, hover), verticalAlignment = Alignment.CenterVertically) {
+                            CoverWithPlay(app, a, hover, keySize = 28.dp) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
+                            Column(Modifier.padding(start = 10.dp)) {
+                                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Shelf(app, items.drop(tiles.size), Modifier.weight(1f))
+    }
+}
+
+/** A horizontal shelf of covers on their backdrops. */
+@Composable
+fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Dp = 88.dp) {
+    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 12.dp)) {
+        items(items, key = { it.key }) { a ->
+            val hover = remember { MutableInteractionSource() }
+            Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
+                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size) }
+                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    if (a.kind == ItemKind.PLAYLIST) a.songCount?.let { stringResource(Res.string.n_songs, it) }.orEmpty() else a.subtitle.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * All Memories' slot (Mac 0.8 WP16): the Memories deck — Android's album Memories, fanned like poker cards (owner
+ * 2026-12-03 23:57: while the pointer is idle the top card goes to the back every few seconds; hovering holds the deck)
+ * — whose top card opens Memories on it, and Android's All Memories card: the count of memories written (or scores) over
+ * the wall, which opens All Memories.
+ */
+@Composable
+private fun MemoriesSection(app: YoinApp, width: Float) {
+    val store by app.store.data.collectAsState()
+    val language = remember { appProseLanguage() }
+    val pool = app.memories.pool
+    val cards = remember(pool, store) { pool.orEmpty().take(5).mapNotNull { app.memories.resolve(store, it.ref.key, language) } }
+    val entries by produceState<List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>?>(null, store) {
+        value = withContext(Dispatchers.IO) { com.gpo.yoin.desktop.data.memories.MacMemoryLedger.entries(store, app.echoAlbums()) }
+    }
+    val wide = width >= 720f
+    val wall = @Composable { m: Modifier -> entries?.let { AllMemoriesCard(app, it, m) } }
+    if (wide) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Box(Modifier.weight(1f)) { MemoriesDeck(app, cards) }
+            wall(Modifier.width(minOf(360f, width * 0.42f).dp))
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            MemoriesDeck(app, cards)
+            wall(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** Android's All Memories card on Home: "12 memories written" (or "N scores") and the wall; the whole card opens All Memories. */
+@Composable
+private fun AllMemoriesCard(app: YoinApp, entries: List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>, modifier: Modifier) {
+    val today = com.gpo.yoin.desktop.data.memories.MemoryDates.localDate(app.clock(), app.zone)
+    val grid = remember(entries, today) { com.gpo.yoin.desktop.data.memories.buildMemoryGrid(entries, today, app.zone, java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek) }
+    val stats = remember(entries) { com.gpo.yoin.desktop.data.memories.memoryLedgerStats(entries) }
+    val writings = stats.writings
+    val label = stringResource(Res.string.memory_ledger_open)
+    Column(
+        modifier.testTag(HomeMemoriesTags.ALL).hoverCard(RoundedCornerShape(28.dp), MaterialTheme.colorScheme.surfaceContainerLow) { app.nav.go(Route.MemoryLedger) }
+            .semantics { contentDescription = label }.padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            val n = if (writings > 0) writings else entries.size
+            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (writings > 0) pluralStringResource(Res.plurals.memory_ledger_writings_label, n) else pluralStringResource(Res.plurals.memory_ledger_scores_label, n),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        if (entries.isEmpty()) {
+            Text(stringResource(Res.string.mem_empty_title), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            MemoryWall(app, grid, picked = null, maxWidth = 320.dp, onPick = null)
+        }
+    }
+}
+
+object HomeMemoriesTags {
+    const val DECK = "home.memories.deck"
+    const val ALL = "home.memories.all"
+    fun card(i: Int) = "home.memories.card.$i"
+}
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
+    if (cards.isEmpty()) {
+        Text(
+            stringResource(if (app.memories.pool == null) Res.string.home_memories_empty else Res.string.mem_empty_title),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    var top by remember(cards.size) { mutableIntStateOf(0) }
+    var lastMove by remember { mutableLongStateOf(0L) }
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    LaunchedEffect(cards.size, hovered) {
+        while (true) {
+            delay(3_600)
+            if (!hovered && System.currentTimeMillis() - lastMove > 2_500) top = (top + 1) % cards.size
+        }
+    }
+    val cardW = 168.dp
+    val cardH = 224.dp
+    val shown = minOf(cards.size, 5)
+    val current = cards[top % cards.size]
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = cardH + 32.dp).testTag(HomeMemoriesTags.DECK).onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(cardW + 96.dp).height(cardH + 32.dp).hoverable(source), contentAlignment = Alignment.Center) {
+            for (depth in shown - 1 downTo 0) {
+                val i = (top + depth) % cards.size
+                val c = cards[i]
+                val rot by animateFloatAsState(listOf(0f, -6f, 6f, -11f, 11f)[depth], YoinMotion.spatialSpring())
+                val dx by animateFloatAsState(listOf(0f, -26f, 26f, -46f, 46f)[depth], YoinMotion.spatialSpring())
+                val dy by animateFloatAsState(depth * 5f, YoinMotion.spatialSpring())
+                val sc by animateFloatAsState(1f - depth * 0.04f, YoinMotion.spatialSpring())
+                val cover = app.memories.coverUrl(c, 400)
+                key(c.key) {
+                    Box(
+                        Modifier.zIndex((shown - depth).toFloat()).size(cardW, cardH).testTag(HomeMemoriesTags.card(depth))
+                            .graphicsLayer {
+                                rotationZ = rot; translationX = dx * density; translationY = dy * density
+                                scaleX = sc; scaleY = sc; transformOrigin = TransformOrigin(0.5f, 1f)
+                            }
+                            .shadow((8 - depth).coerceAtLeast(1).dp, RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(tintedCard(cover))
+                            // YOI-61: on the press, no double-click (its empty handler only held every click 300 ms).
+                            .desktopClickable {
+                                if (depth == 0) app.nav.go(Route.Memories(c.key)) else top = i
+                            },
+                    ) {
+                        MemoryFace(c, cover)
+                    }
+                }
+            }
+        }
+        Column(Modifier.padding(start = 32.dp).weight(1f)) {
+            val serif = current.title.kind == com.gpo.yoin.desktop.data.memories.MemoryTitleKind.USER || current.title.kind == com.gpo.yoin.desktop.data.memories.MemoryTitleKind.AI
+            Text(
+                current.title.text, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = if (serif) androidx.compose.ui.text.font.FontFamily.Serif else googleSansFlexRounded()),
+            )
+            Text(listOfNotNull(current.albumName.takeIf { serif }, current.artist).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val words = current.excerpts.firstOrNull { it.text != null }?.text
+            (words?.let { stringResource(Res.string.mem_card_excerpt_quote, it) } ?: current.paragraph)?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            current.lastHeardAt?.let {
+                Text(stringResource(Res.string.mem_topbar_last_heard, memoryDay(it, app)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+    }
+}
+@Composable
+private fun key(k: Any, content: @Composable () -> Unit) = androidx.compose.runtime.key(k) { content() }
+
+@Composable
+private fun MemoryFace(c: MacMemory, cover: String?) {
+    Column(Modifier.fillMaxSize().padding(10.dp)) {
+        Box {
+            CoverImage(cover, Modifier.fillMaxWidth().height(148.dp), RoundedCornerShape(10.dp), requestSize = 300.dp, fallbackIcon = YoinSymbols.Album)
+            if (c.score != null) ScoreCookie(c.score, Modifier.align(Alignment.BottomEnd).padding(6.dp), size = 36.dp, average = c.scoreKind == com.gpo.yoin.desktop.data.AlbumScoreKind.AVERAGE)
+        }
+        Text(c.title.text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(c.artist ?: c.albumName, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}

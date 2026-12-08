@@ -1,0 +1,289 @@
+package com.gpo.yoin.desktop.player
+
+import com.gpo.yoin.shared.data.StreamQuality
+import kotlinx.coroutines.launch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Navidrome playback robustness on [MacDesktopPlayer] over the fake native layer (Mac 0.8 WP5): stream URLs per
+ * quality and format ([MacStreams]), a song that fails is skipped with a notice and three in a row stop, a dropped or
+ * stalled stream waits and loads again at its position; and gapless play-mode changes (WP6).
+ */
+class MacPlayerRobustnessTest {
+    private var now = 10_000L
+    private val native = FakeMacPlayerNative()
+
+    /** The reconnect retries, run by hand: (delay, block). */
+    private val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+    private val cancelled = mutableSetOf<Int>()
+    private val player = MacDesktopPlayer(native, { now }, kotlin.random.Random(7)) { delay, block ->
+        val i = scheduled.size
+        scheduled += delay to block
+        Cancellable { cancelled += i }
+    }
+    private val notices = mutableListOf<PlayerNotice>()
+
+    init {
+        // The notices flow is hot: collect it from the start, on the caller's thread.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { player.notices.collect { notices += it } }
+    }
+
+    private fun nd(id: String, suffix: String? = "flac", kbps: Int? = 980, dur: Long = 200_000) = DesktopTrack(
+        id, DesktopSource.SUBSONIC, "ND $id", "Artist", durationMs = dur,
+        streamUrl = "http://nd/rest/stream.view?u=demo&t=tok&s=salt&id=$id", suffix = suffix, bitRateKbps = kbps,
+    )
+
+    private fun am(id: String) = DesktopTrack(id, DesktopSource.APPLE_MUSIC, "AM $id", "Artist", durationMs = 200_000)
+
+    private val s get() = player.state.value
+    private fun gen() = native.lastQueue.generation
+    private fun state(index: Int, pos: Long, playing: Boolean = true) =
+        native.emit(MacPlayerEvent.State(MacEngine.AV, gen(), playing, index, pos, null, ""))
+    private fun error(index: Int, message: String = "AVFoundationErrorDomain -11850") =
+        native.emit(MacPlayerEvent.Error(MacEngine.AV, gen(), index, message))
+    private fun runRetry() = scheduled.withIndex().last { it.index !in cancelled }.value.second()
+
+    // ------------------------------------------------------------------ stream URLs
+
+    @Test
+    fun aFlacStreamsAsTheFileAtOriginal() {
+        player.play(listOf(nd("a")), 0)
+        assertEquals(listOf(nd("a").streamUrl), native.lastQueue.items)
+    }
+
+    @Test
+    fun anOpusFileIsTranscodedToMp3EvenAtOriginal() {
+        player.play(listOf(nd("o", suffix = "opus", kbps = 160)), 0)
+        val url = native.lastQueue.items.single()
+        assertTrue(url.startsWith("http://nd/rest/stream.view?u=demo&t=tok&s=salt&id=o&"), url)
+        assertTrue("maxBitRate=320" in url && "format=mp3" in url && "estimateContentLength=true" in url, url)
+    }
+
+    @Test
+    fun aCapTranscodesWhatIsOverItAndLeavesWhatIsUnder() {
+        player.setStreamQuality(StreamQuality.Kbps192)
+        player.play(listOf(nd("f"), nd("m", suffix = "mp3", kbps = 128), nd("w", suffix = "wma", kbps = 128)), 0)
+        val (flac, mp3, wma) = native.lastQueue.items
+        assertTrue("maxBitRate=192&format=mp3&estimateContentLength=true" in flac, flac)
+        assertEquals(nd("m", suffix = "mp3", kbps = 128).streamUrl, mp3)
+        assertTrue("maxBitRate=192&format=mp3" in wma, wma)
+    }
+
+    @Test
+    fun aNewQualityAppliesFromTheNextSongThatLoads() {
+        player.play(listOf(nd("a"), nd("b")), 0)
+        player.setStreamQuality(StreamQuality.Kbps128)
+        assertEquals(nd("a").streamUrl, native.lastQueue.items[0], "what's loaded keeps its stream")
+        player.playNext(listOf(nd("c")))
+        assertTrue("maxBitRate=128" in native.calls.last(), native.calls.last())
+    }
+
+    @Test
+    fun streamPlansFollowAndroidAndAvFoundation() {
+        assertTrue(MacStreams.avPlayable("FLAC"))
+        assertTrue(MacStreams.avPlayable("m4a"))
+        assertTrue(MacStreams.avPlayable(null, "audio/mpeg"))
+        assertTrue(MacStreams.avPlayable(null, null), "unknown: try the file")
+        for (s in listOf("ogg", "oga", "opus", "ape", "wma", "wv", "mpc", "dsf", "dff")) assertFalse(MacStreams.avPlayable(s), s)
+        assertFalse(MacStreams.avPlayable(null, "audio/ogg"))
+        assertNull(MacStreams.plan(StreamQuality.Original, "flac", 980).maxBitRateKbps)
+        assertEquals(320, MacStreams.plan(StreamQuality.Original, "ogg", 192).maxBitRateKbps)
+        assertEquals(192, MacStreams.plan(StreamQuality.Kbps192, "flac", null).maxBitRateKbps, "unknown rate: capped")
+        assertNull(MacStreams.plan(StreamQuality.Kbps320, "mp3", 320).maxBitRateKbps, "at the cap: the file")
+        // An old transcode on the URL is replaced, not doubled.
+        val again = MacStreams.urlFor("http://x/rest/stream?id=1&maxBitRate=128&format=opus&t=a", MacStreams.plan(StreamQuality.Kbps192, "flac", null), null)
+        assertEquals("http://x/rest/stream?id=1&t=a&maxBitRate=192&format=mp3", again)
+    }
+
+    // ------------------------------------------------------------------ errors skip
+
+    @Test
+    fun aSongThatFailsIsSkippedWithANotice() {
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
+        val queues = native.queues.size
+        error(0)
+        assertEquals(1, s.index)
+        assertTrue(s.isPlaying)
+        assertEquals(queues + 1, native.queues.size, "the next song loads afresh")
+        assertEquals(1, native.lastQueue.start)
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(nd("a"))), notices)
+    }
+
+    @Test
+    fun threeFailuresInARowStopWithANotice() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play((0 until 6).map { nd("$it") }, 0)
+        error(0)
+        error(native.lastQueue.start)
+        val queues = native.queues.size
+        error(native.lastQueue.start)
+        assertEquals(queues, native.queues.size, "nothing more loads")
+        assertFalse(s.isPlaying)
+        assertEquals(2, s.index)
+        assertTrue(s.error != null)
+        assertTrue("stop(AV)" in native.calls)
+        assertEquals(listOf(PlayerNotice.Skipped(nd("0")), PlayerNotice.Skipped(nd("1")), PlayerNotice.Stopped(nd("2"), 3)), notices)
+        // Play again tries the song once more.
+        player.resume()
+        assertEquals(queues + 1, native.queues.size)
+        assertTrue(s.isPlaying)
+    }
+
+    @Test
+    fun aSongThatPlaysEndsTheRunOfFailures() {
+        player.play((0 until 6).map { nd("$it") }, 0)
+        error(0)
+        error(native.lastQueue.start)
+        state(native.lastQueue.start, 5_000) // song 2 plays
+        error(native.lastQueue.start)
+        error(native.lastQueue.start)
+        assertTrue(s.isPlaying, "only two in a row since song 2 played")
+        assertEquals(4, s.index)
+    }
+
+    @Test
+    fun theLastSongFailingStopsWithoutRepeat() {
+        player.play(listOf(nd("a"), nd("b")), 1)
+        error(1)
+        assertFalse(s.isPlaying)
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(nd("b"), 1)), notices)
+    }
+
+    @Test
+    fun aSongAheadThatFailedIsSkippedWhenReached() {
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
+        error(1) // b failed while preloading
+        assertEquals(0, s.index)
+        assertTrue(notices.isEmpty())
+        state(1, 0) // the engine reached it
+        assertEquals(2, s.index)
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(nd("b"))), notices)
+    }
+
+    // ------------------------------------------------------------------ network loss
+
+    @Test
+    fun aDroppedStreamWaitsAndLoadsAgainWhereItWas() {
+        player.play(listOf(nd("a"), nd("b")), 0)
+        state(0, 30_000)
+        val queues = native.queues.size
+        error(0, "network: NSURLErrorDomain -1009")
+        assertTrue(s.reconnecting)
+        assertFalse(s.isPlaying)
+        assertEquals(0, s.index, "not skipped")
+        assertEquals(30_000, s.positionMs)
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Reconnecting(nd("a"))), notices)
+        assertEquals(MacDesktopPlayer.RETRY_DELAYS_MS[0], scheduled.last().first)
+        // Still offline: the reload fails the same way, and the next try waits longer (no second notice).
+        runRetry()
+        assertEquals(queues + 1, native.queues.size)
+        assertEquals(30_000, native.lastQueue.positionMs)
+        assertTrue(s.reconnecting)
+        error(0, "network: NSURLErrorDomain -1009")
+        assertEquals(MacDesktopPlayer.RETRY_DELAYS_MS[1], scheduled.last().first)
+        assertEquals(1, notices.size)
+        // Back online: the song plays on from there.
+        runRetry()
+        state(0, 30_500)
+        state(0, 31_500)
+        assertFalse(s.reconnecting)
+        assertTrue(s.isPlaying)
+        assertEquals(0, s.index)
+    }
+
+    @Test
+    fun pauseWhileReconnectingStopsTryingAndPlayLoadsAgain() {
+        player.play(listOf(nd("a")), 0)
+        state(0, 12_000)
+        error(0, "network: NSURLErrorDomain -1005")
+        player.pause()
+        assertTrue(scheduled.indices.all { it in cancelled })
+        assertFalse(s.reconnecting)
+        val queues = native.queues.size
+        player.resume()
+        assertEquals(queues + 1, native.queues.size)
+        assertEquals(12_000, native.lastQueue.positionMs)
+    }
+
+    @Test
+    fun aStreamThatStallsIsLoadedAgainAtItsPosition() {
+        player.play(listOf(nd("a"), nd("b")), 0)
+        state(0, 40_000)
+        now += 500
+        state(0, 40_500)
+        repeat(29) { now += 500; state(0, 40_500) } // "playing", not moving: 14.5 s
+        assertFalse(s.reconnecting)
+        now += 500
+        state(0, 40_500)
+        assertTrue(s.reconnecting)
+        assertEquals(40_500, s.positionMs)
+        runRetry()
+        assertEquals(40_500, native.lastQueue.positionMs)
+    }
+
+    @Test
+    fun pausedSongsAndResumesAreNotStalls() {
+        player.play(listOf(nd("a")), 0)
+        state(0, 5_000)
+        state(0, 5_000, playing = false)
+        now += 60_000
+        state(0, 5_000, playing = true)
+        now += 500
+        state(0, 5_000)
+        assertFalse(s.reconnecting)
+    }
+
+    // ------------------------------------------------------------------ gapless mode changes (WP6)
+
+    @Test
+    fun aModeChangeMidSongLeavesTheNextSongEnqueued() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        val q = (0 until 5).map { nd("$it") }
+        player.play(q, 1)
+        state(1, 50_000)
+        val queues = native.queues.size
+        player.setPlayMode(PlayMode.REPEAT_OFF)
+        // Same order: what follows is handed over as it was, so AVQueuePlayer keeps every enqueued item.
+        assertEquals("replaceAfter(AV,2,${q.drop(2).joinToString("|") { it.streamUrl!! }})", native.calls.last())
+        player.setPlayMode(PlayMode.SHUFFLE)
+        assertTrue(native.calls.last().startsWith("replaceAfter(AV,2,"))
+        assertEquals(queues, native.queues.size, "never reloaded")
+        assertTrue(native.calls.none { it.startsWith("endAfterCurrent") || it.startsWith("stop") })
+        // The engine plays into the new order by itself; no `ended` → reload in between.
+        state(2, 0)
+        assertEquals(1, s.index)
+        assertEquals(queues, native.queues.size)
+    }
+
+    @Test
+    fun repeatOneMidSongEmptiesWhatFollowsAndPlaysTheSongAgain() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
+        state(0, 10_000)
+        player.setPlayMode(PlayMode.REPEAT_ONE)
+        assertEquals("replaceAfter(AV,1,)", native.calls.last())
+        val serial = s.playSerial
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(listOf(nd("a").streamUrl), native.lastQueue.items)
+        assertEquals(serial + 1, s.playSerial, "a repeat is a new play")
+        // Back to repeat all from the one-song segment: the rest goes in after it, gapless.
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        assertEquals("replaceAfter(AV,1,${nd("b").streamUrl}|${nd("c").streamUrl})", native.calls.last())
+        state(1, 0)
+        assertEquals(1, s.index)
+    }
+
+    @Test
+    fun aModeChangeStopsAtTheOtherEnginesSongs() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(nd("a"), nd("b"), am("x"), nd("c")), 0)
+        player.setPlayMode(PlayMode.REPEAT_OFF)
+        assertEquals("replaceAfter(AV,1,${nd("b").streamUrl})", native.calls.last())
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(MacEngine.MUSIC_KIT, native.lastQueue.engine)
+    }
+}

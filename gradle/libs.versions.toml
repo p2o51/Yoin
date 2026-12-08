@@ -22,6 +22,11 @@ lifecycleViewmodelNav3 = "2.10.0"
 activityCompose = "1.10.1"
 lifecycleCompose = "2.9.0"
 
+# Compose Multiplatform (desktop/JVM spike: desktopApp/, docs/mac-compose-spike.md).
+# Only the macOS desktop shell uses these; Android keeps the androidx Compose BOM above.
+composeMultiplatform = "1.13.0"
+cmpMaterial3 = "1.13.0"
+
 # Media
 media3 = "1.11.1"
 castFramework = "22.0.0"
@@ -183,6 +188,7 @@ ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.r
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 
 # Image loading
+cmp-material3 = { group = "org.jetbrains.compose.material3", name = "material3", version.ref = "cmpMaterial3" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 
@@ -232,6 +238,7 @@ robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 
 [plugins]
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-kotlin-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 android-ai-pack = { id = "com.android.ai-pack", version.ref = "agp" }

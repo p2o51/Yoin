@@ -79,6 +79,8 @@
 	<string>Yoin uses the camera to read an album's barcode for your Inbox.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Yoin streams music from servers on your local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Yoin listens to identify the song playing nearby for your Inbox. ShazamKit matches a signature of the sound; the audio isn't saved.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Yoin saves your lyric, About, and note images to your photo library.</string>
 	<key>NSSupportsLiveActivities</key>

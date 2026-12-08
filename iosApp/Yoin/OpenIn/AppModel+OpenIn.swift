@@ -129,17 +129,28 @@ extension AppModel {
         }
     }
 
-    /// A share the extension left in the App Group, taken once (OpenInInbox). True when there was one.
+    #if DEBUG
+    @MainActor static var shareDemoQueued = false
+    #endif
+
+    /// The shares the extension left in the App Group, saved to the Inbox (Share to Yoin saves to the Inbox,
+    /// Android #493 / YOI-46; no card). True when there was one.
     @discardableResult
     func takeOpenInShare() -> Bool {
-        guard let shared = OpenInInbox.take() else { return false }
-        openIn.offerShared(shared)
-        return true
+        !ShareToInbox.shared.takeShares().isEmpty
     }
 
     /// Yoin came to the front: a share waiting in the App Group is taken; otherwise the clipboard is looked
     /// at once.
     func openInReturned() async {
+        #if DEBUG
+        // `-shareInboxDemo "<text>|<text>"`: as if the extension had kept these (QA of Share to Inbox without a share
+        // sheet): queued once, then taken as a real share is.
+        if let demo = UserDefaults.standard.string(forKey: "shareInboxDemo"), !Self.shareDemoQueued {
+            Self.shareDemoQueued = true
+            demo.split(separator: "|").forEach { OpenInInbox.enqueue(String($0)) }
+        }
+        #endif
         if takeOpenInShare() { return }
         if await clipboardWatcher.check(hasAccounts: !profiles.profiles.isEmpty, landingOpen: landing != nil) {
             withAnimation(Yoin.spatial) { openIn.offerPaste() }
@@ -165,7 +176,12 @@ struct OpenInHost: ViewModifier {
             .overlay { OpenInCardLayer() }
             #if DEBUG
             .overlay {
-                if model.openIn.demoShareConfirm { ShareConfirmation { model.openIn.demoShareConfirm = false } }
+                if model.openIn.demoShareConfirm {
+                    ShareConfirmation(outcome: UserDefaults.standard.string(forKey: "openInDemo") == "share-nolink"
+                                      ? .noLink : .saved(OpenInInbox.Glance(service: "Spotify", kind: .playlist))) {
+                        model.openIn.demoShareConfirm = false
+                    }
+                }
             }
             #endif
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

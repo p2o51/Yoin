@@ -29,6 +29,7 @@ Yoin 是 Spotoolfy 的原生重写续作，以 Material 3 Expressive 为灵感�
 | [`:app`](app/) | **Android** `0.6.5` · [Google Play 封闭测试](https://yoin.gojyuplus.com/zh/) | Kotlin 2.4.21、Jetpack Compose、Material 3 Expressive、Nav 3、Media3、Room (v41)、Glance | 适配手机、折叠屏、平板与桌面 / ChromeOS（`minSdk 26`，`compileSdk 37`） |
 | [`:shared`](shared/) | **跨平台 KMP 共享核心** | Kotlin Multiplatform（`YoinShared.xcframework`）、Ktor、`kotlinx.serialization` | 单一事实源：MCU `SPEC_2025` 动态色彩、[`YoinTokens`](shared/src/commonMain/kotlin/com/gpo/yoin/shared/)、布局与手势算法、笔记解析/编辑、备份迁移、音乐链接与制作人员解析 |
 | [`iosApp/`](iosApp/) | **iOS、iPadOS 与 macOS** `0.6.5` · TestFlight | Swift 6.0（严格并发）、SwiftUI、iOS 26 Liquid Glass、MusicKit、CloudKit、WidgetKit、ActivityKit | iPhone 与 iPad 原生应用（Apple 芯片 Mac 以「专为 iPad 设计」运行），静态链接 `YoinShared.xcframework` |
+| [`desktopApp/`](desktopApp/) | **macOS 桌面版** · 开发中（`0.8.0`） | Compose Multiplatform 桌面版 + Material 3（JDK 21）、通过 `jvm()` 使用 `:shared`、Swift 播放库（`mac/YoinMacPlayer`：MusicKit、`AVQueuePlayer`）经 JNA 调用 | 原生 Mac 应用，支持 Navidrome / Subsonic、Apple Music 与 Spotify Connect，云同步与 Android 互通 |
 | [`:wear`](wear/) | **Wear OS** · 手表配套端 | Compose for Wear OS | 手表播控与浏览配套端，与 `:app` 共用 `applicationId` |
 | [`harmony/`](harmony/) | **鸿蒙** · 开发中 | Flutter for OpenHarmony（`3.41.10-ohos`，Dart `3.11.5`）、ArkTS（`AVSession`、桌面卡片） | 适配鸿蒙手机、折叠屏与二合一 PC（DevEco API 26） |
 | [`:sing-model-pack`](sing-model-pack/) | **按需下发的端侧 ML 模块** | LiteRT `2.4.0`（Play AI Pack / Apple ODR） | 本地人声分离，支持 Tensor TPU、GPU 与 CPU（基础安装包 `0 MB` 增量） |
@@ -136,6 +137,11 @@ flowchart TD
 - **基础与界面**：Swift `6.0`（严格并发检查）、SwiftUI、iOS `26`（Liquid Glass 与自定义 Metal 着色器）、iPad 双栏自适应布局、XcodeGen
 - **播放内核**：`AVPlayer` + `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`、`MusicKit` for Swift、`SpotifyiOS` `5.0.1` App Remote + Web API
 - **存储、同步与端侧 AI**：Keychain、`GoogleSignIn` `9.2.0`（`drive.appdata`）、Apple iCloud（CloudKit 私有库，支持四步校验迁移）、Apple Intelligence / Foundation Models、WidgetKit 与 ActivityKit（`YoinWidgets`）、分享扩展（`YoinShare`）
+
+### macOS 桌面版（`desktopApp/`，开发中）
+
+- **界面与运行时**：Compose Multiplatform 桌面版 + Material 3，运行在 JDK 21（JetBrains Runtime）上，通过 `jvm()` 目标使用 `:shared`
+- **播放**：Swift 播放库（`mac/YoinMacPlayer`：MusicKit、`AVQueuePlayer`、正在播放与媒体键），经 JNA 调用；Spotify 以 Connect 遥控方式播放
 
 ### 鸿蒙（`harmony/`）
 - **界面与运行时**：Flutter for OpenHarmony（`3.41.10-ohos`，Dart `3.11.5`）、DevEco Studio API 26

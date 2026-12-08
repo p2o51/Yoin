@@ -70,7 +70,7 @@ jobs:
       - name: Check hardcoded UI strings
         run: ./scripts/check-hardcoded-strings.sh
       - name: ktlint
-        run: ./gradlew ktlintCheck -PyoinSymbolsDir=yoin-symbols
+        run: ./gradlew ktlintCheck -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload ktlint reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -115,14 +115,14 @@ jobs:
       - name: Fetch Robolectric android-all jars
         run: |
           for wait in 30 60 120 0; do
-            ./gradlew :app:robolectricDepsProperties -PyoinSymbolsDir=yoin-symbols && exit 0
+            ./gradlew :app:robolectricDepsProperties -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false && exit 0
             [ "$wait" -gt 0 ] || break
             echo "::warning::Fetching the Robolectric jars failed; retrying in ${wait}s."
             sleep "$wait"
           done
           exit 1
       - name: Unit tests
-        run: ./gradlew test -PyoinSymbolsDir=yoin-symbols
+        run: ./gradlew test -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -160,7 +160,7 @@ jobs:
       - name: Size Gradle and Kotlin daemon heaps for the runner
         uses: ./.github/actions/gradle-ci-memory
       - name: Android Lint (fails only on issues not in lint-baseline.xml)
-        run: ./gradlew :app:lintDebug -PyoinSymbolsDir=yoin-symbols
+        run: ./gradlew :app:lintDebug -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload lint report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -198,7 +198,7 @@ jobs:
       - name: Size Gradle and Kotlin daemon heaps for the runner
         uses: ./.github/actions/gradle-ci-memory
       - name: Assemble debug APK
-        run: ./gradlew assembleDebug -PyoinSymbolsDir=yoin-symbols
+        run: ./gradlew assembleDebug -PyoinSymbolsDir=yoin-symbols -Pyoin.desktop=false
       - name: Upload debug APK
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -207,12 +207,60 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
+  # Yoin for macOS (:desktopApp, Compose Multiplatform desktop on JDK 21) and :shared's jvm() target. The
+  # Android jobs above leave :desktopApp out (-Pyoin.desktop=false), so they don't configure Compose Desktop or
+  # need JDK 21. A macOS runner: the app is macOS-only and its UI tests (offscreen Compose scenes, pixel
+  # checks, PNGs) were written there. No MusicKit AARs and no Swift build: the tests use the JVM fakes of the
+  # Swift player (mac/YoinMacPlayer).
+  desktop:
+    name: Desktop (macOS) tests
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out Yoin Symbols
+        uses: actions/checkout@v7
+        with:
+          repository: p2o51/yoin-symbols
+          # Follows main: a merged icon change reaches the next build with nothing to bump.
+          ref: main
+          path: yoin-symbols
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.0
+      - name: Size Gradle and Kotlin daemon heaps for the runner
+        # macOS runners have 7 GB / 3 cores; the repo's 2 GB Gradle heap is for local machines.
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
+          org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          kotlin.daemon.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=1g
+          org.gradle.workers.max=2
+          PROPS
+          echo "Runner: $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB RAM"
+      - name: Desktop and shared JVM tests
+        run: ./gradlew :desktopApp:test :shared:jvmTest -PyoinSymbolsDir=yoin-symbols
+      - name: Upload test reports and UI shots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-reports
+          path: |
+            desktopApp/build/reports/tests/**
+            shared/build/reports/tests/jvmTest/**
+            desktopApp/build/ui-shots/**
+          if-no-files-found: ignore
+
   # Single required status check for branch protection. Stays stable even if the
   # individual jobs above are renamed or reordered.
   ci:
     name: CI gate
     if: ${{ always() }}
-    needs: [ musickit, ktlint, unit-tests, android-lint, build ]
+    needs: [ musickit, ktlint, unit-tests, android-lint, build, desktop ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

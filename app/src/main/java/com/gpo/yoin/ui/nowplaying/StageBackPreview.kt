@@ -32,6 +32,15 @@ class StageBackPreview {
     /** The finger's vertical travel since the gesture began, px. */
     internal var touchYDelta by mutableFloatStateOf(0f)
 
+    /**
+     * YOI-62: the top bar's back arrow preview (0..1), the same eased gesture progress as [progress] — or, for a
+     * tap on the arrow or the docked cover, a short run to 1 before the commit. It turns the arrow a fifth of the
+     * way from left to down ([stageBackArrowRotation]). Unlike [progress] it does NOT spring home on a commit:
+     * it holds while the stage's detail spring carries the arrow the rest of the way down (the product keeps the
+     * turn monotonic), and is cleared once the arrow points down. A cancel springs it home.
+     */
+    internal val collapseArrow = Animatable(0f)
+
     companion object {
         /** No preview (previews, the layouts that never take one). */
         val Rest = StageBackPreview()
@@ -80,6 +89,39 @@ internal fun Modifier.backPreviewTransform(preview: StageBackPreview): Modifier 
         }) { this@drawWithContent.drawContent() }
     }
     .graphicsLayer()
+
+/**
+ * The share of the arrow's left → down turn a back preview shows (YOI-62): the owner's 20% rule — the finger (or
+ * a tap's preview) turns it a little; the rest of the turn plays with the collapse after release.
+ */
+internal const val StageBackArrowPreviewDepth = 0.2f
+
+/**
+ * The stage top bar's chevron rotation, degrees (the glyph is [com.gpo.yoin.ui.theme.YoinSymbols.ChevronDown]):
+ * 0 = down (the resting player's close), 90 = left (the expanded page's back). [dismiss] (0..1) flips it up as
+ * Now Playing is dragged or backed away; [dock] (0..1) is the stage's detail progress (1 = expanded, arrow left);
+ * [preview] (0..1) is [StageBackPreview.collapseArrow]. The preview turns only [StageBackArrowPreviewDepth] of the
+ * way down while the finger is down; on a commit the preview holds and [dock]'s spring finishes the turn, so the
+ * angle only ever falls.
+ */
+internal fun stageBackArrowRotation(dismiss: Float, dock: Float, preview: Float): Float =
+    180f * dismiss.coerceIn(0f, 1f) +
+        90f * dock.coerceIn(0f, 1f) * (1f - StageBackArrowPreviewDepth * preview.coerceIn(0f, 1f))
+
+/** What a tap on the stage's cover does (YOI-62). */
+internal enum class StageCoverTap { EnterFocus, LeaveFocus, Collapse }
+
+/**
+ * The stage cover's tap: on the resting player it enters Focus where Focus is offered (unchanged); in Focus it
+ * steps back to the resting player; on an expanded page (lyrics, About, Note — the cover docked beside the back
+ * arrow) it is the back button's: it collapses the page and never enters Focus (owner 51, 2026-12-07). Null: the
+ * tap does nothing (no Focus on this layout).
+ */
+internal fun stageCoverTap(stageMode: NowPlayingStageMode, focusOffered: Boolean): StageCoverTap? = when (stageMode) {
+    NowPlayingStageMode.Expanded -> StageCoverTap.Collapse
+    NowPlayingStageMode.Immersive -> StageCoverTap.LeaveFocus
+    NowPlayingStageMode.Compact -> if (focusOffered) StageCoverTap.EnterFocus else null
+}
 
 /** AOSP `displayBoundsMargin` (8dp): the preview never passes it. */
 private const val DisplayBoundsMarginDp = 8f

@@ -99,8 +99,10 @@ final class InboxCoordinator {
 
     func undo(_ result: InboxAddResult) { store.undo(result) }
 
-    /// Searches every account [entryId] has no answer from yet.
+    /// Searches every account [entryId] has no answer from yet (a song or an album that has been read; a playlist,
+    /// an artist or a link not read yet is never matched).
     func matchMissing(_ entryId: String) {
+        guard let entry = store.entry(entryId), entry.kind.matchable, !entry.pending else { return }
         let known = store.matches(entryId)
         for account in accounts() where known[account.id] == nil { search(entryId, account.id) }
     }
@@ -108,7 +110,7 @@ final class InboxCoordinator {
     /// Searches the accounts each listed entry has no answer from yet and isn't already being searched in.
     func matchMissing() {
         let all = accounts()
-        for item in store.items {
+        for item in store.items where item.entry.kind.matchable && !item.entry.pending {
             for account in all where item.matches[account.id] == nil { search(item.entry.id, account.id) }
         }
     }
@@ -262,6 +264,8 @@ enum InboxMatcher {
         switch entry.kind {
         case .song: await findSong(entry, provider: provider, catalog: catalog)
         case .album: await findAlbum(entry, provider: provider, catalog: catalog)
+        // Never asked: a playlist or an artist lives on one service and isn't matched (Android #493).
+        case .playlist, .artist: InboxFound(match: InboxMatch(provider: provider, state: .notFound))
         }
     }
 
