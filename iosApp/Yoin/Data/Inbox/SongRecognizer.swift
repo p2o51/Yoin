@@ -109,7 +109,10 @@ final class ShazamKitRecognizer: SongRecognizer {
             engine.stop()
             levels.continuation.finish()
         }
+        // Listening for the session's answers before the first buffer reaches it, so none is missed.
+        let answerTask = Task { @MainActor in await Self.firstAnswer(session) }
         do { try engine.start() } catch {
+            answerTask.cancel()
             log.error("engine: \(error.localizedDescription, privacy: .public)")
             out.yield(.failure(.microphone))
             return
@@ -119,7 +122,6 @@ final class ShazamKitRecognizer: SongRecognizer {
         }
         defer { levelTask.cancel() }
         // The first match or error, or no match after [maxListen].
-        let answerTask = Task { @MainActor in await Self.firstAnswer(session) }
         let timer = Task { @MainActor in
             try? await Task.sleep(for: SongRecognition.maxListen)
             answerTask.cancel()
@@ -145,14 +147,24 @@ final class ShazamKitRecognizer: SongRecognizer {
             case .noMatch:
                 continue
             case .error(let error, _):
-                let ns = error as NSError
-                if ns.domain == SHErrorDomain, ns.code == SHError.Code.matchAttemptFailed.rawValue { return .failure(.network) }
-                return .failure(.unavailable)
+                return .failure(failure(error))
             @unknown default:
                 continue
             }
         }
         return nil
+    }
+
+    /// A session error as the sheet says it: a match attempt that failed on the network (its underlying error in
+    /// NSURLErrorDomain) is "Couldn't connect"; any other, including `matchAttemptFailed` without a network cause
+    /// (the ShazamKit App Service not enabled for the App ID answers so), is "not available".
+    nonisolated static func failure(_ error: Error) -> RecognitionError {
+        let ns = error as NSError
+        if ns.domain == SHErrorDomain, ns.code == SHError.Code.matchAttemptFailed.rawValue,
+           let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.domain == NSURLErrorDomain {
+            return .network
+        }
+        return .unavailable
     }
 
     nonisolated private static func rms(_ buffer: AVAudioPCMBuffer) -> Float {

@@ -141,7 +141,7 @@ enum InboxRecognizeCopy {
     static var micTitle: String { String(localized: "inbox.identify.mic_title", defaultValue: "Use the microphone?") }
     static func micBody(_ seconds: Int) -> String {
         String(format: NSLocalizedString("inbox.identify.mic_body %lld",
-                                         value: "To identify a song, Yoin listens for up to %lld seconds. Apple's ShazamKit matches what it hears, and the audio isn't saved.",
+                                         value: "To identify a song, Yoin listens for up to %lld seconds. Apple's ShazamKit matches only a signature of the sound, and the audio isn't saved.",
                                          comment: ""), seconds)
     }
     static var micContinue: String { String(localized: "inbox.identify.mic_continue", defaultValue: "Continue") }
@@ -172,6 +172,8 @@ struct InboxRecognizeView: View {
     @Environment(\.openURL) private var openURL
     /// When the current look began (listening, found): the field and the mark animate from these.
     @State private var listenStart = Date()
+    /// When listening stopped (the drifts hold still from here); nil while listening.
+    @State private var stillAt: Date?
     @State private var foundAt: Date?
     @State private var cells: [CoverCell] = []
     @State private var coverColor: Color?
@@ -185,7 +187,7 @@ struct InboxRecognizeView: View {
     static let artBox: CGFloat = 208
     static let coverSide: CGFloat = 150
     static let markRadius: CGFloat = 52
-    static let pitch: CGFloat = 6
+    static let pitch: Double = 6
     static let breathSeconds: Double = 2.8
     static let gatherSeconds: Double = 2.2
 
@@ -225,7 +227,11 @@ struct InboxRecognizeView: View {
             Task { await loadCover() }
         }
         .onChange(of: model.state) { _, state in
-            if state == .listening { listenStart = Date(); foundAt = nil; cells = []; coverImage = nil; coverColor = nil }
+            if state == .listening {
+                listenStart = Date(); stillAt = nil; foundAt = nil; cells = []; coverImage = nil; coverColor = nil
+            } else if stillAt == nil {
+                stillAt = Date()
+            }
         }
         .onChange(of: model.level) { _, l in smoothLevel = smoothLevel + (l - smoothLevel) * 0.35 }
         // The found cover completes: the confirm haptic, timed to it.
@@ -454,42 +460,74 @@ struct InboxRecognizeView: View {
         let breath: Double = listening && !reduceMotion ? 1 : 0
         let level = Double(model.levelKnown ? smoothLevel : 0)
         let g = gather(at: date)
-        drawField(&ctx, size: size, t: t, breath: breath, level: level, gather: g)
+        // The drifts move on the breath's clock while listening and hold still otherwise (and under Reduce Motion).
+        let drift = reduceMotion ? 0 : (stillAt ?? date).timeIntervalSince(listenStart)
+        drawField(&ctx, size: size, t: t, drift: drift, breath: breath, level: level, gather: g)
         drawFlyingCells(&ctx, gather: g, emerge: emerge(at: date))
         drawMark(&ctx, t: t, breath: breath, level: level, presence: markPresence(at: date))
     }
 
-    /// The halftone field over the whole sheet: staggered dots, opening up toward the foot, a faint ring crossing it
-    /// once a breath (its swell on the level); the sites a cover is made of leave as it gathers.
-    private func drawField(_ ctx: inout GraphicsContext, size: CGSize, t: Double, breath: Double, level: Double,
-                           gather: Double) {
+    /// The halftone field over the whole sheet, the grabber's band and the strip under the home indicator included
+    /// (Android #523, YOI-65): the bottom field's 6 pt staggered lattice and its print, but sparse and loose rather than
+    /// an even screen. Two slow crossing swells, each bent by the other axis, decide which sites print and how big, so
+    /// the dots gather in soft drifts with open paper between them; the foot opens up toward the bottom edge and the
+    /// grabber's band carries a lighter edge of it. The swells drift on the breath's clock while listening and hold
+    /// still otherwise. A faint ring crosses it once a breath (its swell on the level); the sites a cover is made of
+    /// leave as it gathers.
+    private func drawField(_ ctx: inout GraphicsContext, size: CGSize, t: Double, drift: Double, breath: Double,
+                           level: Double, gather: Double) {
+        typealias F = RecognizeField
         let cell = Self.pitch
         let rowHeight = cell * 0.866
         let rows = Int(size.height / rowHeight) + 1
         let columns = Int(size.width / cell) + 1
-        let foot: CGFloat = 92
         let phase = (t / Self.breathSeconds).truncatingRemainder(dividingBy: 1)
         let ring = phase * max(size.width, size.height) * 0.55
         let ringW: Double = 26
         let swell = breath * (0.1 + 0.1 * level)
         let thin = Self.smooth((gather - 0.05) / 0.55)
-        let steps = 8
+        // The swells' terms, per half-cell column and per row: a site costs a few multiplies, not a sine.
+        let halves = 2 * (columns + 3)
+        var colSin = [Double](repeating: 0, count: halves), colCos = colSin, colWarpSin = colSin, colWarpCos = colSin
+        for h in 0..<halves {
+            let x = (Double(h - 2) * 0.5 + 0.5) * cell
+            let a = x * F.twoPi / F.swellAWavelength + drift * F.twoPi / F.swellASeconds
+            colSin[h] = sin(a); colCos[h] = cos(a)
+            let w = F.warpB * sin(x * F.twoPi / F.warpBWavelength - drift * F.twoPi / F.warpSeconds)
+            colWarpSin[h] = sin(w); colWarpCos[h] = cos(w)
+        }
+        let steps = F.toneSteps
         var paths = Array(repeating: Path(), count: steps + 1)
         for r in 0..<rows {
-            let y = (CGFloat(r) + 0.5) * rowHeight
-            let depth = Self.smooth(Double((y - (size.height - foot)) / foot))
-            let stagger: CGFloat = r % 2 == 1 ? 0.5 : 0
+            let y = (Double(r) + 0.5) * rowHeight
+            let depth = Self.smooth((y - (size.height - F.footBand)) / F.footBand)
+            let crown = 1 - Self.smooth(y / F.headBand)
+            let edge = max(depth, F.crownWeight * crown)
+            let odd = r % 2
+            let b0 = y * F.twoPi / F.swellBWavelength - drift * F.twoPi / F.swellBSeconds
+            let rowSin = sin(b0), rowCos = cos(b0)
+            let w = F.warpA * sin(y * F.twoPi / F.warpAWavelength + drift * F.twoPi / F.warpSeconds)
+            let warpSin = sin(w), warpCos = cos(w)
+            let fade = F.fadeAtBar + (F.fadeAtEdge - F.fadeAtBar) * depth
+            let strength = (dark ? 0.34 + 0.26 * edge : 0.16 + 0.3 * edge) * (1 - fade)
+            let tone = min(steps, max(0, Int((strength * Double(steps)).rounded())))
             for q in -1...columns {
-                let x = (CGFloat(q) + 0.5 + stagger) * cell
-                var k = 0.17 + (0.34 - 0.17) * depth
+                let h = 2 * (q + 1) + odd
+                // sin(a(x) + w(y)) and sin(b(y) + w(x)), by the angle sum.
+                let a = colSin[h] * warpCos + colCos[h] * warpSin
+                let bb = rowSin * colWarpCos[h] + rowCos * colWarpSin[h]
+                let n = 0.5 + 0.25 * (a + bb) + (F.siteHash(q, r) - 0.5) * F.siteJitter
+                // Which sites print, and how big: open paper where the swells are low, the edges fuller.
+                let printed = Self.smooth((n + F.edgeLift * edge - F.printFloor) / F.printSoftness)
+                var k = (F.k0 + (F.approachRadius * F.footReach - F.k0) * depth) * printed
+                let x = (Double(q) + 0.5 + (odd == 1 ? 0.5 : 0)) * cell
                 if swell > 0 {
-                    let d = hypot(Double(x - stageCenter.x), Double(y - stageCenter.y))
+                    let d = hypot(x - stageCenter.x, y - stageCenter.y)
                     let z = (d - ring) / ringW
                     k += swell * exp(-z * z)
                 }
                 k *= 1 - thin * (1 - 0.55 * depth)
                 guard k > 0.03 else { continue }
-                let tone = min(steps, max(0, Int(((dark ? 0.34 + 0.26 * depth : 0.16 + 0.3 * depth)) * Double(steps) + 0.5)))
                 let radius = k * cell
                 paths[tone].addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
             }
@@ -640,5 +678,49 @@ struct CoverCell {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: size, height: size))
         return data
+    }
+}
+
+/// The recognition field's numbers (Android InboxRecognize.kt after #523 / YOI-65, and SeamDissolveTokens).
+enum RecognizeField {
+    static let twoPi = 2 * Double.pi
+    /// SeamHalftone.radiusForCoverage(FieldCoverage .40): a site's whole print, as a share of the cell.
+    static let k0 = (0.40 * 0.866 / Double.pi).squareRoot()
+    static let approachRadius = 0.62
+    static let footReach = 0.78
+    static let fadeAtBar = 0.16
+    static let fadeAtEdge = 0.32
+    static let footBand: Double = 92
+    /// The grabber's band, and its share of the foot's lift.
+    static let headBand: Double = 64
+    static let crownWeight = 0.6
+    static let toneSteps = 12
+    /// The swells (pt, s): long and slow, crossing, each bent by the other axis.
+    static let swellAWavelength: Double = 170
+    static let swellBWavelength: Double = 130
+    static let swellASeconds = 2.8 * 5
+    static let swellBSeconds = 2.8 * 4
+    static let warpA = 1.4
+    static let warpB = 1.1
+    static let warpAWavelength: Double = 240
+    static let warpBWavelength: Double = 290
+    static let warpSeconds = 2.8 * 7
+    /// A site prints once the swells (plus its edge lift) pass the floor, fully over the next [printSoftness].
+    static let printFloor = 0.56
+    static let printSoftness = 0.38
+    static let edgeLift = 0.55
+    static let siteJitter = 0.22
+
+    /// A site's own small offset to the swells (0…1), fixed: no two neighbours print quite alike (Android siteHash).
+    static func siteHash(_ q: Int, _ r: Int) -> Double {
+        var h = Int32(truncatingIfNeeded: q) &* 374_761_393 &+ Int32(truncatingIfNeeded: r) &* 668_265_263
+        h = (h ^ Int32(bitPattern: UInt32(bitPattern: h) >> 13)) &* 1_274_126_177
+        h = h ^ Int32(bitPattern: UInt32(bitPattern: h) >> 16)
+        return Double(h & 0xFFFF) / 65_535
+    }
+
+    /// How much of a site prints for a swell value [n] at [edge] (0 open paper … 1 whole): the field's sparseness.
+    static func printed(_ n: Double, edge: Double) -> Double {
+        InboxRecognizeView.smooth((n + edgeLift * edge - printFloor) / printSoftness)
     }
 }

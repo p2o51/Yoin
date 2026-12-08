@@ -19944,19 +19944,19 @@
       }
     },
     "inbox.identify.mic_body %lld": {
-      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "comment": "Inbox song recognition, the microphone rationale (Android strings_inbox.xml inbox_identify_mic_body, reworded on iOS to say only a signature is matched, as NSMicrophoneUsageDescription does; needs Rebecca's review).",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To identify a song, Yoin listens for up to %lld seconds. Apple's ShazamKit matches what it hears, and the audio isn't saved."
+            "value": "To identify a song, Yoin listens for up to %lld seconds. Apple's ShazamKit matches only a signature of the sound, and the audio isn't saved."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "识别歌曲时，Yoin 会听最多 %lld 秒，由 Apple 的 ShazamKit 匹配听到的内容，录音不会被保存。"
+            "value": "识别歌曲时，Yoin 会听最多 %lld 秒，Apple 的 ShazamKit 只用声音的特征来匹配，录音不会被保存。"
           }
         }
       }

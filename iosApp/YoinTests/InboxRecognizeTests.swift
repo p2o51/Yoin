@@ -1,3 +1,4 @@
+import ShazamKit
 import XCTest
 @testable import Yoin
 
@@ -108,5 +109,46 @@ final class InboxRecognizeTests: XCTestCase {
         XCTAssertGreaterThan(made.cells.count, 600)
         XCTAssertTrue(made.cells.allSatisfy { $0.u >= -0.02 && $0.u <= 1.02 && $0.v <= 1.02 })
         XCTAssertNil(made.average, "no picture: the backdrop takes the theme's colour")
+    }
+
+    // MARK: Errors (ShazamKit's matchAttemptFailed is a network failure only when its cause is)
+
+    func test_should_sayCouldntConnect_onlyForANetworkCause() {
+        let url = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        let network = NSError(domain: SHErrorDomain, code: SHError.Code.matchAttemptFailed.rawValue,
+                              userInfo: [NSUnderlyingErrorKey: url])
+        XCTAssertEqual(ShazamKitRecognizer.failure(network), .network)
+        // The App Service not enabled for the App ID answers matchAttemptFailed with no network cause.
+        let service = NSError(domain: SHErrorDomain, code: SHError.Code.matchAttemptFailed.rawValue)
+        XCTAssertEqual(ShazamKitRecognizer.failure(service), .unavailable)
+        XCTAssertEqual(ShazamKitRecognizer.failure(NSError(domain: "other", code: 1)), .unavailable)
+    }
+
+    // MARK: The field (Android #523: sparse drifts, fuller at the edges)
+
+    func test_should_printTheFieldSparsely_andFullerAtTheEdges() {
+        var mid = 0.0, foot = 0.0
+        var n = 0
+        for q in 0..<60 {
+            for r in 0..<60 {
+                let x = Double(q) * 6, y = Double(r) * 5.2
+                let a = sin(x * 2 * .pi / 170), b = sin(y * 2 * .pi / 130)
+                let swell = 0.5 + 0.25 * (a + b) + (RecognizeField.siteHash(q, r) - 0.5) * RecognizeField.siteJitter
+                mid += RecognizeField.printed(swell, edge: 0) > 0.05 ? 1 : 0
+                foot += RecognizeField.printed(swell, edge: 1) > 0.05 ? 1 : 0
+                n += 1
+            }
+        }
+        XCTAssertLessThan(mid / Double(n), 0.6, "open paper between the drifts")
+        XCTAssertGreaterThan(mid / Double(n), 0.1)
+        XCTAssertGreaterThan(foot, mid, "the bottom edge prints fuller")
+        XCTAssertEqual(RecognizeField.k0, 0.332, accuracy: 0.001)
+    }
+
+    func test_should_hashEachSiteToAFixedShare() {
+        let a = RecognizeField.siteHash(3, 7)
+        XCTAssertEqual(a, RecognizeField.siteHash(3, 7))
+        XCTAssertNotEqual(a, RecognizeField.siteHash(4, 7))
+        for q in -2..<40 { for r in 0..<40 { XCTAssertTrue((0...1).contains(RecognizeField.siteHash(q, r))) } }
     }
 }
