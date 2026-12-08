@@ -31,7 +31,14 @@
     <string name="inbox_time_weeks">%1$d wk ago</string>
 
     <string name="inbox_sheet_title">Add to Inbox</string>
-    <string name="inbox_sheet_search_hint">Song, album or artist</string>
+    <!-- YOI-63: the "+" sheet's paste-a-link way in (for when the share sheet didn't offer Yoin), and the line of
+         services whose links it reads (the names are the link parser's, joined with the separator). -->
+    <string name="inbox_sheet_paste">Paste link</string>
+    <string name="inbox_sheet_paste_hint">Paste a music link</string>
+    <string name="inbox_sheet_paste_clipboard_empty">No music link on the clipboard. Paste one here.</string>
+    <string name="inbox_sheet_paste_no_link">No music link found. Copy the link from the music app\'s Share menu.</string>
+    <string name="inbox_sheet_paste_sources">Works with links from %1$s</string>
+    <string name="inbox_sheet_paste_sources_separator">", "</string>
     <string name="inbox_sheet_scan">Scan album barcode</string>
     <string name="inbox_sheet_scan_hint">CD or vinyl barcode</string>
     <string name="inbox_sheet_add">Add to Inbox</string>
@@ -39,7 +46,6 @@
     <string name="inbox_sheet_added">In your Inbox</string>
     <string name="inbox_sheet_barcode_none">No album found for this barcode</string>
     <string name="inbox_sheet_scan_again">Scan again</string>
-    <string name="inbox_sheet_no_results">No results</string>
 
     <string name="inbox_card_add">Add to Inbox</string>
     <string name="inbox_card_added">In your Inbox</string>

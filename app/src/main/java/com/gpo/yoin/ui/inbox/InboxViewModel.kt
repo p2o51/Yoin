@@ -10,14 +10,12 @@ import com.gpo.yoin.data.inbox.InboxDedupe
 import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
-import com.gpo.yoin.data.inbox.InboxKnownMatch
-import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
 import com.gpo.yoin.data.local.Profile
-import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.recognition.RecognitionError
@@ -26,8 +24,11 @@ import com.gpo.yoin.data.recognition.RecognizeLog
 import com.gpo.yoin.data.recognition.RecognizedTrack
 import com.gpo.yoin.data.recognition.SongRecognition
 import com.gpo.yoin.data.recognition.SongRecognizer
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
@@ -45,13 +46,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * The Inbox page and its "+" sheet: the list (the store's rows, each with its per-account lines), 加入资料库 and
- * searching an account again, and the sheet's search (the account in use's own search) and barcode lookup.
+ * searching an account again, and the sheet's ways in: a pasted link (kept as sharing it in does, YOI-63),
+ * 听歌识曲 and the barcode lookup. Searching is Library's; a search result goes in from its menu (加入收件箱).
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class InboxViewModel internal constructor(
@@ -70,6 +74,12 @@ class InboxViewModel internal constructor(
     /** 听歌识曲, or null in a build without a recognizer (no ShazamKit AAR): never offered then. */
     private val recognition: SongRecognition? = null,
     private val matcher: InboxMatcher = InboxMatcher(),
+    /** Share to Yoin's pipeline ([com.gpo.yoin.data.inbox.ShareToInbox.share]): a pasted link goes in as a shared one. */
+    private val shareLink: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) },
+    /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing, as the share sheet's). */
+    private val openSharedLink: (YoinMusicLink, MusicLinkMetadata?) -> Unit = { _, _ -> },
+    /** The services turned off in Magic links (by name): left out of the sheet's "links from …" line. */
+    disabledLinkServices: Flow<Set<String>> = flowOf(emptySet()),
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -84,6 +94,9 @@ class InboxViewModel internal constructor(
         openLink = container.openInCoordinator::openUrl,
         readPendingLinks = { container.shareToInbox.enrichPending() },
         recognition = container.songRecognition,
+        shareLink = container.shareToInbox::share,
+        openSharedLink = container.openInCoordinator::open,
+        disabledLinkServices = container.openInSettingsStore.disabledServices,
     )
 
     private val archiveNote = MutableStateFlow(false)
@@ -127,16 +140,16 @@ class InboxViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
 
     private val _sheet = MutableStateFlow(InboxSheetState())
-    val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys) { sheet, keys ->
+    val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys, disabledLinkServices) { sheet, keys, off ->
         sheet.copy(
-            hits = sheet.hits.map { it.copy(inInbox = it.draftKey() in keys) },
+            linkServices = YoinMusicLinkService.entries.filterNot { it.name in off },
             barcode = (sheet.barcode as? InboxBarcodeState.Found)
                 ?.let { it.copy(hit = it.hit.copy(inInbox = it.hit.draftKey() in keys)) }
                 ?: sheet.barcode,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxSheetState())
 
-    private var searchJob: Job? = null
+    private var pasteJob: Job? = null
     private var barcodeJob: Job? = null
     private var recognizeJob: Job? = null
     private var recognizer: SongRecognizer? = null
@@ -205,7 +218,7 @@ class InboxViewModel internal constructor(
 
     /** The sheet goes (its back, a tap above it, a drag, or a landing done): any listen stops with it. */
     fun closeSheet() {
-        searchJob?.cancel()
+        pasteJob?.cancel()
         barcodeJob?.cancel()
         stopListening()
         // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
@@ -215,45 +228,54 @@ class InboxViewModel internal constructor(
 
     fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
 
-    fun search(query: String) {
-        _sheet.update { it.copy(mode = InboxSheetMode.Search, query = query, searching = query.isNotBlank()) }
-        searchJob?.cancel()
-        if (query.isBlank()) {
-            _sheet.update { it.copy(hits = emptyList(), archivedHits = emptyList(), searching = false) }
+    /**
+     * 粘贴链接 (YOI-63): [text] is what the clipboard held (read on the tap; nothing when it was empty) or what was
+     * pasted into the field ([fromField]). A music link in it goes into the Inbox exactly as sharing it in does
+     * ([shareLink]: kept first, then read; a playlist is one entry; the same item again is "Already in your
+     * Inbox") and the sheet shows the share sheet's receipt. No link: the field opens (or stays) and says why.
+     */
+    fun pasteLink(text: String?, fromField: Boolean = false) {
+        pasteJob?.cancel()
+        val pasted = text?.trim().orEmpty()
+        val noLink = if (fromField) InboxPasteProblem.NoLink else InboxPasteProblem.ClipboardHasNoLink
+        if (pasted.isEmpty()) {
+            _sheet.update { it.copy(pasteField = true, pasteProblem = noLink.takeUnless { fromField }) }
             return
         }
-        searchJob = viewModelScope.launch {
-            delay(SEARCH_DEBOUNCE_MS)
-            val source = activeSource.value
-            val profileId = activeProfileId.value
-            val archivedHits = coordinator.repository.searchArchived(query).map { archivedHit(it, profileId, source) }
-            _sheet.update { if (it.query == query) it.copy(archivedHits = archivedHits) else it }
-            val hits = try {
-                source?.library()?.search(query.trim())?.let { results ->
-                    val albums = results.albums.take(MAX_ALBUMS).map { albumHit(it, source, profileId) }
-                    val songs = results.tracks.take(MAX_SONGS).map { songHit(it, source, profileId) }
-                    albums.take(LEADING_ALBUMS) + songs + albums.drop(LEADING_ALBUMS)
-                }.orEmpty()
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                emptyList()
-            }
-            _sheet.update { if (it.query == query) it.copy(hits = hits, searching = false) else it }
+        pasteJob = viewModelScope.launch {
+            shareLink(pasted)
+                // Until the link has been read (or there was none): the receipt follows the read.
+                .transformWhile { shared ->
+                    emit(shared)
+                    shared is ShareToInboxState.Saving || (shared as? ShareToInboxState.Kept)?.resolving == true
+                }
+                .collect { shared ->
+                    when (shared) {
+                        ShareToInboxState.Saving -> Unit
+                        is ShareToInboxState.NoLink -> _sheet.update { it.copy(pasteField = true, pasteProblem = noLink) }
+                        is ShareToInboxState.Kept -> _sheet.update {
+                            it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null)
+                        }
+                    }
+                }
         }
     }
 
-    /** Adds a search or barcode result (the sheet stays, the result reading 已在收件箱); an archived one comes back. */
+    /** Typing in the paste field: what it said about the last paste goes. */
+    fun clearPasteProblem() {
+        if (_sheet.value.pasteProblem != null) _sheet.update { it.copy(pasteProblem = null) }
+    }
+
+    /** The kept link's 在 Yoin 中打开: opened (or searched) in Yoin, the sheet gone. */
+    fun openShared() {
+        val kept = _sheet.value.shared as? ShareToInboxState.Kept ?: return
+        openSharedLink(kept.link, kept.metadata)
+        closeSheet()
+    }
+
+    /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */
     fun add(hit: InboxHitUi) {
-        viewModelScope.launch {
-            val archived = hit.archivedId
-            if (archived != null) {
-                coordinator.unarchive(archived)
-                _sheet.update { sheet -> sheet.copy(archivedHits = sheet.archivedHits.filterNot { it.archivedId == archived }) }
-            } else {
-                coordinator.add(hit.draft)
-            }
-        }
+        viewModelScope.launch { coordinator.add(hit.draft) }
     }
 
     /** A barcode read off an album: its release, as an album to add. */
@@ -476,56 +498,6 @@ class InboxViewModel internal constructor(
         )
     }
 
-    private fun albumHit(album: Album, source: MusicSource, profileId: String?): InboxHitUi {
-        val draft = InboxDraft(
-            kind = InboxKind.Album,
-            title = album.name,
-            artist = album.artist.orEmpty(),
-            artworkUrl = (album.coverArt as? CoverRef.Url)?.url,
-            coverKey = (album.coverArt as? CoverRef.SourceRelative)?.let(CoverRef::toStorageKey),
-            coverProfileId = profileId,
-            origin = InboxOrigin.Searched,
-            originProvider = album.id.provider,
-            originId = album.id.rawId,
-            known = profileId?.let {
-                InboxKnownMatch(
-                    it,
-                    InboxMatch(
-                        provider = album.id.provider,
-                        state = InboxMatch.State.Found(
-                            mediaId = album.id.rawId,
-                            title = album.name,
-                            detail = album.artist,
-                            year = album.year,
-                            trackCount = album.songCount,
-                            inLibrary = album.isStarred,
-                        ),
-                    ),
-                )
-            },
-        )
-        return InboxHitUi(
-            key = "album:${album.id}",
-            kind = InboxKind.Album,
-            title = album.name,
-            line = listOfNotNull(album.artist, album.year?.toString()).filter(String::isNotBlank).joinToString(" · "),
-            coverUrl = album.coverArt?.let { source.resolveCoverUrl(it, COVER_PX) },
-            inInbox = false,
-            draft = draft,
-        )
-    }
-
-    private fun archivedHit(entry: InboxEntry, active: String?, source: MusicSource?): InboxHitUi = InboxHitUi(
-        archivedId = entry.id,
-        key = "archived:${entry.id}",
-        kind = entry.kind,
-        title = entry.title,
-        line = listOfNotNull(entry.artist, entry.album).filter(String::isNotBlank).joinToString(" · "),
-        coverUrl = coverUrl(entry, active, source),
-        inInbox = false,
-        draft = InboxDraft(entry.kind, entry.title, entry.artist, origin = entry.origin),
-    )
-
     private fun barcodeHit(code: String, release: BarcodeRelease): InboxHitUi {
         val draft = InboxDraft(
             kind = InboxKind.Album,
@@ -561,10 +533,6 @@ class InboxViewModel internal constructor(
     }
 
     internal companion object {
-        const val SEARCH_DEBOUNCE_MS = 300L
-        const val MAX_ALBUMS = 4
-        const val LEADING_ALBUMS = 2
-        const val MAX_SONGS = 6
         const val COVER_PX = 256
 
         /** 听不太清: the level counts as near silence below this, for this long (and clears from the next). */
