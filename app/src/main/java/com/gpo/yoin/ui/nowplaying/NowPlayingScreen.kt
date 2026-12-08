@@ -358,6 +358,9 @@ fun NowPlayingScreen(
     enlarged: NowPlayingEnlargedSpec? = null,
     topBarAction: (@Composable () -> Unit)? = null,
     onClaimLyricIdleHint: () -> Boolean = { false },
+    // Focus v15 (FocusInkStage) offered. False for a screen that never goes into focus (the tips' demo
+    // phones): the stage isn't prepared at rest, so no cover decode, lyric layout, pool thread or frame loop.
+    focusInk: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // Note ordering is a reading preference, not per-song state — held here
@@ -613,7 +616,8 @@ fun NowPlayingScreen(
     ProvideYoinMotionRole(role = YoinMotionRole.Expressive) {
       CompositionLocalProvider(
         LocalNowPlayingTransportSignal provides transportSignal,
-        LocalFocusInkHost provides focusInkHost,
+        // [focusInk] off: the layouts get no host, so none makes the stage eligible and it stays out.
+        LocalFocusInkHost provides focusInkHost.takeIf { focusInk },
         LocalNoteDeletion provides noteDeletion,
         LocalNoteMenuSave provides glowSaveNote,
         LocalNoteChecklistToggle provides onToggleNoteChecklist,
