@@ -216,6 +216,9 @@ final class FocusInkRenderer {
         var coverB: MTLTexture?
         var atlasR: MTLTexture?
         var atlasB: MTLTexture?
+        /// YOI-47: the leaving song's glyphs (its lines' set 1) through a lyric track change.
+        var oldAtlasR: MTLTexture? = nil
+        var oldAtlasB: MTLTexture? = nil
     }
 
     /// The frame: base everywhere, the cover over its reach, each line over its own quad.
@@ -253,10 +256,21 @@ final class FocusInkRenderer {
             enc.setRenderPipelineState(cover)
             enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
-        if comp.uLyrAlpha.x > 0.002, !set.lines.isEmpty, textures.atlasR != nil {
+        if comp.uLyrAlpha.x > 0.002, !set.lines.isEmpty {
             enc.setRenderPipelineState(line)
-            for l in set.lines {
+            var bound = -1
+            for (k, l) in set.lines.enumerated() {
+                // each line reads its own song's glyphs (the leaving song's through a track change)
+                let lineSet = k < set.lineSets.count ? set.lineSets[k] : 0
+                let r = lineSet == 1 ? textures.oldAtlasR : textures.atlasR
+                guard let r else { continue }
                 guard rectDraw(l.uQuad) else { continue }
+                if lineSet != bound {
+                    bound = lineSet
+                    enc.setFragmentTexture(r, index: FocusInkSlot.atlasR)
+                    enc.setFragmentTexture((lineSet == 1 ? textures.oldAtlasB : textures.atlasB) ?? blank,
+                                           index: FocusInkSlot.atlasB)
+                }
                 var lu = l
                 enc.setFragmentBytes(&lu, length: MemoryLayout<FocusInkLineU>.stride, index: FocusInkSlot.line)
                 enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)

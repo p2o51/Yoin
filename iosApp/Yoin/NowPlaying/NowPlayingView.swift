@@ -174,6 +174,8 @@ struct NowPlayingView: View, Equatable {
     @State private var focusInk = FocusInkHost()
     /// The mock snapshot's playhead for the stage (screenshots, the simulator without an account).
     @State private var focusMockClock: FocusInkMockClock?
+    /// YOI-47: a double tap on the Focus cover only ever likes (FocusLikeGate).
+    @State private var focusLikeGate = FocusLikeGate()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// VoiceOver / Switch Control send no touches to wake the lyric tools: they never step away then (Android #334).
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -956,8 +958,8 @@ struct NowPlayingView: View, Equatable {
                 // Focus v15's taps over the stage (a lyric line seeks, the cover leaves focus, a tap with the
                 // controls away brings them back); everywhere else touches go through.
                 FocusInkTapLayer(host: focusInk, active: inkFocus,
-                                 onSeek: { _, sec in focusInkSeek(sec) },
                                  onCover: { coverTapped(focusOffered: true) },
+                                 onLike: focusLikeOffered ? { focusLike(at: $0) } : nil,
                                  onSummon: { wakeLyricTools() })
                     .ignoresSafeArea()
             }
@@ -966,6 +968,8 @@ struct NowPlayingView: View, Equatable {
             focusInk.request = s == .focus
             focusInk.wake()
         }
+        // YOI-65 (Android #525): in Focus a pull-down only previews the close (NowPlayingPresentation.focusPull)
+        .onChange(of: inkFocus, initial: true) { _, on in npMorph?.focusPull = on }
         .onChange(of: focusInkSongKey, initial: true) { _, _ in syncFocusInkSong() }
         // Focus v15: light status-bar icons over a dark cover top (Android: the cover's top luminance < .42)
         .statusBarLight(focusInkMounted && focusInk.ownsCover && focusInk.lightStatusBar && colorScheme == .light)
@@ -999,13 +1003,18 @@ struct NowPlayingView: View, Equatable {
         if let t = engineTrack {
             var lines: [(ms: Int64, text: String)] = []
             var synced = false
-            if case .lines(let l) = data.lyricsState(t) {
+            var loading = true
+            switch data.lyricsState(t) {
+            case .lines(let l):
                 synced = l.synced
                 lines = zip(l.lyrics.lines, l.lines).map { (Int64($0.0.timeMs), $0.1) }
+                loading = false
+            case .none: loading = false
+            default: break
             }
             focusInk.song = FocusInkSongs.song(id: NowPlayingData.key(t),
                                                coverKey: p.album.palette.cover?.key ?? p.album.id.rawId,
-                                               lines: lines, synced: synced)
+                                               lines: lines, synced: synced, loading: loading)
             let player = model.player
             focusInk.position = { player.progress.positionSec }
             focusInk.playing = { player.isPlaying }
@@ -1033,13 +1042,20 @@ struct NowPlayingView: View, Equatable {
         focusInk.controlsShown = away && !wide ? 0 : 1
     }
 
-    /// A lyric tap's seek (the stage has already moved its lines and stirred the ink).
-    private func focusInkSeek(_ sec: Double) {
-        if engineTrack != nil {
-            model.player.seek(to: sec)
+    /// The cover's double tap in Focus likes the song (Android rememberFocusLike): only where the song can be liked.
+    private var focusLikeOffered: Bool { !isEpisode && heartKnown }
+
+    /// Likes the song through the ♡ button's own action unless it is liked already (never unlikes), and shows the heart
+    /// where the tap landed (global).
+    private func focusLike(at point: CGPoint) {
+        let id = engineTrack.map(NowPlayingData.key) ?? "mock|\(playback.track.id.rawId)"
+        if focusLikeGate.shouldLike(songId: id, starred: isFavorite, now: CACurrentMediaTime()) {
+            toggleFavorite()
         } else {
-            focusMockClock?.seek(sec)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
+        focusInk.likeRequest = point
+        focusInk.wake()
     }
 
     /// A transport key's tap reaches the pool (a ripple from PLAY / PAUSE, a sweep from NEXT / PREVIOUS).
@@ -1057,18 +1073,17 @@ struct NowPlayingView: View, Equatable {
     /// `-focusInkScript`: Focus v15 acted out on the mock song (NowPlayingStageLaunch.focusInkScript).
     private func runFocusInkScript(_ script: String) async {
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
-        func tapLine(offset: Int) {
-            // the line `offset` from the current one among those a tap can find
-            let idx = focusInk.lineHitIndex
-            guard !idx.isEmpty else { return }
-            let now = focusInk.lineHitStart.firstIndex { $0 > (focusMockClock?.position ?? 0) } ?? idx.count
-            let k = min(max(0, now - 1 + offset), idx.count - 1)
-            let r = focusInk.lineHits[k]
-            focusInk.seekTap = CGPoint(x: r.midX, y: r.midY)
-            focusInk.seekRequest = idx[k]
-            focusInkSeek(focusInk.lineHitStart[k])
+        func tapLyrics() {
+            // a tap on the lyrics: it stirs the ink where it lands (YOI-47: no seek)
+            guard let r = focusInk.lyricArea else { return }
+            focusInk.stirRequest = CGPoint(x: r.minX + r.width * 0.4, y: r.minY + 90)
             wakeLyricTools()
             focusInk.wake()
+        }
+        func doubleTapCover() {
+            let c = focusInk.stageCover
+            guard !c.isEmpty else { return }
+            focusLike(at: CGPoint(x: c.midX + c.width * 0.12, y: c.minY + c.height * 0.45))
         }
         func enter() { if stage != .focus { coverTapped(focusOffered: true) } }
         func leave() { if stage == .focus { coverTapped(focusOffered: true) } }
@@ -1077,8 +1092,8 @@ struct NowPlayingView: View, Equatable {
             for _ in 0..<3 { enter(); await wait(3); leave(); await wait(2) }
         case "interact":
             enter(); await wait(5)
-            tapLine(offset: 2); await wait(3.5)
-            tapLine(offset: -1); await wait(3.5)
+            tapLyrics(); await wait(3.5)
+            doubleTapCover(); await wait(4.5)
             // a tap with the controls away brings them back and parts the ink
             focusInk.summonRequest = CGPoint(x: 200, y: 520)
             wakeLyricTools(); focusInk.wake(); await wait(3)
@@ -1090,19 +1105,71 @@ struct NowPlayingView: View, Equatable {
             enter(); await wait(4)
             await focusInkScriptSkip(); await wait(5)
             await focusInkScriptSkip(); await wait(5)
+        case "like":
+            // YOI-47: a double tap likes (heart + ring); again: it stays liked
+            enter(); await wait(4)
+            doubleTapCover(); await wait(4.5)
+            doubleTapCover(); await wait(4.5)
+        case "album":
+            // YOI-47: the next song of the same album (no cover animation, only the lyrics change hands), then
+            // another album's (the cover sinks / rises; the lyrics as before)
+            enter(); await wait(4)
+            await focusInkScriptSkip(sameAlbum: true); await wait(5)
+            await focusInkScriptSkip(); await wait(5)
+        case "pull":
+            // YOI-65: a pull in Focus moves the whole scene down intact (a capped preview); let go short of the line it
+            // springs home (Focus stays); pulled through, the scene folds into the pill as one; opened again it is the
+            // resting player, not Focus
+            enter(); await wait(4)
+            if let m = npMorph {
+                // (the morph's own gesture routes a Focus pull this way: NowPlayingMorph.dismissDrag)
+                let travel = UIScreen.main.bounds.height
+                func pull(to end: CGFloat, release: Bool) async {
+                    for k in 0...40 {
+                        m.focusPullChanged(end * CGFloat(k) / 40, closeTravel: travel)
+                        await wait(0.03)
+                    }
+                    await wait(0.8)
+                    if release {
+                        if m.focusPullEnded(end, velocity: 900, predicted: end + 200) { model.setNowPlaying(expanded: false) }
+                    } else {
+                        _ = m.focusPullEnded(end, velocity: -400, predicted: 20)
+                    }
+                }
+                await pull(to: 110, release: false); await wait(2.5)
+                await pull(to: 320, release: true); await wait(2.5)
+                model.setNowPlaying(expanded: true); await wait(4)
+            } else {
+                // the iPad's full page: its own drag
+                for k in 0...40 { dragY = 320 * CGFloat(k) / 40; await wait(0.03) }
+                await wait(0.8)
+                withAnimation(Yoin.spatial) { dragY = 0 }
+                model.setNowPlaying(expanded: false); await wait(2.5)
+                model.setNowPlaying(expanded: true); await wait(4)
+            }
+        case "end":
+            // YOI-47: the end of the song as Now Playing's list ends it
+            enter(); await wait(3)
+            focusMockClock?.seek(focusMockClock.map { $0.length - 26 } ?? 0); await wait(24)
         default:
             enter()
         }
     }
 
     /// The mock's next song (another mock album): NEXT's sweep and the track change's sink / rise.
-    private func focusInkScriptSkip() async {
+    private func focusInkScriptSkip(sameAlbum: Bool = false) async {
         focusInkTransport(.next, .next)
-        let all = MockLibrary.allAlbums
-        let i = ((all.firstIndex { $0.id == playback.album.id } ?? 0) + 1) % all.count
         var m = model.mockPlayback
-        m.album = all[i]
-        m.track = all[i].tracks[min(2, all[i].tracks.count - 1)]
+        if sameAlbum {
+            let tracks = m.album.tracks
+            let k = ((tracks.firstIndex { $0.id == m.track.id } ?? 0) + 1) % max(tracks.count, 1)
+            m.track = tracks[k]
+        } else {
+            let all = MockLibrary.allAlbums
+            let i = ((all.firstIndex { $0.id == playback.album.id } ?? 0) + 1) % all.count
+            m.album = all[i]
+            m.track = all[i].tracks[min(2, all[i].tracks.count - 1)]
+        }
         model.mockPlayback = m
     }
     #endif
@@ -1119,8 +1186,10 @@ struct NowPlayingView: View, Equatable {
                     .transition(.opacity.animation(reduceMotion ? Yoin.effects : Yoin.effects.delay(0.5)))
             }
             if let r = focusInk.aboutBlock {
+                // YOI-47: the facts take the title's continuous tone, their labels the artist line's
                 FocusInkAbout(items: spineItems(p).0.map { ($0.label, $0.value) }, rect: r,
-                              color: focusInk.textTitle ?? scheme.onSurface, shown: inkFocus && wide)
+                              color: focusInk.textTitle ?? scheme.onSurface, labelColor: focusInk.textDim,
+                              shown: inkFocus && wide)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1387,7 +1456,7 @@ struct NowPlayingView: View, Equatable {
                 // The single column: the time labels under the wave (no width threshold).
                 transport(p, control: controlSize, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: false))
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.controlsTop = $0 }
-                    // Focus: taps here (and round them) are the controls', never the ink lyrics' (YOI-66)
+                    // Focus: taps here (and round them) are the controls', never the lyrics' (YOI-47)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { focusInk.controlsRect = $0 }
                     // Focus v15 at ease: the controls step away and the ink lyrics run on through their slot
                     // (Android focus at ease); a tap anywhere brings them back.
@@ -1444,6 +1513,8 @@ struct NowPlayingView: View, Equatable {
         .padding(.horizontal, Tokens.np.COLUMN_PADDING.cg)
         // Focus v15: this column offers focus; the ink lyrics run in its text column (global x, width).
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
+            // (not while a pull-down in Focus scales the page: the ink lines would be re-laid narrower and back)
+            if inkFocus && npMorph?.inFlight == true { return }
             let pad = Tokens.np.COLUMN_PADDING.cg
             if enlargedColumn != nil {
                 // the iPad's big-cover layout: the ink lines run from the cover's side of the window at Android's
@@ -1618,6 +1689,11 @@ struct NowPlayingView: View, Equatable {
                                            onTap: onTap))
                 // Android NowPlayingCoverMenu: long-press = the song's sheet (+ Keep screen on).
                 .modifier(CoverMenuHold(entry: PlaylistEntry(album: p.album, track: p.track), demo: demo))
+                // YOI-47: in Focus a double tap on the cover likes the song; VoiceOver gets the same like
+                .modifier(FocusLikeAction(on: inkFocus && focusLikeOffered) {
+                    let c = focusInk.stageCover
+                    focusLike(at: CGPoint(x: c.midX, y: c.midY))
+                })
                 .demoTarget("cover")
             if let spine {
                 // It fades with the rating's retreat (Android 1 − ratingRetreatProgress)
@@ -4038,6 +4114,20 @@ struct NowPlayingView: View, Equatable {
     }
 }
 
+/// YOI-47: Focus's like as a VoiceOver action on the cover ("Like" / 「喜欢」), where the double tap likes.
+private struct FocusLikeAction: ViewModifier {
+    var on: Bool
+    var action: () -> Void
+
+    func body(content: Content) -> some View {
+        if on {
+            content.accessibilityAction(named: Text("Like"), action)
+        } else {
+            content
+        }
+    }
+}
+
 /// Android RatingSlider: 48 dp capsule, primary fill from the bottom, number
 /// (titleLarge, tabular) at the top in onSurfaceVariant, onPrimary where the
 /// fill runs behind it. Its form is the shared column bar (ColumnBar.swift),
@@ -4909,7 +4999,7 @@ extension NowPlayingView {
         .onChange(of: focusOffered && demo == nil, initial: true) { _, on in
             focusInk.eligible = on
             focusInk.twoColumn = true
-            // (the transport sits beside the lyrics here, not under them)
+            // (the transport sits beside the lyrics here, not over them)
             focusInk.controlsRect = nil
             focusInk.controlsShown = 1
         }

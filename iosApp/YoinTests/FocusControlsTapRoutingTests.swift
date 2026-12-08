@@ -19,10 +19,8 @@ final class FocusControlsTapRoutingTests: XCTestCase {
         host.stageCover = CGRect(x: 0, y: 0, width: 420, height: 420)
         host.controlsRect = transport
         host.controlsAway = controlsAway
-        // a line every 38 pt from the window top, running on under the transport
-        host.lineHits = (0..<9).map { CGRect(x: 24, y: 470 + CGFloat($0) * 38, width: 340, height: 28) }
-        host.lineHitIndex = Array(0..<9)
-        host.lineHitStart = (0..<9).map { Double($0) * 4 }
+        // the lyric column from the window top down to the title, under the transport
+        host.lyricArea = CGRect(x: 12, y: 446, width: 380, height: 400)
         let v = FocusInkTapLayer.TapView(frame: CGRect(x: 0, y: 0, width: 420, height: 912))
         v.host = host
         v.active = true
@@ -32,7 +30,7 @@ final class FocusControlsTapRoutingTests: XCTestCase {
     func test_should_letPauseTakeItsTap_when_aLyricLineRunsUnderIt() {
         let (v, host) = layer()
         let p = CGPoint(x: play.midX, y: play.midY)
-        XCTAssertNotNil(host.hitLine(p), "the fixture puts a line's tap rect under PLAY")
+        XCTAssertTrue(host.onLyrics(p), "the fixture puts the lyric column under PLAY")
         XCTAssertFalse(v.point(inside: p, with: nil), "PLAY / PAUSE keeps its tap (YOI-66)")
         // and round it, within the margin
         XCTAssertFalse(v.point(inside: CGPoint(x: play.midX, y: play.minY - 12), with: nil))

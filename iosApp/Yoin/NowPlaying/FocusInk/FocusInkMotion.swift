@@ -154,6 +154,8 @@ struct FocusLineState: Equatable, Sendable {
     var moving: Bool = false
     /// Entering Focus: how far this line has surfaced out of the ink (1 = settled; `focusEntryLines`).
     var entryOp: Float = 1
+    /// 0: the song's own lines (its glyph atlas); 1: the song before's, leaving in a track change (`FocusLyricSwap`).
+    var set: Int = 0
 }
 
 /// Where `focusTone`'s far fade ends (tone) and over how many lines past the third it gets there.
@@ -218,6 +220,7 @@ func focusLineStates(
     let oneRow = Float(FocusInkParams.fsActive * FocusInkParams.lineHeight)
     func hdp(_ i: Int) -> Float { i >= 0 && i < n ? metrics[i].heightDp : oneRow }
     var memo: [Int: [Float]] = [:]
+    var shifts: [Int: Float] = [:]
     // tops of lines c−2 … c+12 when line c is current (NaN = not in the window), memoised per c
     func stackAt(_ c: Int) -> [Float] {
         if let m = memo[c] { return m }
@@ -234,8 +237,33 @@ func focusLineStates(
             i += 1
         }
         out[0] = y0 - g - h(c - 2)
+        // YOI-47 (51, Android #499): the end of the song as Now Playing's list ends it (its end clamp): once the last
+        // line is in the window the lines stop where it ends, and the sung line walks on down
+        let endK = n - 1 - c + 2
+        if endK >= 2 && endK < focusStackSpan && !out[endK].isNaN && !out[2].isNaN {
+            // (its last row resting where the column's fade begins: whole, as Now Playing's last line rests above its
+            // list's bottom fade; and where the controls sit over the column, above them, whether they show or not)
+            let cutLine = focusLyricCutLine(frame)
+            let fadeAt = cutLine[0] - cutLine[2]
+            let aboveControls = frame.edgeFade > 0 ? Float.greatestFiniteMagnitude
+                : frame.row1 - Float(FocusInkParams.lyricCutGap + FocusInkParams.lyricCutFade)
+            let winEnd = max(min(fadeAt, frame.winBottom - focusEndTail, aboveControls), frame.winTop + oneRow)
+            var shift = focusEndShift(winTop: frame.winTop, winEnd: winEnd, rowTop: out[2], endBottom: out[endK] + h(n - 1))
+            // and never lower than the song's first line sits at its start (a list can't scroll above its top)
+            let firstK = 0 - c + 2
+            if firstK >= 0 && firstK < focusStackSpan && !out[firstK].isNaN {
+                let natural = frame.winTop + oneRow * sR + g
+                shift = min(shift, max(natural - out[firstK], 0))
+            }
+            if shift > 0 { for k in out.indices where !out[k].isNaN { out[k] += shift } }
+            shifts[c] = max(shift, 0)
+        }
         memo[c] = out
         return out
+    }
+    func shiftAt(_ c: Int) -> Float {
+        _ = stackAt(c)
+        return shifts[c] ?? 0
     }
     func at(_ s: [Float], _ c: Int, _ i: Int) -> Float {
         let k = i - c + 2
@@ -264,7 +292,10 @@ func focusLineStates(
         let tsince = rel <= -2 ? since(i + 2) : 0.0
         if rel <= -3 {
             if tsince >= xd { continue }
-            let rest = frame.winTop - g - hdp(i) * sR
+            // (above the window's lines as they sit — lower at the song's end, where they have stopped)
+            let glide = reducedMotion ? 1.0 : sstep(0, 1, into / FocusInkParams.leaveGlideSec)
+            let sh = shiftAt(idx - 1) + (shiftAt(idx) - shiftAt(idx - 1)) * Float(glide)
+            let rest = frame.winTop + sh - g - hdp(i) * sR
             ya = rest
             yb = rest
         }
@@ -352,6 +383,19 @@ func focusLineStates(
         ))
     }
     return out
+}
+
+/// How far down (points) the window's lines go so the song's last row ends at `winEnd` — Now Playing's end clamp
+/// (Android lyricsEndClampScrollOffsetPx) in the stage's terms: the current row's top `rowTop` seated below `winTop`,
+/// the last row's bottom at `endBottom`. 0 while the song runs on below.
+func focusEndShift(winTop: Float, winEnd: Float, rowTop: Float, endBottom: Float) -> Float {
+    let k: Float = 100
+    let seat = -Int(((rowTop - winTop) * k).rounded())
+    // lyricsEndClampScrollOffsetPx(viewport, contentPaddingTop 0, targetToEndBottom, endTail 0)
+    let viewport = Int(((winEnd - winTop) * k).rounded())
+    let toEnd = Int(((endBottom - rowTop) * k).rounded())
+    let clamp = 0 - (viewport - 0 - toEnd)
+    return Float(seat - min(seat, clamp)) / k
 }
 
 /// The swells the leaving lines stir in the pool (up to three; two while a track change stirs the third).
