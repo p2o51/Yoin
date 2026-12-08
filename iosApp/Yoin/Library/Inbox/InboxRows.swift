@@ -73,7 +73,35 @@ enum InboxCopy {
     }
 
     static var sheetTitle: String { String(localized: "inbox.sheet.title", defaultValue: "Add to Inbox") }
-    static var searchHint: String { String(localized: "inbox.sheet.search_hint", defaultValue: "Song, album or artist") }
+    // 粘贴链接 (YOI-63, Android #528): the "+" sheet's paste-a-link way in, and the line of services whose links it reads.
+    static var paste: String { String(localized: "inbox.sheet.paste", defaultValue: "Paste link") }
+    static var pasteHint: String { String(localized: "inbox.sheet.paste_hint", defaultValue: "Paste a music link") }
+    static var pasteClipboardEmpty: String {
+        String(localized: "inbox.sheet.paste_clipboard_empty", defaultValue: "No music link on the clipboard. Paste one here.")
+    }
+    static var pasteNoLink: String {
+        String(localized: "inbox.sheet.paste_no_link",
+               defaultValue: "No music link found. Copy the link from the music app's Share menu.")
+    }
+    static var sourcesSeparator: String { String(localized: "inbox.sheet.paste_sources_separator", defaultValue: ", ") }
+    /// "Works with links from Spotify, Apple Music" (every service named).
+    static func sources(_ names: String) -> String {
+        String(format: NSLocalizedString("inbox.sheet.paste_sources %@", value: "Works with links from %@", comment: ""), names)
+    }
+    /// "… and 5 more" (EN counts the rest, [more]) / 「…等 9 个平台的链接」 (zh counts them all, [total]): which one
+    /// is the language's own word, `inbox.sheet.paste_sources_count` ("rest" or "all").
+    static func sourcesMore(_ names: String, more: Int, total: Int) -> String {
+        let counts = String(localized: "inbox.sheet.paste_sources_count", defaultValue: "rest")
+        return String(format: NSLocalizedString("inbox.sheet.paste_sources_more %1$@ %2$lld",
+                                                value: "Works with links from %1$@ and %2$lld more", comment: ""),
+                      names, counts == "all" ? total : more)
+    }
+    static var songKind: String { String(localized: "inbox.kind.song", defaultValue: "Song") }
+    // The share receipt (Android strings_share_inbox.xml), shown in the sheet after a paste.
+    static var receiptSaved: String { String(localized: "share_inbox.saved", defaultValue: "Saved to Inbox") }
+    static var receiptAlready: String { String(localized: "share_inbox.already", defaultValue: "Already in your Inbox") }
+    static var receiptReading: String { String(localized: "share_inbox.reading", defaultValue: "Reading the link…") }
+    static var receiptDone: String { String(localized: "share_inbox.done", defaultValue: "Done") }
     static var scan: String { String(localized: "inbox.sheet.scan", defaultValue: "Scan album barcode") }
     static var scanHint: String { String(localized: "inbox.sheet.scan_hint", defaultValue: "CD or vinyl barcode") }
     static var sheetAdd: String { String(localized: "inbox.sheet.add", defaultValue: "Add to Inbox") }
@@ -81,7 +109,6 @@ enum InboxCopy {
     static var sheetAdded: String { String(localized: "inbox.sheet.added", defaultValue: "In your Inbox") }
     static var barcodeNone: String { String(localized: "inbox.sheet.barcode_none", defaultValue: "No album found for this barcode") }
     static var scanAgain: String { String(localized: "inbox.sheet.scan_again", defaultValue: "Scan again") }
-    static var noResults: String { String(localized: "inbox.sheet.no_results", defaultValue: "No results") }
     static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter barcode digits") }
     /// The typed-digits field's button (not "Scan album barcode": nothing is scanned there).
     static var barcodeLookup: String { String(localized: "inbox.sheet.barcode_lookup", defaultValue: "Look up") }

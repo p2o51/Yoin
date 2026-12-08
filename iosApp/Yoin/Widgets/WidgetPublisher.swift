@@ -239,6 +239,13 @@ extension AppModel {
         switch link {
         case .app:
             return
+        case .inbox(let way):
+            // Library › Inbox, the page in front, then the "+" sheet's way in (LibraryView takes it once).
+            path.removeAll()
+            if searchActive { withAnimation(Yoin.spatial) { searchActive = false } }
+            if memories.isOpen { memories.close() }
+            section = .library
+            LibraryMemory.shared.openInbox(way)
         case .memory(let provider, let albumId):
             guard provider == store.provider else { return }
             path.removeAll()
