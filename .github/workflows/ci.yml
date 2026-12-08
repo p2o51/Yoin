@@ -257,6 +257,14 @@ jobs:
 
   # Single required status check for branch protection. Stays stable even if the
   # individual jobs above are renamed or reordered.
+  #
+  # Allowlist, not denylist: every needed job must be `success`. The one
+  # exception is the MusicKit-gated jobs, which are `skipped` by design when
+  # MusicKit access succeeded but reported available=false (fork / Dependabot
+  # PRs). Any other result fails the gate, including ones GitHub doesn't
+  # document: on 2026-12-08 the macOS desktop job never got a runner, and
+  # needs.desktop.result came through as "abandoned" (the UI showed it as
+  # cancelled), which the old "fail on failure|cancelled" check let pass.
   ci:
     name: CI gate
     if: ${{ always() }}
@@ -265,12 +273,31 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require all checks to pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          MUSICKIT_AVAILABLE: ${{ needs.musickit.outputs.available }}
         run: |
-          results="${{ join(needs.*.result, ',') }}"
-          echo "Upstream job results: $results"
-          case "$results" in
-            *failure*|*cancelled*)
-              echo "::error::One or more required CI jobs did not succeed."
-              exit 1 ;;
-          esac
+          # Jobs with `if: needs.musickit.outputs.available == 'true'`.
+          musickit_gated=" unit-tests android-lint build "
+          results="$(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$NEEDS")"
+          if [ -z "$results" ]; then
+            echo "::error::Couldn't read the needed jobs' results."
+            exit 1
+          fi
+          failed=0
+          while read -r job result; do
+            if [ "$result" = success ]; then
+              echo "ok   $job: $result"
+            elif [ "$result" = skipped ] && [ "$MUSICKIT_AVAILABLE" = false ] \
+                && [[ "$musickit_gated" == *" $job "* ]]; then
+              echo "ok   $job: skipped (MusicKit unavailable to this PR)"
+            else
+              echo "::error::$job: '$result', not success."
+              failed=1
+            fi
+          done <<<"$results"
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::One or more required CI jobs did not succeed."
+            exit 1
+          fi
           echo "All required CI jobs passed."
