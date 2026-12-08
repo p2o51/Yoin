@@ -74,6 +74,9 @@ import com.gpo.yoin.ui.theme.YoinTheme
  * The Inbox's own look: the "+" sheet's surface, its tile (secondary container, a cookie-shaped badge) and cover
  * shapes. Motion: the badge's check pops in on the expressive spring when the link is kept; the cover settles
  * (a slight scale-up into place) as it arrives. [reducedMotion]: both only fade.
+ *
+ * [inInbox]: shown in the Inbox's own "+" sheet (a pasted link, YOI-63), where "Find it in Library › Inbox" goes
+ * without saying.
  */
 @Composable
 internal fun ShareToInboxSheetContent(
@@ -82,6 +85,7 @@ internal fun ShareToInboxSheetContent(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     reducedMotion: Boolean = false,
+    inInbox: Boolean = false,
 ) {
     Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         AnimatedContent(
@@ -100,14 +104,14 @@ internal fun ShareToInboxSheetContent(
             if (noLink) {
                 NoLinkBody(onSearch = onOpen, onDone = onDone)
             } else {
-                KeptBody(state as? ShareToInboxState.Kept, onOpen = onOpen, onDone = onDone, reducedMotion = reducedMotion)
+                KeptBody(state as? ShareToInboxState.Kept, onOpen = onOpen, onDone = onDone, reducedMotion = reducedMotion, inInbox = inInbox)
             }
         }
     }
 }
 
 @Composable
-private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: () -> Unit, reducedMotion: Boolean) {
+private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: () -> Unit, reducedMotion: Boolean, inInbox: Boolean) {
     val service = kept?.let { stringResource(serviceNameRes(it.service)) }
     val reading = kept == null || kept.resolving
     Column(Modifier.fillMaxWidth()) {
@@ -158,7 +162,7 @@ private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: 
             }
         }
         Spacer(Modifier.height(8.dp))
-        ReceiptTile(kept, reducedMotion, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+        ReceiptTile(kept, reducedMotion, inInbox, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         Spacer(Modifier.height(12.dp))
         Buttons(
             secondary = stringResource(R.string.share_inbox_open),
@@ -206,7 +210,7 @@ private fun SettlingCover(kept: ShareToInboxState.Kept?, reading: Boolean, reduc
  * where it went, or that it will be matched later.
  */
 @Composable
-private fun ReceiptTile(kept: ShareToInboxState.Kept?, reducedMotion: Boolean, modifier: Modifier = Modifier) {
+private fun ReceiptTile(kept: ShareToInboxState.Kept?, reducedMotion: Boolean, inInbox: Boolean, modifier: Modifier = Modifier) {
     val content = MaterialTheme.colorScheme.onSecondaryContainer
     Surface(
         shape = YoinContainerShapes.Card,
@@ -259,6 +263,7 @@ private fun ReceiptTile(kept: ShareToInboxState.Kept?, reducedMotion: Boolean, m
                 val line = when {
                     kept == null -> null
                     kept.willMatchLater -> stringResource(R.string.share_inbox_match_later)
+                    inInbox -> null
                     else -> stringResource(R.string.share_inbox_where)
                 }
                 if (line != null) {

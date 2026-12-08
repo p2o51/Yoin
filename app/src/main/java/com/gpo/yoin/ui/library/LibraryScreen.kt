@@ -331,7 +331,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             InboxAddSheet(
                 state = sheet,
                 onDismiss = viewModel::closeSheet,
-                onQuery = viewModel::search,
+                onPasteText = viewModel::pasteLink,
                 onAdd = viewModel::add,
                 onBarcode = viewModel::onBarcode,
                 onModeChange = viewModel::showMode,
@@ -342,6 +342,8 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
                 onAddRecognized = viewModel::addRecognized,
                 landingTarget = landingTarget,
                 onLandingFlown = viewModel::onLandingFlown,
+                onPasteTyping = viewModel::clearPasteProblem,
+                onOpenShared = viewModel::openShared,
             )
         }
     }
