@@ -128,7 +128,8 @@ struct FocusInkTapLayer: UIViewRepresentable {
             MainActor.assumeIsolated {
                 guard active, let host, host.ownsLyrics || host.ownsCover, host.stageProgress >= 0.999 else { return false }
                 let g = convert(point, to: nil)
-                // the controls first (Android: on a Fold's cover screen PLAY's taps landed on the line above it)
+                // the controls first (YOI-66: the lyric column runs on under the transport and took PLAY / PAUSE's taps;
+                // Android YOI-47: on a Fold's cover screen PLAY's taps landed on the line above it)
                 if host.onControls(g) { return false }
                 wasHidden = host.controlsAway
                 // the cover always takes its own taps (at ease too: its double tap's first tap isn't a summon)

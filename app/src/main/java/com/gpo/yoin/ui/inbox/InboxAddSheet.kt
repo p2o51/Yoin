@@ -4,6 +4,7 @@
 package com.gpo.yoin.ui.inbox
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,10 +35,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,7 +46,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
@@ -57,17 +58,23 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -77,22 +84,32 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
+import com.gpo.yoin.ui.inbox.share.LeaveWhenIdle
+import com.gpo.yoin.ui.inbox.share.ShareToInboxSheetContent
+import com.gpo.yoin.ui.openin.serviceNameRes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -104,16 +121,18 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /**
- * The Inbox's "+": a bottom sheet with the ways in — type to search (the account in use's own search), identify a
- * song playing nearby (听歌识曲: only where a recognizer is built in and ready, [InboxSheetState.canRecognize]) or
- * scan an album's barcode (Google's code scanner, then MusicBrainz for the release). The sheet's content changes in
- * place, its height following on the spatial spring; the sheet's own back and drag close it (and stop a listen).
+ * The Inbox's "+": a bottom sheet with the ways in (YOI-63) — paste a link (the clipboard read on the tap, a field
+ * when it holds none: for when a music app's share sheet didn't offer Yoin; the link goes in as sharing it does),
+ * identify a song playing nearby (听歌识曲: only where a recognizer is built in and ready,
+ * [InboxSheetState.canRecognize]) or scan an album's barcode (Google's code scanner, then MusicBrainz for the
+ * release). Searching is Library's: a result goes in from its menu. The sheet's content changes in place, its
+ * height following on the spatial spring; the sheet's own back and drag close it (and stop a listen).
  */
 @Composable
 internal fun InboxAddSheet(
     state: InboxSheetState,
     onDismiss: () -> Unit,
-    onQuery: (String) -> Unit,
+    onPasteText: (text: String?, fromField: Boolean) -> Unit,
     onAdd: (InboxHitUi) -> Unit,
     onBarcode: (String) -> Unit,
     onModeChange: (InboxSheetMode) -> Unit,
@@ -124,6 +143,8 @@ internal fun InboxAddSheet(
     onAddRecognized: () -> Unit = {},
     landingTarget: InboxLandingTarget? = null,
     onLandingFlown: () -> Unit = {},
+    onPasteTyping: () -> Unit = {},
+    onOpenShared: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -180,15 +201,28 @@ internal fun InboxAddSheet(
         if (state.recognize is InboxRecognizeState.Denied && micGranted()) onIdentify(true)
         onPauseOrDispose {}
     }
+    val scope = rememberCoroutineScope()
+    val hideThenDismiss: () -> Unit = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+    }
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = sheetColor,
-        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
+        // The sheet runs edge to edge (under the navigation bar too) and the content keeps clear of the bars
+        // itself, inside the recognition's field, so the field covers the whole sheet (YOI-65).
+        contentWindowInsets = { WindowInsets(0) },
+        // The handle is drawn by the content, over the field (the sheet's own slot sits outside it).
+        dragHandle = null,
     ) {
         InboxAddSheetContent(
             state = state,
-            onQuery = onQuery,
+            onPaste = { onPasteText(readClipboardText(context), false) },
+            onPasteText = { onPasteText(it, true) },
+            onPasteTyping = onPasteTyping,
+            onOpenShared = onOpenShared,
+            onDone = hideThenDismiss,
+            autoLeave = true,
             onAdd = onAdd,
             onScan = { launchInboxBarcodeScan(context, onBarcode) },
             onModeChange = onModeChange,
@@ -203,7 +237,26 @@ internal fun InboxAddSheet(
             onAddRecognized = onAddRecognized,
             visuals = visuals,
             colors = { colors },
-            modifier = Modifier.navigationBarsPadding().imePadding(),
+            contentModifier = Modifier
+                .windowInsetsPadding(BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .navigationBarsPadding()
+                .imePadding(),
+            dragHandle = {
+                val dismissLabel = stringResource(R.string.inbox_cd_close_sheet)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            dismiss(dismissLabel) {
+                                hideThenDismiss()
+                                true
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BottomSheetDefaults.DragHandle()
+                }
+            },
         )
         val start = flightStart
         if (adding != null && start != null && !reduced) {
@@ -227,6 +280,17 @@ private fun InboxRecognizeState.showsField(): Boolean = this is InboxRecognizeSt
 /** The sheet's tint follows on a gentle critically damped spring (the cover's colour arrives with the cover). */
 private const val TintStiffness = 20f
 
+/**
+ * The clipboard's text, read now (on 粘贴链接's tap, never ahead of it: Android 13+ shows its "pasted from your
+ * clipboard" note); null when it holds none or can't be read.
+ */
+internal fun readClipboardText(context: Context): String? {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
+    return runCatching {
+        clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+    }.getOrNull()?.takeIf(String::isNotBlank)
+}
+
 /** Google's code scanner for an album's EAN / UPC; [onCode] gets what it read (nothing when cancelled). */
 internal fun launchInboxBarcodeScan(context: Context, onCode: (String) -> Unit) {
     val options = GmsBarcodeScannerOptions.Builder()
@@ -241,12 +305,18 @@ internal fun launchInboxBarcodeScan(context: Context, onCode: (String) -> Unit) 
 @Composable
 internal fun InboxAddSheetContent(
     state: InboxSheetState,
-    onQuery: (String) -> Unit,
+    onPaste: () -> Unit,
+    onPasteText: (String) -> Unit,
     onAdd: (InboxHitUi) -> Unit,
     onScan: () -> Unit,
     onModeChange: (InboxSheetMode) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
+    onPasteTyping: () -> Unit = {},
+    onOpenShared: () -> Unit = {},
+    onDone: () -> Unit = {},
+    // The receipt leaves on its own once settled (off in renders and previews, which hold a still frame).
+    autoLeave: Boolean = false,
     onIdentify: () -> Unit = {},
     onAllowMic: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
@@ -254,10 +324,15 @@ internal fun InboxAddSheetContent(
     onAddRecognized: () -> Unit = {},
     visuals: RecognizeVisuals? = null,
     colors: () -> RecognizeColors = { RecognizeColors(Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent) },
+    // Inside the field: the bars' insets (the field itself runs under them, edge to edge).
+    contentModifier: Modifier = Modifier,
+    // The sheet's handle, drawn here so the field runs behind it too; null where the frame draws its own.
+    dragHandle: (@Composable () -> Unit)? = null,
 ) {
     // While recognizing, the whole sheet is the field (its dots, and the found cover's cells flying in).
     val field = if (visuals != null && state.mode == InboxSheetMode.Recognize) Modifier.recognizeField(visuals, colors) else Modifier
-    Column(modifier.then(field).fillMaxWidth().padding(bottom = 16.dp)) {
+    Column(modifier.then(field).then(contentModifier).fillMaxWidth().padding(bottom = 16.dp)) {
+        dragHandle?.invoke()
         AnimatedContent(
             targetState = state.mode,
             transitionSpec = {
@@ -276,14 +351,38 @@ internal fun InboxAddSheetContent(
         ) { mode ->
             when (mode) {
                 InboxSheetMode.Pick -> PickContent(
-                    query = state.query,
-                    onQuery = onQuery,
-                    onFocus = { onModeChange(InboxSheetMode.Search) },
+                    state = state,
+                    onPaste = onPaste,
+                    onPasteText = onPasteText,
+                    onPasteTyping = onPasteTyping,
+                    autoFocus = autoFocus,
                     onScan = onScan,
-                    canRecognize = state.canRecognize,
                     onIdentify = onIdentify,
                 )
-                InboxSheetMode.Search -> SearchContent(state, onQuery, onAdd, autoFocus)
+                // The pasted link, kept: the share sheet's receipt, as sharing the link in shows it, and it leaves as
+                // that one does ([LeaveWhenIdle]: 2.5 s settled and untouched), the new row then in view.
+                InboxSheetMode.Link -> {
+                    val shared = state.shared ?: ShareToInboxState.Saving
+                    var touches by remember { mutableIntStateOf(0) }
+                    if (autoLeave) LeaveWhenIdle(shown = shared, touches = touches, leave = onDone)
+                    ShareToInboxSheetContent(
+                        state = shared,
+                        onOpen = onOpenShared,
+                        onDone = onDone,
+                        reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced,
+                        inInbox = true,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                        touches++
+                                    }
+                                }
+                            },
+                    )
+                }
                 InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
                     state = state.recognize,
@@ -312,65 +411,35 @@ internal fun SheetTitle(text: String) {
 }
 
 @Composable
-private fun SearchField(
-    query: String,
-    onQuery: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    trailing: @Composable (() -> Unit)? = null,
-) {
-    Surface(
-        shape = YoinShapeTokens.Full,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(56.dp),
-    ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(YoinSymbols.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
-                    Text(
-                        stringResource(R.string.inbox_sheet_search_hint),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = modifier.fillMaxWidth(),
-                )
-            }
-            trailing?.invoke()
-        }
-    }
-}
-
-@Composable
 private fun PickContent(
-    query: String,
-    onQuery: (String) -> Unit,
-    onFocus: () -> Unit,
+    state: InboxSheetState,
+    onPaste: () -> Unit,
+    onPasteText: (String) -> Unit,
+    onPasteTyping: () -> Unit,
+    autoFocus: Boolean,
     onScan: () -> Unit,
-    canRecognize: Boolean,
     onIdentify: () -> Unit,
 ) {
     val haptics = rememberYoinHaptics()
     Column {
         SheetTitle(stringResource(R.string.inbox_sheet_title))
-        SearchField(
-            query = query,
-            onQuery = onQuery,
-            modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+        PasteLink(
+            field = state.pasteField,
+            problem = state.pasteProblem,
+            services = state.linkServices,
+            onPaste = {
+                haptics.performClick()
+                onPaste()
+            },
+            onPasteText = onPasteText,
+            onTyping = onPasteTyping,
+            autoFocus = autoFocus,
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         // Offered once a recognizer is ready (its developer token fetched): grows in, the sheet following.
         AnimatedVisibility(
-            visible = canRecognize,
+            visible = state.canRecognize,
             enter = YoinMotion.expandVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
@@ -398,6 +467,183 @@ private fun PickContent(
         Spacer(Modifier.height(8.dp))
     }
 }
+
+/**
+ * 粘贴链接 (YOI-63), the small way in: a pill that reads the clipboard when tapped; when that held no music link
+ * ([field]) it is a field to paste one into instead, saying why ([problem]). Under it, one line of the services
+ * whose links Yoin reads ([services]: the link parser's, less those turned off in Magic links).
+ */
+@Composable
+private fun PasteLink(
+    field: Boolean,
+    problem: InboxPasteProblem?,
+    services: List<YoinMusicLinkService>,
+    onPaste: () -> Unit,
+    onPasteText: (String) -> Unit,
+    onTyping: () -> Unit,
+    autoFocus: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth()) {
+        AnimatedContent(
+            targetState = field,
+            transitionSpec = {
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+                    .togetherWith(YoinMotion.fadeOut(role = YoinMotionRole.Standard))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "inboxPaste",
+        ) { open ->
+            if (open) PasteField(onPasteText, onTyping, autoFocus) else PastePill(onPaste)
+        }
+        AnimatedVisibility(
+            visible = problem != null,
+            enter = YoinMotion.expandVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        ) {
+            val said = problem ?: InboxPasteProblem.NoLink
+            Text(
+                text = stringResource(
+                    when (said) {
+                        InboxPasteProblem.ClipboardHasNoLink -> R.string.inbox_sheet_paste_clipboard_empty
+                        InboxPasteProblem.NoLink -> R.string.inbox_sheet_paste_no_link
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (said == InboxPasteProblem.NoLink) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        if (services.isNotEmpty()) {
+            Text(
+                text = linkSourcesText(services),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The sources line (owner's call, YOI-63): the first [LINK_SOURCES_NAMED] services Yoin reads now, the big four
+ * first ([LeadingLinkServices]), then the rest as a count — "… NetEase Cloud Music and 5 more" (the rest) /
+ * 「…网易云音乐等 9 个平台的链接」 (all of them). Two lines at most on a phone.
+ */
+@Composable
+internal fun linkSourcesText(services: List<YoinMusicLinkService>): String {
+    val line = linkSourcesLine(services)
+    val separator = stringResource(R.string.inbox_sheet_paste_sources_separator)
+    val names = line.named.map { stringResource(serviceNameRes(it)) }.joinToString(separator)
+    return if (line.more == 0) {
+        stringResource(R.string.inbox_sheet_paste_sources, names)
+    } else {
+        pluralStringResource(R.plurals.inbox_sheet_paste_sources_more, line.more, names, line.more, line.total)
+    }
+}
+
+/** The services the line names, how many more it counts, and how many there are in all. */
+internal data class LinkSourcesLine(val named: List<YoinMusicLinkService>, val more: Int, val total: Int)
+
+/** Named first when they are on, in this order; the rest follow in the parser's order. */
+internal val LeadingLinkServices = listOf(
+    YoinMusicLinkService.Spotify,
+    YoinMusicLinkService.AppleMusic,
+    YoinMusicLinkService.QQMusic,
+    YoinMusicLinkService.NetEaseMusic,
+)
+
+internal const val LINK_SOURCES_NAMED = 4
+
+internal fun linkSourcesLine(enabled: List<YoinMusicLinkService>): LinkSourcesLine {
+    val ordered = (LeadingLinkServices + YoinMusicLinkService.entries).distinct().filter { it in enabled }
+    val named = ordered.take(LINK_SOURCES_NAMED)
+    return LinkSourcesLine(named, more = ordered.size - named.size, total = ordered.size)
+}
+
+/** The pill: 粘贴链接, read from the clipboard on the tap. */
+@Composable
+private fun PastePill(onPaste: () -> Unit) {
+    Surface(
+        onClick = onPaste,
+        shape = YoinShapeTokens.Full,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().heightIn(min = PasteHeight).handPointer().demoTarget("inboxPaste"),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(YoinSymbols.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                stringResource(R.string.inbox_sheet_paste),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The field the pill becomes when the clipboard had no link: paste one, then add it (the keyboard's Done too). */
+@Composable
+private fun PasteField(onPasteText: (String) -> Unit, onTyping: () -> Unit, autoFocus: Boolean) {
+    val haptics = rememberYoinHaptics()
+    val focus = remember { FocusRequester() }
+    if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    var text by rememberSaveable { mutableStateOf("") }
+    val submit = {
+        if (text.isNotBlank()) {
+            haptics.performConfirm()
+            onPasteText(text)
+        }
+    }
+    Surface(
+        shape = YoinShapeTokens.Full,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().heightIn(min = PasteHeight),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(YoinSymbols.Link, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) {
+                    Text(
+                        stringResource(R.string.inbox_sheet_paste_hint),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        onTyping()
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
+            FilledTonalIconButton(
+                onClick = submit,
+                enabled = text.isNotBlank(),
+                modifier = Modifier.handPointer(),
+            ) {
+                Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_sheet_add))
+            }
+        }
+    }
+}
+
+/** The paste pill's height: smaller than the ways in below it. */
+private val PasteHeight = 48.dp
 
 /** A way in: a shaped badge, its name and a hint, on the secondary container. */
 @Composable
@@ -427,124 +673,6 @@ private fun WayTile(
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                 Text(hint, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.78f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchContent(state: InboxSheetState, onQuery: (String) -> Unit, onAdd: (InboxHitUi) -> Unit, autoFocus: Boolean) {
-    val focus = remember { FocusRequester() }
-    if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Column {
-        SheetTitle(stringResource(R.string.inbox_sheet_title))
-        SearchField(
-            query = state.query,
-            onQuery = onQuery,
-            modifier = Modifier.focusRequester(focus),
-            trailing = when {
-                state.searching -> {
-                    { Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { YoinLoadingIndicator(size = 22.dp) } }
-                }
-                state.query.isNotEmpty() -> {
-                    {
-                        IconButton(onClick = { onQuery("") }, modifier = Modifier.handPointer()) {
-                            Icon(YoinSymbols.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                else -> null
-            },
-        )
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-            if (!state.searching && state.query.isNotBlank() && state.hits.isEmpty() && state.archivedHits.isEmpty()) {
-                Text(
-                    stringResource(R.string.inbox_sheet_no_results),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                )
-            }
-            // The unlimited Inbox's archive answers first: adding one puts it back on top of the list.
-            if (state.archivedHits.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.inbox_archived),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 2.dp),
-                )
-                state.archivedHits.forEach { hit -> HitRow(hit, onAdd) }
-                if (state.hits.isNotEmpty()) Spacer(Modifier.height(8.dp))
-            }
-            state.hits.forEachIndexed { i, hit -> HitRow(hit, onAdd, modifier = Modifier.demoTarget("inboxHit-$i")) }
-        }
-    }
-}
-
-@Composable
-internal fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, modifier: Modifier = Modifier, cover: Int = 52) {
-    val haptics = rememberYoinHaptics()
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(cover.dp)) {
-            WidgetBackdropArtwork(
-                model = hit.coverUrl,
-                kind = hit.kind.shapeKind(),
-                contentDescription = hit.title,
-                extractBackdropColors = true,
-                pressMorph = false,
-                requestSizePx = 200,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                hit.line,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        AnimatedContent(
-            targetState = hit.inInbox,
-            transitionSpec = {
-                YoinMotion.scaleIn(role = YoinMotionRole.Expressive, initialScale = 0.6f) +
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "inboxHitAdded",
-        ) { added ->
-            if (added) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp)) {
-                    Icon(YoinSymbols.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        stringResource(R.string.inbox_sheet_added),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            } else {
-                FilledTonalIconButton(
-                    onClick = {
-                        haptics.performConfirm()
-                        onAdd(hit)
-                    },
-                    modifier = Modifier.handPointer(),
-                ) {
-                    Icon(
-                        if (hit.archivedId != null) YoinSymbols.Undo else YoinSymbols.Add,
-                        contentDescription = stringResource(
-                            if (hit.archivedId != null) R.string.inbox_unarchive else R.string.inbox_sheet_add,
-                        ),
-                    )
-                }
             }
         }
     }
@@ -674,7 +802,8 @@ private fun InboxAddSheetPreview() {
     YoinTheme {
         InboxAddSheetContent(
             state = InboxSheetState(open = true),
-            onQuery = {},
+            onPaste = {},
+            onPasteText = {},
             onAdd = {},
             onScan = {},
             onModeChange = {},
