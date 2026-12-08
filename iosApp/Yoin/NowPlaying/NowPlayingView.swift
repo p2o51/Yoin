@@ -968,7 +968,8 @@ struct NowPlayingView: View, Equatable {
             focusInk.request = s == .focus
             focusInk.wake()
         }
-        .onAppear { focusInk.dismissProgress = { focusDismissProgress } }
+        // YOI-65 (Android #525): in Focus a pull-down only previews the close (NowPlayingPresentation.focusPull)
+        .onChange(of: inkFocus, initial: true) { _, on in npMorph?.focusPull = on }
         .onChange(of: focusInkSongKey, initial: true) { _, _ in syncFocusInkSong() }
         // Focus v15: light status-bar icons over a dark cover top (Android: the cover's top luminance < .42)
         .statusBarLight(focusInkMounted && focusInk.ownsCover && focusInk.lightStatusBar && colorScheme == .light)
@@ -1039,18 +1040,6 @@ struct NowPlayingView: View, Equatable {
         let away = inkFocus && focusIdle
         focusInk.controlsAway = away
         focusInk.controlsShown = away && !wide ? 0 : 1
-    }
-
-    /// YOI-47: the pull-down's progress (0 open … 1 folded into the pill): Focus fades with it and hands its cover to
-    /// the app's own, which flies to the mini player. The phone's morph (or ⌄) folds `progress` from 1 to 0; the iPad's
-    /// full page slides down with the finger.
-    private var focusDismissProgress: CGFloat {
-        if let m = npMorph {
-            // (the pull, the fold, and the spring back when the pull is let go short of the fold)
-            guard m.mounted, !m.warming, m.dragging || m.inFlight else { return 0 }
-            return min(max(1 - m.progress, 0), 1)
-        }
-        return min(max(dragY / 320, 0), 1)
     }
 
     /// The cover's double tap in Focus likes the song (Android rememberFocusLike): only where the song can be liked.
@@ -1128,20 +1117,23 @@ struct NowPlayingView: View, Equatable {
             await focusInkScriptSkip(sameAlbum: true); await wait(5)
             await focusInkScriptSkip(); await wait(5)
         case "pull":
-            // YOI-47: pulling down fades Focus with the pull; let go short of the fold it settles back (Focus stays);
-            // pulled through, the page folds into the pill; opened again it is the resting player, not Focus
+            // YOI-65: a pull in Focus moves the whole scene down intact (a capped preview); let go short of the line it
+            // springs home (Focus stays); pulled through, the scene folds into the pill as one; opened again it is the
+            // resting player, not Focus
             enter(); await wait(4)
             if let m = npMorph {
+                // (the morph's own gesture routes a Focus pull this way: NowPlayingMorph.dismissDrag)
+                let travel = UIScreen.main.bounds.height
                 func pull(to end: CGFloat, release: Bool) async {
                     for k in 0...40 {
-                        m.dragChanged(end * CGFloat(k) / 40)
+                        m.focusPullChanged(end * CGFloat(k) / 40, closeTravel: travel)
                         await wait(0.03)
                     }
                     await wait(0.8)
                     if release {
-                        if m.dragEnded(end, velocity: 900, predicted: end + 200) { model.setNowPlaying(expanded: false) }
+                        if m.focusPullEnded(end, velocity: 900, predicted: end + 200) { model.setNowPlaying(expanded: false) }
                     } else {
-                        _ = m.dragEnded(end, velocity: -400, predicted: 20)
+                        _ = m.focusPullEnded(end, velocity: -400, predicted: 20)
                     }
                 }
                 await pull(to: 110, release: false); await wait(2.5)

@@ -87,9 +87,6 @@ final class FocusInkHost {
     /// The transport (its keys, the progress bar and the times), global, or nil: while it shows, a tap there and
     /// within a margin round it is the controls', never the lyrics' (YOI-47, controls first).
     @ObservationIgnored var controlsRect: CGRect?
-    /// YOI-47: the pull-down's progress (0 open … 1 folded away): Focus fades with the pull and hands its cover back to
-    /// the app's own, which is the one that flies to the mini player.
-    @ObservationIgnored var dismissProgress: @MainActor () -> CGFloat = { 0 }
 
     // MARK: Written by the stage
 
@@ -143,12 +140,6 @@ final class FocusInkHost {
 func focusTapOnControls(_ p: CGPoint, controls: CGRect?, margin: CGFloat) -> Bool {
     guard let r = controls, !r.isEmpty else { return false }
     return r.insetBy(dx: -margin, dy: -margin).contains(p)
-}
-
-/// YOI-47: how far the stage has faded for a Now Playing pull-down at `progress` (0…1).
-func focusDismissFade(_ progress: CGFloat) -> CGFloat {
-    let t = min(max(progress, 0), 1)
-    return t * t * (3 - 2 * t)
 }
 
 /*

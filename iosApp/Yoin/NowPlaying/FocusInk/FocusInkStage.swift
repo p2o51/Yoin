@@ -807,11 +807,10 @@ final class FocusInkEngine {
         }
         let drawNow = e > 1e-5
         if drawing != drawNow { drawing = drawNow }
-        // YOI-47: pulled down, Focus fades with the pull (the app's own cover flies on to the mini player)
-        let dismissFade = Float(focusDismissFade(host.dismissProgress()))
-        view.layer.opacity = drawNow ? 1 - dismissFade : 0
+        view.layer.opacity = drawNow ? 1 : 0
         // settled, the pool covers the screen: an opaque layer the compositor needn't blend over the room
-        let opaque = e >= 0.999 && dismissFade <= 0
+        // (YOI-65: a pull-down moves the whole scene, intact; nothing fades under the finger)
+        let opaque = e >= 0.999
         if view.layer.isOpaque != opaque { view.layer.isOpaque = opaque }
         // the hand-over to the app's own cover and list follows the stage
         // the stage keeps the lyric area through a lyric track change and while the song's lines are on their way
@@ -822,8 +821,7 @@ final class FocusInkEngine {
         let inkLyrics = (lyr?.lineCount ?? 0) > 0 || swap.leaving || (swap.inKey != nil && linesComing)
         let ho = focusHandover(e, artReady: a.cover != nil, hasLyrics: inkLyrics,
                                glyphsFailed: atlasFailed, poolReady: poolReady, reduced: reduced)
-        // pulling Now Playing down, the app's own cover takes over again as the stage fades
-        let ownsCover = ho.coverOwned * (1 - dismissFade) > 0.5
+        let ownsCover = ho.coverOwned > 0.5
         let ownsLyrics = drawNow && inkLyrics && !atlasFailed
         if host.ownsCover != ownsCover { host.ownsCover = ownsCover }
         if host.ownsLyrics != ownsLyrics { host.ownsLyrics = ownsLyrics }
@@ -834,7 +832,7 @@ final class FocusInkEngine {
         // ---- pace: ≤ 60 Hz while something glides, the rung's quiet rate while only the pool moves ----
         let moving = change.on || (e > 1e-5 && e < 0.999) || poolIn < 1 || ix.active || ix.seek != nil
             || ix.reducedFade < 1 || abs(controlsK - cTarget) > 0.001
-            || !likeT.isNaN || swap.leaving || swapIn || dismissFade > 0
+            || !likeT.isNaN || swap.leaving || swapIn
             || lines.contains { $0.entry > 0 || ($0.rel == 0 && $0.cur < 0.999) || ($0.rel == -2 && $0.soak < 0.5) }
         // a compositor that hands drawables back slowly (measured below) gets a frame every other vsync, so the
         // main thread never waits on it
@@ -864,7 +862,6 @@ final class FocusInkEngine {
         hasher.combine(level)
         hasher.combine(controlsK)
         hasher.combine(likeT)
-        hasher.combine(dismissFade)
         let sig = hasher.finalize()
         if sig == lastSig && !poolDue { return StepOut(prepared: preparedNow) }
 

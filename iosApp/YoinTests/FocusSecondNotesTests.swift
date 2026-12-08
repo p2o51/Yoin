@@ -137,10 +137,16 @@ final class FocusSecondNotesTests: XCTestCase {
         XCTAssertFalse(focusTapOnControls(CGPoint(x: 100, y: 690), controls: nil, margin: 16))
     }
 
-    func test_should_fadeTheStageWithThePull_when_pulledDown() {
-        XCTAssertEqual(0, focusDismissFade(0))
-        XCTAssertEqual(0.5, focusDismissFade(0.5), accuracy: 1e-9)
-        XCTAssertEqual(1, focusDismissFade(1.4))
+    func test_should_previewOnlyAFifthOfTheClose_when_pulledInFocus() {
+        // YOI-65 (Android #525): 1:1 at first, a rubber band toward a fifth of the close, never past it
+        XCTAssertEqual(0, focusPullTravel(0, closeTravel: 874))
+        XCTAssertEqual(0, focusPullTravel(-40, closeTravel: 874))
+        XCTAssertEqual(10, focusPullTravel(10, closeTravel: 874), accuracy: 0.5)
+        let cap = 874 * focusPullPreviewShare
+        XCTAssertLessThan(focusPullTravel(140, closeTravel: 874), 140)
+        XCTAssertLessThan(focusPullTravel(5000, closeTravel: 874), cap + 1e-3)
+        XCTAssertGreaterThan(focusPullTravel(5000, closeTravel: 874), cap * 0.99)
+        XCTAssertLessThanOrEqual(focusPullTravel(1e6, closeTravel: 20000), focusPullPreviewMax)
     }
 
     func test_should_scaleEachEdgesReach_when_anEdgeEasesIn() {
