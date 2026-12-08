@@ -30,6 +30,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,10 +91,20 @@ fun YoinShell(app: YoinApp) {
                         if (YoinMotion.desktop) {
                             // YOI-61: the new page replaces the old one in the next frame — no cross-fade, no scale,
                             // the old page out of composition at once (Spotify / AppKit). Search keeps one page across
-                            // queries.
-                            key(pageKey(current)) {
-                                CompositionLocalProvider(com.gpo.yoin.desktop.app.LocalProbePage provides Pair({ 1f }, { true })) {
-                                    Box(Modifier.fillMaxSize().latencyMark("page", probeKey(current))) { Page(app, current, m) }
+                            // queries. Phase 2: each place in the history keeps its saved state (scroll positions,
+                            // filters) under its own key, so Back / Forward land where the page was left; places that
+                            // leave the history let theirs go.
+                            val pages = rememberSaveableStateHolder()
+                            DisposableEffect(app.nav, pages) {
+                                app.nav.onForget = { pages.removeState(it) }
+                                onDispose { app.nav.onForget = {} }
+                            }
+                            val place = app.nav.currentKey
+                            key(place) {
+                                pages.SaveableStateProvider(place) {
+                                    CompositionLocalProvider(com.gpo.yoin.desktop.app.LocalProbePage provides Pair({ 1f }, { true })) {
+                                        Box(Modifier.fillMaxSize().latencyMark("page", probeKey(current))) { Page(app, current, m) }
+                                    }
                                 }
                             }
                         } else {

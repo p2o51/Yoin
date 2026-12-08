@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.PageScrollbar
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -171,7 +172,9 @@ fun MemoryLedgerPage(app: YoinApp) {
         val activeId = store.activeAccount?.id
         fun from(profileId: String): String? =
             if (accountsWithEntries < 2 || profileId == activeId) null else store.accounts.firstOrNull { it.id == profileId }?.label
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 32.dp, end = 32.dp, bottom = 40.dp)) {
+        val pageList = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = pageList, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 32.dp, end = 32.dp, bottom = 40.dp)) {
             item(key = "head") {
                 Text(
                     stringResource(Res.string.memory_ledger_title), color = MaterialTheme.colorScheme.onSurface,
@@ -246,6 +249,8 @@ fun MemoryLedgerPage(app: YoinApp) {
                     )
                 }
             }
+        }
+        PageScrollbar(pageList)
         }
     }
 }

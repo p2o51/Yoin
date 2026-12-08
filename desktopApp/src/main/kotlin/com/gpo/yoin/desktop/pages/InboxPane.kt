@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.FittedScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -192,8 +193,12 @@ fun InboxPane(app: YoinApp) {
             }
             return@Column
         }
-        LazyVerticalGrid(GridCells.Adaptive(340.dp), Modifier.testTag(InboxTags.LIST), contentPadding = PaddingValues(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val pageGrid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        Box(Modifier.weight(1f, fill = false)) {
+        LazyVerticalGrid(GridCells.Adaptive(340.dp), Modifier.testTag(InboxTags.LIST), state = pageGrid, contentPadding = PaddingValues(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(entries, key = { it.id }) { e -> InboxRow(app, e, Modifier.animateItem()) }
+        }
+        FittedScrollbar(pageGrid)
         }
         if (entries.size >= InboxEntries.FREE_LIMIT) {
             Text(stringResource(Res.string.inbox_full_body, InboxEntries.FREE_LIMIT), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))

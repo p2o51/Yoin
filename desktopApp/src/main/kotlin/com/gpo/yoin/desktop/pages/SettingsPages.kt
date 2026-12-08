@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.handCursor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
@@ -124,7 +126,9 @@ fun SettingsPage(app: YoinApp) {
     var appleMessage by remember { mutableStateOf<String?>(null) }
     val unavailable = stringResource(Res.string.apple_unavailable)
     val denied = stringResource(Res.string.apple_denied)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
+    val pageScroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
             Text(stringResource(Res.string.settings), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 12.dp))
@@ -152,12 +156,12 @@ fun SettingsPage(app: YoinApp) {
                         Text(detail, style = MaterialTheme.typography.bodySmall, color = if (a.needsReconnect) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (a.kind == AccountKind.SPOTIFY && a.needsReconnect) {
-                        TextButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify(reuseId = a.id) }) { Text(stringResource(Res.string.spotify_sign_in_again)) }
+                        TextButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify(reuseId = a.id) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.spotify_sign_in_again)) }
                     }
                     if (active) {
                         Text(stringResource(Res.string.settings_active), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 12.dp))
                     } else {
-                        TextButton(onClick = { app.switchAccount(a.id) }) { Text(stringResource(Res.string.settings_use)) }
+                        TextButton(onClick = { app.switchAccount(a.id) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_use)) }
                     }
                     val signOutLabel = stringResource(Res.string.settings_sign_out)
                     val signOutTitle = stringResource(Res.string.signout_title, a.label)
@@ -173,12 +177,12 @@ fun SettingsPage(app: YoinApp) {
                                 onConfirm = { app.signOut(a.id) },
                             )
                         },
-                        modifier = Modifier.testTag("settings.signout.${a.id}"),
+                        modifier = Modifier.handCursor().testTag("settings.signout.${a.id}"),
                     ) { Text(signOutLabel) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { app.nav.go(Route.SignIn) }) { Text(stringResource(Res.string.settings_add_subsonic)) }
+                Button(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_add_subsonic)) }
                 if (store.accounts.none { it.kind == AccountKind.APPLE_MUSIC }) {
                     FilledTonalButton(onClick = {
                         scope.launch {
@@ -191,10 +195,10 @@ fun SettingsPage(app: YoinApp) {
                                 else -> appleMessage = denied
                             }
                         }
-                    }) { Text(stringResource(Res.string.settings_add_apple)) }
+                    }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_add_apple)) }
                 }
-                FilledTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify() }) { Text(stringResource(Res.string.settings_add_spotify)) }
-                TextButton(onClick = { app.reload() }) { Text(stringResource(Res.string.settings_reload)) }
+                FilledTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_add_spotify)) }
+                TextButton(onClick = { app.reload() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_reload)) }
             }
             appleMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Text(stringResource(Res.string.settings_keychain_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -206,7 +210,7 @@ fun SettingsPage(app: YoinApp) {
                 val now = com.gpo.yoin.desktop.shell.rememberNow()
                 Row(
                     Modifier.fillMaxWidth().clip(YoinContainerShapes.Card).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }
+                        .handCursor().clickable { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }
                         .testTag(com.gpo.yoin.desktop.shell.CloudSyncTags.SETTINGS_ROW).padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -215,7 +219,7 @@ fun SettingsPage(app: YoinApp) {
                         Text(stringResource(Res.string.sync_lead), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                         Text(com.gpo.yoin.desktop.shell.cloudSyncSummary(syncState, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    FilledTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }) { Text(stringResource(Res.string.sync_open)) }
+                    FilledTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.sync_open)) }
                 }
             }
 
@@ -246,14 +250,16 @@ fun SettingsPage(app: YoinApp) {
             )
             Text(stringResource(Res.string.settings_about_mac), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showAbout() }) { Text(stringResource(Res.string.settings_about_yoin)) }
-                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showLicenses() }) { Text(stringResource(Res.string.settings_licenses)) }
+                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showAbout() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_about_yoin)) }
+                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showLicenses() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_licenses)) }
             }
             Text(
                 stringResource(if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) Res.string.settings_player_fake else Res.string.settings_player_real),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    PageScrollbar(pageScroll)
     }
 }
 
@@ -392,7 +398,7 @@ fun SignInPage(app: YoinApp) {
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = ::submit, enabled = !busy && server.isNotBlank() && user.isNotBlank()) { Text(stringResource(Res.string.signin_button)) }
+                Button(onClick = ::submit, enabled = !busy && server.isNotBlank() && user.isNotBlank(), modifier = Modifier.handCursor(!busy && server.isNotBlank() && user.isNotBlank())) { Text(stringResource(Res.string.signin_button)) }
                 if (busy) LoadingIndicator(Modifier.padding(start = 12.dp).size(32.dp))
             }
             Text(stringResource(Res.string.signin_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

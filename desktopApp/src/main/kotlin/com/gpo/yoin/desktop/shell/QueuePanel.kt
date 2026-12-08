@@ -182,7 +182,7 @@ fun QueueCard(app: YoinApp) {
                 }
             }
             val density = androidx.compose.ui.platform.LocalDensity.current
-            androidx.compose.foundation.VerticalScrollbar(
+            YoinScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(listState),
                 Modifier.align(Alignment.TopEnd).padding(end = 3.dp, top = 4.dp).height(with(density) { (listHeight - 8 * density.density).coerceAtLeast(0f).toDp() }),
             )
@@ -394,7 +394,7 @@ private fun queueRowMenu(app: YoinApp, l: MenuLabels, at: androidx.compose.ui.ge
         listOf(
             listOf(MenuAction(YoinSymbols.PlayFilled, l.play, RETURN_KEY) { app.player.skipToIndex(row.index) }),
             listOfNotNull(
-                item.albumId?.let { id -> MenuAction(YoinSymbols.Album, l.goAlbum) { app.popover = null; app.nav.go(Route.Album(id, t.source, t.id)) } },
+                item.albumId?.let { MenuAction(YoinSymbols.Album, l.goAlbum) { app.popover = null; app.openAlbumOf(item) } },
                 item.artistId?.let { id -> MenuAction(YoinSymbols.Artist, l.goArtist) { app.popover = null; app.nav.go(Route.Artist(id, t.source)) } },
             ),
             listOfNotNull(

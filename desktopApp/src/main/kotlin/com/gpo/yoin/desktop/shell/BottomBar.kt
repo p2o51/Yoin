@@ -95,7 +95,6 @@ import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
 import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.app.Popover
-import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.LibraryMembership
@@ -896,7 +895,7 @@ private fun TitleBlock(app: YoinApp, item: TrackItem?, maxWidth: Dp) {
         Modifier.testTag(BarTags.TITLE).padding(horizontal = 12.dp).widthIn(max = maxWidth)
             .then(
                 if (item?.albumId != null) {
-                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { app.nav.go(Route.Album(item.albumId, item.track.source, item.track.id)) }
+                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { app.openAlbumOf(item) }
                 } else {
                     Modifier
                 },

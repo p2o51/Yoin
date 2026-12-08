@@ -150,7 +150,7 @@ fun trackMenu(
             ),
             listOfNotNull(
                 onViewScrapbook?.let { MenuAction(YoinSymbols.Note, l.viewScrapbook, onClick = it) },
-                item.albumId?.let { id -> MenuAction(YoinSymbols.Album, l.goAlbum) { app.nav.go(Route.Album(id, t.source, t.id)) } },
+                item.albumId?.let { MenuAction(YoinSymbols.Album, l.goAlbum) { app.openAlbumOf(item) } },
                 item.artistId?.let { id -> MenuAction(YoinSymbols.Artist, l.goArtist) { app.nav.go(Route.Artist(id, t.source)) } },
                 MenuAction(YoinSymbols.Copy, l.copyTitle) { copy("${t.title} — ${t.artist}") },
                 // Android's Share for a song: its page or a server share, copied; Open in … its page on the service.

@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.app.latencyLive
+import com.gpo.yoin.desktop.app.latencyTarget
 import com.gpo.yoin.desktop.res.bar_library_add
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -46,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -142,7 +145,6 @@ import com.gpo.yoin.desktop.shell.ShellLayout
 import com.gpo.yoin.desktop.shell.Tip
 import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.menuLabels
-import com.gpo.yoin.desktop.shell.rememberLoad
 import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.desktop.shell.AlbumReviewLine
 import com.gpo.yoin.desktop.shell.AlbumScoreKey
@@ -161,43 +163,46 @@ import com.gpo.yoin.desktop.shell.desktopClickable
 
 @Composable
 fun AlbumPage(app: YoinApp, route: Route.Album) {
-    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
-        app.library.value?.album(route.id) ?: throw IllegalStateException("no library")
-    }
-    when (load) {
-        Load.Loading -> LoadingState()
-        is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> CollectionPage(app, load.value, focusTrackId = route.focusTrackId, openScrapbook = route.scrapbook)
+    val (load, retry) = rememberDetailLoad<TrackCollection>(app, ItemKind.ALBUM, route.id)
+    // YOI-61 phase 2: until the album is read, the page stands on the item it was opened from (its head at once).
+    val item = remember(route.id) { app.details.item(route.source, ItemKind.ALBUM, route.id) }
+    val shown = (load as? Load.Ready)?.value ?: item?.let { TrackCollection(it, emptyList()) }
+    if (shown != null) {
+        CollectionPage(app, shown, focusTrackId = route.focusTrackId, openScrapbook = route.scrapbook, waiting = load.takeIf { it !is Load.Ready }, onRetry = retry)
+    } else if (load is Load.Failed) {
+        FailedState(load.error, retry)
+    } else {
+        LoadingState()
     }
 }
 
 @Composable
 fun PlaylistPage(app: YoinApp, route: Route.Playlist) {
-    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
-        app.library.value?.playlist(route.id) ?: throw IllegalStateException("no library")
-    }
+    val (load, retry) = rememberDetailLoad<TrackCollection>(app, ItemKind.PLAYLIST, route.id)
+    val item = remember(route.id) { app.details.item(route.source, ItemKind.PLAYLIST, route.id) }
     // A playlist write (here or from the popover) reads it again quietly: the page stays, the rows change in place
     // (Android's page re-reads after a removal); the rows hidden at once come back only if the read still has them.
     var fresh by remember(load) { mutableStateOf<TrackCollection?>(null) }
     val firstEpoch = remember(load) { app.playlistsEpoch }
     LaunchedEffect(load, app.playlistsEpoch) {
         if (load !is Load.Ready || app.playlistsEpoch == firstEpoch) return@LaunchedEffect
-        val again = runCatching { app.library.value?.playlist(route.id) }.getOrNull() ?: return@LaunchedEffect
+        val again = runCatching { app.loadDetail<TrackCollection>(ItemKind.PLAYLIST, route.id, refresh = true).await() }.getOrNull() ?: return@LaunchedEffect
         fresh = again
         app.hiddenPlaylistRows.remove(route.id)
     }
-    when (load) {
-        Load.Loading -> LoadingState()
-        is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> {
-            val c = fresh ?: load.value
-            val hidden = app.hiddenPlaylistRows[route.id].orEmpty()
-            val shown = c.copy(
-                head = app.shownPlaylist(c.head),
-                tracks = if (hidden.isEmpty()) c.tracks else c.tracks.filterIndexed { i, _ -> i !in hidden },
-            )
-            CollectionPage(app, shown, focusTrackId = null, rowIndex = { t -> rowIndexIn(c, hidden, t) })
-        }
+    val ready = (load as? Load.Ready)?.value
+    val c = fresh ?: ready ?: item?.let { TrackCollection(it, emptyList()) }
+    if (c != null) {
+        val hidden = if (ready != null) app.hiddenPlaylistRows[route.id].orEmpty() else emptySet()
+        val shown = c.copy(
+            head = app.shownPlaylist(c.head),
+            tracks = if (hidden.isEmpty()) c.tracks else c.tracks.filterIndexed { i, _ -> i !in hidden },
+        )
+        CollectionPage(app, shown, focusTrackId = null, rowIndex = { t -> rowIndexIn(c, hidden, t) }, waiting = load.takeIf { it !is Load.Ready }, onRetry = retry)
+    } else if (load is Load.Failed) {
+        FailedState(load.error, retry)
+    } else {
+        LoadingState()
     }
 }
 
@@ -231,18 +236,28 @@ fun albumScore(tracks: List<TrackItem>, ratings: Map<String, Float>): Float? =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: String?, rowIndex: (Int) -> Int = { it }, openScrapbook: Boolean = false) {
+private fun CollectionPage(
+    app: YoinApp,
+    c: TrackCollection,
+    focusTrackId: String?,
+    rowIndex: (Int) -> Int = { it },
+    openScrapbook: Boolean = false,
+    waiting: Load<TrackCollection>? = null,
+    onRetry: () -> Unit = {},
+) {
     val store by app.store.data.collectAsState()
     val playing by app.playback.collectAsState()
     val head = c.head
     val isAlbum = head.kind == ItemKind.ALBUM
-    var selected by remember(head.key) { mutableStateOf(focusTrackId?.let { id -> c.tracks.firstOrNull { it.track.id == id }?.key }) }
+    // [waiting]: the head only, from the item the page was opened from (YOI-61 phase 2) — the songs are being read.
+    val pending = waiting != null
+    var selected by remember(head.key, pending) { mutableStateOf(focusTrackId?.let { id -> c.tracks.firstOrNull { it.track.id == id }?.key }) }
     var scrapOpen by remember(head.key) { mutableStateOf((focusTrackId != null || openScrapbook) && isAlbum) }
     // The songs' average (kept for Home and the rail) and, for an album, your own score and review (Mac 0.8 WP14):
     // the page shows Android's albumScore() — yours, else the average with "N/M rated", else none.
     val average = albumScore(c.tracks, store.ratings)
     val ratedCount = c.tracks.count { store.ratings[it.key] != null }
-    LaunchedEffect(average, head.key) { if (isAlbum) app.store.setAlbumScore(head.key, average) }
+    LaunchedEffect(average, head.key, pending) { if (isAlbum && !pending) app.store.setAlbumScore(head.key, average) }
     val own = if (isAlbum) store.albumRatingOf(head.source, head.id) else null
     val score = com.gpo.yoin.desktop.shell.albumScoreOf(own, average, ratedCount)
     val rate = { anchor: String -> app.requestRateAlbum(head, average, ratedCount, c.tracks.size, anchor) }
@@ -265,7 +280,7 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
         ringRows = minOf(3, c.tracks.size),
         onDismiss = { app.store.settings { it.copy(albumTipShown = true) } },
     )
-    LaunchedEffect(Unit) {
+    LaunchedEffect(c.tracks.isNotEmpty()) {
         if (!store.settings.albumTipShown && c.tracks.isNotEmpty()) {
             kotlinx.coroutines.delay(600)
             if (app.tip == null) app.tip = tip
@@ -273,10 +288,15 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) app.tip = null } }
     Column(Modifier.fillMaxSize()) {
-        Header(app, c, score, own, ratedCount, average, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate)
+        Header(app, c, score, own, ratedCount, average, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
         Row(Modifier.weight(1f).fillMaxWidth()) {
             val listVisible = !(scrapOpen && !side)
-            if (listVisible) {
+            if (waiting != null) {
+                // The songs are being read: nothing for a moment, then a quiet ring; a failure says so in place.
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (waiting is Load.Failed) FailedState(waiting.error, onRetry) else LoadingState()
+                }
+            } else if (listVisible) {
                 TrackList(
                     app, c, store, playing.current?.id, selected,
                     onSelect = { t -> selected = t.key; if (isAlbum) scrapOpen = true },
@@ -287,7 +307,7 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
                 )
             }
             AnimatedVisibility(
-                scrapOpen,
+                scrapOpen && !pending,
                 modifier = Modifier.weight(if (side) 0.56f else 1f),
                 enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
                 exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
@@ -309,9 +329,13 @@ private fun Header(
     scrapOpen: Boolean,
     onToggleScrap: () -> Unit,
     onRate: (String) -> Unit,
+    pending: Boolean = false,
 ) {
     val head = c.head
-    val minutes = c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
+    // While the songs are read the facts come from the item (its song count and length, when the list had them).
+    val minutes = if (pending) (head.durationSec ?: 0) / 60L else c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
+    val songCount = if (pending) head.songCount else c.tracks.size
+    val playScope = androidx.compose.runtime.rememberCoroutineScope()
     val store by app.store.data.collectAsState()
     val lastPlay = store.plays.firstOrNull { p -> c.tracks.any { it.track.id == p.track.id } }?.playedAt
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -372,8 +396,8 @@ private fun Header(
                 }
             }
             val facts = listOfNotNull(
-                stringResource(Res.string.n_tracks, c.tracks.size),
-                stringResource(Res.string.n_minutes, minutes.toInt()),
+                songCount?.let { stringResource(Res.string.n_tracks, it) },
+                minutes.takeIf { !pending || it > 0 }?.let { stringResource(Res.string.n_minutes, it.toInt()) },
                 lastPlay?.let { timeAgo(it) }?.let { stringResource(Res.string.album_last_played, it) },
             ).joinToString("  ·  ")
             Text(
@@ -413,10 +437,17 @@ private fun Header(
             )
         }
         Spacer(Modifier.width(8.dp))
-        PlayButton(stringResource(Res.string.album_play)) { app.play(c.tracks, 0, c.playContext()) }
+        // Before the songs are read, Play and Shuffle read them first (the same read the page is waiting for).
+        PlayButton(stringResource(Res.string.album_play)) {
+            if (pending) playScope.launch { app.playItem(head) } else app.play(c.tracks, 0, c.playContext())
+        }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)) {
-            RoundKey(YoinSymbols.Shuffle, stringResource(Res.string.album_shuffle), { app.play(c.tracks.shuffled()) }, size = 48.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            RoundKey(
+                YoinSymbols.Shuffle, stringResource(Res.string.album_shuffle),
+                { if (pending) playScope.launch { app.playItem(head, shuffle = true) } else app.play(c.tracks.shuffled()) },
+                size = 48.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         }
     }
 }
@@ -456,7 +487,11 @@ private fun TrackList(
     val isAlbum = c.head.kind == ItemKind.ALBUM
     val hearts by app.marks.hearts.collectAsState()
     val listState = rememberLazyListState()
-    Box(modifier.fillMaxHeight()) {
+    val probeId = remember { Any() } // the latency probe: each list drawn anew counts as a change, even of the same album
+    Box(
+        modifier.fillMaxHeight().latencyTarget("album.list")
+            .latencyLive("album.scroll") { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset },
+    ) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         // A playlist may list a song twice: its rows are keyed by place too.
         itemsIndexed(c.tracks, key = { i, t -> if (isAlbum) t.key else "${rowIndex(i)}:${t.key}" }) { i, t ->
@@ -471,7 +506,7 @@ private fun TrackList(
             Row(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg).testTag(PageTags.row(i))
                     .menuTargetRing(app, t.key, RoundedCornerShape(12.dp))
-                    .then(if (i == 0) Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) else Modifier)
+                    .then(if (i == 0) Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS).latencyMark("page.tracks", "${c.head.key}#" + System.identityHashCode(probeId)) else Modifier)
                     .contextMenu({ app.dismissTip(); app.openMenu(it) }) { at ->
                         trackMenu(
                             app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null,
@@ -735,6 +770,7 @@ private fun Scrapbook(
                 }
             }
         }
+        PageScrollbar(list)
         Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
             RoundKey(YoinSymbols.Close, stringResource(Res.string.scrap_close), onClose, size = 36.dp, iconSize = 18.dp)
         }

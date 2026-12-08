@@ -481,7 +481,7 @@ private fun EditHomeSheet(app: YoinApp) {
             }
             Switch(
                 index != null, { v -> app.editHome { it.withEnabled(section, v) } },
-                Modifier.padding(start = 8.dp).testTag(EditHomeTags.switch(section.id)),
+                Modifier.padding(start = 8.dp).testTag(EditHomeTags.switch(section.id)).handCursor(),
             )
         }
     }
@@ -500,11 +500,11 @@ private fun EditHomeSheet(app: YoinApp) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { app.resetHome() }, enabled = !layout.isDefaultFor(two), modifier = Modifier.testTag(EditHomeTags.RESET)) {
+            TextButton(onClick = { app.resetHome() }, enabled = !layout.isDefaultFor(two), modifier = Modifier.handCursor(!layout.isDefaultFor(two)).testTag(EditHomeTags.RESET)) {
                 Text(stringResource(Res.string.edit_home_reset))
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { app.overlay = null }) { Text(stringResource(Res.string.done)) }
+            TextButton(onClick = { app.overlay = null }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.done)) }
         }
     }
 }

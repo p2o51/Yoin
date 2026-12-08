@@ -76,6 +76,10 @@ import com.gpo.yoin.desktop.res.error_unavailable
 import com.gpo.yoin.desktop.res.error_unreachable
 import com.gpo.yoin.desktop.res.retry
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** "⌘" on the Mac for the chords the prototype wrote with Ctrl. */
@@ -350,10 +354,37 @@ private fun <T> loadOf(keepStale: Boolean, keys: Array<out Any?>, block: suspend
     return state to { attempt++ }
 }
 
+/**
+ * A page still loading. On the desktop profile (YOI-61 phase 2) nothing shows for the first [QUIET_LOADING_MS] — most
+ * loads are done by then, and a spinner flashing for a frame reads as lag — then a small, quiet ring; the phone
+ * profile keeps the Expressive indicator at once.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (YoinMotion.desktop) QuietLoading() else LoadingIndicator()
+    }
+}
+
+/** How long a load may take before [QuietLoading] shows anything. */
+const val QUIET_LOADING_MS = 400L
+
+/** A small ring that appears only after [QUIET_LOADING_MS] (desktop: loads that are quick show nothing at all). */
+@Composable
+fun QuietLoading(modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(QUIET_LOADING_MS)
+        shown = true
+    }
+    if (shown) {
+        androidx.compose.material3.CircularProgressIndicator(
+            modifier.size(22.dp),
+            strokeWidth = 2.dp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+    }
 }
 
 @Composable
@@ -376,25 +407,86 @@ fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modi
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
+        TextButton(onClick = onRetry, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.retry)) }
     }
 }
 
 /**
- * Yoin's always-visible scrollbar on a long page or list (YOI-61, the theme's [androidx.compose.foundation.LocalScrollbarStyle]):
- * on the container's end edge, inset a little from its rounded corners.
+ * Yoin's scrollbar on a long page or list (YOI-61, the theme's [androidx.compose.foundation.LocalScrollbarStyle]):
+ * on the container's end edge, inset a little from its rounded corners. It follows macOS's scroll bar style
+ * ([com.gpo.yoin.desktop.theme.ScrollbarMode], phase 2): always shown with "Always" / a mouse; with overlay scrollers
+ * (a trackpad, "When scrolling") it shows the moment the list scrolls or the pointer reaches it, and fades
+ * [SCROLLBAR_HIDE_MS] after the last scroll — AppKit's overlay scroller.
  */
 @Composable
 fun BoxScope.PageScrollbar(state: ScrollState, modifier: Modifier = Modifier) =
-    VerticalScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+    YoinScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
 
 @Composable
 fun BoxScope.PageScrollbar(state: LazyListState, modifier: Modifier = Modifier) =
-    VerticalScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+    YoinScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
 
 @Composable
 fun BoxScope.PageScrollbar(state: LazyGridState, modifier: Modifier = Modifier) =
-    VerticalScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+    YoinScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+
+/**
+ * [PageScrollbar] for a list whose height comes from its rows (a popover's list, the Inbox): the bar spans the box the
+ * list sits in, so it never makes that box taller.
+ */
+@Composable
+fun BoxScope.FittedScrollbar(state: LazyListState) = FittedBar(rememberScrollbarAdapter(state))
+
+@Composable
+fun BoxScope.FittedScrollbar(state: LazyGridState) = FittedBar(rememberScrollbarAdapter(state))
+
+@Composable
+private fun BoxScope.FittedBar(adapter: androidx.compose.foundation.v2.ScrollbarAdapter) {
+    Box(Modifier.matchParentSize().padding(top = 12.dp, bottom = 12.dp, end = 3.dp)) {
+        YoinScrollbar(adapter, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+    }
+}
+
+/** An overlay scroll bar stays this long after the last scroll (or after the pointer leaves it), then fades. */
+const val SCROLLBAR_HIDE_MS = 900L
+
+/** [PageScrollbar]'s bar, placed by the caller ([modifier]); the Queue's list places its own. */
+@Composable
+fun YoinScrollbar(adapter: androidx.compose.foundation.v2.ScrollbarAdapter, modifier: Modifier = Modifier) {
+    if (!com.gpo.yoin.desktop.theme.ScrollbarMode.overlay) {
+        VerticalScrollbar(adapter, modifier)
+        return
+    }
+    val source = remember { MutableInteractionSource() }
+    // Draw-only: the bar's opacity changes in the layer, nothing recomposes while it shows or fades.
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(adapter, source) {
+        val activity = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        var held = 0 // hovered or dragged
+        launch {
+            // The first offset is the list as it opens: no flash of the bar on every page.
+            androidx.compose.runtime.snapshotFlow { adapter.scrollOffset }.drop(1).collect { activity.trySend(Unit) }
+        }
+        launch {
+            source.interactions.collect { i ->
+                when (i) {
+                    is androidx.compose.foundation.interaction.HoverInteraction.Enter, is androidx.compose.foundation.interaction.DragInteraction.Start -> held++
+                    is androidx.compose.foundation.interaction.HoverInteraction.Exit, is androidx.compose.foundation.interaction.DragInteraction.Stop,
+                    is androidx.compose.foundation.interaction.DragInteraction.Cancel,
+                    -> held = (held - 1).coerceAtLeast(0)
+                }
+                activity.trySend(Unit)
+            }
+        }
+        activity.receiveAsFlow().collectLatest {
+            alpha.snapTo(1f)
+            if (held > 0) return@collectLatest
+            kotlinx.coroutines.delay(SCROLLBAR_HIDE_MS)
+            alpha.animateTo(0f, YoinMotion.slowEffectsSpec())
+        }
+    }
+    VerticalScrollbar(adapter, modifier.graphicsLayer { this.alpha = alpha.value }, interactionSource = source)
+}
 
 private fun Modifier.scrollbarPlace(box: BoxScope): Modifier = with(box) {
     this@scrollbarPlace.align(Alignment.CenterEnd).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp, end = 3.dp)

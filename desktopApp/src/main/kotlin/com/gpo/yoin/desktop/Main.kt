@@ -74,6 +74,9 @@ fun main() {
     com.gpo.yoin.desktop.app.CrashLog.install()
     // -Dyoin.dev.latency=1: input → first changed frame (YOI-61; development only).
     com.gpo.yoin.desktop.app.LatencyProbe.install()
+    // YOI-61 phase 2: hover prefetch holds its reads while the user scrolls; scroll bars follow macOS's style.
+    com.gpo.yoin.desktop.app.ScrollActivity.install()
+    com.gpo.yoin.desktop.theme.ScrollbarMode.refresh()
     // One Yoin per data dir: a second launch brings the first to the front (or says it's running) and quits.
     val storeFile = LocalStore.defaultFile()
     var bringToFront: () -> Unit = {}
@@ -397,6 +400,7 @@ private fun shell(app: YoinApp) = application {
         while (true) {
             kotlinx.coroutines.delay(5_000)
             ReduceMotion.refresh()
+            com.gpo.yoin.desktop.theme.ScrollbarMode.refresh()
         }
     }
     // The shortcuts at AWT level: they work whatever Compose node (or none) holds focus. The main window takes them
@@ -455,6 +459,7 @@ private fun shell(app: YoinApp) = application {
             val focus = object : java.awt.event.WindowAdapter() {
                 override fun windowGainedFocus(e: java.awt.event.WindowEvent) {
                     ReduceMotion.refresh()
+                    com.gpo.yoin.desktop.theme.ScrollbarMode.refresh()
                     app.cloudSync?.foreground()
                 }
                 override fun windowLostFocus(e: java.awt.event.WindowEvent) { app.cloudSync?.background() }

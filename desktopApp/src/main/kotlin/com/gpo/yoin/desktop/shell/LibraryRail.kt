@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.pages.prefetchOnHover
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -127,8 +128,10 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                     }
                 }
             }
+            val railList = androidx.compose.foundation.lazy.rememberLazyListState()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                Modifier.fillMaxSize(), state = railList,
                 contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
             ) {
@@ -143,6 +146,8 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                         onPlay = { scope.launch { app.playItem(item) } },
                     )
                 }
+            }
+            if (m.railExpanded) PageScrollbar(railList)
             }
         }
         // The pull handle on the edge (prototype .rl-h).
@@ -231,6 +236,7 @@ private fun RailItem(
     val content = @Composable {
         Row(
             modifier.fillMaxWidth().padding(horizontal = if (expanded) 8.dp else 0.dp)
+                .prefetchOnHover(app, item)
                 .clip(RoundedCornerShape(12.dp))
                 // YOI-61: the press opens; the second click of a double-click (macOS's click count) plays, the page
                 // staying put — the first click is never held back to wait for it.
