@@ -79,6 +79,60 @@ final class NowPlayingPresentation {
     var pageCoverRadius: CGFloat = Tokens.shape.NOW_PLAYING_COVER.cg
     var pageTitleFrame: CGRect = .zero
 
+    // MARK: Focus's pull-down (YOI-65 / Android #525)
+
+    /// The page shows Focus drawn by the ink stage (NowPlayingView keeps this current): a pull-down only previews the
+    /// close — the whole Focus scene moves down intact by `pullOffset` on a rubber band capped at a fifth of the close —
+    /// and nothing fades or changes hands under the finger. Let go past the line (or flick) and the close plays on from
+    /// the preview's pose, the ink scene folding into the pill as one; let go short and the preview springs home.
+    @ObservationIgnored var focusPull = false
+    /// The preview's drop (points) while a Focus pull is held, springing home on a cancel.
+    private(set) var pullOffset: CGFloat = 0
+    /// The close started from Focus (a committed pull): the preview's drop rides the fold down to the pill, and the
+    /// flying cover waits until the page has faded into it (the ink cover and the app's are never both on screen).
+    private(set) var focusClosing = false
+    @ObservationIgnored private let pullSpring = NowPlayingSpring()
+    @ObservationIgnored private var pulling = false
+
+    /// Finger moved on Focus: `ty` the drag's vertical translation, `closeTravel` the close's (the window's height).
+    func focusPullChanged(_ ty: CGFloat, closeTravel: CGFloat) {
+        guard mounted else { return }
+        if !pulling {
+            pullSpring.stop()
+            pulling = true
+        }
+        pullOffset = focusPullTravel(ty, closeTravel: closeTravel)
+    }
+
+    /// Finger lifted on Focus. Returns true when the page folds away (the caller then clears `npExpanded`). The commit
+    /// rule is the resting page's (`dragEnded`).
+    func focusPullEnded(_ ty: CGFloat, velocity vy: CGFloat, predicted: CGFloat) -> Bool {
+        guard pulling else { return false }
+        pulling = false
+        let close = (ty > 140 && vy > -200) || predicted > 380
+        if close {
+            focusClosing = true
+            // the fold carries on from the preview's pose, with the finger's speed (as `dragEnded`, from rest)
+            show(false, velocity: -vy / dismissDistance / 0.4)
+        } else {
+            let from = pullOffset
+            pullSpring.run(from: from, to: 0, velocity: vy, spring: springFor(true)) { [weak self] v in
+                self?.pullOffset = v
+            } completion: { [weak self] in
+                self?.pullOffset = 0
+            }
+        }
+        return close
+    }
+
+    /// Clears the pull (the page unmounted or opened again).
+    private func resetFocusPull() {
+        pullSpring.stop()
+        pulling = false
+        pullOffset = 0
+        focusClosing = false
+    }
+
     /// `-screen np-morph`: a slow spring for frame-by-frame review.
     @ObservationIgnored var slow = false
     private var target: CGFloat = 0
@@ -104,6 +158,7 @@ final class NowPlayingPresentation {
             progress = 0
             setMounted(true)
         }
+        if open { resetFocusPull() }
         guard mounted else { return }
         if !dragging, target == to, spring.isRunning || progress == to { return }
         let v = velocity ?? (spring.isRunning ? spring.currentVelocity : 0)
@@ -120,6 +175,7 @@ final class NowPlayingPresentation {
                 setMounted(false)
                 progress = 0
                 fromPanel = false
+                resetFocusPull()
             }
         }
     }
@@ -394,7 +450,10 @@ struct NowPlayingMorph: View {
                     // Kept mounted while not fromPanel so starting `close` (`inFlight = true`)
                     // never constructs CoverArt + dual Text views on frame 1 of the close.
                     if !fromPanel {
-                        flights(np: np, origin: origin, q: q, rect: rect, scale: scale)
+                        // closing from Focus the ink scene folds as one: its own cover rides it, and the app's flying
+                        // one only takes over as the page fades into the pill (never both covers at once)
+                        flights(np: np, origin: origin, q: q, rect: rect, scale: scale,
+                                coverOpacity: np.focusClosing ? 1 - smooth(0.04, 0.2, NowPlayingPresentation.rise(q)) : 1)
                             .opacity(np.inFlight ? 1 : 0)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -402,7 +461,8 @@ struct NowPlayingMorph: View {
                 }
                 .frame(width: rect.width, height: rect.height, alignment: .topLeading)
                 .clipShape(shape)
-                .offset(x: rect.minX, y: rect.minY)
+                // Focus's pull preview: the whole scene down, intact; a committed close takes it on into the pill
+                .offset(x: rect.minX, y: rect.minY + np.pullOffset * (np.focusClosing ? q : 1))
 
                 if np.closing {
                     // Over the page: nothing on the folding page is live.
@@ -414,7 +474,7 @@ struct NowPlayingMorph: View {
             }
             .frame(width: screen.width, height: screen.height, alignment: .topLeading)
             .contentShape(MorphHitShape(rect: rect, radius: radius))
-            .gesture(dismissDrag(np))
+            .gesture(dismissDrag(np, closeTravel: screen.height))
         }
         .ignoresSafeArea()
         }
@@ -473,7 +533,7 @@ struct NowPlayingMorph: View {
     /// since the enclosing card container handles `rect.origin` and corner clipping).
     @ViewBuilder
     private func flights(np: NowPlayingPresentation, origin: CGPoint, q: CGFloat, rect: CGRect,
-                         scale s: CGFloat) -> some View {
+                         scale s: CGFloat, coverOpacity: CGFloat = 1) -> some View {
         let p = model.playback
         let w = smooth(0, Self.attach, q)
         let inCard = { (r: CGRect) in
@@ -487,6 +547,7 @@ struct NowPlayingMorph: View {
                 .clipShape(.rect(cornerRadius: max(0, lerp(6, np.pageCoverRadius * s, w)),
                                  style: .continuous))
                 .offset(x: r.minX, y: r.minY)
+                .opacity(coverOpacity)
         }
         let fromTitle = np.pillTitleFrame.offsetBy(dx: -origin.x - rect.minX, dy: -origin.y - rect.minY)
         let toTitle = np.pageTitleFrame
@@ -528,7 +589,7 @@ struct NowPlayingMorph: View {
 
     // MARK: Drag
 
-    private func dismissDrag(_ np: NowPlayingPresentation) -> some Gesture {
+    private func dismissDrag(_ np: NowPlayingPresentation, closeTravel: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { v in
                 // A drag that starts sideways is the detail pager's (Lyrics /
@@ -537,6 +598,11 @@ struct NowPlayingMorph: View {
                     sidewaysDrag = true
                 }
                 guard !sidewaysDrag else { return }
+                // Focus (YOI-65): only a preview of the close follows the finger
+                if np.focusPull && !np.dragging {
+                    np.focusPullChanged(v.translation.height, closeTravel: closeTravel)
+                    return
+                }
                 np.dragChanged(v.translation.height)
             }
             .onEnded { v in
@@ -544,10 +610,12 @@ struct NowPlayingMorph: View {
                     sidewaysDrag = false
                     return
                 }
-                if np.dragEnded(v.translation.height, velocity: v.velocity.height,
-                                predicted: v.predictedEndTranslation.height) {
-                    model.setNowPlaying(expanded: false)
-                }
+                let close = np.focusPull && !np.dragging
+                    ? np.focusPullEnded(v.translation.height, velocity: v.velocity.height,
+                                        predicted: v.predictedEndTranslation.height)
+                    : np.dragEnded(v.translation.height, velocity: v.velocity.height,
+                                   predicted: v.predictedEndTranslation.height)
+                if close { model.setNowPlaying(expanded: false) }
             }
     }
 
@@ -562,6 +630,19 @@ struct NowPlayingMorph: View {
         if r.width > 1 { return r }
         return CGRect(x: screen.midX - 110, y: screen.maxY - 96, width: 220, height: 60)
     }
+}
+
+/// The close's share a Focus pull previews while the finger is down: the close-level back preview's 20 % (Android
+/// NowPlayingBackPreviewFraction), at most 1200 pt.
+let focusPullPreviewShare: CGFloat = 0.2
+let focusPullPreviewMax: CGFloat = 1200
+
+/// How far (points) the Focus scene moves for a pull of `pull` with the close travelling `closeTravel` (Android
+/// focusPullTravel): 1:1 at first, easing toward the preview's full travel and never past it.
+func focusPullTravel(_ pull: CGFloat, closeTravel: CGFloat) -> CGFloat {
+    guard pull > 0, closeTravel > 0 else { return 0 }
+    let cap = min(focusPullPreviewMax, closeTravel * focusPullPreviewShare)
+    return cap * (1 - exp(-pull / cap))
 }
 
 /// Hit area: the morph's current shape, so taps outside it reach the shell.

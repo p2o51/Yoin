@@ -3,7 +3,7 @@ import UIKit
 
 /*
  * Now Playing's side of Focus v15: the song the stage reads (the engine's, or the mock snapshot's for the
- * screenshots and the simulator), the tap layer over the stage (lyric-tap seek, summon, the cover's tap), and the
+ * screenshots and the simulator), the tap layer over the stage (the cover's tap and double-tap like, summon, the lyrics' stir), and the
  * About facts under the two-column cover.
  */
 
@@ -13,13 +13,14 @@ enum FocusInkSongs {
     static let mockLineSec = 4.6
 
     /// The engine's song: synced lines only (unsynced or none: the app's own list stays).
-    static func song(id: String, coverKey: String, lines: [(ms: Int64, text: String)], synced: Bool) -> FocusInkSong {
+    static func song(id: String, coverKey: String, lines: [(ms: Int64, text: String)], synced: Bool,
+                     loading: Bool = false) -> FocusInkSong {
         let synced: [FocusInkLyric] = synced
             ? lines.map { FocusInkLyric(start: Double($0.ms) / 1000, text: $0.text) }
                 .filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
                 .sorted { $0.start < $1.start }
             : []
-        return FocusInkSong(id: id, coverKey: coverKey, lines: synced)
+        return FocusInkSong(id: id, coverKey: coverKey, lines: synced, lyricsLoading: loading)
     }
 
     /// The mock snapshot's song: its lines a fixed 4.6 s apart.
@@ -61,7 +62,7 @@ enum FocusInkSongs {
 final class FocusInkMockClock {
     private var base: Double
     private var since: Double?
-    private let length: Double
+    let length: Double
     var playing = true {
         didSet {
             guard playing != oldValue else { return }
@@ -86,24 +87,32 @@ final class FocusInkMockClock {
     }
 }
 
-/// The taps Focus v15 answers (Android focusInkTaps): a tap on an ink lyric line seeks to it; on the stage's cover
-/// it leaves focus; anywhere else while the controls are away it brings them back and parts the ink. Everywhere
+/// The taps Focus v15 answers (Android focusInkTaps, YOI-47): the controls first — a tap on the transport or within
+/// 16 pt of it while it shows is always theirs; on the stage's cover a single tap leaves focus and a double tap likes
+/// the song (the single tap then waits out the double-tap interval); with the controls away any other tap brings them
+/// back and parts the ink; a tap on the lyrics no longer seeks — it stirs the ink a little where it landed. Everywhere
 /// else touches go through (the view isn't hit), so the transport, drags and the page's dismiss are untouched.
 struct FocusInkTapLayer: UIViewRepresentable {
     var host: FocusInkHost
     var active: Bool
-    var onSeek: (Int, Double) -> Void
     var onCover: () -> Void
+    /// The cover's double tap (global point), or nil where this song can't be liked (a single tap then exits at once).
+    var onLike: ((CGPoint) -> Void)?
     var onSummon: () -> Void
+
+    /// How long a single tap on the cover waits for a second one (Android's double-tap timeout).
+    static let doubleTapSec = 0.3
 
     final class TapView: UIView {
         weak var host: FocusInkHost?
         var active = false
-        var onSeek: (Int, Double) -> Void = { _, _ in }
         var onCover: () -> Void = {}
+        var onLike: ((CGPoint) -> Void)?
         var onSummon: () -> Void = {}
         /// The controls were away when the finger came down (the touch itself wakes them).
         private var wasHidden = false
+        /// A single tap on the cover waiting to see whether a second one follows.
+        private var pendingCover: DispatchWorkItem?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -119,13 +128,14 @@ struct FocusInkTapLayer: UIViewRepresentable {
             MainActor.assumeIsolated {
                 guard active, let host, host.ownsLyrics || host.ownsCover, host.stageProgress >= 0.999 else { return false }
                 let g = convert(point, to: nil)
-                // the controls first (YOI-66): the ink lines run on under the transport, and their tap rects took
-                // PLAY / PAUSE's taps (a seek instead of a pause)
+                // the controls first (YOI-66: the lyric column runs on under the transport and took PLAY / PAUSE's taps;
+                // Android YOI-47: on a Fold's cover screen PLAY's taps landed on the line above it)
                 if host.onControls(g) { return false }
                 wasHidden = host.controlsAway
+                // the cover always takes its own taps (at ease too: its double tap's first tap isn't a summon)
+                if host.stageCover.contains(g) { return true }
                 if wasHidden { return true }
-                if host.hitLine(g) != nil { return true }
-                return host.stageCover.contains(g)
+                return host.ownsLyrics && host.onLyrics(g)
             }
         }
 
@@ -133,17 +143,33 @@ struct FocusInkTapLayer: UIViewRepresentable {
             MainActor.assumeIsolated {
                 guard let host else { return }
                 let g = r.location(in: nil)
-                if let k = host.hitLine(g), host.ownsLyrics, k < host.lineHitIndex.count {
-                    host.seekTap = g
-                    host.seekRequest = host.lineHitIndex[k]
-                    host.wake()
-                    onSeek(host.lineHitIndex[k], host.lineHitStart[k])
-                } else if host.stageCover.contains(g) && !wasHidden {
-                    onCover()
+                if host.stageCover.contains(g) {
+                    guard let like = onLike else {
+                        onCover()
+                        return
+                    }
+                    if let p = pendingCover {
+                        // the second tap: a like, never a toggle (the single tap's exit is called off)
+                        p.cancel()
+                        pendingCover = nil
+                        like(g)
+                        return
+                    }
+                    let exit = DispatchWorkItem { [weak self] in
+                        MainActor.assumeIsolated {
+                            self?.pendingCover = nil
+                            self?.onCover()
+                        }
+                    }
+                    pendingCover = exit
+                    DispatchQueue.main.asyncAfter(deadline: .now() + FocusInkTapLayer.doubleTapSec, execute: exit)
                 } else if wasHidden {
                     host.summonRequest = g
                     host.wake()
                     onSummon()
+                } else if host.onLyrics(g) {
+                    host.stirRequest = g
+                    host.wake()
                 }
             }
         }
@@ -160,8 +186,8 @@ struct FocusInkTapLayer: UIViewRepresentable {
     private func update(_ v: TapView) {
         v.host = host
         v.active = active
-        v.onSeek = onSeek
         v.onCover = onCover
+        v.onLike = onLike
         v.onSummon = onSummon
     }
 }
@@ -172,6 +198,8 @@ struct FocusInkAbout: View {
     var items: [(label: String, value: String)]
     var rect: CGRect
     var color: Color
+    /// The labels' tone (YOI-47: the pool's continuous dim text tone, as the artist line's; nil: the value's at 60 %).
+    var labelColor: Color? = nil
     var shown: Bool
 
     @State private var page = 0
@@ -184,7 +212,7 @@ struct FocusInkAbout: View {
         let shownItems = Array(items.dropFirst(start).prefix(perPage))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(shownItems.enumerated()), id: \.offset) { _, it in
-                (Text(it.label).foregroundStyle(color.opacity(0.6)) + Text("  ") + Text(it.value).foregroundStyle(color))
+                (Text(it.label).foregroundStyle(labelColor ?? color.opacity(0.6)) + Text("  ") + Text(it.value).foregroundStyle(color))
                     .yoinRole(Tokens.type.labelLarge)
                     .lineLimit(1)
                     .frame(height: lineH, alignment: .leading)
