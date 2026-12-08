@@ -1,0 +1,178 @@
+# Mac player (Compose desktop + Swift)
+
+The macOS app's playback: a Swift library (`mac/YoinMacPlayer` → `libYoinMacPlayer.dylib`) behind
+a C ABI, loaded over JNA by `:desktopApp`, wrapped by `MacDesktopPlayer`, which implements the
+`DesktopPlayer` contract that the UI uses (`desktopApp/.../player/DesktopPlayer.kt`).
+Background: `docs/mac-compose-spike.md`.
+
+## Layers
+
+| Layer | Where | What |
+|---|---|---|
+| Swift engines | `mac/YoinMacPlayer/Sources/YoinMacPlayer/` | `MusicKitEngine` (ApplicationMusicPlayer), `AVEngine` (AVQueuePlayer), `NowPlaying` (MPNowPlayingInfoCenter + MPRemoteCommandCenter), `Exports.swift` (C ABI), `Common.swift` (events), `MusicKitSpike.swift` (the spike's blocking `yoin_mk_*` calls) |
+| JNA | `desktop/mac/YoinMacLib.kt` | `YoinMacLib` interface; `YoinMac.lib` loads the dylib once |
+| Seam | `desktop/player/MacPlayerNative.kt` | `MacPlayerNative` (fakeable), `MacPlayerEvent`, `JnaMacPlayerNative` |
+| Player | `desktop/player/MacDesktopPlayer.kt` | routing, mixed queues, state, Now Playing, media keys |
+| Fakes | `desktop/player/FakeDesktopPlayer.kt` | silent player for previews/tests (`FakeDesktopPlayer.preview()`) |
+| Factory | `desktop/player/DesktopPlayers.kt` | `createDesktopPlayer()`: Mac player if the dylib loads, else the fake |
+| Tokens | `desktop/musickit/AppleMusicTokens.kt` | authorization, developer token, Music-User-Token (`AppleMusicTokenSource` to fake) |
+
+## Routing and queues
+
+- `APPLE_MUSIC` → MusicKit, by `DesktopTrack.id` (catalog ids are digits; library ids `i.…` go through
+  `MusicLibraryRequest`). `SUBSONIC` → AVQueuePlayer on `streamUrl` at the chosen quality ("Stream quality" below).
+  `SPOTIFY_CONNECT` never reaches this player: `RoutingDesktopPlayer` sends a queue that starts with a Spotify song to
+  `SpotifyConnectPlayer` (a Spotify Connect remote over the Web API; `docs/mac-ui.md`, "Spotify"), and pauses that one
+  before this player starts something else.
+- The JVM owns the queue. Each engine gets the contiguous run of tracks around the current one that
+  it can play (≤ 50 behind, 150 ahead), so it handles in-segment transitions itself: AVQueuePlayer
+  keeps two items preloaded (gapless-ish, no encoder-padding trim); MusicKit gets one queue.
+  At a segment's end the engine sends `ended` and the next segment loads on its engine.
+- `next`/`previous` inside a segment use the engine's skip; across segments they reload. `previous`
+  restarts the track after 3 s. Every native queue has a generation number; stale events are dropped.
+- State: the engines report every 0.5 s while playing (and on changes); `DesktopPlaybackState`
+  carries `positionMs` + `positionSampledAtMs` for the UI to extrapolate.
+- Play modes (`PlayMode`, as Android's): shuffle reorders the JVM queue (current track first; turning it off
+  restores the given order), repeat one loads a one-track segment and reloads it at its end, and every mode
+  but `REPEAT_OFF` (the player's default until the app applies the saved mode) wraps after the last track.
+  A mode change mid-song is gapless on AVQueuePlayer (Mac 0.8 WP6): `yoin_player_replace_after` swaps every item
+  after the current one for the new order in one step — the run of AV songs that follows in the new order, nothing
+  for repeat one — and keeps the enqueued items whose URLs still match, so an unchanged next song keeps what it
+  preloaded; the playing item is never touched and nothing reloads. MusicKit (and an AV segment that already refused
+  an edit) still ends after the current entry (`yoin_player_end_after_current`) and the JVM loads the next segment at
+  the song's end. `MacPlayerRobustnessTest` (no reload, the engine moves into the new order) and `swift test`
+  (`testReplace…`) check it.
+- Queue edits (`playNext`, `addToQueue`, `removeAt`, `move`, `clearQueued`, `skipToIndex`; rules in
+  `PlayQueue.kt`, parity in `docs/mac-ui.md`): the JVM queue changes first, then the loaded segment in place through
+  `yoin_player_insert` / `yoin_player_remove` / `yoin_player_move` (engine indexes, always after the current item), so
+  the playing song never stops or jumps. A song for the other engine landing inside the segment cuts the segment there
+  (`remove` of the rest; the next segment loads at the cut); edits behind the current item only narrow the segment;
+  repeat one keeps its one-track segment. Engines:
+  - **AVQueuePlayer** (all native): the URL list changes, then the items after the current one are lined up again —
+    an item already enqueued for its place stays (with what it preloaded), missing ones are made with
+    `insert(_:after:)`, the rest `remove(_:)`d. `swift test` (`Tests/YoinMacPlayerTests`) checks this on silent WAVs,
+    never played.
+  - **MusicKit** (native where macOS allows; checked against the macOS 27.2 SDK's `ApplicationMusicPlayer.Queue`):
+    insert right after the current entry = `queue.insert(_:position: .afterCurrentEntry)`, at the end = `.tail`,
+    elsewhere = `queue.entries.insert(contentsOf:at:)` (`Entries` is a RangeReplaceableCollection on macOS 14+);
+    remove = `entries.remove(at:)`; move = remove the entry + insert a new `Queue.Entry` for the same song (an entry
+    isn't re-inserted). Edits run in order after the queue is prepared; skips wait for them. **Fallback:** if MusicKit
+    throws or its entries don't come out as asked, the engine ends after the current entry (as for a play-mode change)
+    and sends `cut` (event 5); the song plays on and the JVM loads what follows from its own queue at the song's end —
+    no gap or jump in the song, only no gapless hand-over there. Not exercised against a real Apple Music queue yet.
+- Stream quality (Mac 0.8 WP5, `player/MacStreams.kt`): Settings › Playback › Streaming quality is Android's list
+  without Auto (Original / 320 / 192 / 128 kbps; one choice — a Mac has no mobile data; stored as
+  `settings.streamQuality`). The rule is Android's `StreamDelivery.plan` (:shared `StreamQualityPolicy`: the file
+  when Original or when the file is already at or under the cap, else `format=mp3&maxBitRate=<cap>` plus
+  `estimateContentLength=true` when the file's bit rate is known) with one Mac rule on top: a file AVFoundation can't
+  play (anything but MP3 / AAC / ALAC / M4A / FLAC / WAV / AIFF / CAF / AC-3 by suffix or content type: Ogg Vorbis,
+  Opus, APE, WMA, WavPack, Musepack, DSD…) is always an MP3 transcode, at 320 kbps with Original. The URL is built
+  when a song loads on the engine, so a new choice applies from the next song that loads.
+- Errors (WP5): a song whose item fails is skipped — a toast says so (`PlayerNotice.Skipped`) and the next song loads
+  afresh; the third failure in a row stops (`PlayerNotice.Stopped`; Play tries the song again); a song that plays a
+  second ends the run. A song ahead that fails while preloading is skipped when it's reached. A failure the Swift side
+  classes as the network (`isNetworkError`: NSURLError offline / connection lost / timed out / can't reach the host,
+  POSIX ENETDOWN / ECONNREFUSED / …, at any depth of the underlying errors; the message then starts `network: `), or a
+  stream that is "playing" without moving for 15 s (a dead connection after sleep or a network change), isn't the
+  song's fault: the player stops the engine, shows "Connection lost…" once (`PlayerNotice.Reconnecting`,
+  `DesktopPlaybackState.reconnecting`) and loads the song again at its position after 2, 4, 8, 15, then every 30 s
+  until it plays (Pause stops trying; Play tries at once). Item errors reach the log and the JVM as domains, codes
+  and a description only — never the userInfo, which holds the stream URL and its auth.
+- Play reporting (WP5, `player/MacScrobbler.kt`, Android's `ScrobbleReporter` without OpenSubsonic `reportPlayback`):
+  `scrobble` submission=false once a Subsonic song is playing, submission=true with its start time once it counts by
+  :shared `ScrobbleRule` (over 30 s, half its length or 4 minutes listened, pauses and seeks not counted; a repeat is
+  a new play through `DesktopPlaybackState.playSerial`). Plays wait in the store (`pendingScrobbles`, up to 2,000)
+  until the server takes them — sent at once, again when an account connects — and go only to the account they were
+  heard on; a song the server no longer has is dropped. So the phone's server-driven Home (Jump Back In, recently
+  played, play counts) shows Mac listening. `MacScrobblerTest`.
+- Volume leveling (Mac 0.8 WP15; iOS `ReplayGain.swift` ported as `mac/YoinMacPlayer/.../ReplayGain.swift`): the JVM
+  picks each Subsonic song's gain (`player/ReplayGain.kt`: Android's `appliedReplayGain` — By track / By album (album
+  gain, else the track's), +4 dB pre-amp, the song's peak kept at full scale, untagged songs and Off as they are; the
+  server's "0 dB, no peak" read as no tag, Android's `ReplayGain.of`) and sends the queue's table with
+  `yoin_player_set_gains` ("songId\tlinear" lines, ≤ 1) before the items it covers: at each load, when songs are
+  added, and when Settings › Volume leveling changes. The AV engine gives each item its gain as an `AVAudioMix` when
+  it's made (keyed by the stream URL's `id`), and a new table reaches the items already enqueued — the one playing
+  too. AVAudioMix can't boost (volume ≤ 1), as on iOS, so a gain above 0 dB plays at full scale where Android's
+  processor would raise it. MusicKit and Spotify have none (their services level the songs).
+- Volume: `setVolume` sets AVQueuePlayer's volume. ApplicationMusicPlayer has no volume API on macOS;
+  Apple Music follows the system output volume.
+- MusicKit has no "queue finished" signal; the engine infers it (playback stopped by itself within
+  2 s of the last entry's end). MusicKit also reports `paused` for ~1 s after `play()`; the engine
+  treats that as still starting for up to 3 s.
+
+## System integration
+
+`MacDesktopPlayer` sets Now Playing (title, artist, album, artwork URL — Apple Music `{w}x{h}`
+templates are filled with 600 — duration, elapsed, rate, `playbackState`) on track changes,
+play/pause, duration changes and seeks; the system extrapolates in between. Remote commands
+(play, pause, toggle, next, previous, change position) come back as events and run the same
+`DesktopPlayer` methods.
+
+**Reduce motion** (Mac 0.8 WP7): `yoin_reduce_motion()` (`Accessibility.swift`) returns 1 while System Settings ›
+Accessibility › Display › Reduce motion is on (`NSWorkspace.accessibilityDisplayShouldReduceMotion`, a plain read from
+any thread). The app reads it when a window comes forward and every 5 s (`theme/ReduceMotion.kt`, `docs/mac-ui.md`).
+
+## Apple Music tokens
+
+`AppleMusicTokens.developerToken()` / `userToken()` (suspend, IO) return what MusicKit uses, for the
+Apple Music REST API (`Authorization: Bearer …`, `Music-User-Token: …`). Never log them.
+The developer token comes from `DefaultMusicTokenProvider`, which needs the app signed by team
+M75T74PTC4 **as `com.gpo.yoin.mac`**. Unsigned runs (`gradle run`) use `-Pyoin.musickitToken=worker`
+(Yoin's Worker JWT). Both need Apple Music authorization (`requestAuthorization()`, prompt once).
+
+## Build, package, sign
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :desktopApp:test                                   # JVM routing/state/queue tests (fake native layer)
+(cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits and mode-change replaces on silent WAVs (never played), error classes
+./gradlew :desktopApp:run -Pyoin.musickitToken=worker        # builds the dylib (swift build -c release) and runs
+./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=$HOME/.gradle/jdks/temurin-25/Contents/Home
+# → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources; patchMacInfoPlist writes
+#   CFBundleShortVersionString 0.8.0 and CFBundleVersion (git commit count, or -Pyoin.buildNumber) before signing,
+#   since jpackage refuses a version starting with 0 (the bundle is built as 1.0.0);
+#   signed by mac/sign-app.sh with the first "Apple Development" identity (by SHA-1; the keychain
+#   holds two with the same name), no profile, no entitlements, no hardened runtime.
+YOIN_SIGN_IDENTITY=<SHA-1> mac/sign-app.sh [Yoin.app]         # another local identity, e.g. Developer ID
+```
+
+**Apple Music consent and the signing identity.** macOS remembers the Apple Music consent per code
+requirement. The spike last ran a Developer-ID-signed build, so on this Mac the consent currently
+belongs to that signature: a Developer-ID-signed Yoin.app is authorized at once, while an
+Apple-Development-signed one gets `notDetermined` and shows the system prompt (someone has to click
+Allow once; after that the Developer ID build will ask again). Without consent, both tokens fail
+with `permissionDenied`.
+
+## End-to-end self test
+
+Hidden switch, inside the running app (AppKit must be running for MusicKit / Now Playing):
+
+```bash
+# test files must come from a server that answers Range requests (AVFoundation needs them)
+open -n -W --env YOIN_PLAYERSELFTEST=1 \
+  --env YOIN_PLAYERSELFTESTURLS=http://127.0.0.1:8765/a.flac,http://127.0.0.1:8765/b.mp3 \
+  --stderr /tmp/yoin-selftest.err desktopApp/build/compose/binaries/main/app/Yoin.app
+```
+
+It authorizes, checks both tokens (lengths only) against the REST API (storefront + catalog song),
+plays catalog song 1679278167 for ~6 s, pauses/resumes, seeks to its last 4 s so MusicKit hands over
+to AVQueuePlayer, goes previous/next across engines, lets the FLAC → MP3 queue finish, logs state and
+the MPNowPlayingInfoCenter contents each second, then releases the player and quits. AV volume is
+0.1; lower the system volume first for Apple Music.
+
+Verified on 2026-12-04 (macOS 27.2, this MacBook, Developer-ID-signed build; and `gradle run` with
+the Worker token): all of the above, including the MusicKit → AVQueuePlayer switch at the song's end,
+AVQueuePlayer's FLAC → MP3 move, end-of-queue, and Now Playing with artwork.
+
+## Not done / gaps
+
+- Spotify Connect playback (stub reports an error).
+- Media keys / Control Center buttons: handlers are registered and mapped (unit-tested on the JVM
+  side), but not pressed for real; whether ApplicationMusicPlayer also registers its own remote
+  handlers on macOS is unverified. What Control Center actually displays was not captured
+  (the readback is from our own MPNowPlayingInfoCenter).
+- Apple Music volume is the system volume; ReplayGain only turns songs down (AVAudioMix); no sample-accurate gapless for
+  streams.
+- `signMacApp`'s `.app` is not hardened/notarized (fine for a local dev build); the release build is
+  `scripts/mac/release-dmg.sh` (Developer ID, hardened runtime, `allow-jit`, notarization; `docs/mac-ui.md`
+  "Release DMG").

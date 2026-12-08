@@ -1,0 +1,255 @@
+package com.gpo.yoin.desktop.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.app.KeyPress
+import com.gpo.yoin.desktop.app.Overlay
+import com.gpo.yoin.desktop.app.PopKey
+import com.gpo.yoin.desktop.app.Popover
+import com.gpo.yoin.desktop.app.Route
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.pages.AlbumPage
+import com.gpo.yoin.desktop.pages.ArtistPage
+import com.gpo.yoin.desktop.pages.HomePage
+import com.gpo.yoin.desktop.pages.LibraryPage
+import com.gpo.yoin.desktop.pages.PlaylistPage
+import com.gpo.yoin.desktop.pages.SearchPage
+import com.gpo.yoin.desktop.pages.SettingsPage
+import com.gpo.yoin.desktop.pages.SignInPage
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+
+/** The main page's width, for pages that lay out by it. */
+val LocalMainWidth = compositionLocalOf { 800f }
+
+/**
+ * The window (prototype V1 "Tinted rooms"): the top row, then the rail | the one main page | the optional
+ * right panel as cover-tinted rounded rooms, the bottom bar, and Focus over everything.
+ */
+@Composable
+fun YoinShell(app: YoinApp) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        val m = ShellLayout.compute(maxWidth.value, app.railExpanded, app.panelOpen)
+        val railW by animateDpAsState(m.railWidth.dp, YoinMotion.spatialSpring())
+        Column(Modifier.fillMaxSize()) {
+            TitleRow(app, m)
+            Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ShellLayout.GAP.dp)) {
+                LibraryRail(app, m.copy(railWidth = railW.value))
+                Spacer(Modifier.width(ShellLayout.GAP.dp))
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(YoinShapeTokens.ExtraLarge)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    lerpTo(MaterialTheme.colorScheme.surfaceContainerLowest, MaterialTheme.colorScheme.primaryContainer, 0.42f),
+                                    MaterialTheme.colorScheme.surfaceContainerLowest,
+                                ),
+                            ),
+                        ),
+                ) {
+                    CompositionLocalProvider(LocalMainWidth provides m.mainWidth) {
+                        AnimatedContent(
+                            app.nav.current,
+                            transitionSpec = {
+                                (fadeIn(YoinMotion.defaultEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = YoinMotion.scaleFrom(0.98f))) togetherWith
+                                    fadeOut(YoinMotion.fastEffectsSpec())
+                            },
+                            contentKey = { r -> if (r is Route.Search) "search" else r },
+                        ) { route ->
+                            when (route) {
+                                Route.Home -> HomePage(app)
+                                Route.Library -> LibraryPage(app)
+                                is Route.Album -> AlbumPage(app, route)
+                                is Route.Playlist -> PlaylistPage(app, route)
+                                is Route.Artist -> ArtistPage(app, route)
+                                is Route.Search -> SearchPage(app, m)
+                                is Route.Memories -> com.gpo.yoin.desktop.pages.MemoriesPage(app, route)
+                                Route.MemoryLedger -> com.gpo.yoin.desktop.pages.MemoryLedgerPage(app)
+                                Route.Settings -> SettingsPage(app)
+                                Route.SignIn -> SignInPage(app)
+                            }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    m.panelOpen,
+                    enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
+                    exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
+                ) {
+                    Row {
+                        Spacer(Modifier.width(ShellLayout.GAP.dp))
+                        RightPanel(app, m.panelWidth)
+                    }
+                }
+            }
+            BottomBar(app, m)
+        }
+        AnimatedVisibility(
+            app.focusMode,
+            enter = fadeIn(YoinMotion.slowEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = YoinMotion.scaleFrom(1.03f)),
+            exit = fadeOut(YoinMotion.defaultEffectsSpec()) + scaleOut(YoinMotion.spatialSpring(), targetScale = YoinMotion.scaleFrom(1.03f)),
+        ) {
+            FocusMode(app, m)
+        }
+        PopupLayer(app)
+    }
+    }
+}
+
+/** The open surface's view of an AWT key (null: not one a surface takes). */
+fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
+    val cmd = e.isMetaDown
+    return when (e.keyCode) {
+        VK.VK_ENTER -> KeyPress(if (cmd) PopKey.CMD_ENTER else PopKey.ENTER)
+        else -> if (cmd || e.isControlDown || e.isAltDown) {
+            null
+        } else {
+            when (e.keyCode) {
+                VK.VK_UP -> KeyPress(PopKey.UP)
+                VK.VK_DOWN -> KeyPress(PopKey.DOWN)
+                VK.VK_LEFT -> KeyPress(PopKey.LEFT)
+                VK.VK_RIGHT -> KeyPress(PopKey.RIGHT)
+                VK.VK_HOME -> KeyPress(PopKey.HOME)
+                VK.VK_END -> KeyPress(PopKey.END)
+                VK.VK_SPACE -> KeyPress(PopKey.SPACE)
+                VK.VK_ESCAPE -> KeyPress(PopKey.ESCAPE)
+                VK.VK_TAB -> KeyPress(if (e.isShiftDown) PopKey.SHIFT_TAB else PopKey.TAB)
+                else -> e.keyChar.takeIf { it != java.awt.event.KeyEvent.CHAR_UNDEFINED && it.isLetterOrDigit() }?.let { KeyPress(PopKey.CHAR, it) }
+            }
+        }
+    }
+}
+
+/**
+ * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘, , Esc, ?, and Delete in the queue;
+ * the menu bar's ⌘W ⌘M ⌘0 ⌘↑ ⌘↓ too (every key equivalent of [com.gpo.yoin.desktop.app.MacMenus] is taken here).
+ * Space and the arrows type while a field has focus. The open surface (menu → popover → dialog → overlay, topmost
+ * first) takes its keys before any of these; Esc then leaves Focus, then goes back.
+ * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
+ */
+fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED) return false
+    val cmd = e.isMetaDown
+    val shift = e.isShiftDown
+    val current = app.playback.value.current
+    fun done(block: () -> Unit): Boolean { block(); return true }
+    keyPressOf(e)?.let { k -> app.keyLayers.lastOrNull()?.let { layer -> if (layer.onKey(k)) return true } }
+    if (cmd) {
+        return when (e.keyCode) {
+            VK.VK_F -> done { app.startSearch() }
+            VK.VK_B -> done { app.toggleRail() }
+            VK.VK_P -> if (shift) done { app.togglePanel() } else false
+            VK.VK_L -> done { app.focusMode = !app.focusMode }
+            VK.VK_1 -> done { app.nav.root(Route.Home) }
+            VK.VK_2 -> done { app.nav.root(Route.Library) }
+            VK.VK_3 -> done { app.nav.go(Route.Memories()) }
+            VK.VK_4 -> done { app.nav.go(Route.MemoryLedger) }
+            VK.VK_OPEN_BRACKET -> done { app.nav.back() }
+            VK.VK_CLOSE_BRACKET -> done { app.nav.forward() }
+            VK.VK_LEFT -> if (app.typing) false else done { app.player.previous() }
+            VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
+            VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
+            // ⌘T: the lyrics' Translate (fetch, then show / hide).
+            VK.VK_T -> if (current != null) done { app.translateLyrics() } else false
+            // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).
+            VK.VK_D -> when {
+                current == null -> false
+                shift -> done { app.requestAddToPlaylist(app.itemFor(current), Anchors.HEART) }
+                else -> done { app.toggleLike(app.itemFor(current)) }
+            }
+            VK.VK_COMMA -> done { app.nav.go(Route.Settings) }
+            // The menu bar's window and volume chords (MacMenus): Close Window, Minimize, the main window, Volume Up / Down.
+            VK.VK_W -> done { app.windows.closeKeyWindow() }
+            VK.VK_M -> done { app.windows.minimizeKeyWindow() }
+            VK.VK_0 -> done { app.windows.showMain() }
+            VK.VK_UP -> if (app.typing) false else done { app.stepVolume(com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+            VK.VK_DOWN -> if (app.typing) false else done { app.stepVolume(-com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+            else -> false
+        }
+    }
+    if (e.keyCode == VK.VK_ESCAPE) {
+        return when {
+            app.menu != null -> done { app.menu = null }
+            app.popover != null -> done { app.popover = null }
+            app.dialog != null -> done { app.dialog = null }
+            app.overlay != null -> done { app.overlay = null }
+            app.tip != null -> done { app.dismissTip() }
+            app.focusMode -> done { app.focusMode = false }
+            app.typing -> false
+            app.nav.canGoBack -> done { app.nav.back() }
+            else -> false
+        }
+    }
+    if (app.typing) return false
+    // The queue: Delete (⌫ or ⌦) takes out the song under the pointer.
+    if ((e.keyCode == VK.VK_BACK_SPACE || e.keyCode == VK.VK_DELETE) && app.popover is Popover.Queue) {
+        val id = app.queueHover ?: return false
+        return done { app.removeQueueEntry(id) }
+    }
+    return when {
+        e.keyCode == VK.VK_SPACE -> done { app.togglePlay() }
+        e.keyCode == VK.VK_LEFT -> done { app.seekBy(-5_000) }
+        e.keyCode == VK.VK_RIGHT -> done { app.seekBy(5_000) }
+        e.keyCode == VK.VK_SLASH && shift -> done { app.overlay = if (app.overlay == Overlay.Shortcuts) null else Overlay.Shortcuts }
+        else -> false
+    }
+}
+
+/**
+ * Keys in the About and licenses windows: the window chords (⌘W closes that window, ⌘M, ⌘0 the main window, ⌘, Settings)
+ * and the playback ones (⌘← ⌘→ ⌘↑ ⌘↓ ⌘D). Everything else — ⌘C / ⌘A in a selected license text, Tab — stays with the window.
+ */
+fun handleSideWindowShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !e.isMetaDown) return false
+    val current = app.playback.value.current
+    fun done(block: () -> Unit): Boolean { block(); return true }
+    return when (e.keyCode) {
+        VK.VK_W -> done { app.windows.closeKeyWindow() }
+        VK.VK_M -> done { app.windows.minimizeKeyWindow() }
+        VK.VK_0 -> done { app.windows.showMain() }
+        VK.VK_COMMA -> done { app.windows.showMain(); app.nav.go(Route.Settings) }
+        VK.VK_LEFT -> done { app.player.previous() }
+        VK.VK_RIGHT -> done { app.player.next() }
+        VK.VK_UP -> done { app.stepVolume(com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+        VK.VK_DOWN -> done { app.stepVolume(-com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+        VK.VK_D -> if (current != null && !e.isShiftDown) done { app.toggleLike(app.itemFor(current)) } else false
+        else -> false
+    }
+}
+
+private typealias VK = java.awt.event.KeyEvent

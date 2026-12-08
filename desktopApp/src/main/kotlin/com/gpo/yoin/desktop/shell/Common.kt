@@ -1,0 +1,374 @@
+package com.gpo.yoin.desktop.shell
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.data.LibraryException
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.error_load
+import com.gpo.yoin.desktop.res.error_sign_in_again
+import com.gpo.yoin.desktop.res.error_unavailable
+import com.gpo.yoin.desktop.res.error_unreachable
+import com.gpo.yoin.desktop.res.retry
+import kotlin.coroutines.cancellation.CancellationException
+import org.jetbrains.compose.resources.stringResource
+
+/** "⌘" on the Mac for the chords the prototype wrote with Ctrl. */
+const val CMD = "⌘"
+
+/** The return key: ↵ (alone in a text run, ↩ falls back to the colour emoji font on macOS). */
+const val RETURN_KEY = "↵"
+
+/** When the last tooltip went away: within [TIP_WARM_MS] the next one shows at once (moving along a row of keys). */
+private object TipWarmth {
+    @Volatile
+    var hiddenAt = 0L
+}
+
+const val TIP_DELAY_MS = 450L
+const val TIP_WARM_MS = 600L
+
+/**
+ * A hover tooltip naming the control and its chord (prototype data-tip "Label|Keys", the popup spec's Tooltip):
+ * inverse surface, radius 8, the label and its keys as caps; after 450 ms of hover, at once within 600 ms of the last
+ * one; it fades in with a short rise and goes on leave, a press or a scroll. Never an action in it.
+ */
+@Composable
+fun Tip(label: String, keys: String? = null, above: Boolean = false, enabled: Boolean = true, content: @Composable () -> Unit) {
+    // [enabled] = false keeps the same composition (a gesture under way on [content] isn't torn down) and shows nothing.
+    var hovering by remember { mutableStateOf(false) }
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(hovering, enabled) {
+        if (hovering && enabled) {
+            val warm = System.currentTimeMillis() - TipWarmth.hiddenAt < TIP_WARM_MS
+            if (!warm) kotlinx.coroutines.delay(TIP_DELAY_MS)
+            show = true
+        } else {
+            if (show) TipWarmth.hiddenAt = System.currentTimeMillis()
+            show = false
+        }
+    }
+    Box(
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    when (e.type) {
+                        androidx.compose.ui.input.pointer.PointerEventType.Enter -> hovering = true
+                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovering = false
+                        androidx.compose.ui.input.pointer.PointerEventType.Press,
+                        androidx.compose.ui.input.pointer.PointerEventType.Scroll,
+                        -> { hovering = false; show = false }
+                    }
+                }
+            }
+        },
+    ) {
+        content()
+        if (show && enabled) {
+            val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = remember(above, gap) { TipPosition(above, gap) },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+            ) { TipBubble(label, keys) }
+        }
+    }
+}
+
+private class TipPosition(val above: Boolean, val gap: Int) : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: androidx.compose.ui.unit.IntRect,
+        windowSize: androidx.compose.ui.unit.IntSize,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        popupContentSize: androidx.compose.ui.unit.IntSize,
+    ): androidx.compose.ui.unit.IntOffset {
+        val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(4, (windowSize.width - popupContentSize.width - 4).coerceAtLeast(4))
+        val up = anchorBounds.top - gap - popupContentSize.height
+        val down = anchorBounds.bottom + gap
+        val y = if (above) (if (up >= 4) up else down) else (if (down + popupContentSize.height <= windowSize.height - 4) down else up)
+        return androidx.compose.ui.unit.IntOffset(x, y)
+    }
+}
+
+/** The tooltip itself: label, then each key as a small cap. */
+@Composable
+fun TipBubble(label: String, keys: String?) {
+    val c = MaterialTheme.colorScheme
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, YoinMotion.fastSpatialSpring()) }
+    Row(
+        Modifier.graphicsLayer {
+            alpha = shown.value.coerceIn(0f, 1f)
+            translationY = (1f - shown.value) * YoinMotion.offsetFrom(4.dp.toPx())
+            val s = 1f - (1f - YoinMotion.scaleFrom(0.96f)) * (1f - shown.value)
+            scaleX = s
+            scaleY = s
+        }
+            .widthIn(max = 280.dp)
+            .shadow(2.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)).background(c.inverseSurface)
+            .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.inverseOnSurface)
+        if (!keys.isNullOrBlank()) {
+            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                keys.split(" ").filter { it.isNotBlank() }.forEach { k ->
+                    Box(
+                        Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).clip(RoundedCornerShape(5.dp))
+                            .background(c.inverseOnSurface.copy(alpha = 0.16f)).padding(horizontal = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(k, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = c.inverseOnSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A round icon key (prototype .pr / .v1-r): transparent until hovered, [selected] fills it with the
+ * secondary container. [size] is the hit target; the glyph is 22dp.
+ */
+@Composable
+fun RoundKey(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    keys: String? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    size: Dp = 40.dp,
+    iconSize: Dp = 22.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tipAbove: Boolean = false,
+) = RoundKey(rememberVectorPainter(icon), label, onClick, modifier, keys, selected, enabled, size, iconSize, tint, tipAbove)
+
+/** [RoundKey] with a painter glyph (Yoin Symbols' animated painters). */
+@Composable
+fun RoundKey(
+    icon: Painter,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    keys: String? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    size: Dp = 40.dp,
+    iconSize: Dp = 22.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tipAbove: Boolean = false,
+) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val bg by animateColorAsState(
+        when {
+            selected -> MaterialTheme.colorScheme.secondaryContainer
+            hovered && enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+            else -> Color.Transparent
+        },
+        YoinMotion.fastEffectsSpec(),
+    )
+    Tip(label, keys, above = tipAbove) {
+        Box(
+            modifier.size(size).clip(CircleShape).background(bg)
+                .focusRing(CircleShape)
+                .hoverable(source)
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+                .semantics { if (selected) this.selected = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon, contentDescription = label,
+                tint = when {
+                    !enabled -> tint.copy(alpha = 0.38f)
+                    selected -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> tint
+                },
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+/**
+ * The keyboard focus ring (Mac 0.8 WP9): a 2 dp primary outline on [shape] while the control after it in the chain has
+ * focus (Tab / ⇧Tab move it). Clicks don't move focus to Yoin's keys, so it shows for keyboard use.
+ */
+@Composable
+fun Modifier.focusRing(shape: Shape): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val ring = MaterialTheme.colorScheme.primary
+    return this.then(if (focused) Modifier.border(2.dp, ring, shape) else Modifier).onFocusChanged { focused = it.isFocused }
+}
+
+/**
+ * VoiceOver: a slider named [label] over [range] at [value], its value read as [state] (else the number); VoiceOver's
+ * increment / decrement and set-value come back through [onSet] (Mac 0.8 WP9: volume, the song's position, the score).
+ */
+fun Modifier.sliderSemantics(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float> = 0f..1f,
+    state: String? = null,
+    steps: Int = 0,
+    onSet: (Float) -> Unit,
+): Modifier = this.semantics {
+    contentDescription = label
+    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range, steps)
+    state?.let { stateDescription = it }
+    setProgress { v ->
+        onSet(v.coerceIn(range.start, range.endInclusive))
+        true
+    }
+}
+
+/** A keyboard key cap (prototype kbd). */
+@Composable
+fun Kbd(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The design-language section heading (Android HomeSectionTitle): 18sp SemiBold. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 18.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
+    }
+}
+
+/** A clickable surface that lifts a little on hover (Home cards, rows). */
+@Composable
+fun Modifier.hoverCard(shape: Shape, base: Color, onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val c by animateColorAsState(if (hovered) lerpTo(base, MaterialTheme.colorScheme.onSurface, 0.06f) else base, YoinMotion.fastEffectsSpec())
+    return this.clip(shape).background(c).focusRing(shape).hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick)
+}
+
+fun lerpTo(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.lerp(a, b, t)
+
+/** One page load: loading, the value, or the failure with a retry. */
+sealed interface Load<out T> {
+    data object Loading : Load<Nothing>
+    data class Ready<T>(val value: T) : Load<T>
+    data class Failed(val error: Throwable) : Load<Nothing>
+}
+
+/** Runs [block] whenever [keys] change (or retry is pressed) and exposes it as a [Load]. */
+@Composable
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> {
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
+    LaunchedEffect(*keys, attempt) {
+        if (state !is Load.Ready) state = Load.Loading
+        state = try {
+            Load.Ready(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Load.Failed(e)
+        }
+    }
+    return state to { attempt++ }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun LoadingState(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+}
+
+@Composable
+fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val reason = (error as? LibraryException)?.reason
+    Column(
+        modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(
+                when (reason) {
+                    LibraryException.Reason.SIGN_IN_AGAIN -> Res.string.error_sign_in_again
+                    LibraryException.Reason.UNREACHABLE -> Res.string.error_unreachable
+                    LibraryException.Reason.NOT_AVAILABLE -> Res.string.error_unavailable
+                    else -> Res.string.error_load
+                },
+            ),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
+    }
+}

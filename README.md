@@ -29,6 +29,7 @@ Yoin is the native rewrite and successor to Spotoolfy, designed with Material 3 
 | [`:app`](app/) | **Android** `0.6.5` · [Google Play closed testing](https://yoin.gojyuplus.com) | Kotlin 2.4.21, Jetpack Compose, Material 3 Expressive, Nav 3, Media3, Room (v41), Glance | Phone, foldable, tablet, and desktop/ChromeOS client (`minSdk 26`, `compileSdk 37`) |
 | [`:shared`](shared/) | **Cross-platform KMP core** | Kotlin Multiplatform (`YoinShared.xcframework`), Ktor, `kotlinx.serialization` | Single source of truth for MCU `SPEC_2025` color roles, `YoinTokens`, layout/gesture math, note markup/editor, backup/import, music-link parsing, and lyric credits |
 | [`iosApp/`](iosApp/) | **iOS, iPadOS & macOS** `0.6.5` · TestFlight | Swift 6.0 (strict concurrency), SwiftUI, iOS 26 Liquid Glass, MusicKit, CloudKit, WidgetKit, ActivityKit | Native iPhone & iPad app (runs on Apple silicon Macs as Designed for iPad), linking `YoinShared.xcframework` |
+| [`desktopApp/`](desktopApp/) | **macOS desktop** · in development (`0.8.0`) | Compose Multiplatform desktop + Material 3 (JDK 21), `:shared` via `jvm()`, Swift player (`mac/YoinMacPlayer`: MusicKit, `AVQueuePlayer`) over JNA | Native Mac app for Navidrome / Subsonic, Apple Music and Spotify Connect, with cloud sync shared with Android |
 | [`:wear`](wear/) | **Wear OS** · companion | Compose for Wear OS | Watch companion sharing `:app`'s `applicationId` |
 | [`harmony/`](harmony/) | **HarmonyOS** · in development | Flutter for OpenHarmony (`3.41.10-ohos`, Dart `3.11.5`), ArkTS (`AVSession`, form cards) | Phones, foldables, and HarmonyOS 2-in-1 PCs (DevEco API 26) |
 | [`:sing-model-pack`](sing-model-pack/) | **On-demand ML asset pack** | LiteRT `2.4.0` (Play AI Pack / Apple ODR) | On-device vocal separation running on Tensor TPU, GPU, or CPU (`0 MB` in the base binary) |
@@ -136,6 +137,11 @@ Sign in to several servers, Spotify, and Apple Music accounts at once, and switc
 - **Core & UI:** Swift `6.0` (strict concurrency), SwiftUI, iOS `26` (Liquid Glass + custom Metal shaders), iPad two-column adaptive layout, XcodeGen
 - **Playback:** `AVPlayer` + `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter`, `MusicKit` for Swift, `SpotifyiOS` `5.0.1` App Remote + Web API
 - **Storage, Sync & On-Device AI:** Keychain, `GoogleSignIn` `9.2.0` (`drive.appdata`), Apple iCloud (CloudKit private DB with 4-step verified migration), Apple Intelligence / Foundation Models, WidgetKit & ActivityKit (`YoinWidgets`), Share Extension (`YoinShare`)
+
+### macOS desktop (`desktopApp/`, in development)
+
+- **UI & Runtime:** Compose Multiplatform desktop + Material 3 on JDK 21 (JetBrains Runtime), `:shared` through its `jvm()` target
+- **Playback:** a Swift library (`mac/YoinMacPlayer`: MusicKit, `AVQueuePlayer`, Now Playing and media keys) over JNA; Spotify as a Connect remote
 
 ### HarmonyOS (`harmony/`)
 - **UI & Runtime:** Flutter for OpenHarmony (`3.41.10-ohos`, Dart `3.11.5`), DevEco Studio API 26
