@@ -19,6 +19,7 @@ import com.gpo.yoin.data.inbox.resolveRecognized
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionState
@@ -153,12 +154,33 @@ class InboxViewModel internal constructor(
         }
     }
 
-    /** Opens a shared entry from its link: on its service's account in use, else searched there. */
+    /**
+     * Opens a shared entry from its link: on its service's account in use, else searched there. An artist put in
+     * from Yoin's menus with no link (a Navidrome artist) opens as Yoin's own artist page ([artistPages]) — in the
+     * account it came from; with another account in use a notice says so.
+     */
     fun open(id: String) {
         viewModelScope.launch {
-            coordinator.repository.entry(id)?.linkUrl?.let(openLink)
+            val entry = coordinator.repository.entry(id) ?: return@launch
+            entry.linkUrl?.let {
+                openLink(it)
+                return@launch
+            }
+            val artist = ownArtistId(entry) ?: return@launch
+            // The account it was added from holds its match; another account in use can't open that id.
+            val found = coordinator.repository.matches(id).filterValues { it.state is InboxMatch.State.Found }
+            val here = found[activeProfileId.value]
+            when {
+                here != null -> _artistPages.tryEmit(MediaId(here.provider, (here.state as InboxMatch.State.Found).mediaId).toString())
+                found.isNotEmpty() -> notices.post(AppNotice(UiText.Res(R.string.inbox_artist_other_account)))
+                else -> _artistPages.tryEmit(artist)
+            }
         }
     }
+
+    /** Artist pages to open in Yoin (Library's navigation takes them). */
+    val artistPages: SharedFlow<String> get() = _artistPages
+    private val _artistPages = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
     fun research(id: String, profileId: String) {
         coordinator.research(id, profileId)

@@ -106,4 +106,6 @@
     <string name="inbox_menu_add">Add to Inbox</string>
     <string name="inbox_quick_add_added">Added to Inbox</string>
     <string name="inbox_quick_add_moved">Already in your Inbox, moved to the top</string>
+    <string name="inbox_source_added">Added in Yoin</string>
+    <string name="inbox_artist_other_account">This artist is in another account. Switch to it to open the page.</string>
 </resources>

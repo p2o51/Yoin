@@ -99,4 +99,6 @@
     <string name="inbox_menu_add">加入收件箱</string>
     <string name="inbox_quick_add_added">已加入收件箱</string>
     <string name="inbox_quick_add_moved">已在收件箱，移到了最前面</string>
+    <string name="inbox_source_added">在 Yoin 中添加</string>
+    <string name="inbox_artist_other_account">这位艺术家在另一个账号里，切换到该账号后即可打开。</string>
 </resources>

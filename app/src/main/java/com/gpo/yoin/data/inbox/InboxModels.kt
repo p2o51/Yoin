@@ -51,6 +51,12 @@ enum class InboxOrigin(val token: String) {
 
     /** Heard around the listener (song recognition, [InboxFeatures.RECOGNITION_COMPILED]). */
     Recognized("recognized"),
+
+    /**
+     * Put in from one of Yoin's own menus (a song's, an album's or an artist's 加入收件箱, YOI-63): "Added in Yoin".
+     * A build before it reads the token as [Searched].
+     */
+    Added("added"),
     ;
 
     companion object {

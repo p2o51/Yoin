@@ -129,7 +129,7 @@ class InboxQuickAddTest {
         assertEquals(UiText.Res(R.string.inbox_quick_add_added), nextNotice().message)
         val item = eventually({ repository.items.first() }) { it.size == 1 }.single()
         assertEquals(InboxKind.Song, item.entry.kind)
-        assertEquals(InboxOrigin.Searched, item.entry.origin)
+        assertEquals(InboxOrigin.Added, item.entry.origin)
         // The account it came from already has it: its match is known, nothing searched.
         assertTrue(item.matches.getValue("sp").state is InboxMatch.State.Found)
 

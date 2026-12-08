@@ -4,6 +4,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxKnownMatch
+import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.inboxAlbumDraft
 import com.gpo.yoin.data.inbox.inboxSongDraft
@@ -43,25 +45,26 @@ class InboxQuickAdd(
 ) {
     fun song(track: Track) {
         if (track.title.isNullOrBlank()) return
-        add { inboxSongDraft(track, activeProfileId(), InboxOrigin.Searched) }
+        add { inboxSongDraft(track, activeProfileId(), InboxOrigin.Added) }
     }
 
     fun album(album: Album) {
         if (album.name.isBlank()) return
-        add { inboxAlbumDraft(album, activeProfileId(), InboxOrigin.Searched) }
+        add { inboxAlbumDraft(album, activeProfileId(), InboxOrigin.Added) }
     }
 
     /** The album page's ▾: the album as the page has it. */
     fun album(id: MediaId) = add {
-        loadOrNull { loadAlbum(id) }?.takeIf { it.name.isNotBlank() }?.let { inboxAlbumDraft(it, activeProfileId(), InboxOrigin.Searched) }
+        loadOrNull { loadAlbum(id) }?.takeIf { it.name.isNotBlank() }?.let { inboxAlbumDraft(it, activeProfileId(), InboxOrigin.Added) }
     }
 
     /** The artist page's ▾: the artist as the page has it. */
     fun artist(id: MediaId) = add { loadOrNull { loadArtist(id) }?.let { artistDraft(it.id, it.name, it.coverArt) } }
 
     /**
-     * An artist, kept like a shared artist link: not matched per account; its row opens the artist's page through
-     * Open in Yoin when the service has a public link for it (Spotify, Apple Music).
+     * An artist, kept like a shared artist link: not matched per account. Its row opens the artist's page: through
+     * Open in Yoin when the service has a public link for it (Spotify, Apple Music), else Yoin's own page in the
+     * account it was added from (a Navidrome artist; [InboxRowUi.artistId]).
      */
     fun artist(id: MediaId, name: String, coverArt: CoverRef?) {
         if (name.isBlank()) return
@@ -78,10 +81,14 @@ class InboxQuickAdd(
             artworkUrl = (coverArt as? CoverRef.Url)?.url,
             coverKey = (coverArt as? CoverRef.SourceRelative)?.let(CoverRef::toStorageKey),
             coverProfileId = activeProfileId(),
-            origin = InboxOrigin.Searched,
+            origin = InboxOrigin.Added,
             originProvider = id.provider,
             originId = id.rawId,
             linkUrl = link,
+            // Where it is: the account it was added from, so its row can open it there (no link to open it by).
+            known = activeProfileId()?.let { profile ->
+                InboxKnownMatch(profile, InboxMatch(provider = id.provider, state = InboxMatch.State.Found(mediaId = id.rawId, title = name, detail = null)))
+            },
         )
     }
 

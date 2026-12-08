@@ -273,7 +273,7 @@ private val LibraryCanvasGutter = 16.dp
  * the list, the "+" sheet, and the capacity page (its own Activity) behind the red mark and the footnote.
  */
 @Composable
-private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlot {
+private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (String) -> Unit): LibraryInboxSlot {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
     val sheet by viewModel.sheet.collectAsState()
@@ -283,6 +283,11 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
     // 听歌识曲's haptics (the found confirm is the sheet's own, timed to its cover): out here, so the landing's tick
     // still plays once the sheet has gone.
     val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
+    // An artist from Yoin's menus with no link: its own page (YOI-63).
+    val currentOpenArtist by rememberUpdatedState(onOpenArtist)
+    LaunchedEffect(viewModel) {
+        viewModel.artistPages.collect { currentOpenArtist(it) }
+    }
     LaunchedEffect(viewModel) {
         viewModel.recognizeEvents.collect { event ->
             when (event) {
@@ -384,7 +389,7 @@ fun LibraryScreen(
     inboxViewModel: InboxViewModel? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it) }
+    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick) }
     // An album's or artist's long-press (the collection, search results): its sheet, with 加入收件箱 (YOI-63).
     val appContainer = (LocalContext.current.applicationContext as? com.gpo.yoin.YoinApplication)?.container
     var entityMenu by remember { mutableStateOf<LibraryEntityMenuTarget?>(null) }
