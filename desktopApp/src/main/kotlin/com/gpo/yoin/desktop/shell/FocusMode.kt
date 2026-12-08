@@ -66,6 +66,7 @@ private const val FocusMetaHeight = 92f
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
+    if (com.gpo.yoin.desktop.app.LatencyProbe.enabled) androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("focus") }
     val s by app.playback.collectAsState()
     val item = s.current?.let(app::itemFor)
     var lastMove by remember { mutableLongStateOf(System.currentTimeMillis()) }

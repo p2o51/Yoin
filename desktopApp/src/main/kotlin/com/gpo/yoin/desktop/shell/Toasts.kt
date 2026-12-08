@@ -95,6 +95,7 @@ fun ToastHost(app: YoinApp, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
+    if (com.gpo.yoin.desktop.app.LatencyProbe.enabled) androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("toast") }
     val c = MaterialTheme.colorScheme
     val dark = LocalYoinDark.current
     val source = remember { MutableInteractionSource() }

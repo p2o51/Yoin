@@ -5,6 +5,8 @@
  */
 package com.gpo.yoin.desktop.ported.component
 
+import com.gpo.yoin.desktop.app.latencyLive
+import com.gpo.yoin.desktop.app.latencyTarget
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -100,10 +102,13 @@ fun WaveProgressBar(
     val trackStroke = remember(stroke) { Stroke(width = stroke.width, cap = StrokeCap.Butt) }
     val amplitude: (Float) -> Float = remember { { _ -> seekWaveAmplitude(latestPlaying.value) } }
 
+    if (com.gpo.yoin.desktop.app.LatencyProbe.enabled) androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("wave") }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .latencyTarget("wave")
+            .latencyLive("wave") { (indicatorProgress() * 1000).roundToInt() }
             .pointerHoverIcon(PointerIcon.Hand)
             .onPointerEvent(PointerEventType.Move) { e ->
                 hoverFraction = (e.changes.first().position.x / trackWidthPx).coerceIn(0f, 1f)

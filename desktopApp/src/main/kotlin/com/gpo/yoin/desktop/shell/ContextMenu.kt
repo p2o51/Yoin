@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.app.latencyMark
+import com.gpo.yoin.desktop.app.latencyTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -408,6 +410,7 @@ private fun MenuRow(a: MenuAction, highlighted: Boolean, subOpen: Boolean, onHov
     }
     Row(
         Modifier.fillMaxWidth().height(32.dp).testTag(MenuTags.row(a.label))
+            .latencyTarget("menu:" + a.label).then(if (lit) Modifier.latencyMark("menu.hl", a.label) else Modifier)
             .onGloballyPositioned { if (it.isAttached) onPlaced(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
             .clip(MenuRowShape).background(bg)
             .hoverable(source).clickable(source, null, onClick = onClick)
