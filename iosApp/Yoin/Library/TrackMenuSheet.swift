@@ -1043,8 +1043,10 @@ private struct PlaylistActionsHost: ViewModifier {
                             }
                     }
             }
-            .sheet(item: $actions.adding) { t in
-                AddToPlaylistSheet(entries: t.entries).environment(model).reportsSheetRise().ySolidSheet()
+            .sheet(item: $actions.picker) { session in
+                // Dismissed any way (a swipe, a tap outside, VoiceOver's escape): what it staged is written.
+                AddToPlaylistSheet(session: session).environment(model).reportsSheetRise().ySolidSheet()
+                    .onDisappear { PlaylistActions.shared.commitPicker(session) }
             }
             .alert("Rename playlist", isPresented: Binding(get: { actions.renaming != nil },
                                                            set: { if !$0 { actions.renaming = nil } }),

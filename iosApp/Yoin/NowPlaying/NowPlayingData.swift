@@ -92,6 +92,7 @@ final class NowPlayingData {
     @ObservationIgnored private let deps: Dependencies
     @ObservationIgnored private(set) var lyricsRetry: Set<String> = []
     @ObservationIgnored private var infoRequested: Set<String> = []
+    /// One running lookup per song (provider chain or server), which later callers join.
     @ObservationIgnored private var inFlightProviderLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var activeSongUpgradeRequested: Set<String> = []
     @ObservationIgnored private var nonAiExhausted: [String: NonAiFallbackMeta] = [:]
@@ -100,6 +101,17 @@ final class NowPlayingData {
     /// Bumps when the Subsonic account changes: a song id is the server's own, so what was loaded for
     /// another account's song with the same id goes, and loads begun before land nowhere (Codex #9).
     @ObservationIgnored private var accountGeneration = 0
+    /// Lyrics memory, least recently used first (Android LyricsLoadCoordinator's memory of 8): `trimLyricsMemory`
+    /// drops the oldest beyond `LyricsPrefetch.memoryKept`. The disk store (`LyricsUserStore`) stays underneath.
+    @ObservationIgnored private(set) var lyricsMemoryOrder: [String] = []
+    /// The playing song and the songs the current prefetch plan wants: never dropped from memory.
+    @ObservationIgnored private(set) var lyricsPinned: Set<String> = []
+    /// Provider lookups the queue prefetch started that nobody else has joined: a new plan may cancel them.
+    @ObservationIgnored private(set) var queuePrefetchRunning: Set<String> = []
+    /// When a queue prefetch last found nothing for a song (Android's 10-minute miss back-off).
+    @ObservationIgnored private(set) var prefetchMisses: [String: Date] = [:]
+    /// The clock the miss back-off reads (tests move it).
+    @ObservationIgnored var now: () -> Date = { Date() }
 
     init(
         ratings: LocalRatings? = nil,
@@ -159,6 +171,10 @@ final class NowPlayingData {
         about = [:]
         lyricsRetry = []
         infoRequested = []
+        lyricsMemoryOrder = []
+        lyricsPinned = []
+        queuePrefetchRunning = []
+        prefetchMisses = [:]
     }
 
     // MARK: Loading
@@ -167,6 +183,25 @@ final class NowPlayingData {
     func prepare(_ t: PlayableTrack, client: SubsonicClient?, apple: AppleMusicSource? = nil,
                  spotify: SpotifySource? = nil) async {
         let k = Self.key(t)
+        touchLyricsMemory(k)
+        // Android's debug `lyrics shown track=… fromCache=… ms=…`: in memory already (prefetched, or loaded
+        // before) is "from cache"; otherwise how long this song's own load (the disk store first) took.
+        let started = now()
+        let wasLoading = lyrics[k] == .loading
+        if case .lines? = lyrics[k] {
+            LyricsPrefetch.log.debug("lyrics shown track=\(k, privacy: .public) fromCache=true ms=0")
+        }
+        let had = lyrics[k] != nil && !wasLoading
+        await prepareSong(t, k, client: client, apple: apple, spotify: spotify)
+        if !had, let state = lyrics[k], state != .loading {
+            let ms = Int(now().timeIntervalSince(started) * 1000)
+            let found: Bool = if case .lines = state { true } else { false }
+            LyricsPrefetch.log.debug("lyrics shown track=\(k, privacy: .public) fromCache=false ms=\(ms) via=\(wasLoading ? "joined" : "fetched", privacy: .public) found=\(found)")
+        }
+    }
+
+    private func prepareSong(_ t: PlayableTrack, _ k: String, client: SubsonicClient?, apple: AppleMusicSource?,
+                             spotify: SpotifySource?) async {
         if let s = t.starred { hearts.report(s, provider: t.provider, songId: t.id) }
         if let r = t.userRating, serverRating[k] == nil { serverRating[k] = r }
         #if DEBUG
@@ -244,10 +279,14 @@ final class NowPlayingData {
         _ k: String,
         apple: AppleMusicSource? = nil,
         spotify: SpotifySource? = nil,
-        forActiveSong: Bool = true
+        forActiveSong: Bool = true,
+        queuePrefetch: Bool = false
     ) async {
         if forActiveSong { activeSongUpgradeRequested.insert(k) }
         if let existing = inFlightProviderLoads[k] {
+            // Anyone but the queue prefetch joining a running lookup keeps a new plan from cancelling it
+            // (Android: a song that starts while its prefetch still runs joins that lookup).
+            if !queuePrefetch { queuePrefetchRunning.remove(k) }
             await existing.value
             if !forActiveSong { return }
         }
@@ -277,6 +316,7 @@ final class NowPlayingData {
             defer {
                 self.inFlightProviderLoads.removeValue(forKey: k)
                 self.activeSongUpgradeRequested.remove(k)
+                self.queuePrefetchRunning.remove(k)
             }
             do {
                 let hit = try await self.resolveProviderLyrics(
@@ -307,6 +347,7 @@ final class NowPlayingData {
             }
         }
         inFlightProviderLoads[k] = task
+        if queuePrefetch { queuePrefetchRunning.insert(k) }
         await task.value
     }
 
@@ -463,32 +504,54 @@ final class NowPlayingData {
         return nil
     }
 
-    private func loadLyrics(_ t: PlayableTrack, _ k: String, _ client: SubsonicClient) async {
+    /// The server's lyrics (`getLyricsBySongId`, then `getLyrics`). Runs as its own task, as provider loads do
+    /// (`inFlightProviderLoads`), so one lookup per song: a caller that arrives while it runs (the song
+    /// starting during its prefetch) joins it, and a caller going away (the prefetch replaced at the song
+    /// change) no longer drops its answer (YOI-48; the song then stayed on loading). Only a new prefetch plan
+    /// that no longer wants it cancels it.
+    private func loadLyrics(_ t: PlayableTrack, _ k: String, _ client: SubsonicClient,
+                            queuePrefetch: Bool = false) async {
+        if let existing = inFlightProviderLoads[k] {
+            if !queuePrefetch { queuePrefetchRunning.remove(k) }
+            await existing.value
+            return
+        }
         guard lyrics[k] == nil || lyricsRetry.contains(k) else { return }
         // A retry after a failure starts from `.none`: back to loading, or
         // its answer would be thrown away below (Codex review #17).
         if lyricsRetry.remove(k) != nil, lyrics[k] == LyricsState.none { lyrics[k] = .loading }
         if lyrics[k] == nil { lyrics[k] = .loading }
         let gen = accountGeneration
-        do {
-            let result = try await client.lyricsFor(songId: t.id, artist: t.artist, title: t.title)
-            guard gen == accountGeneration else { return }
-            if let result, !result.lines.isEmpty {
-                lyrics[k] = .lines(LoadedLyrics(result))
-                lyricsSource[k] = LyricsSource(provider: LyricsSource.server, songId: t.id)
-            } else {
-                lyrics[k] = LyricsState.none
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.inFlightProviderLoads.removeValue(forKey: k)
+                self.queuePrefetchRunning.remove(k)
             }
-        } catch {
-            if Self.isCancellation(error) || Task.isCancelled {
-                if gen == accountGeneration, lyrics[k] == .loading { lyrics[k] = nil }
-                return
+            do {
+                let result = try await client.lyricsFor(songId: t.id, artist: t.artist, title: t.title)
+                guard gen == self.accountGeneration,
+                      self.lyrics[k] == .loading || self.lyrics[k] == nil else { return }
+                if let result, !result.lines.isEmpty {
+                    self.lyrics[k] = .lines(LoadedLyrics(result))
+                    self.lyricsSource[k] = LyricsSource(provider: LyricsSource.server, songId: t.id)
+                } else {
+                    self.lyrics[k] = LyricsState.none
+                }
+            } catch {
+                if Self.isCancellation(error) || Task.isCancelled {
+                    if gen == self.accountGeneration, self.lyrics[k] == .loading { self.lyrics[k] = nil }
+                    return
+                }
+                guard gen == self.accountGeneration else { return }
+                // Offline / server error: show none for now, ask again next time.
+                self.lyrics[k] = LyricsState.none
+                self.lyricsRetry.insert(k)
             }
-            guard gen == accountGeneration else { return }
-            // Offline / server error: show none for now, ask again next time.
-            lyrics[k] = LyricsState.none
-            lyricsRetry.insert(k)
         }
+        inFlightProviderLoads[k] = task
+        if queuePrefetch { queuePrefetchRunning.insert(k) }
+        await task.value
     }
 
     /// The queue entry didn't say whether the song is starred or rated:
@@ -540,9 +603,11 @@ final class NowPlayingData {
     /// The next song's lyrics ahead of its turn (Android prefetches during the
     /// outro): its title card and first line can rise under this song's end,
     /// and they are there the moment it starts.
+    /// `queuePrefetch`: asked by the queue prefetch (`prefetchUpcoming`), whose next plan may cancel it.
     func prefetchLyrics(_ t: PlayableTrack, client: SubsonicClient?, apple: AppleMusicSource? = nil,
-                        spotify: SpotifySource? = nil) async {
+                        spotify: SpotifySource? = nil, queuePrefetch: Bool = false) async {
         let k = Self.key(t)
+        touchLyricsMemory(k)
         guard lyrics[k] == nil || lyricsRetry.contains(k) else { return }
         if lyrics[k] == nil, let lrc = userStore.chosen(k) {
             let parsed = LrcParser.shared.parse(raw: lrc)
@@ -556,9 +621,10 @@ final class NowPlayingData {
         // Spotify's lyrics come from the providers too (Codex N24): the next song's are ready for the outro.
         if SpotifyEpisodes.isEpisode(t) { return }
         if t.provider == AppleMusicMapping.provider || t.provider == SpotifyMapping.provider {
-            await loadProviderLyrics(t, k, apple: apple, spotify: spotify, forActiveSong: false)
+            await loadProviderLyrics(t, k, apple: apple, spotify: spotify, forActiveSong: false,
+                                     queuePrefetch: queuePrefetch)
         } else if let client, t.provider == MediaRef.companion.PROVIDER_SUBSONIC {
-            await loadLyrics(t, k, client)
+            await loadLyrics(t, k, client, queuePrefetch: queuePrefetch)
         }
     }
 
@@ -570,35 +636,128 @@ final class NowPlayingData {
         await prefetchLyrics(t, client: client, apple: apple, spotify: spotify)
     }
 
-    /// Key for root `LyricsPrefetchHost` next-song preload: queue's next song, or Spotify's own queue.
+    /// The queue songs whose lyrics the shell prefetches (`LyricsPrefetch.candidateIndices`): the next one or two.
+    static func upcomingPrefetchTracks(_ model: AppModel) -> [PlayableTrack] {
+        let p = model.player
+        return LyricsPrefetch.candidateIndices(count: p.queue.count, currentIndex: p.currentIndex,
+                                               repeatMode: p.repeatMode, external: p.externalTrack != nil)
+            .map { p.queue[$0].track }
+    }
+
+    /// Key for root `LyricsPrefetchHost`'s queue prefetch: the playing song and the queue items ahead of it
+    /// (a change re-plans and cancels what is no longer wanted), or, under Spotify's own song, Spotify's queue.
     static func nextPrefetchKey(_ model: AppModel) -> String? {
-        if let next = model.player.upNextTrack { return key(next) }
-        guard let own = model.player.externalTrack, own.provider == SpotifyMapping.provider else { return nil }
+        let current = model.player.currentTrack.map(key) ?? ""
+        let upcoming = upcomingPrefetchTracks(model)
+        if !upcoming.isEmpty { return "queue:\(current)|" + upcoming.map(key).joined(separator: ",") }
+        guard let own = model.player.externalTrack, own.provider == SpotifyMapping.provider else {
+            return current.isEmpty ? nil : "none:\(current)"
+        }
         let active = model.store.spotify != nil ? 1 : 0
         return "after:\(key(own))|\(model.spotifyQueueRevision)|\(active)"
     }
 
-    /// Prefetches the next song's lyrics at shell scope (2 s settle + Spotify `me/player/queue` fallback).
-    func prefetchNext(model: AppModel) async {
-        try? await Task.sleep(for: .seconds(2))
+    /// Prefetches the next one or two songs' lyrics at shell scope (Android LyricsLoadCoordinator.prefetch):
+    /// re-plans at once (cancelling lookups the new plan doesn't want), waits `LyricsPrefetch.settle`, then
+    /// fetches them one after another. Under Spotify's own song the next ones come from `me/player/queue`.
+    func prefetchUpcoming(model: AppModel) async {
+        let current = model.player.currentTrack.map(Self.key)
+        var upcoming = Self.upcomingPrefetchTracks(model)
+        planLyricsPrefetch(current: current, wanted: upcoming.map(Self.key))
+        try? await Task.sleep(for: LyricsPrefetch.settle)
         guard !Task.isCancelled else { return }
-        if let next = model.player.upNextTrack {
-            await prefetchWithRetry(next, client: model.session.client, apple: model.store.apple,
-                                    spotify: model.store.spotify)
+        var client = model.session.client, apple = model.store.apple
+        let spotify = model.store.spotify
+        if upcoming.isEmpty {
+            guard let own = model.player.externalTrack, own.provider == SpotifyMapping.provider,
+                  !SpotifyEpisodes.isEpisode(own), let spotify,
+                  let entries = try? await spotify.playerQueue(), !Task.isCancelled else { return }
+            // A read taken a beat before Spotify moved on still lists this song first: what follows it is next.
+            upcoming = entries.drop(while: { $0.trackId == own.id }).compactMap(\.playable)
+            client = nil
+            apple = nil
+        }
+        let wanted = LyricsPrefetch.wanted(upcoming.map(Self.key), current: current)
+        planLyricsPrefetch(current: current, wanted: wanted)
+        for k in wanted {
+            guard !Task.isCancelled else { return }
+            guard let t = upcoming.first(where: { Self.key($0) == k }) else { continue }
+            await prefetchQueued(t, client: client, apple: apple, spotify: spotify)
+        }
+    }
+
+    /// One queue item's prefetch, with the miss back-off and its debug log lines.
+    func prefetchQueued(_ t: PlayableTrack, client: SubsonicClient?, apple: AppleMusicSource? = nil,
+                        spotify: SpotifySource? = nil, retryDelays: [Int] = [15, 30]) async {
+        let k = Self.key(t)
+        switch lyrics[k] {
+        case .lines?: return
+        case .none? where !lyricsRetry.contains(k): return
+        default: break
+        }
+        guard LyricsPrefetch.mayPrefetchAfterMiss(missedAt: prefetchMisses[k], now: now()) else {
+            LyricsPrefetch.log.debug("lyrics prefetch skip track=\(k, privacy: .public) reason=recent-miss")
             return
         }
-        guard let own = model.player.externalTrack, own.provider == SpotifyMapping.provider,
-              !SpotifyEpisodes.isEpisode(own), let spotify = model.store.spotify,
-              let entries = try? await spotify.playerQueue(), !Task.isCancelled else { return }
-        // A read taken a beat before Spotify moved on still lists this song first: what follows it is next.
-        guard let next = entries.drop(while: { $0.trackId == own.id }).first?.playable else { return }
-        await prefetchWithRetry(next, client: nil, apple: nil, spotify: spotify)
+        let started = now()
+        LyricsPrefetch.log.debug("lyrics prefetch start track=\(k, privacy: .public)")
+        await prefetchWithRetry(t, client: client, apple: apple, spotify: spotify, retryDelays: retryDelays,
+                                queuePrefetch: true)
+        let ms = Int(now().timeIntervalSince(started) * 1000)
+        switch lyrics[k] {
+        case .lines?:
+            prefetchMisses.removeValue(forKey: k)
+            LyricsPrefetch.log.debug("lyrics prefetch done track=\(k, privacy: .public) ms=\(ms) found=true")
+        case .none? where !lyricsRetry.contains(k):
+            prefetchMisses[k] = now()
+            LyricsPrefetch.log.debug("lyrics prefetch done track=\(k, privacy: .public) ms=\(ms) found=false")
+        default:
+            // Cancelled (a new plan), or still failing after its retries: no miss recorded.
+            LyricsPrefetch.log.debug("lyrics prefetch done track=\(k, privacy: .public) ms=\(ms) found=false settled=false")
+        }
+    }
+
+    /// A new prefetch plan: pins the playing song and the wanted ones in memory, cancels running queue
+    /// prefetches nobody wants any more, and trims memory to `LyricsPrefetch.memoryKept`.
+    func planLyricsPrefetch(current: String?, wanted: [String]) {
+        let wanted = LyricsPrefetch.wanted(wanted, current: current)
+        lyricsPinned = Set(wanted).union(current.map { [$0] } ?? [])
+        let cancel = LyricsPrefetch.cancellations(running: queuePrefetchRunning, wanted: Set(wanted),
+                                                  current: current, joined: activeSongUpgradeRequested)
+        for k in cancel {
+            inFlightProviderLoads[k]?.cancel()
+            queuePrefetchRunning.remove(k)
+            LyricsPrefetch.log.debug("lyrics prefetch cancel track=\(k, privacy: .public)")
+        }
+        if let current { touchLyricsMemory(current) }
+        trimLyricsMemory()
+    }
+
+    /// Marks [k] as just used (most recent in memory).
+    func touchLyricsMemory(_ k: String) {
+        lyricsMemoryOrder = LyricsPrefetch.touching(lyricsMemoryOrder, k)
+    }
+
+    /// Drops the least recently used songs' lyrics beyond `LyricsPrefetch.memoryKept`; never the pinned ones
+    /// or a load still running. A dropped song loads again from the disk store or its source when next asked.
+    func trimLyricsMemory() {
+        lyricsMemoryOrder = lyricsMemoryOrder.filter { lyrics[$0] != nil }
+        let running = Set(lyrics.compactMap { $0.value == .loading ? $0.key : nil })
+            .union(inFlightProviderLoads.keys)
+        for k in LyricsPrefetch.evictions(order: lyricsMemoryOrder, protected: lyricsPinned.union(running)) {
+            lyrics.removeValue(forKey: k)
+            lyricsSource.removeValue(forKey: k)
+            lyricsRetry.remove(k)
+            nonAiExhausted.removeValue(forKey: k)
+            lyricsMemoryOrder.removeAll { $0 == k }
+        }
     }
 
     /// Runs `prefetchLyrics` with `15 s` and `30 s` backoff retries while transient errors leave `lyricsRetry` set.
     func prefetchWithRetry(_ t: PlayableTrack, client: SubsonicClient?, apple: AppleMusicSource? = nil,
-                           spotify: SpotifySource? = nil, retryDelays: [Int] = [15, 30]) async {
-        await prefetchLyrics(t, client: client, apple: apple, spotify: spotify)
+                           spotify: SpotifySource? = nil, retryDelays: [Int] = [15, 30],
+                           queuePrefetch: Bool = false) async {
+        await prefetchLyrics(t, client: client, apple: apple, spotify: spotify, queuePrefetch: queuePrefetch)
         let k = Self.key(t)
         for wait in retryDelays {
             guard lyricsRetry.contains(k), !Task.isCancelled else { return }
@@ -606,7 +765,7 @@ final class NowPlayingData {
                 try? await Task.sleep(for: .seconds(wait))
             }
             guard !Task.isCancelled, lyricsRetry.contains(k) else { return }
-            await prefetchLyrics(t, client: client, apple: apple, spotify: spotify)
+            await prefetchLyrics(t, client: client, apple: apple, spotify: spotify, queuePrefetch: queuePrefetch)
         }
     }
 
@@ -646,7 +805,12 @@ final class NowPlayingData {
         lyricsRetry.remove(k)
         nonAiExhausted.removeValue(forKey: k)
         aiAttempted.remove(k)
+        // Android LyricsLoadCoordinator.forget: a lookup still running for the song never refills memory over
+        // the user's pick (its answer is dropped below the `.loading` guard), and its miss is forgotten.
+        prefetchMisses.removeValue(forKey: k)
+        if queuePrefetchRunning.remove(k) != nil { inFlightProviderLoads[k]?.cancel() }
         lyrics[k] = .lines(LoadedLyrics(parsed))
+        touchLyricsMemory(k)
         return true
     }
 
