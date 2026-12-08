@@ -264,8 +264,8 @@ targets:
     info:
       path: YoinShare/Info.plist
       properties:
-        # Localized in YoinShare/InfoPlist.xcstrings (Android open_in_share_label).
-        CFBundleDisplayName: Open in Yoin
+        # Localized in YoinShare/InfoPlist.xcstrings (Android share_inbox_label, #493).
+        CFBundleDisplayName: Save to Inbox
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

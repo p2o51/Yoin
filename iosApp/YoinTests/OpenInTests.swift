@@ -606,9 +606,10 @@ final class OpenInTests: XCTestCase {
                        zh ? "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
                           : "Links open or search in your current service by default. You can switch to another account from the card's menu.")
         // The share extension's confirmation (YoinShare/Share.xcstrings, bundled in the app for its QA shot).
-        XCTAssertEqual(String(localized: "Saved to Yoin", table: "Share", bundle: .main), zh ? "已存到 Yoin" : "Saved to Yoin")
-        XCTAssertEqual(String(localized: "Open Yoin to continue", table: "Share", bundle: .main),
-                       zh ? "打开 Yoin 即可继续" : "Open Yoin to continue")
+        // Share to Yoin saves to the Inbox (Android #493 strings_share_inbox.xml).
+        XCTAssertEqual(String(localized: "Saved to Inbox", table: "Share", bundle: .main), zh ? "已存入收件箱" : "Saved to Inbox")
+        XCTAssertEqual(String(localized: "Find it in Library › Inbox", table: "Share", bundle: .main),
+                       zh ? "可在「资料库 › 收件箱」查看" : "Find it in Library › Inbox")
         XCTAssertEqual(String(localized: "Done", table: "Share", bundle: .main), zh ? "完成" : "Done")
         XCTAssertEqual(String(localized: "\("Spotify") link in clipboard", bundle: .main),
                        zh ? "剪贴板里有 Spotify 链接" : "Spotify link in clipboard")

@@ -9,6 +9,12 @@ import Foundation
 
 enum InboxKind: String, Codable, Sendable, CaseIterable {
     case song, album
+    /// A shared playlist or artist link (Android #493, YOI-46): kept as one entry, never matched per account (it
+    /// lives on one service), opened in Yoin from its row.
+    case playlist, artist
+
+    /// Matched in every account and taken into a library (a song or an album).
+    var matchable: Bool { self == .song || self == .album }
 }
 
 /// How an entry came in: its small mark and word on the row ("搜索 · 12 分钟前").
@@ -57,8 +63,7 @@ enum InboxCapacity {
 
     static func weight(_ kind: InboxKind) -> Int {
         switch kind {
-        case .song: 1
-        case .album: 1
+        case .song, .album, .playlist, .artist: 1
         }
     }
 
@@ -116,6 +121,8 @@ struct InboxDraft: Hashable, Sendable {
     var originProvider: String? = nil
     var originId: String? = nil
     var known: InboxKnownMatch? = nil
+    /// The link it was shared as (canonical), for Open in Yoin and the share's dedupe.
+    var linkUrl: String? = nil
 }
 
 /// One thing kept in the Inbox (Android InboxEntryRow). A row outlives its time in the list: [state] says whether
@@ -142,12 +149,19 @@ struct InboxEntry: Codable, Hashable, Sendable, Identifiable {
     var originService: String?
     var originProvider: String?
     var originId: String?
+    /// The music link it was shared as (canonical URL; Android `linkUrl`, Room v42). nil for every other way in.
+    var linkUrl: String? = nil
     var dedupeKey: String
     var state: State
     /// Epoch ms.
     var addedAt: Int64
     var listedAt: Int64
     var updatedAt: Int64
+
+    /// A shared link not read yet: named by its service ("Spotify link"), "Will match later".
+    var pending: Bool { linkUrl != nil && title.isEmpty }
+    /// Opens in Yoin from its row instead of going to a library: a playlist, an artist, a link not read yet.
+    var opensFromLink: Bool { linkUrl != nil && (pending || !kind.matchable) }
 }
 
 /// A listed entry with its matches by profile id.
