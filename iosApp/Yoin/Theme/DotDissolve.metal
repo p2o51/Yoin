@@ -180,14 +180,49 @@ static float recognizeWaveRaw(float2 p, float2 size, float t, float level, float
     return val;
 }
 
+static float recognizeConvergeEnvelope(float wBase, float2 pScreen, float2 size, float2 center, float gather) {
+    if (gather <= 0.001) return wBase;
+    float distC = length(pScreen - center);
+    float maxR = max(length(size * 0.55), 1.0);
+    float radNorm = distC / maxR;
+    float pull = smoothstep(0.0, 0.88, gather);
+    float horizon = mix(1.38, 0.22, smoothstep(0.04, 0.90, gather));
+    float inwardWindow = 1.0 - smoothstep(horizon - 0.36, horizon + 0.14, radNorm);
+    float frontDist = (radNorm - (horizon - 0.10)) / 0.26;
+    float convergeFront = exp(-frontDist * frontDist) * smoothstep(0.0, 0.24, gather) * (1.0 - smoothstep(0.68, 0.96, gather));
+    float coreDist = max(distC - 72.0 * (1.0 - 0.25 * pull), 0.0) / 86.0;
+    float corePool = exp(-coreDist * coreDist) * smoothstep(0.0, 0.28, gather) * (1.0 - smoothstep(0.70, 0.98, gather));
+    return clamp(wBase * inwardWindow + 0.48 * convergeFront + 0.42 * corePool, 0.0, 1.0);
+}
+
+static float2 recognizeWarpForGather(float2 p, float2 size, float2 center, float gather) {
+    if (gather <= 0.001) return p;
+    float pull = smoothstep(0.0, 0.88, gather);
+    float2 vec = p - center;
+    float distC = length(vec);
+    float maxR = max(length(size * 0.55), 1.0);
+    float radNorm = distC / maxR;
+    float softR = distC / (distC + 26.0);
+    float radialShift = pull * (distC * 0.56 + 112.0 * pull * softR);
+    float swirl = 0.20 * pull * (1.0 - smoothstep(0.0, 1.15, radNorm));
+    float cs = cos(swirl);
+    float sn = sin(swirl);
+    float2 rotVec = float2(vec.x * cs + vec.y * sn, -vec.x * sn + vec.y * cs);
+    float scaleR = distC > 0.001 ? (distC + radialShift) / distC : 1.0;
+    return center + rotVec * scaleR;
+}
+
 static float2 recognizeChannel(float2 pos, float2 disp, float waveShift, float2 size,
-                               float t, float level, float breath, float2 mark, float feather) {
+                               float t, float level, float breath, float2 mark,
+                               float2 center, float gather, float feather) {
     const float pitch = 5.4;
     const float rowStep = pitch * 0.8660254;
     const float ca = 0.9335804; // cos(21°)
     const float sa = 0.3583679; // sin(21°)
 
-    float2 p = pos + disp;
+    float pull = smoothstep(0.0, 0.88, gather);
+    float2 pScreen = pos + disp;
+    float2 p = recognizeWarpForGather(pScreen, size, center, gather);
     float2 rot = float2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
     float j0 = floor(rot.y / rowStep);
     float bestD2 = 1e9;
@@ -203,33 +238,38 @@ static float2 recognizeChannel(float2 pos, float2 disp, float waveShift, float2 
         if (d2 < bestD2) { bestD2 = d2; bestC = c; }
     }
     float2 sc = float2(bestC.x * ca - bestC.y * sa, bestC.x * sa + bestC.y * ca);
-    float w = recognizeWaveRaw(sc + float2(waveShift * 5.0, waveShift * 2.5), size, t, level, breath, mark) * feather;
-    float r = pitch * 0.34 * pow(max(w, 0.0), 0.72) * (0.92 + 0.18 * level);
+    float wBase = recognizeWaveRaw(sc + float2(waveShift * 5.0, waveShift * 2.5), size, t, level, breath, mark);
+    float w = recognizeConvergeEnvelope(wBase, pScreen, size, center, gather) * feather;
+    float r = pitch * 0.34 * pow(max(w, 0.0), 0.72) * (0.92 + 0.18 * level) * (1.0 + 0.24 * pull);
     float dist = sqrt(bestD2);
-    float aa = 0.62;
+    float aa = 0.62 * (1.0 + 0.35 * pull);
     float dotMask = (1.0 - smoothstep(r - aa, r + aa, dist)) * smoothstep(0.03, 0.16, w);
     float dotVal = dotMask * (0.30 + 0.70 * w);
-    float mistW = recognizeWaveRaw(p + float2(waveShift * 6.0, waveShift * 3.0), size, t, level, breath, mark) * feather;
+    float mistBase = recognizeWaveRaw(p + float2(waveShift * 6.0, waveShift * 3.0), size, t, level, breath, mark);
+    float mistW = recognizeConvergeEnvelope(mistBase, pScreen, size, center, gather) * feather;
     float mistVal = pow(max(mistW, 0.0), 1.55);
     return float2(dotVal, mistVal);
 }
 
 [[ stitchable ]] half4 yoinRecognizeField(float2 position, half4 color, float2 size,
-                                          float time, float fieldAlpha, float thin,
+                                          float time, float fieldAlpha, float gather,
                                           float breath, float level, float2 mark,
                                           float dark, half4 pageColor, half4 inkColor) {
-    float vis = fieldAlpha * (1.0 - thin * 0.88);
+    float g = clamp(gather, 0.0, 1.0);
+    float fieldFade = 1.0 - smoothstep(0.68, 0.98, g);
+    float vis = fieldAlpha * fieldFade;
     if (vis <= 0.004) return half4(pageColor.rgb, 1.0h);
 
+    float2 center = (mark.x >= 0.0 && mark.y >= 0.0) ? mark : size * 0.5;
     float ex = min(position.x, size.x - position.x);
     float ey = min(position.y, size.y - position.y);
     float feather = 0.35 + 0.65 * smoothstep(0.0, 22.0, ex) * smoothstep(0.0, 22.0, ey);
 
     float t = time + 1.45;
     float2 disp = float2(0.82, 0.28);
-    float2 chR = recognizeChannel(position,  disp,  1.0, size, t, level, breath, mark, feather);
-    float2 chG = recognizeChannel(position, float2(0.0), 0.0, size, t, level, breath, mark, feather);
-    float2 chB = recognizeChannel(position, -disp, -1.0, size, t, level, breath, mark, feather);
+    float2 chR = recognizeChannel(position,  disp,  1.0, size, t, level, breath, mark, center, g, feather);
+    float2 chG = recognizeChannel(position, float2(0.0), 0.0, size, t, level, breath, mark, center, g, feather);
+    float2 chB = recognizeChannel(position, -disp, -1.0, size, t, level, breath, mark, center, g, feather);
 
     float chroma = dark > 0.5 ? 0.42 : 0.34;
     float dMono = (chR.x + chG.x + chB.x) / 3.0;

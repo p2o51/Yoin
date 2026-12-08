@@ -230,6 +230,7 @@ internal fun DriveRecognizeVisuals(
         state is InboxRecognizeState.Adding
     val stateKey = state::class
     val slow = YoinMotion.slowEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    val crisp = YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Standard)
     LaunchedEffect(stateKey, reduced) {
         suspend fun Animatable<Float, *>.go(target: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) {
             if (reduced) snapTo(target) else animateTo(target, spec)
@@ -241,7 +242,7 @@ internal fun DriveRecognizeVisuals(
             when (state) {
                 is InboxRecognizeState.Found, is InboxRecognizeState.Adding -> {
                     // The mark shrinks away while the dots already gather: one move, not two.
-                    launch { visuals.mark.go(0f, YoinMotion.recognitionSettleSpring()) }
+                    launch { visuals.mark.go(0f, crisp) }
                     launch { visuals.gather.go(1f, YoinMotion.recognitionGatherSpring()) }
                     launch {
                         if (!reduced) delay(EmergeLeadMs)
@@ -253,7 +254,7 @@ internal fun DriveRecognizeVisuals(
                 -> {
                     // From a found song (重试): the cover breaks back into the sheet first, then the mark returns.
                     val back = visuals.gather.value > .02f
-                    launch { visuals.emerge.go(0f, YoinMotion.recognitionSettleSpring()) }
+                    launch { visuals.emerge.go(0f, crisp) }
                     launch { visuals.gather.go(0f, YoinMotion.recognitionUngatherSpring()) }
                     launch {
                         if (back && !reduced) delay(RetryMarkDelayMs)
@@ -268,11 +269,18 @@ internal fun DriveRecognizeVisuals(
             }
         }
     }
-    // The breath's clock: only while listening, and never under reduced motion.
-    LaunchedEffect(listening, reduced) {
-        if (!listening || reduced) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (isActive) withFrameNanos { visuals.time = (it - start) / 1e9f }
+    // The wave clock: keeps gliding seamlessly from listening into convergence so ribbons never snap-freeze.
+    val clockActive = listening || state == InboxRecognizeState.Matching || state is InboxRecognizeState.Found
+    LaunchedEffect(clockActive, reduced) {
+        if (!clockActive || reduced) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (isActive) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
+            last = now
+            val g = visuals.gather.value
+            if (g < .995f) visuals.time += dt * (1f - .55f * g)
+        }
     }
     // The level: the halo on a short critically damped spring (no jitter), the bars on a quicker one.
     LaunchedEffect(level, reduced) {
@@ -347,14 +355,14 @@ internal fun Modifier.recognizeField(visuals: RecognizeVisuals, colors: () -> Re
 private fun DrawScope.drawRecognizeField(visuals: RecognizeVisuals, colors: RecognizeColors) {
     val field = visuals.field.value
     if (field <= .01f) return
-    val gather = visuals.gather.value
-    val thin = smooth((gather - .05f) / .55f)
-    val vis = field * (1f - thin * .88f)
+    val gather = visuals.gather.value.coerceIn(0f, 1f)
+    val fieldFade = 1f - smooth((gather - .68f) / .30f)
+    val vis = field * fieldFade
     if (vis > .004f) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-            drawRecognizeFieldAgsl(visuals, colors, field, vis)
+            drawRecognizeFieldAgsl(visuals, colors, field, vis, gather)
         } else {
-            drawRecognizeFieldCanvas(visuals, colors, vis)
+            drawRecognizeFieldCanvas(visuals, colors, vis, gather)
         }
     }
     val lattice = SeamHalftone.lattice(size.width, SeamDissolveTokens.Pitch.toPx())
@@ -369,19 +377,21 @@ private fun DrawScope.drawRecognizeFieldAgsl(
     colors: RecognizeColors,
     fieldAlpha: Float,
     vis: Float,
+    gather: Float,
 ) {
     val shader = visuals.fieldShader as? RuntimeShader
         ?: RuntimeShader(RecognizeFieldWave.AGSL).also { visuals.fieldShader = it }
-    val mark = markCentre(visuals)
+    val focus = (if (gather > .001f) coverRectInField(visuals)?.center else null) ?: markCentre(visuals)
     val dark = colors.page.luminance() < .4f
     shader.setFloatUniform("uSize", size.width, size.height)
     shader.setFloatUniform("uDensity", density)
     shader.setFloatUniform("uTime", visuals.time)
     shader.setFloatUniform("uField", fieldAlpha)
     shader.setFloatUniform("uVis", vis)
+    shader.setFloatUniform("uGather", gather)
     shader.setFloatUniform("uBreath", visuals.breath.value)
     shader.setFloatUniform("uLevel", visuals.haloLevel.value)
-    shader.setFloatUniform("uMark", mark?.x ?: -1f, mark?.y ?: -1f)
+    shader.setFloatUniform("uMark", focus?.x ?: -1f, focus?.y ?: -1f)
     shader.setFloatUniform("uDark", if (dark) 1f else 0f)
     shader.setColorUniform("uPage", colors.page.toArgb())
     shader.setColorUniform("uInk", colors.ink.toArgb())
@@ -397,6 +407,7 @@ private fun DrawScope.drawRecognizeFieldCanvas(
     visuals: RecognizeVisuals,
     colors: RecognizeColors,
     vis: Float,
+    gather: Float,
 ) {
     val wDp = size.width / density
     val hDp = size.height / density
@@ -407,9 +418,13 @@ private fun DrawScope.drawRecognizeFieldCanvas(
     val t = visuals.time
     val level = visuals.haloLevel.value
     val breath = visuals.breath.value
-    val mark = markCentre(visuals)
-    val markXDp = mark?.let { it.x / density } ?: -1f
-    val markYDp = mark?.let { it.y / density } ?: -1f
+    val focus = (if (gather > .001f) coverRectInField(visuals)?.center else null) ?: markCentre(visuals)
+    val focusXDp = focus?.let { it.x / density } ?: (wDp * .5f)
+    val focusYDp = focus?.let { it.y / density } ?: (hDp * .5f)
+    val markXDp = focus?.let { it.x / density } ?: -1f
+    val markYDp = focus?.let { it.y / density } ?: -1f
+    val pull = smooth(gather / .88f)
+    val maxR = max(hypot(wDp * .55f, hDp * .55f), 1f)
     val dark = colors.page.luminance() < .4f
     val baseTint = if (dark) lerp(colors.ink, Color(0xFFF2F2FC), .42f) else colors.ink
     val warmTint = lerp(baseTint, Color(0xFFE86A7A), if (dark) .28f else .22f)
@@ -432,9 +447,36 @@ private fun DrawScope.drawRecognizeFieldCanvas(
             val sx = cxDp + rx * ca - ry * sa
             val sy = cyDp + rx * sa + ry * ca
             if (sx < -pitch || sx > wDp + pitch || sy < -pitch || sy > hDp + pitch) continue
-            val w = RecognizeFieldWave.waveAt(sx, sy, wDp, hDp, t, level, breath, markXDp, markYDp)
+            var dx = sx
+            var dy = sy
+            if (pull > .001f) {
+                val vx = sx - focusXDp
+                val vy = sy - focusYDp
+                val d = hypot(vx, vy)
+                val radNorm = d / maxR
+                val swirl = .20f * pull * (1f - smooth(radNorm / 1.15f))
+                val cs = cos(swirl)
+                val sn = sin(swirl)
+                val rvx = vx * cs - vy * sn
+                val rvy = vx * sn + vy * cs
+                val shrink = 1f / (1f + pull * .56f + 112f * pull * pull / (d + 26f + 112f * pull * pull))
+                dx = focusXDp + rvx * shrink
+                dy = focusYDp + rvy * shrink
+            }
+            val w = RecognizeFieldWave.waveAt(
+                xDp = dx,
+                yDp = dy,
+                widthDp = wDp,
+                heightDp = hDp,
+                time = t,
+                level = level,
+                breath = breath,
+                markXDp = markXDp,
+                markYDp = markYDp,
+                gather = gather,
+            )
             if (w <= .04f) continue
-            val rDp = pitch * .34f * w.pow(.72f) * (.92f + .18f * level)
+            val rDp = pitch * .34f * w.pow(.72f) * (.92f + .18f * level) * (1f + .16f * pull)
             if (rDp <= .18f) continue
             val strength = ((.30f + .70f * w) * (if (dark) .46f else .38f) * vis).coerceIn(0f, 1f)
             val tone = (strength * ToneSteps).roundToInt()
@@ -443,7 +485,7 @@ private fun DrawScope.drawRecognizeFieldCanvas(
             val bucket = visuals.buckets.getOrPut(key) { PointBucket() }
             bucket.color = lerp(colors.page, baseTint, tone / ToneSteps.toFloat()).toArgb()
             bucket.radius = radiusStep / RadiusSteps.toFloat() * pitch * density
-            bucket.add(sx * density, sy * density)
+            bucket.add(dx * density, dy * density)
         }
     }
     val dispX = .82f * density
@@ -546,8 +588,24 @@ internal object RecognizeFieldWave {
         breath: Float = 0f,
         markXDp: Float = -1f,
         markYDp: Float = -1f,
+        gather: Float = 0f,
     ): Float {
-        val raw = waveRaw(xDp, yDp, widthDp, heightDp, time, level, breath, markXDp, markYDp)
+        var raw = waveRaw(xDp, yDp, widthDp, heightDp, time, level, breath, markXDp, markYDp)
+        if (gather > .001f) {
+            val cx = if (markXDp >= 0f) markXDp else widthDp * .5f
+            val cy = if (markYDp >= 0f) markYDp else heightDp * .5f
+            val distC = hypot(xDp - cx, yDp - cy)
+            val maxR = max(hypot(widthDp * .55f, heightDp * .55f), 1f)
+            val radNorm = distC / maxR
+            val pull = smooth(gather / .88f)
+            val horizon = 1.38f + (.22f - 1.38f) * smooth((gather - .04f) / .86f)
+            val inwardWindow = 1f - smooth((radNorm - (horizon - .36f)) / .50f)
+            val frontDist = (radNorm - (horizon - .10f)) / .26f
+            val convergeFront = exp(-frontDist * frontDist) * smooth(gather / .24f) * (1f - smooth((gather - .68f) / .28f))
+            val coreDist = max(distC - 72f * (1f - .25f * pull), 0f) / 86f
+            val corePool = exp(-coreDist * coreDist) * smooth(gather / .28f) * (1f - smooth((gather - .70f) / .28f))
+            raw = (raw * inwardWindow + .48f * convergeFront + .42f * corePool).coerceIn(0f, 1f)
+        }
         val ex = min(xDp, widthDp - xDp)
         val ey = min(yDp, heightDp - yDp)
         val feather = .35f + .65f * smooth(ex / 22f) * smooth(ey / 22f)
@@ -560,6 +618,7 @@ internal object RecognizeFieldWave {
         uniform float uTime;
         uniform float uField;
         uniform float uVis;
+        uniform float uGather;
         uniform float uBreath;
         uniform float uLevel;
         uniform float2 uMark;
@@ -609,14 +668,48 @@ internal object RecognizeFieldWave {
             return val;
         }
 
+        float convergeEnvelope(float wBase, float2 pScreen, float2 size, float2 center, float gather) {
+            if (gather <= 0.001) return wBase;
+            float distC = length(pScreen - center);
+            float maxR = max(length(size * 0.55), 1.0);
+            float radNorm = distC / maxR;
+            float pull = smoothstep(0.0, 0.88, gather);
+            float horizon = mix(1.38, 0.22, smoothstep(0.04, 0.90, gather));
+            float inwardWindow = 1.0 - smoothstep(horizon - 0.36, horizon + 0.14, radNorm);
+            float frontDist = (radNorm - (horizon - 0.10)) / 0.26;
+            float convergeFront = exp(-frontDist * frontDist) * smoothstep(0.0, 0.24, gather) * (1.0 - smoothstep(0.68, 0.96, gather));
+            float coreDist = max(distC - 72.0 * (1.0 - 0.25 * pull), 0.0) / 86.0;
+            float corePool = exp(-coreDist * coreDist) * smoothstep(0.0, 0.28, gather) * (1.0 - smoothstep(0.70, 0.98, gather));
+            return clamp(wBase * inwardWindow + 0.48 * convergeFront + 0.42 * corePool, 0.0, 1.0);
+        }
+
+        float2 warpForGather(float2 p, float2 size, float2 center, float gather) {
+            if (gather <= 0.001) return p;
+            float pull = smoothstep(0.0, 0.88, gather);
+            float2 vec = p - center;
+            float distC = length(vec);
+            float maxR = max(length(size * 0.55), 1.0);
+            float radNorm = distC / maxR;
+            float softR = distC / (distC + 26.0);
+            float radialShift = pull * (distC * 0.56 + 112.0 * pull * softR);
+            float swirl = 0.20 * pull * (1.0 - smoothstep(0.0, 1.15, radNorm));
+            float cs = cos(swirl);
+            float sn = sin(swirl);
+            float2 rotVec = float2(vec.x * cs + vec.y * sn, -vec.x * sn + vec.y * cs);
+            float scaleR = distC > 0.001 ? (distC + radialShift) / distC : 1.0;
+            return center + rotVec * scaleR;
+        }
+
         float2 sampleChannel(float2 pos, float2 disp, float waveShift, float2 size,
-                             float t, float level, float breath, float2 mark, float feather) {
+                             float t, float level, float breath, float2 mark, float2 center, float gather, float feather) {
             const float pitch = 5.4;
             const float rowStep = pitch * 0.8660254;
             const float ca = 0.9335804;
             const float sa = 0.3583679;
 
-            float2 p = pos + disp;
+            float pull = smoothstep(0.0, 0.88, gather);
+            float2 pScreen = pos + disp;
+            float2 p = warpForGather(pScreen, size, center, gather);
             float2 rot = float2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
             float j0 = floor(rot.y / rowStep);
             float bestD2 = 1e9;
@@ -635,13 +728,15 @@ internal object RecognizeFieldWave {
                 }
             }
             float2 sc = float2(bestC.x * ca - bestC.y * sa, bestC.x * sa + bestC.y * ca);
-            float w = waveRaw(sc + float2(waveShift * 5.0, waveShift * 2.5), size, t, level, breath, mark) * feather;
-            float r = pitch * 0.34 * pow(max(w, 0.0), 0.72) * (0.92 + 0.18 * level);
+            float wBase = waveRaw(sc + float2(waveShift * 5.0, waveShift * 2.5), size, t, level, breath, mark);
+            float w = convergeEnvelope(wBase, pScreen, size, center, gather) * feather;
+            float r = pitch * 0.34 * pow(max(w, 0.0), 0.72) * (0.92 + 0.18 * level) * (1.0 + 0.24 * pull);
             float dist = sqrt(bestD2);
-            float aa = 0.62;
+            float aa = 0.62 * (1.0 + 0.35 * pull);
             float dotMask = (1.0 - smoothstep(r - aa, r + aa, dist)) * smoothstep(0.03, 0.16, w);
             float dotVal = dotMask * (0.30 + 0.70 * w);
-            float mistW = waveRaw(p + float2(waveShift * 6.0, waveShift * 3.0), size, t, level, breath, mark) * feather;
+            float mistBase = waveRaw(p + float2(waveShift * 6.0, waveShift * 3.0), size, t, level, breath, mark);
+            float mistW = convergeEnvelope(mistBase, pScreen, size, center, gather) * feather;
             float mistVal = pow(max(mistW, 0.0), 1.55);
             return float2(dotVal, mistVal);
         }
@@ -651,15 +746,16 @@ internal object RecognizeFieldWave {
             float2 pos = fragCoord * invD;
             float2 sizeDp = uSize * invD;
             float2 markDp = uMark.x >= 0.0 ? uMark * invD : float2(-1.0);
+            float2 centerDp = markDp.x >= 0.0 ? markDp : sizeDp * 0.5;
             float ex = min(pos.x, sizeDp.x - pos.x);
             float ey = min(pos.y, sizeDp.y - pos.y);
             float feather = 0.35 + 0.65 * smoothstep(0.0, 22.0, ex) * smoothstep(0.0, 22.0, ey);
 
             float t = uTime + 1.45;
             float2 disp = float2(0.82, 0.28);
-            float2 chR = sampleChannel(pos,  disp,  1.0, sizeDp, t, uLevel, uBreath, markDp, feather);
-            float2 chG = sampleChannel(pos, float2(0.0), 0.0, sizeDp, t, uLevel, uBreath, markDp, feather);
-            float2 chB = sampleChannel(pos, -disp, -1.0, sizeDp, t, uLevel, uBreath, markDp, feather);
+            float2 chR = sampleChannel(pos,  disp,  1.0, sizeDp, t, uLevel, uBreath, markDp, centerDp, uGather, feather);
+            float2 chG = sampleChannel(pos, float2(0.0), 0.0, sizeDp, t, uLevel, uBreath, markDp, centerDp, uGather, feather);
+            float2 chB = sampleChannel(pos, -disp, -1.0, sizeDp, t, uLevel, uBreath, markDp, centerDp, uGather, feather);
 
             float chroma = uDark > 0.5 ? 0.42 : 0.34;
             float dMono = (chR.x + chG.x + chB.x) / 3.0;
@@ -693,7 +789,7 @@ private fun markCentre(visuals: RecognizeVisuals): Offset? {
     return field.localPositionOf(stage, Offset(stage.size.width / 2f, stage.size.height / 2f))
 }
 
-/** The cover's cells still on their way (drawn small, in the sheet's ink turning to their own colour). */
+/** The cover's cells still on their way (arcing inward with the converging field, turning from sheet ink to cover colour). */
 private fun DrawScope.drawFlyingCells(
     visuals: RecognizeVisuals,
     colors: RecognizeColors,
@@ -708,23 +804,31 @@ private fun DrawScope.drawFlyingCells(
     val cover = coverRectInField(visuals) ?: return
     val cell = cover.width / (RecognizeCoverSize.value / SeamDissolveTokens.Pitch.value)
     val p = gather * GatherReach
-    val start = lerp(colors.page, colors.ink, .3f)
+    val dark = colors.page.luminance() < .4f
+    val start = if (dark) lerp(colors.ink, Color(0xFFF2F2FC), .42f) else colors.ink
+    val maxDim = max(size.width, size.height).coerceAtLeast(1f)
     for (c in visuals.cells) {
         val local = cellLocal(c, p, cover, columns, rows, rowHeight, pitch, size)
         if (local <= 0f || cellGrowth(local) > 0f) continue
         val (sx, sy) = cellStart(c, columns, rows, rowHeight, pitch)
         val tx = cover.left + c.u * cover.width
         val ty = cover.top + c.v * cover.height
+        val dx = tx - sx
+        val dy = ty - sy
+        val far = (hypot(dx, dy) / maxDim).coerceIn(0f, 1f)
+        val arc = sin(PI.toFloat() * local) * .14f * (1f - .35f * far)
+        val px = sx + dx * local - dy * arc
+        val py = sy + dy * local + dx * arc
         drawCircle(
-            color = lerp(start, c.color, (local * 1.2f).coerceAtMost(1f)),
-            radius = k0 * cell,
-            center = Offset(sx + (tx - sx) * local, sy + (ty - sy) * local),
-            alpha = smooth(local / .12f),
+            color = lerp(start, c.color, (local * 1.15f).coerceAtMost(1f)),
+            radius = (k0 * (1.08f + .18f * (1f - local))) * cell,
+            center = Offset(px, py),
+            alpha = smooth(local / .14f),
         )
     }
 }
 
-private const val GatherReach = 1.35f
+private const val GatherReach = 1.24f
 
 /** Where a cell starts: a site of the field's own lattice, anywhere on the sheet. */
 private fun cellStart(c: CoverCell, columns: Int, rows: Int, rowHeight: Float, pitch: Float): Pair<Float, Float> {
@@ -737,7 +841,7 @@ private fun cellStart(c: CoverCell, columns: Int, rows: Int, rowHeight: Float, p
 private fun cellLocal(c: CoverCell, p: Float, cover: Rect, columns: Int, rows: Int, rowHeight: Float, pitch: Float, field: Size): Float {
     val (sx, sy) = cellStart(c, columns, rows, rowHeight, pitch)
     val far = hypot(sx - (cover.left + c.u * cover.width), sy - (cover.top + c.v * cover.height)) / max(field.width, field.height)
-    return smooth((p - (.05f + .55f * far + .2f * cellHash((c.seed * 7_919).toInt()))) / .5f)
+    return smooth((p - (.02f + .48f * far + .16f * cellHash((c.seed * 7_919).toInt()))) / .50f)
 }
 
 /** Once home, a cell grows from the field's print to whole print. */
@@ -773,7 +877,7 @@ internal fun InboxRecognizeContent(
     val haptics = rememberYoinHaptics()
     val permission = state is InboxRecognizeState.Rationale || state is InboxRecognizeState.Denied
     Column(modifier.fillMaxWidth()) {
-        SheetTitle(stringResource(R.string.inbox_sheet_identify))
+        Spacer(Modifier.height(if (permission) 20.dp else 8.dp))
         if (!permission) {
             RecognizeStage(state, visuals, colors)
             // The song's words and buttons wait for its cover to be mostly there.

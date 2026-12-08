@@ -110,11 +110,16 @@ final class InboxRecognizeModel {
         }
     }
 
+    /// Entry id just filed from recognition so InboxPane plays its crisp spring landing as the sheet drops away.
+    static var recentLandingId: String?
+
     /// 加入收件箱: the found song as an Inbox entry (matched in every account like a search add).
     @discardableResult
     func addToInbox(_ coordinator: InboxCoordinator = .shared) -> InboxAddResult? {
         guard case .found(let song) = state else { return nil }
-        return coordinator.add(Self.draft(song))
+        let result = coordinator.add(Self.draft(song))
+        Self.recentLandingId = result.entryId
+        return result
     }
 
     nonisolated static func draft(_ song: RecognizedSong) -> InboxDraft {
@@ -180,6 +185,8 @@ struct InboxRecognizeView: View {
     @State private var coverImage: UIImage?
     @State private var smoothLevel: Float = 0
     @State private var addTicks = 0
+    @State private var adding = false
+    @State private var coverReady = false
     @State private var stageCenter: CGPoint = .zero
     @State private var artFrame: CGRect = .zero
 
@@ -204,9 +211,16 @@ struct InboxRecognizeView: View {
                     let breath: Double = listening && !reduceMotion ? 1 : 0
                     let level = Double(model.levelKnown ? smoothLevel : 0)
                     let g = gather(at: timeline.date)
-                    let thin = Self.smooth((g - 0.05) / 0.55)
-                    let drift = reduceMotion ? 0 : (stillAt ?? timeline.date).timeIntervalSince(listenStart)
-                    let markPt = stageCenter == .zero ? CGPoint(x: -1, y: -1) : stageCenter
+                    let e = emerge(at: timeline.date)
+                    let drift = reduceMotion ? 0 : driftTime(at: timeline.date, gather: g)
+                    let focusPt: CGPoint = {
+                        if g > 0.001, artFrame.width > 0 {
+                            let offset = (Self.artBox - Self.coverSide) / 2 * (1 + e)
+                            return CGPoint(x: artFrame.minX + offset + Self.coverSide / 2,
+                                           y: artFrame.minY + offset + Self.coverSide / 2)
+                        }
+                        return stageCenter == .zero ? CGPoint(x: -1, y: -1) : stageCenter
+                    }()
                     ZStack {
                         GeometryReader { geo in
                             Rectangle()
@@ -215,19 +229,22 @@ struct InboxRecognizeView: View {
                                     .float2(geo.size),
                                     .float(Float(drift)),
                                     .float(1),
-                                    .float(Float(thin)),
+                                    .float(Float(g)),
                                     .float(Float(breath)),
                                     .float(Float(level)),
-                                    .float2(markPt),
+                                    .float2(focusPt),
                                     .float(dark ? 1 : 0),
                                     .color(sheetColor),
                                     .color(ink)
                                 ))
                         }
                         Canvas { ctx, _ in
-                            drawFlyingCells(&ctx, gather: g, emerge: emerge(at: timeline.date))
+                            drawFlyingCells(&ctx, gather: g, emerge: e)
                             drawMark(&ctx, t: t, breath: breath, level: level, presence: markPresence(at: timeline.date))
                         }
+                        .scaleEffect(adding ? 0.86 : 1)
+                        .offset(y: adding ? -24 : 0)
+                        .opacity(adding ? 0 : 1)
                     }
                 }
                 .ignoresSafeArea()
@@ -235,27 +252,43 @@ struct InboxRecognizeView: View {
                 .accessibilityHidden(true)
             }
             VStack(spacing: 0) {
-                Text(InboxRecognizeCopy.title)
-                    .yoinRole(Tokens.type.titleLarge)
-                    .foregroundStyle(scheme.onSurface)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .accessibilityAddTraits(.isHeader)
-                if permissionPage { permissionContent } else { stage; words }
+                if permissionPage {
+                    permissionContent
+                        .padding(.top, 28)
+                } else {
+                    Spacer().frame(maxHeight: 40)
+                    stage
+                        .scaleEffect(adding ? 0.86 : 1)
+                        .offset(y: adding ? -24 : 0)
+                        .opacity(adding ? 0 : 1)
+                    words
+                        .opacity(adding ? 0 : 1)
+                }
                 Spacer(minLength: 0)
             }
         }
         .coordinateSpace(.named("recognize"))
         .animation(Yoin.slowEffects, value: found != nil)
         .animation(Yoin.effects, value: model.state)
-        .onChange(of: model.foundSerial) { _, _ in
+        .onChange(of: model.foundSerial) { _, serial in
             foundAt = Date()
+            stillAt = nil
+            coverReady = reduceMotion
             Task { await loadCover() }
+            if !reduceMotion {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(1_550))
+                    guard model.foundSerial == serial, case .found = model.state else { return }
+                    withAnimation(Yoin.effects) { coverReady = true }
+                }
+            }
         }
         .onChange(of: model.state) { _, state in
             if state == .listening {
-                listenStart = Date(); stillAt = nil; foundAt = nil; cells = []; coverImage = nil; coverColor = nil
+                listenStart = Date(); stillAt = nil; foundAt = nil; adding = false; coverReady = false
+                cells = []; coverImage = nil; coverColor = nil
+            } else if case .found = state {
+                stillAt = nil
             } else if stillAt == nil {
                 stillAt = Date()
             }
@@ -342,44 +375,54 @@ struct InboxRecognizeView: View {
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .contentTransition(.opacity)
             case .found(let song):
-                Group {
-                    Text(InboxRecognizeCopy.found)
-                        .yoinRole(Tokens.type.labelLarge)
-                        .foregroundStyle(scheme.primary)
-                    Text(song.title)
-                        .yoinRole(Tokens.type.headlineSmall, weight: .semibold)
-                        .foregroundStyle(scheme.onSurface)
-                        .lineLimit(2)
-                    Text([song.artist, song.album].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(scheme.onSurfaceVariant)
-                        .lineLimit(1)
-                    HStack(spacing: 12) {
-                        Button(InboxRecognizeCopy.retry) { model.retry() }
-                            .font(.gsf(16, .medium))
+                if coverReady {
+                    Group {
+                        Text(InboxRecognizeCopy.found)
+                            .yoinRole(Tokens.type.labelLarge)
                             .foregroundStyle(scheme.primary)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 48)
-                            .buttonStyle(PressScale())
-                        Button {
-                            addTicks += 1
-                            model.addToInbox()
-                            onAdded()
-                        } label: {
-                            Text(InboxCopy.sheetAdd)
-                                .yoinRole(Tokens.type.labelLarge)
-                                .foregroundStyle(scheme.onPrimary)
-                                .padding(.horizontal, 24)
+                        Text(song.title)
+                            .yoinRole(Tokens.type.headlineSmall, weight: .semibold)
+                            .foregroundStyle(scheme.onSurface)
+                            .lineLimit(2)
+                        Text([song.artist, song.album].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .yoinRole(Tokens.type.bodyMedium)
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                            .lineLimit(1)
+                        HStack(spacing: 12) {
+                            Button(InboxRecognizeCopy.retry) { model.retry() }
+                                .font(.gsf(16, .medium))
+                                .foregroundStyle(scheme.primary)
+                                .padding(.horizontal, 16)
                                 .frame(minHeight: 48)
-                                .background(scheme.primary, in: .capsule)
-                                .contentShape(.capsule)
+                                .buttonStyle(PressScale())
+                            Button {
+                                guard !adding else { return }
+                                addTicks += 1
+                                model.addToInbox()
+                                if reduceMotion {
+                                    onAdded()
+                                } else {
+                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { adding = true }
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(60))
+                                        onAdded()
+                                    }
+                                }
+                            } label: {
+                                Text(InboxCopy.sheetAdd)
+                                    .yoinRole(Tokens.type.labelLarge)
+                                    .foregroundStyle(scheme.onPrimary)
+                                    .padding(.horizontal, 24)
+                                    .frame(minHeight: 48)
+                                    .background(scheme.primary, in: .capsule)
+                                    .contentShape(.capsule)
+                            }
+                            .buttonStyle(PressScale())
                         }
-                        .buttonStyle(PressScale())
+                        .padding(.top, 12)
                     }
-                    .padding(.top, 12)
+                    .transition(.opacity.combined(with: .offset(y: 6)))
                 }
-                // The song's words and buttons wait for its cover to be mostly there.
-                .transition(.opacity.animation(Yoin.slowEffects.delay(reduceMotion ? 0 : 1.4)))
             case .noMatch, .failed:
                 let failure: RecognitionError? = if case .failed(let e) = model.state { e } else { nil }
                 Text(failure.map(InboxRecognizeCopy.failure) ?? InboxRecognizeCopy.noMatch)
@@ -461,6 +504,15 @@ struct InboxRecognizeView: View {
         return t * t * (3 - 2 * t)
     }
 
+    /// The wave clock: keeps gliding smoothly from listening into convergence, easing gently as gather completes.
+    private func driftTime(at date: Date, gather: Double) -> Double {
+        if let stillAt { return stillAt.timeIntervalSince(listenStart) }
+        guard let foundAt else { return date.timeIntervalSince(listenStart) }
+        let before = foundAt.timeIntervalSince(listenStart)
+        let sinceFound = min(Self.gatherSeconds, max(0, date.timeIntervalSince(foundAt)))
+        return before + sinceFound * (1 - 0.45 * gather)
+    }
+
     private func gather(at date: Date) -> Double {
         guard let foundAt else { return 0 }
         if reduceMotion { return 1 }
@@ -475,47 +527,54 @@ struct InboxRecognizeView: View {
 
     /// The mark's presence: grows in while listening, shrinks away as a found cover gathers.
     private func markPresence(at date: Date) -> Double {
-        if let foundAt { return reduceMotion ? 0 : 1 - Self.smooth(date.timeIntervalSince(foundAt) / 0.6) }
+        if let foundAt { return reduceMotion ? 0 : 1 - Self.smooth(date.timeIntervalSince(foundAt) / 0.42) }
         return reduceMotion ? 1 : Self.smooth(date.timeIntervalSince(listenStart) / 0.5)
     }
 
     // MARK: Drawing
 
-    /// The cover's cells on their way in: from field sites anywhere on the sheet to their place in the cover,
-    /// the far ones later, each in the sheet's ink turning to its own colour, then growing to whole print.
+    /// The cover's cells arcing inward with the converging field into their place in the cover,
+    /// the far ones later, each turning from luminous sheet ink to its own colour, then growing to whole print.
     private func drawFlyingCells(_ ctx: inout GraphicsContext, gather: Double, emerge: Double) {
-        guard gather > 0.003, !cells.isEmpty, artFrame.width > 0 else { return }
-        // The round backdrop grows from behind the art box.
-        if emerge > 0.002, let cover = coverColor {
+        guard artFrame.width > 0 else { return }
+        // The round backdrop grows from behind the art box (even before cells finish downloading).
+        if emerge > 0.002 {
+            let backdrop = coverColor ?? scheme.primary
             let r = artFrame.width / 2 * Self.smooth(emerge)
             ctx.fill(Path(ellipseIn: CGRect(x: artFrame.midX - r, y: artFrame.midY - r, width: r * 2, height: r * 2)),
-                     with: .color(cover.opacity(min(1, emerge * 1.6))))
+                     with: .color(backdrop.opacity(min(1, emerge * 1.6))))
         }
+        guard gather > 0.003, !cells.isEmpty else { return }
         let side = Self.coverSide
         let offset = (Self.artBox - side) / 2 * (1 + emerge)
         let cover = CGRect(x: artFrame.minX + offset, y: artFrame.minY + offset, width: side, height: side)
         let across = side / Self.pitch
         let cell = side / across
-        // Every cell is home by gather 1: the latest sets off at 0.75 of the way and takes 0.5.
-        let p = gather * 1.3
+        // Every cell is home before gather reaches 1: the latest sets off at 0.66 and takes 0.50.
+        let p = gather * 1.24
         let field = hypot(max(artFrame.maxX * 2, 400.0), 800.0)
         // Home cells give way to the picture as it comes in.
         let picture = Self.smooth((gather - 0.82) / 0.18)
+        let startTint = dark ? ink.mix(with: Color(red: 0.95, green: 0.95, blue: 0.99), by: 0.42) : ink
         for c in cells {
             let tx = cover.minX + c.u * cover.width
             let ty = cover.minY + c.v * cover.height
-            let far = min(1, hypot(c.sx - tx, c.sy - ty) / field)
-            let local = Self.smooth((p - (0.05 + 0.5 * far + 0.2 * c.lag)) / 0.5)
+            let dx = tx - c.sx
+            let dy = ty - c.sy
+            let far = min(1, hypot(dx, dy) / field)
+            let local = Self.smooth((p - (0.02 + 0.48 * far + 0.16 * c.lag)) / 0.50)
             guard local > 0 else { continue }
             let fade = local >= 1 ? 1 - picture : 1
             guard fade > 0.01 else { continue }
             let grow = Self.smooth((local - 0.7) / 0.3)
-            let x = c.sx + (tx - c.sx) * local
-            let y = c.sy + (ty - c.sy) * local
-            let radius = cell * (0.17 + (0.62 - 0.17) * grow)
-            let color = ink.mix(with: c.color, by: min(1, local * 1.2))
+            let arc = sin(.pi * local) * 0.14 * (1 - 0.35 * far)
+            let x = c.sx + dx * local - dy * arc
+            let y = c.sy + dy * local + dx * arc
+            let startRadius = 0.22 * (1.08 + 0.18 * (1 - local))
+            let radius = cell * (startRadius + (0.62 - startRadius) * grow)
+            let color = startTint.mix(with: c.color, by: min(1, local * 1.15))
             ctx.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)),
-                     with: .color(color.opacity(Self.smooth(local / 0.12) * fade)))
+                     with: .color(color.opacity(Self.smooth(local / 0.14) * fade)))
         }
     }
 
@@ -636,7 +695,8 @@ enum RecognizeField {
     private static func fract(_ x: Double) -> Double { x - floor(x) }
 
     /// The sweeping ribbon envelope at `(x, y)` in a sheet of `(width, height)` at listening clock `time` (0…1).
-    static func wave(x: Double, y: Double, width: Double, height: Double, time: Double, level: Double = 0) -> Double {
+    static func wave(x: Double, y: Double, width: Double, height: Double, time: Double, level: Double = 0,
+                     center: CGPoint? = nil, gather: Double = 0) -> Double {
         let halfMax = max(max(width, height) * 0.5, 1)
         let ux = (x - width * 0.5) / halfMax
         let uy = (y - height * 0.5) / halfMax
@@ -664,7 +724,24 @@ enum RecognizeField {
         let dB = acrossB - cB + bendB
         let bandB = exp(-(dB * dB) / (wB * wB)) * winB
 
-        let raw = min(1, max(0, bandA + bandB - 0.38 * bandA * bandB))
+        var raw = min(1, max(0, bandA + bandB - 0.38 * bandA * bandB))
+        if gather > 0.001 {
+            let cx = center.map { Double($0.x) } ?? width * 0.5
+            let cy = center.map { Double($0.y) } ?? height * 0.5
+            let distC = hypot(x - cx, y - cy)
+            let maxR = max(hypot(width * 0.55, height * 0.55), 1)
+            let radNorm = distC / maxR
+            let pull = InboxRecognizeView.smooth(gather / 0.88)
+            let horizon = 1.38 + (0.22 - 1.38) * InboxRecognizeView.smooth((gather - 0.04) / 0.86)
+            let inwardWindow = 1 - InboxRecognizeView.smooth((radNorm - (horizon - 0.36)) / 0.50)
+            let frontDist = (radNorm - (horizon - 0.10)) / 0.26
+            let convergeFront = exp(-frontDist * frontDist) * InboxRecognizeView.smooth(gather / 0.24)
+                * (1 - InboxRecognizeView.smooth((gather - 0.68) / 0.28))
+            let coreDist = max(distC - 72 * (1 - 0.25 * pull), 0) / 86
+            let corePool = exp(-coreDist * coreDist) * InboxRecognizeView.smooth(gather / 0.28)
+                * (1 - InboxRecognizeView.smooth((gather - 0.70) / 0.28))
+            raw = min(1, max(0, raw * inwardWindow + 0.48 * convergeFront + 0.42 * corePool))
+        }
         let ex = min(x, width - x)
         let ey = min(y, height - y)
         let feather = 0.35 + 0.65 * InboxRecognizeView.smooth(ex / 22) * InboxRecognizeView.smooth(ey / 22)

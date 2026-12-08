@@ -35,4 +35,16 @@ class RecognizeFieldWaveTest {
         val loud = RecognizeFieldWave.waveAt(200f, 240f, 400f, 480f, time = .3f, level = 1f)
         assertTrue("expected loud >= quiet: loud=$loud quiet=$quiet", loud >= quiet)
     }
+
+    @Test
+    fun `gather pulls luminosity toward center and clears outer edge`() {
+        val w = 400f
+        val h = 480f
+        val cx = 200f
+        val cy = 200f
+        val centerMid = RecognizeFieldWave.waveAt(cx, cy, w, h, time = .6f, markXDp = cx, markYDp = cy, gather = .5f)
+        val cornerMid = RecognizeFieldWave.waveAt(18f, 460f, w, h, time = .6f, markXDp = cx, markYDp = cy, gather = .75f)
+        assertTrue("expected bright converging pool at center, got $centerMid", centerMid > .35f)
+        assertTrue("expected outer corner cleared late in gather, got $cornerMid", cornerMid < .08f)
+    }
 }

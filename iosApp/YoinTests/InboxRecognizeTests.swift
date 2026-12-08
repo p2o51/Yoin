@@ -154,4 +154,12 @@ final class InboxRecognizeTests: XCTestCase {
         let loud = RecognizeField.wave(x: 200, y: 240, width: 400, height: 480, time: 0.3, level: 1)
         XCTAssertGreaterThanOrEqual(loud, quiet)
     }
+
+    func test_should_pullLuminosityInward_andClearEdgesDuringGather() {
+        let center = CGPoint(x: 200, y: 200)
+        let centerMid = RecognizeField.wave(x: 200, y: 200, width: 400, height: 480, time: 0.6, center: center, gather: 0.5)
+        let cornerLate = RecognizeField.wave(x: 18, y: 460, width: 400, height: 480, time: 0.6, center: center, gather: 0.75)
+        XCTAssertGreaterThan(centerMid, 0.35, "converging wave pools around the cover")
+        XCTAssertLessThan(cornerLate, 0.08, "outer corners clear as dots migrate inward")
+    }
 }
