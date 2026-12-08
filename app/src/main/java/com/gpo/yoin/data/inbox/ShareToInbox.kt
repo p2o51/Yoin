@@ -2,6 +2,7 @@ package com.gpo.yoin.data.inbox
 
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.openin.SharedPlaylist
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
@@ -182,10 +183,14 @@ class ShareToInbox(
                 return InboxLinkRead(id, followed, other.toMetadata(followed.kind), merged = true, alreadyListed = alreadyListed)
             }
         }
-        val metadata = lookup.metadata(followed)?.takeIf { !it.title.isNullOrBlank() }
+        // A NetEase / QQ Music playlist (or NetEase radio program) is read whole: one entry, its songs kept with it.
+        val songs = readSongs(followed)
+        val metadata = songs?.toMetadata()
+            ?: lookup.metadata(followed)?.takeIf { !it.title.isNullOrBlank() }
             ?: return InboxLinkRead(id, followed, null, merged, alreadyListed)
         val filled = repository.fillLink(id, draftOf(metadata, kindOf(followed) ?: entry.kind, url = followed.canonicalUrl))
             ?: return null
+        songs?.let { repository.savePlaylist(filled.entryId, it) }
         coordinator.matchMissing(filled.entryId)
         return InboxLinkRead(
             entryId = filled.entryId,
@@ -194,6 +199,32 @@ class ShareToInbox(
             merged = merged || filled.merged,
             alreadyListed = alreadyListed || filled.alreadyListed,
         )
+    }
+
+    private suspend fun readSongs(link: YoinMusicLink): SharedPlaylist? {
+        if (link.kind != YoinMusicLinkKind.Playlist) return null
+        return try {
+            lookup.playlist(link)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The songs kept with [entryId], read from its link now when they weren't (the share's read had its title but
+     * not its songs): what opening a shared NetEase / QQ Music playlist shows. Null when its link names no playlist
+     * Yoin reads whole, or it can't be read now.
+     */
+    suspend fun playlistOf(entryId: String): InboxPlaylist? {
+        repository.playlist(entryId)?.let { return it }
+        val entry = repository.entry(entryId)?.takeIf { it.kind == InboxKind.Playlist } ?: return null
+        val url = entry.linkUrl ?: return null
+        val link = YoinMusicLinkParser.parse(url)?.takeUnless { it.needsRedirectResolution } ?: return null
+        val songs = readSongs(link) ?: return null
+        repository.savePlaylist(entryId, songs)
+        return repository.playlist(entryId)
     }
 
     /**

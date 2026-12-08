@@ -311,7 +311,17 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
-            onOpen = viewModel::open,
+            onOpen = { id ->
+                // A NetEase / QQ Music playlist (YOI-63): its songs, to copy to an account; anything else, its link.
+                val url = (state.rows + state.archived).firstOrNull { it.id == id }?.linkUrl
+                if (com.gpo.yoin.data.inbox.InboxPlaylist.readsSongs(url)) {
+                    context.startActivity(
+                        com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity.inboxPlaylistIntent(context, id),
+                    )
+                } else {
+                    viewModel.open(id)
+                }
+            },
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
