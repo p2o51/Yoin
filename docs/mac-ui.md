@@ -1036,9 +1036,27 @@ ms from the press; "before" = `claude/mac-ui` with the probe only):
 | Queue popover | 121 / 294 | 17 / 17 |
 | Switch rail item | 417 / 598 | 16 / 16 |
 
-Phase 2 (not here): page caching with scroll restore on Back / Forward, the album header drawn from the clicked item,
-album cache and prefetch on hover, Focus mode's recomposition on every mouse move; and the sweep of the remaining
-`clickable` sites, `animateItem` placement and the Material buttons' hand cursor.
+### Phase 2: instant pages, Back / Forward with their scroll, scroll bars, cursors (2026-12-08)
+
+| Piece | Where | Rule |
+|---|---|---|
+| Page cache | `data/DetailCache.kt`, `YoinApp.loadDetail` | the album / playlist / artist pages read this session, for the account in use: an LRU of 48 pages, one read per page at a time (a page opened while its hover read is on the wire waits for that read), reads run in the app's scope so leaving a page doesn't throw its answer away; failures aren't kept; a page older than 2 min is shown, then read again quietly; everything is forgotten on an account switch, a sign-in again and Settings › Reload library, and every playlist page on a playlist write. Play / Shuffle / Add to queue of a card read through it too |
+| Instant head | `pages/AlbumPage.kt`, `pages/ArtistSearchPages.kt`, `pages/DetailLoad.kt` | a page not kept yet stands on the item it was opened from (`DetailCache.rememberItem`: a card, a rail row, a menu; Go to album from a song uses the song's album, artist and cover): the head (cover, title, artist, kind, year, the song count and length when the list had them) in the click's frame, the songs when they come; nothing for 400 ms, then a quiet ring (`QuietLoading`; also the other pages' `LoadingState` on the desktop profile); a failure shows in place of the songs with Retry. Play and Shuffle work before the songs are there |
+| Hover prefetch | `app/HoverPrefetch.kt`, `Modifier.prefetchOnHover` (cards via `itemGestures`, rail rows) | the pointer resting 150 ms on a card reads its page; leaving cancels the wait (a read already on the wire finishes into the cache); held while the wheel or trackpad scrolled in the last 150 ms (`ScrollActivity`); two reads at a time and eight per 5 s at most; nothing for a kept page, a song or another account's item |
+| Back / Forward | `app/Navigation.kt` (`currentKey`), `shell/YoinShell.kt` (`SaveableStateHolder`) | each place in the history keeps its saved state (scroll positions, the artist's kind filter) under its own key: Back and Forward land where the page was left; opening a page anew starts at the top (a browser's rule); places that leave the history (forward history cleared, beyond 100) let theirs go. Home draws its last read at once and reads again quietly |
+| Scroll bars | `shell/Common.kt` (`PageScrollbar`, `FittedScrollbar`, `YoinScrollbar`), `theme/ScrollbarMode.kt` | they follow macOS (`+[NSScroller preferredScrollerStyle]`, read at launch, on focus and every 5 s): with overlay scrollers (a trackpad, "When scrolling") a bar shows the moment its list scrolls or the pointer reaches it and fades 900 ms after (draw-only); with "Always" or a mouse they're always shown, as in phase 1. Now also on Artist, Settings, Memories (deck and diary), All Memories, the Inbox, the scrapbook, the expanded rail, the playlist popover and the licenses. `-Pyoin.dev.scrollbars=overlay\|always` overrides |
+| Wheel | `Main.kt` | per notch, drawn in the next frame, no animation (phase 1's `compose.scrolling.smooth.enabled=false`). No extra glide after a wheel or trackpad burst: Compose 1.13 only flings after the wheel for a non-default `FlingBehavior` (`ScrollingLogic.onScrollStopped` → `shouldBeTriggeredByMouseWheel` is false for `ScrollableDefaultFlingBehavior`, checked in the bytecode), and Yoin's lists use the default; the trackpad's momentum is macOS's own events. Only the Echoes pager snaps after the wheel (a pager should) |
+| Cursors | `shell/DesktopClickable.kt` (`Modifier.handCursor`) | the hand on every Material button and switch (Settings, sign-in, Cloud sync, Spotify, Edit Home, About, licenses, Retry), the rating bar, the Cloud sync row and a lyric note's ⋯; a disabled button keeps the arrow; menu rows keep the arrow (macOS) |
+
+The latency probe has a navigation run: `-Pyoin.dev.latency=auto,nav[,rounds=N][,quit]` starts each round cold
+(`LatencyProbe.resetCaches`), then opens an album card with no dwell, Back, the same album again, Back, another card
+after resting 500 ms on it, scrolls its songs, Back, ⌘] Forward, ⌘[ Back, one wheel notch on Home, scrolls Home, opens
+a card and goes Back; `phase` lines group the results, `restore <slot> <before> <after>` says whether a scroll came
+back. New marks: `page.tracks` (the first song row), `home.scroll` / `album.scroll` (read while drawing,
+`Modifier.latencyLive`).
+
+Not here yet: Focus mode's recomposition on every mouse move, seek on press with no slop on the wave, the menu-row
+highlight timing, `animateItem` placement in Library / the rail / Inbox, the toast's per-frame countdown.
 
 ## Not done yet
 
