@@ -99,7 +99,8 @@ jobs:
         run: |
           ./gradlew :app:bundleRelease :app:assembleRelease \
             -PspotifyClientId="$SPOTIFY_CLIENT_ID" \
-            -PyoinSymbolsDir=yoin-symbols
+            -PyoinSymbolsDir=yoin-symbols \
+            -Pyoin.desktop=false
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the notarized Yoin.app (scripts/mac/release-dmg.sh; docs/mac-ui.md "Release DMG").
+  Only the app's main executable carries them (the Java launcher, which hosts the JVM in-process).
+  Only what a run of the signed app needed: the keys tried and left out, with reasons, are in docs/mac-ui.md
+  ("Release DMG").
+-->
+<plist version="1.0">
+<dict>
+    <!-- HotSpot's JIT compilers and interpreter write code into MAP_JIT memory (Apple silicon). -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+</dict>
+</plist>

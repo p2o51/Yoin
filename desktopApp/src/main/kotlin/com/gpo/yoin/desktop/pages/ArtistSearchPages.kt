@@ -1,0 +1,428 @@
+package com.gpo.yoin.desktop.pages
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.gpo.yoin.desktop.shell.desktopClickable
+import com.gpo.yoin.desktop.res.*
+import com.gpo.yoin.desktop.shell.Chip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Box
+import com.gpo.yoin.desktop.shell.menuTargetRing
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Route
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.ItemKind
+import com.gpo.yoin.desktop.data.LibraryItem
+import com.gpo.yoin.desktop.data.SearchHits
+import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.image.CoverImage
+import com.gpo.yoin.desktop.ported.component.BackdropArtwork
+import com.gpo.yoin.desktop.ported.component.formatTrackDuration
+import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.album_play
+import com.gpo.yoin.desktop.res.artist_albums
+import com.gpo.yoin.desktop.res.artist_top
+import com.gpo.yoin.desktop.res.filter_albums
+import com.gpo.yoin.desktop.res.filter_artists
+import com.gpo.yoin.desktop.res.filter_playlists
+import com.gpo.yoin.desktop.res.filter_songs
+import com.gpo.yoin.desktop.res.kind_album
+import com.gpo.yoin.desktop.res.kind_artist
+import com.gpo.yoin.desktop.res.n_albums
+import com.gpo.yoin.desktop.res.nav_back
+import com.gpo.yoin.desktop.res.search_best
+import com.gpo.yoin.desktop.res.search_empty
+import com.gpo.yoin.desktop.res.search_hint
+import com.gpo.yoin.desktop.res.search_no_results
+import com.gpo.yoin.desktop.res.search_notes
+import com.gpo.yoin.desktop.shell.FailedState
+import com.gpo.yoin.desktop.shell.Load
+import com.gpo.yoin.desktop.shell.LoadingState
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.rememberStaleLoad
+import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.SectionTitle
+import com.gpo.yoin.desktop.shell.ShellLayout
+import com.gpo.yoin.desktop.shell.contextMenu
+import com.gpo.yoin.desktop.shell.menuLabels
+import com.gpo.yoin.desktop.shell.rememberLoad
+import com.gpo.yoin.desktop.shell.trackMenu
+import com.gpo.yoin.symbols.YoinSymbols
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+
+object ArtistTags {
+    const val FOLLOW = "artist.follow"
+    fun filter(f: com.gpo.yoin.shared.release.ReleaseKindFilter) = "artist.filter.${f.name}"
+}
+
+/**
+ * An artist (Android `ArtistDetailScreen`): the head with Follow / Favorite where the service has it (Spotify: Follow /
+ * Following, Your Library; Subsonic: Favorite / Favorited, a star; Apple Music: none — Android `Capability.FAVORITES`),
+ * top songs, and the discography newest first with Android's kind filter (All / Albums / Singles & EPs / Compilations,
+ * :shared `ReleaseKindFilter`, offered when two kinds or more are there).
+ */
+@Composable
+fun ArtistPage(app: YoinApp, route: Route.Artist) {
+    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
+        app.library.value?.artist(route.id) ?: throw IllegalStateException("no library")
+    }
+    when (load) {
+        Load.Loading -> LoadingState()
+        is Load.Failed -> FailedState(load.error, retry)
+        is Load.Ready -> {
+            val a = load.value
+            val lib = app.library.value
+            var filter by remember(route.id) { mutableStateOf(com.gpo.yoin.shared.release.ReleaseKindFilter.All) }
+            val releases = remember(a.albums) {
+                a.albums.sortedWith(compareByDescending<LibraryItem> { it.releaseDate ?: it.year?.toString() ?: "" }.thenBy { it.title.lowercase() })
+            }
+            val offered = remember(releases) { com.gpo.yoin.shared.release.YoinReleaseMarks.offeredFilters(releases.mapNotNull { it.releaseKind }) }
+            val shown = releases.filter { com.gpo.yoin.shared.release.YoinReleaseMarks.filterAccepts(filter, it.releaseKind) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
+                    Spacer(Modifier.width(12.dp))
+                    CoverImage(a.artist.coverUrl, Modifier.size(120.dp), CircleShape, requestSize = 240.dp, fallbackIcon = YoinSymbols.Artist)
+                    Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                        Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(a.artist.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+                        Text(stringResource(Res.string.n_albums, a.albums.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (lib != null && lib.favoriteItems && lib.source == route.source) {
+                        ArtistFollowKey(app, a.artist)
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    PlayButton(stringResource(Res.string.album_play)) {
+                        if (a.topTracks.isNotEmpty()) app.play(a.topTracks) else a.albums.firstOrNull()?.let { app.open(it) }
+                    }
+                }
+                if (a.topTracks.isNotEmpty()) {
+                    SectionTitle(stringResource(Res.string.artist_top), Modifier.padding(top = 28.dp, start = 12.dp, bottom = 8.dp))
+                    SongRows(app, a.topTracks.take(10))
+                }
+                Row(Modifier.padding(top = 28.dp, start = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle(stringResource(Res.string.artist_discography), Modifier.weight(1f))
+                    if (offered.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            offered.forEach { f ->
+                                Box(Modifier.testTag(ArtistTags.filter(f))) {
+                                    Chip(
+                                        stringResource(
+                                            when (f) {
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.All -> Res.string.artist_filter_all
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.Albums -> Res.string.artist_filter_albums
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.SinglesAndEps -> Res.string.artist_filter_singles
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.Compilations -> Res.string.artist_filter_compilations
+                                            },
+                                        ),
+                                        filter == f,
+                                    ) { filter = f }
+                                }
+                            }
+                        }
+                    }
+                }
+                CoverGrid(app, shown, Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Follow / Favorite (Android `ArtistFollowStar` with its label on a wide hero): the star, filled once on; optimistic, put
+ * back with a toast when the service refuses. The state is the service's when it can tell (Spotify), else the artist's star.
+ */
+@Composable
+private fun ArtistFollowKey(app: YoinApp, artist: LibraryItem) {
+    val lib = app.library.value ?: return
+    var on by remember(artist.key) { mutableStateOf(artist.starred) }
+    LaunchedEffect(artist.key) { runCatching { lib.isFavorite(ItemKind.ARTIST, artist.id) }.getOrNull()?.let { on = it } }
+    val spotify = artist.source == com.gpo.yoin.desktop.player.DesktopSource.SPOTIFY_CONNECT
+    val label = stringResource(
+        when {
+            spotify && on -> Res.string.artist_following
+            spotify -> Res.string.artist_follow
+            on -> Res.string.artist_favorited
+            else -> Res.string.artist_favorite
+        },
+    )
+    val failed = stringResource(Res.string.artist_follow_failed)
+    // Android's pop on a change (1.25 on, 1.15 off), back on the spatial spring.
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    var changed by remember { mutableStateOf(0) }
+    LaunchedEffect(changed) {
+        if (changed == 0) return@LaunchedEffect
+        pop.animateTo(if (on) 1.25f else 1.15f, com.gpo.yoin.desktop.ported.theme.YoinMotion.fastSpatialSpring())
+        pop.animateTo(1f, com.gpo.yoin.desktop.ported.theme.YoinMotion.spatialSpring())
+    }
+    val scale = pop.value
+    TonalPill(
+        label, if (on) YoinSymbols.StarFilled else YoinSymbols.Star,
+        Modifier.testTag(ArtistTags.FOLLOW).graphicsLayer { scaleX = scale; scaleY = scale },
+        container = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        content = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        val next = !on
+        on = next
+        changed++
+        app.launch {
+            val ok = runCatching { lib.setFavorite(ItemKind.ARTIST, artist.id, next) }.isSuccess
+            if (!ok) {
+                on = !next
+                app.showSnack(failed)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Int = 112) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        items.forEach { a ->
+            val hover = remember { MutableInteractionSource() }
+            Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
+                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
+                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when (a.kind) {
+                            ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
+                            ItemKind.ALBUM -> listOfNotNull(a.year?.toString(), a.subtitle).joinToString(" · ")
+                            else -> a.subtitle.orEmpty()
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    RowEndMarks(a, showKind = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
+    val labels = menuLabels()
+    Column {
+        songs.forEachIndexed { i, t ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp))
+                    .contextMenu({ app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, songs, i) }
+                    // A click plays (YOI-61: on the press; the double-click did the same, after a 300 ms wait).
+                    .desktopClickable { app.play(songs, i) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoverImage(t.track.coverUrl, Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(highlight(t.track.title, query), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (t.explicit) {
+                            Spacer(Modifier.width(6.dp))
+                            com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                t.track.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun highlight(text: String, q: String?) = buildAnnotatedString {
+    val i = if (q.isNullOrBlank()) -1 else text.indexOf(q.trim(), ignoreCase = true)
+    if (i < 0) {
+        append(text)
+    } else {
+        append(text.substring(0, i))
+        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(text.substring(i, i + q!!.trim().length)) }
+        append(text.substring(i + q!!.trim().length))
+    }
+}
+
+/** A note found by search: which song, the second, and its words. */
+data class NoteHit(val trackKey: String, val title: String, val atMs: Long?, val text: String)
+
+/** Notes whose words contain [q] (prototype: "memories = notes that mention the query"). */
+fun searchNotes(q: String, notes: Map<String, List<com.gpo.yoin.desktop.data.Note>>, titleOf: (String) -> String?): List<NoteHit> {
+    val s = q.trim()
+    if (s.isEmpty()) return emptyList()
+    return notes.flatMap { (k, list) -> list.filter { it.text.contains(s, true) }.map { NoteHit(k, titleOf(k) ?: k, it.atMs, it.text) } }
+}
+
+/** How long Search waits after a keystroke before it asks (YOI-61: 250 → 120 ms). */
+const val SEARCH_DEBOUNCE_MS = 120L
+
+/**
+ * Search (prototype dkSearch): the top row's field drives it (or this page's own field when the row only
+ * has the round search key); best match, songs, your notes, albums, artists, playlists.
+ */
+@Composable
+fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
+    val q = app.searchQuery
+    var debounced by remember { mutableStateOf(q) }
+    // YOI-61: a short debounce, and the last results stay up while the next ones load (no spinner page per pause).
+    LaunchedEffect(q) {
+        delay(SEARCH_DEBOUNCE_MS)
+        debounced = q
+    }
+    val store by app.store.data.collectAsState()
+    Column(Modifier.fillMaxSize()) {
+        if (m.search == ShellLayout.Search.ICON) {
+            val focus = remember { FocusRequester() }
+            Row(
+                Modifier.padding(start = 32.dp, end = 32.dp, top = 20.dp).fillMaxWidth().height(52.dp).clip(YoinShapeTokens.Full)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(YoinSymbols.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.padding(start = 12.dp).weight(1f)) {
+                    if (q.isEmpty()) Text(stringResource(Res.string.search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    BasicTextField(
+                        q, { app.search(it) }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { app.typing = it.isFocused },
+                    )
+                }
+            }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        }
+        if (debounced.isBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(stringResource(Res.string.search_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@Column
+        }
+        val (load, retry) = rememberStaleLoad(app.libraryEpoch, debounced) { app.library.value?.search(debounced) ?: SearchHits() }
+        val noteHits = remember(debounced, store.notes) {
+            searchNotes(debounced, store.notes) { k -> store.plays.firstOrNull { "${it.track.source.name.lowercase()}:${it.track.id}" == k }?.track?.title }
+        }
+        when (load) {
+            Load.Loading -> LoadingState()
+            is Load.Failed -> FailedState(load.error, retry)
+            is Load.Ready -> {
+                val r = load.value
+                if (r.isEmpty && noteHits.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(Res.string.search_no_results, debounced), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    return@Column
+                }
+                val scroll = rememberScrollState()
+                Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        best?.let { b ->
+                            val hover = remember { MutableInteractionSource() }
+                            Column(Modifier.width(360.dp)) {
+                                SectionTitle(stringResource(Res.string.search_best), Modifier.padding(start = 12.dp, bottom = 8.dp))
+                                Row(
+                                    Modifier.fillMaxWidth().height(150.dp).clip(YoinContainerShapes.Panel).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .itemGestures(app, b, hover).padding(18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CoverWithPlay(app, b, hover) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
+                                    Column(Modifier.padding(start = 16.dp)) {
+                                        Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            listOfNotNull(stringResource(if (b.kind == ItemKind.ARTIST) Res.string.kind_artist else Res.string.kind_album), b.subtitle, b.year?.toString()).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (r.songs.isNotEmpty()) {
+                            Column(Modifier.weight(1f)) {
+                                SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
+                                SongRows(app, r.songs.take(6), debounced)
+                            }
+                        }
+                    }
+                    if (noteHits.isNotEmpty()) {
+                        Column {
+                            SectionTitle(stringResource(Res.string.search_notes), Modifier.padding(start = 12.dp, bottom = 8.dp))
+                            noteHits.take(6).forEach { n ->
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp)) {
+                                    Text(n.atMs?.let { formatTrackDuration(it) } ?: "—", style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.width(48.dp))
+                                    Column {
+                                        Text(n.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text(highlight(n.text, debounced), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    listOf(Res.string.filter_albums to r.albums, Res.string.filter_artists to r.artists, Res.string.filter_playlists to r.playlists).forEach { (t, list) ->
+                        if (list.isNotEmpty()) {
+                            Column {
+                                SectionTitle(stringResource(t), Modifier.padding(start = 12.dp, bottom = 10.dp))
+                                CoverGrid(app, list, Modifier.padding(start = 12.dp), size = 100)
+                            }
+                        }
+                    }
+                }
+                PageScrollbar(scroll)
+                }
+            }
+        }
+    }
+}
