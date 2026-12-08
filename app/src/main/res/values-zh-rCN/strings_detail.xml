@@ -121,7 +121,6 @@
     <string name="detail_playlist_delete">删除</string>
     <string name="detail_playlist_cancel_delete">取消</string>
     <string name="detail_playlist_kind">播放列表</string>
-    <string name="detail_playlist_cd_more">更多操作</string>
     <string name="detail_playlist_rename">重命名</string>
     <string name="detail_playlist_delete_menu">删除</string>
     <string name="detail_playlist_rename_title">重命名播放列表</string>

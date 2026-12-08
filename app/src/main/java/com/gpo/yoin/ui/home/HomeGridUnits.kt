@@ -296,10 +296,17 @@ internal fun <T> LazyListScope.homeShelfCards(
     val stacks = items.chunked(perColumn)
     items(count = stacks.size, key = { key(stacks[it].first()) }) { stackIndex ->
         // A unit count changing re-stacks the cards: columns slide to their places, new ones fade in.
+        // During a horizontal span resize, snap item placement 1:1 so shrinking/widening a partner shelf
+        // never springs cards over each other.
+        val spanResizing = LocalHomeSpanResizing.current
+        val basePlacement = com.gpo.yoin.ui.theme.YoinMotion.spatialSpring<androidx.compose.ui.unit.IntOffset>()
+        val placement = androidx.compose.runtime.remember(basePlacement, spanResizing) {
+            com.gpo.yoin.ui.home.edit.GatedPlacementSpec(basePlacement, spanResizing)
+        }
         Column(
             modifier = Modifier.animateItem(
                 fadeInSpec = com.gpo.yoin.ui.theme.YoinMotion.effectsSpring(),
-                placementSpec = com.gpo.yoin.ui.theme.YoinMotion.spatialSpring(),
+                placementSpec = placement,
                 fadeOutSpec = com.gpo.yoin.ui.theme.YoinMotion.effectsSpring(),
             ),
             verticalArrangement = Arrangement.spacedBy(HomeGridTokens.Gap),

@@ -358,6 +358,9 @@ fun NowPlayingScreen(
     enlarged: NowPlayingEnlargedSpec? = null,
     topBarAction: (@Composable () -> Unit)? = null,
     onClaimLyricIdleHint: () -> Boolean = { false },
+    // Focus v15 (FocusInkStage) offered. False for a screen that never goes into focus (the tips' demo
+    // phones): the stage isn't prepared at rest, so no cover decode, lyric layout, pool thread or frame loop.
+    focusInk: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // Note ordering is a reading preference, not per-song state — held here
@@ -613,7 +616,8 @@ fun NowPlayingScreen(
     ProvideYoinMotionRole(role = YoinMotionRole.Expressive) {
       CompositionLocalProvider(
         LocalNowPlayingTransportSignal provides transportSignal,
-        LocalFocusInkHost provides focusInkHost,
+        // [focusInk] off: the layouts get no host, so none makes the stage eligible and it stays out.
+        LocalFocusInkHost provides focusInkHost.takeIf { focusInk },
         LocalNoteDeletion provides noteDeletion,
         LocalNoteMenuSave provides glowSaveNote,
         LocalNoteChecklistToggle provides onToggleNoteChecklist,
@@ -1779,6 +1783,9 @@ private fun CompactPlayingContent(
         val ratingSlotWidth = lerpDp(ratingColumn, 0.dp, ratingRetreatProgress)
         val lyricsPageSelected = detailPage == NowPlayingDetailPage.Lyrics
         val portraitSingEnabled = LocalNowPlayingSing.current?.isEnabled == true
+        // A back gesture's preview (and its cancel) is not idle time: the system gesture sends the player no
+        // touches, so the count ran on under the finger and the tools vanished mid-preview, gone after a cancel
+        // until the next tap (YOI-65). While the stage gesture drives, the tools stay; a fresh count starts after.
         val idleEligible = lyricToolsIdleEligible(
             isPlaying = state.isPlaying,
             hasSyncedLyrics = hasSyncedLyrics,
@@ -1787,7 +1794,7 @@ private fun CompactPlayingContent(
             toolsOnScreen = stageMode == NowPlayingStageMode.Expanded,
             selectingLines = lyricsSelection.active,
             singEnabled = portraitSingEnabled,
-        )
+        ) && !resolvedStageProgress.isGestureDriving
         LyricToolsIdleEffect(lyricToolsIdle, idleEligible)
         // Once the expanded Lyrics pane leaves composition (back to Compact/Focus, or
         // paged away to Note where HorizontalPager discards page 0's LazyListState),
@@ -2930,6 +2937,8 @@ private fun TwoColumnPlayingContent(
     val focusIdle = rememberLyricToolsIdleState()
     val focusIdleEligible = inFocus && state.isPlaying && hasSyncedLyrics && !lyricsSelection.active
     val focusEntryIdle = rememberFocusEntryIdle(inFocus, FocusIdleMs, FocusEnterIdleMs)
+    // YOI-65: Focus always hands back a list that follows the song (whatever touched it while hidden)
+    LaunchedEffect(inFocus) { if (!inFocus) lyricsAutoScroll = true }
     LyricToolsIdleEffect(focusIdle, focusIdleEligible, FocusIdleMs, focusEntryIdle)
     val focusIdleProgress by animateFloatAsState(
         targetValue = if (focusIdleEligible && focusIdle.idle) 1f else 0f,
@@ -3220,6 +3229,9 @@ private fun TwoColumnPlayingContent(
             noteDraft = noteDraft,
             noteWriting = noteBar.open,
             lyricsFocus = focusNow,
+            // YOI-65 (Rebecca, build 43): in Focus the list under the ink is hidden; a pull-down over it
+            // scrolled it to its top and turned following off, so the lyrics were stuck after Focus.
+            lyricsScrollEnabled = !inFocus,
             // The action row is a slot of its own under the page, so the About list only
             // keeps a little air past its last paragraph (its foot clears the Ask bar).
             aboutBottomPadding = PageEndAir,
@@ -5293,6 +5305,8 @@ private fun ExpandedDetailPage(
     // The About list's room past its last paragraph: the single column's Ask bar rides over the
     // page; the two-column page ends above its own action row.
     aboutBottomPadding: Dp = 96.dp,
+    // YOI-65: false while Focus's ink owns the lyrics — the hidden list must not take a drag.
+    lyricsScrollEnabled: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     when (page) {
@@ -5307,11 +5321,13 @@ private fun ExpandedDetailPage(
             viewportGrowthAbovePx = lyricsViewportGrowthAbovePx,
             trackKey = state.songId,
             queueIndex = state.currentQueueIndex,
-            // No title card over the lyrics: every layout keeps the title and
-            // artist in view beside or under the page (owner 2026-11-27: the
-            // card printed them a second time).
-            songTitle = null,
-            artist = null,
+            // Every song's list opens on its title card, faint and never lit
+            // (owner 2026-12, YOI-48). The up-next block stages the next
+            // song's card at the top during the outro; without a card of its
+            // own the next list swapped in a card's height higher, so the
+            // lines jumped up a second after the song changed.
+            songTitle = state.songTitle,
+            artist = state.artist,
             upNext = state.upNextLyrics,
             durationMs = state.durationMs,
             lyrics = state.lyrics,
@@ -5324,6 +5340,7 @@ private fun ExpandedDetailPage(
             onSeekToMs = onSeekToMs,
             endOverflow = lyricsEndOverflow,
             focus = lyricsFocus,
+            scrollEnabled = lyricsScrollEnabled,
             modifier = modifier,
         )
         NowPlayingDetailPage.About -> AboutFullscreenPane(

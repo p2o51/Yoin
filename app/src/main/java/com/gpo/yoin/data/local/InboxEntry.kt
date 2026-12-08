@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.Flow
 data class InboxEntryRow(
     /** A random UUID. */
     @PrimaryKey val id: String,
-    /** [com.gpo.yoin.data.inbox.InboxKind.token]: "song" or "album". */
+    /** [com.gpo.yoin.data.inbox.InboxKind.token]: "song", "album", "playlist" or "artist". */
     val kind: String,
     val title: String,
     val artist: String,
@@ -61,6 +61,11 @@ data class InboxEntryRow(
     val addedAt: Long,
     val listedAt: Long,
     val updatedAt: Long,
+    /**
+     * The music link a shared entry came from, as its canonical URL (`YoinMusicLink.canonicalUrl`): what the
+     * same link shared again is found by, and what a link not read yet is read from later. Null otherwise.
+     */
+    val linkUrl: String? = null,
 ) {
     companion object {
         const val STATE_INBOX = "inbox"
@@ -132,6 +137,16 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_entries WHERE dedupeKey = :key")
     suspend fun byDedupeKey(key: String): InboxEntryRow?
 
+    /** The entry a link was kept as: the listed one first, else the one touched last. */
+    @Query(
+        "SELECT * FROM inbox_entries WHERE linkUrl = :url ORDER BY (state = 'inbox') DESC, updatedAt DESC LIMIT 1",
+    )
+    suspend fun byLinkUrl(url: String): InboxEntryRow?
+
+    /** Listed entries kept from a link whose title isn't read yet, oldest first. */
+    @Query("SELECT * FROM inbox_entries WHERE state = 'inbox' AND linkUrl IS NOT NULL AND title = '' ORDER BY listedAt ASC")
+    suspend fun listedPendingLinks(): List<InboxEntryRow>
+
     /** Every entry ever kept, listed or not: 回响's "you found" days. */
     @Query("SELECT * FROM inbox_entries")
     suspend fun all(): List<InboxEntryRow>
@@ -162,6 +177,24 @@ interface InboxDao {
 
     @Query("DELETE FROM inbox_matches WHERE profileId NOT IN (:profileIds)")
     suspend fun deleteMatchesOfOtherProfiles(profileIds: List<String>)
+
+    @Query("SELECT * FROM inbox_playlists WHERE entryId = :entryId")
+    suspend fun playlist(entryId: String): InboxPlaylistRow?
+
+    @Query("SELECT * FROM inbox_playlists WHERE entryId = :entryId")
+    fun observePlaylist(entryId: String): Flow<InboxPlaylistRow?>
+
+    /** Which of the listed entries have songs kept (a NetEase / QQ Music playlist read whole). */
+    @Query(
+        "SELECT p.entryId FROM inbox_playlists p JOIN inbox_entries e ON e.id = p.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedPlaylistIds(): Flow<List<String>>
+
+    @Upsert
+    suspend fun upsertPlaylist(row: InboxPlaylistRow)
+
+    @Query("DELETE FROM inbox_playlists WHERE entryId = :entryId")
+    suspend fun deletePlaylist(entryId: String)
 
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")

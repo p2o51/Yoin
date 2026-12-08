@@ -66,6 +66,8 @@ data class YoinMusicLink(
             service == YoinMusicLinkService.Tidal -> "https://tidal.com/browse/${spotifyPath(kind)}/$id"
             service == YoinMusicLinkService.Qobuz -> "https://open.qobuz.com/${qobuzPath(kind)}/$id"
             service == YoinMusicLinkService.QQMusic -> qqCanonicalUrl()
+            service == YoinMusicLinkService.NetEaseMusic && id.startsWith(NETEASE_PROGRAM_PREFIX) ->
+                "https://music.163.com/program?id=${id.removePrefix(NETEASE_PROGRAM_PREFIX)}"
             service == YoinMusicLinkService.NetEaseMusic -> "https://music.163.com/${spotifyPath(kind).replace("track", "song")}?id=$id"
             service == YoinMusicLinkService.AmazonMusic ->
                 "https://music.amazon.${storefront ?: "com"}/${amazonPath(kind)}/$id"
@@ -87,9 +89,19 @@ data class YoinMusicLink(
         }
     }
 
+    /**
+     * A NetEase Cloud Music radio program (节目, "声音": a DJ's episode), kept as a [YoinMusicLinkKind.Playlist]
+     * whose [id] is `program:<id>`: what Yoin reads of it is its song list, like a playlist's.
+     */
+    val isNetEaseProgram: Boolean
+        get() = service == YoinMusicLinkService.NetEaseMusic && id.startsWith(NETEASE_PROGRAM_PREFIX)
+
     companion object {
         /** The storefront an Apple Music catalog read uses when the link names none. */
         const val DEFAULT_STOREFRONT = "us"
+
+        /** [id]'s prefix for a NetEase radio program ([isNetEaseProgram]). */
+        const val NETEASE_PROGRAM_PREFIX = "program:"
     }
 }
 
@@ -163,8 +175,9 @@ object YoinMusicLinkParser {
             url.host == "link.tidal.com" -> parseSimpleShortLink(YoinMusicLinkService.Tidal, url)
             url.host == "open.qobuz.com" || url.host == "play.qobuz.com" || url.host == "qobuz.com" ->
                 parseQobuz(url, trimmed)
-            url.host == "y.qq.com" || url.host == "i.y.qq.com" -> parseQQMusic(url, trimmed)
             url.host == "c6.y.qq.com" -> parseQQShortLink(url, trimmed)
+            // i2.y.qq.com and the like: the app's share pages (`/n3/other/pages/share/…playlist…`).
+            url.host == "y.qq.com" || url.host.endsWith(".y.qq.com") -> parseQQMusic(url, trimmed)
             url.host == "music.163.com" || url.host == "y.music.163.com" -> parseNetEase(url, trimmed)
             url.host == "163cn.tv" -> parseSimpleShortLink(YoinMusicLinkService.NetEaseMusic, url)
             url.host.startsWith("music.amazon.") -> parseAmazonMusic(url, trimmed)
@@ -332,7 +345,8 @@ object YoinMusicLinkParser {
         url.query["singermid"]?.takeIf(ALNUM_ID::matches)?.let {
             return YoinMusicLink(YoinMusicLinkService.QQMusic, YoinMusicLinkKind.Artist, it, null, original)
         }
-        if (normalizedSegments.any { it.contains("taoge", ignoreCase = true) || it.equals("playlist", ignoreCase = true) }) {
+        // `taoge.html`, `/playlist/`, and the app's share pages (`personalized_playlist_v2/index.html?id=`).
+        if (normalizedSegments.any { it.contains("taoge", ignoreCase = true) || it.contains("playlist", ignoreCase = true) }) {
             val disstid = (url.query["id"] ?: url.query["disstid"])?.takeIf(DIGITS_ID::matches)
             if (disstid != null) {
                 return YoinMusicLink(YoinMusicLinkService.QQMusic, YoinMusicLinkKind.Playlist, disstid, null, original)
@@ -356,6 +370,7 @@ object YoinMusicLinkParser {
     /**
      * NetEase Cloud Music: supports both path (`/song?id=186016`, `/m/song?id=186016`, `/song/186016`)
      * and SPA hash fragment (`/#/song?id=186016`, `/#/album?id=...`, `/#/artist?id=...`, `/#/playlist?id=...`).
+     * A radio program (`/program?id=`, `/m/program?id=`, `/#/program?id=`) is a playlist `program:<id>`.
      */
     private fun parseNetEase(url: ParsedUrl, original: String): YoinMusicLink? {
         val eff = if (url.fragment.startsWith("/")) parsePathAndQuery(url.fragment) else (url.segments to url.query)
@@ -376,10 +391,12 @@ object YoinMusicLinkParser {
             "album" -> YoinMusicLinkKind.Album
             "artist" -> YoinMusicLinkKind.Artist
             "playlist" -> YoinMusicLinkKind.Playlist
+            "program" -> YoinMusicLinkKind.Playlist
             else -> return null
         }
         val id = (query["id"] ?: segments.getOrNull(1))?.takeIf(DIGITS_ID::matches) ?: return null
-        return YoinMusicLink(YoinMusicLinkService.NetEaseMusic, kind, id, storefront = null, url = original)
+        val keptId = if (kindSeg == "program") YoinMusicLink.NETEASE_PROGRAM_PREFIX + id else id
+        return YoinMusicLink(YoinMusicLinkService.NetEaseMusic, kind, keptId, storefront = null, url = original)
     }
 
     /**

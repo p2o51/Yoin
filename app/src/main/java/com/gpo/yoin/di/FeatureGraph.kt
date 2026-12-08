@@ -40,6 +40,7 @@ import com.gpo.yoin.data.openin.ClipboardLinkWatcher
 import com.gpo.yoin.data.openin.OpenInCoordinator
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
@@ -137,6 +138,25 @@ internal class FeatureGraph(
             detailCacheStore = storage.detailCacheStore,
             aiProviderStore = storage.aiProviderStore,
         )
+    }
+
+    /** One lyrics loader for the app: every Now Playing (and Focus) shares its memory and lookups. */
+    val lyricsLoader: LyricsLoadCoordinator by lazy {
+        val repo = repository
+        LyricsLoadCoordinator(
+            scope = scope,
+            fetch = { request, askAi ->
+                repo.getLoadedLyrics(
+                    request.trackId,
+                    request.title,
+                    request.artist,
+                    request.durationMs,
+                    album = request.album,
+                    askAi = askAi,
+                )
+            },
+            profileKey = repo::currentProfileId,
+        ).also { loader -> repo.addLyricsReplacedListener(loader::forget) }
     }
 
     val playlistDeletions: PlaylistDeletions by lazy {
@@ -332,6 +352,19 @@ internal class FeatureGraph(
                     InboxLibraryRoute.Unsupported -> active.addInboxEntry(kind, id)
                 }
             },
+        )
+    }
+
+    /** Share to Yoin: a shared link kept in the Inbox, then read (YOI-46). */
+    val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox by lazy {
+        com.gpo.yoin.data.inbox.ShareToInbox(
+            scope = scope,
+            repository = inboxRepository,
+            coordinator = inboxCoordinator,
+            lookup = network.musicLinkLookup,
+            serviceName = { service -> context.getString(com.gpo.yoin.ui.openin.serviceNameRes(service)) },
+            serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
+            scheduleRetry = { com.gpo.yoin.data.inbox.ShareToInboxWork.schedule(context) },
         )
     }
 

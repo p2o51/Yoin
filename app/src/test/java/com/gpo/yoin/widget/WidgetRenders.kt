@@ -126,7 +126,15 @@ class WidgetRenders {
         val memStand = MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList())
         save(dir, "picker-generated-mem-2x2-$theme-$lang", sizes.getValue("2x2")) { MemoryContent(memStand) }
         save(dir, "picker-generated-mem-4x2-$theme-$lang", sizes.getValue("4x2")) { MemoryContent(memStand) }
+        // Inbox (YOI-63): every size, and the build without a recognizer (two keys).
+        sizes.forEach { (name, size) ->
+            save(dir, "inbox-$name-$theme-$lang", size) { InboxWidgetContent(inboxWidgetKeys(canRecognize = true)) }
+        }
+        save(dir, "inbox-1x3-$theme-$lang", DpSize(274.dp, 92.dp)) { InboxWidgetContent(inboxWidgetKeys(canRecognize = true)) }
+        save(dir, "inbox-1x4-norecognizer-$theme-$lang", sizes.getValue("1x4")) { InboxWidgetContent(inboxWidgetKeys(canRecognize = false)) }
+        save(dir, "inbox-2x2-norecognizer-$theme-$lang", sizes.getValue("2x2")) { InboxWidgetContent(inboxWidgetKeys(canRecognize = false)) }
         // Android 12–14: the static previewLayout.
+        saveView(dir, "picker-static-inbox-1x4-$theme-$lang", sizes.getValue("1x4"), R.layout.widget_preview_inbox)
         saveView(dir, "picker-static-cp-1x4-$theme-$lang", sizes.getValue("1x4"), R.layout.widget_preview_continue_playing)
         saveView(dir, "picker-static-mem-2x2-$theme-$lang", sizes.getValue("2x2"), R.layout.widget_preview_memories)
     }

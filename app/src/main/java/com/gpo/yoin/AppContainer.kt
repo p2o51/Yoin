@@ -41,6 +41,7 @@ import com.gpo.yoin.data.profile.SpotifyProviderStatusMonitor
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
 import com.gpo.yoin.data.repository.LibraryRecentsSource
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
@@ -234,6 +235,7 @@ class AppContainer(private val context: Context) {
 
     // Domain repositories & feature services (FeatureGraph)
     val repository: YoinRepository get() = featureGraph.repository
+    val lyricsLoader: LyricsLoadCoordinator get() = featureGraph.lyricsLoader
     val lyricsProviderRegistry: LyricsProviderRegistry get() = featureGraph.lyricsProviderRegistry
     val playlistDeletions: PlaylistDeletions get() = featureGraph.playlistDeletions
     val spotoolfyImporter: SpotoolfyImporter get() = featureGraph.spotoolfyImporter
@@ -265,7 +267,50 @@ class AppContainer(private val context: Context) {
     val inboxCoordinator: com.gpo.yoin.data.inbox.InboxCoordinator get() = featureGraph.inboxCoordinator
     val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore get() = featureGraph.inboxEntitlement
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox get() = featureGraph.openInInbox
+
+    /** 加入收件箱 in the song, album and artist menus (YOI-63). */
+    val inboxQuickAdd: com.gpo.yoin.ui.inbox.InboxQuickAdd by lazy {
+        com.gpo.yoin.ui.inbox.InboxQuickAdd(
+            scope = applicationScope,
+            coordinator = inboxCoordinator,
+            notices = appNotices,
+            activeProfileId = { profileManager.activeProfileId.value },
+            webUrl = { kind, id -> repository.webUrl(kind, id) },
+            loadAlbum = { id -> repository.getAlbum(id) },
+            loadArtist = { id -> repository.getArtist(id) },
+        )
+    }
+    val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox get() = featureGraph.shareToInbox
+
+    /** The Inbox widget's keys, waiting for Library's Inbox to open their way in (YOI-63). */
+    val inboxLaunches: com.gpo.yoin.ui.inbox.InboxLaunches by lazy { com.gpo.yoin.ui.inbox.InboxLaunches() }
     val inboxBarcodes: com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient get() = featureGraph.barcodeClient
+
+    /**
+     * The Inbox's 听歌识曲, or null when this build has no recognizer. ShazamKit (with its AAR in app/libs) is offered
+     * once Yoin's developer token can be fetched; a debug build made with -PyoinFakeRecognizer=true plays a script.
+     */
+    val songRecognition: com.gpo.yoin.data.recognition.SongRecognition? by lazy {
+        val tokens = networkGraph.yoinDeveloperTokens
+        when {
+            BuildConfig.FAKE_SONG_RECOGNIZER -> com.gpo.yoin.data.recognition.SongRecognition(
+                ready = { true },
+                newRecognizer = { com.gpo.yoin.data.recognition.FakeSongRecognizer() },
+            )
+            com.gpo.yoin.data.inbox.InboxFeatures.RECOGNITION_COMPILED -> com.gpo.yoin.data.recognition.SongRecognition(
+                ready = {
+                    tokens.token()
+                    true
+                },
+                newRecognizer = {
+                    requireNotNull(
+                        com.gpo.yoin.data.recognition.shazam.ShazamKitRecognizers.create(context) { tokens.token() },
+                    )
+                },
+            )
+            else -> null
+        }
+    }
     val albumMemoryTitleResolver: AlbumMemoryTitleResolver get() = featureGraph.albumMemoryTitleResolver
     val mentionResolver: MentionResolver get() = featureGraph.mentionResolver
     val noteBacklinks: NoteBacklinkRepository get() = featureGraph.noteBacklinks
