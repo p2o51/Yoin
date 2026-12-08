@@ -723,6 +723,13 @@ private struct PadDetailPlay: View {
                         if PlaylistActions.shared.canAddToPlaylist(model.store) {
                             Button("Add to playlist") { Task { PlaylistActions.shared.requestAdd(await entries()) } }
                         }
+                        // YOI-63 (Android #531 DetailMenu): the album or artist into the Inbox (the column's root
+                        // album when nothing is pushed), with a toast and Undo.
+                        if model.path.isEmpty || InboxQuickAdd.canAdd(model.path.last) {
+                            Button(InboxCopy.menuAdd) {
+                                InboxQuickAdd.shared.page(model.path.last, root: album, model: model)
+                            }
+                        }
                         if model.path.isEmpty || model.path.last == .album(album) {
                             AlbumLibraryMenuButton(album: album)
                         }

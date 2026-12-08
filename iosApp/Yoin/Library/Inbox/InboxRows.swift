@@ -44,6 +44,7 @@ enum InboxCopy {
         case .searched: String(localized: "inbox.source.searched", defaultValue: "Searched")
         case .shared: String(format: NSLocalizedString("inbox.source.shared %@", value: "Shared from %@", comment: ""), service ?? "")
         case .link: String(format: NSLocalizedString("inbox.source.link %@", value: "%@ link", comment: ""), service ?? "")
+        case .added: String(localized: "inbox.source.added", defaultValue: "Added in Yoin")
         }
     }
 
@@ -55,6 +56,7 @@ enum InboxCopy {
         case .searched: "search"
         case .shared: "share"
         case .link: "link"
+        case .added: "add"
         }
     }
 
@@ -114,6 +116,17 @@ enum InboxCopy {
     }
     static var archiveNoteOK: String { String(localized: "inbox.archive_note_ok", defaultValue: "Got it") }
     static var debugUnlimited: String { String(localized: "inbox.debug_unlimited", defaultValue: "Debug · Unlimited Inbox") }
+
+    // YOI-63 (Android #531): 加入收件箱 in the song, album and artist menus, and the notice after it.
+    static var menuAdd: String { String(localized: "inbox.menu_add", defaultValue: "Add to Inbox") }
+    static var quickAdded: String { String(localized: "inbox.quick_add.added", defaultValue: "Added to Inbox") }
+    static var quickMoved: String {
+        String(localized: "inbox.quick_add.moved", defaultValue: "Already in your Inbox, moved to the top")
+    }
+    static var artistOtherAccount: String {
+        String(localized: "inbox.artist_other_account",
+               defaultValue: "This artist is in another account. Switch to it to open the page.")
+    }
 }
 
 /// One account's line under an entry (Android InboxAccountState).
@@ -141,7 +154,9 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     var id: String { entry.id }
 
     /// The account in use has it: the row's 加入资料库 (button and pull) is on.
-    var canAddHere: Bool { accounts.first(where: \.isActive)?.isFound ?? false }
+    /// Only a song or an album goes to a library (an artist put in from a menu keeps its own account's match, to
+    /// open its page there, not to add it).
+    var canAddHere: Bool { entry.kind.matchable && (accounts.first(where: \.isActive)?.isFound ?? false) }
 
     /// Android inboxRows: an account the entry hasn't been looked for in yet, or is being looked for in now,
     /// reads as searching.

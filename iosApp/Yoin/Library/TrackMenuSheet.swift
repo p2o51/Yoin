@@ -459,6 +459,12 @@ struct TrackMenuSheet: View {
             queue.append(Row(label: OfflineDownloads.rowLabel(demo), icon: OfflineDownloads.rowIcon(demo)) {})
         }
         #endif
+        // YOI-63 (Android #531): 加入收件箱, wherever the sheet opens; the toast that follows offers Undo.
+        if InboxQuickAdd.songDraft(track, activeId: nil) != nil {
+            queue.append(Row(label: InboxCopy.menuAdd, icon: "watch_later") { [track] in
+                InboxQuickAdd.shared.song(track)
+            })
+        }
         var go: [Row] = []
         if context.kind != .album, let album = goAlbum {
             go.append(Row(label: String(localized: "Go to album"), icon: "album") { [model] in

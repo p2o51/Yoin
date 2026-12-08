@@ -388,6 +388,10 @@ struct ShellBar: View {
                 if PlaylistActions.shared.canAddToPlaylist(model.store) {
                     Button("Add to playlist") { addDetailToPlaylist() }
                 }
+                // YOI-63 (Android #531 DetailMenu): the album or artist into the Inbox, with a toast and Undo.
+                if InboxQuickAdd.canAdd(model.path.last) {
+                    Button(InboxCopy.menuAdd) { InboxQuickAdd.shared.page(model.path.last, model: model) }
+                }
                 // Android DetailMenu: Save to / Remove from library (Spotify albums).
                 if case .album = model.path.last { AlbumLibraryMenuButton(album: album) }
                 // Android OfflineToggle: Download, Downloading n/m, Remove download.

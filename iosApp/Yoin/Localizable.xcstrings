@@ -19026,6 +19026,23 @@
         }
       }
     },
+    "inbox.source.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added in Yoin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Yoin 中添加"
+          }
+        }
+      }
+    },
     "inbox.time.minutes %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -19618,6 +19635,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "调试 · 无限收件箱"
+          }
+        }
+      }
+    },
+    "inbox.menu_add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Inbox"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入收件箱"
+          }
+        }
+      }
+    },
+    "inbox.quick_add.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added to Inbox"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已加入收件箱"
+          }
+        }
+      }
+    },
+    "inbox.quick_add.moved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already in your Inbox, moved to the top"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在收件箱，移到了最前面"
+          }
+        }
+      }
+    },
+    "inbox.artist_other_account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This artist is in another account. Switch to it to open the page."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这位艺术家在另一个账号里，切换到该账号后即可打开。"
           }
         }
       }
