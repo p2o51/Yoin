@@ -201,10 +201,10 @@ class InboxViewModelRecognitionTest {
         val vm = viewModel(backgroundScope, recognition(recognizer))
 
         vm.openToIdentify(micGranted = true)
-        val sheet = eventually({ vm.sheet.value }) { it.recognize == InboxRecognizeState.Listening }
-        assertTrue(sheet.open)
-        assertEquals(InboxSheetMode.Recognize, sheet.mode)
-        assertEquals(1, recognizer.starts)
+        // Listening began (the fake's script may already be past it: it runs on the test clock).
+        eventually({ recognizer.starts }) { it == 1 }
+        assertTrue(vm.sheet.value.open)
+        assertEquals(InboxSheetMode.Recognize, vm.sheet.value.mode)
     }
 
     @Test
