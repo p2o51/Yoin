@@ -268,6 +268,9 @@ class AppContainer(private val context: Context) {
     val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore get() = featureGraph.inboxEntitlement
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox get() = featureGraph.openInInbox
     val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox get() = featureGraph.shareToInbox
+
+    /** The Inbox widget's keys, waiting for Library's Inbox to open their way in (YOI-63). */
+    val inboxLaunches: com.gpo.yoin.ui.inbox.InboxLaunches by lazy { com.gpo.yoin.ui.inbox.InboxLaunches() }
     val inboxBarcodes: com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient get() = featureGraph.barcodeClient
 
     /**

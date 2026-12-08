@@ -326,6 +326,24 @@ class InboxViewModel internal constructor(
         }
     }
 
+    /**
+     * The Inbox widget's 识别歌曲 (YOI-63): the sheet opens and goes straight to listening (or the microphone's
+     * rationale) once recognition is known to be available; where it isn't, the sheet stays on its ways in.
+     */
+    fun openToIdentify(micGranted: Boolean) {
+        openSheet()
+        val recognition = recognition ?: return
+        viewModelScope.launch {
+            availabilityJob?.join()
+            if (!_sheet.value.canRecognize) {
+                val available = recognition.isAvailable()
+                _sheet.update { it.copy(canRecognize = available) }
+            }
+            val sheet = _sheet.value
+            if (sheet.open && sheet.mode == InboxSheetMode.Pick) identify(micGranted)
+        }
+    }
+
     /** Android's answer: listens when allowed; else says so ([canAskAgain] false: only Settings can change it). */
     fun onMicPermission(granted: Boolean, canAskAgain: Boolean) {
         if (_sheet.value.mode != InboxSheetMode.Recognize) return
