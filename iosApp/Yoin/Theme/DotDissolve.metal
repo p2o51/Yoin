@@ -127,3 +127,128 @@ static half4 over(half4 top, half4 under) { return top + under * (1.0h - top.a);
     // Inks arrive opaque (premultiplied = straight); scale to the dot's alpha.
     return over(half4(ink.rgb, 1.0h) * half(alpha), out);
 }
+
+// -----------------------------------------------------------------------------
+// Inbox Identify song prismatic caustic dot wave (YOI-67, Android InboxRecognize.kt).
+// Two alternating diagonal silk/caustic ribbons sweep across a 21°-rotated fine
+// hexagonal micro-dot lattice with generous calm negative space, a soft diffuse
+// caustic mist underneath, and restrained RGB (dark) / optical-ink (light)
+// chromatic dispersion at the dots and wave rims.
+// -----------------------------------------------------------------------------
+
+static float recognizeWaveRaw(float2 p, float2 size, float t, float level, float breath, float2 mark) {
+    float halfMax = max(max(size.x, size.y) * 0.5, 1.0);
+    float2 u = (p - size * 0.5) / halfMax;
+    const float cycle = 6.2;
+    const float activeFrac = 0.62;
+
+    // Ribbon A: '\' diagonal sweeping toward top-right (+0.74, -0.67).
+    float pA = fract(t / cycle);
+    float uA = clamp(pA / activeFrac, 0.0, 1.0);
+    float winA = pow(max(sin(M_PI_F * uA), 0.0), 0.75);
+    float cA = mix(-1.22, 1.22, smoothstep(0.0, 1.0, uA));
+    float alongA = u.x * 0.67 + u.y * 0.74;
+    float acrossA = u.x * 0.74 - u.y * 0.67;
+    float bendA = 0.13 * sin(alongA * 2.8 - t * 1.25) + 0.055 * sin(alongA * 4.9 + t * 0.8);
+    float wA = 0.33 + 0.055 * sin(alongA * 2.1 + t * 0.95) + 0.06 * level;
+    float dA = acrossA - cA + bendA;
+    float bandA = exp(-(dA * dA) / (wA * wA)) * winA;
+
+    // Ribbon B: '/' diagonal sweeping toward bottom-right (+0.62, +0.78), half-cycle offset.
+    float pB = fract(t / cycle + 0.5);
+    float uB = clamp(pB / activeFrac, 0.0, 1.0);
+    float winB = pow(max(sin(M_PI_F * uB), 0.0), 0.75);
+    float cB = mix(-1.22, 1.22, smoothstep(0.0, 1.0, uB));
+    float alongB = u.x * 0.78 - u.y * 0.62;
+    float acrossB = u.x * 0.62 + u.y * 0.78;
+    float bendB = 0.13 * sin(alongB * 2.6 + t * 1.15 + 1.1) + 0.055 * sin(alongB * 4.7 - t * 0.75);
+    float wB = 0.32 + 0.055 * cos(alongB * 2.0 - t * 0.9) + 0.06 * level;
+    float dB = acrossB - cB + bendB;
+    float bandB = exp(-(dB * dB) / (wB * wB)) * winB;
+
+    float val = clamp(bandA + bandB - 0.38 * bandA * bandB, 0.0, 1.0);
+
+    // Subtle radial listening pulse from the Cookie9 mark on the mic level.
+    if (breath > 0.01 && mark.x >= 0.0 && mark.y >= 0.0) {
+        float ringPhase = fract((t - 1.45) / 2.8);
+        float ringR = ringPhase * max(size.x, size.y) * 0.58;
+        float distM = length(p - mark);
+        float rz = (distM - ringR) / 34.0;
+        float pulse = exp(-rz * rz) * sin(M_PI_F * ringPhase);
+        val = clamp(val + breath * (0.07 + 0.14 * level) * pulse, 0.0, 1.0);
+    }
+    return val;
+}
+
+static float2 recognizeChannel(float2 pos, float2 disp, float waveShift, float2 size,
+                               float t, float level, float breath, float2 mark, float feather) {
+    const float pitch = 5.4;
+    const float rowStep = pitch * 0.8660254;
+    const float ca = 0.9335804; // cos(21°)
+    const float sa = 0.3583679; // sin(21°)
+
+    float2 p = pos + disp;
+    float2 rot = float2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+    float j0 = floor(rot.y / rowStep);
+    float bestD2 = 1e9;
+    float2 bestC = float2(0.0);
+    for (int dk = 0; dk < 2; dk++) {
+        float j = j0 + float(dk);
+        float odd = fmod(abs(j), 2.0) > 0.5 ? 1.0 : 0.0;
+        float off = odd * pitch * 0.5;
+        float i = round((rot.x - off) / pitch);
+        float2 c = float2(i * pitch + off, j * rowStep);
+        float2 diff = rot - c;
+        float d2 = dot(diff, diff);
+        if (d2 < bestD2) { bestD2 = d2; bestC = c; }
+    }
+    float2 sc = float2(bestC.x * ca - bestC.y * sa, bestC.x * sa + bestC.y * ca);
+    float w = recognizeWaveRaw(sc + float2(waveShift * 5.0, waveShift * 2.5), size, t, level, breath, mark) * feather;
+    float r = pitch * 0.34 * pow(max(w, 0.0), 0.72) * (0.92 + 0.18 * level);
+    float dist = sqrt(bestD2);
+    float aa = 0.62;
+    float dotMask = (1.0 - smoothstep(r - aa, r + aa, dist)) * smoothstep(0.03, 0.16, w);
+    float dotVal = dotMask * (0.30 + 0.70 * w);
+    float mistW = recognizeWaveRaw(p + float2(waveShift * 6.0, waveShift * 3.0), size, t, level, breath, mark) * feather;
+    float mistVal = pow(max(mistW, 0.0), 1.55);
+    return float2(dotVal, mistVal);
+}
+
+[[ stitchable ]] half4 yoinRecognizeField(float2 position, half4 color, float2 size,
+                                          float time, float fieldAlpha, float thin,
+                                          float breath, float level, float2 mark,
+                                          float dark, half4 pageColor, half4 inkColor) {
+    float vis = fieldAlpha * (1.0 - thin * 0.88);
+    if (vis <= 0.004) return half4(pageColor.rgb, 1.0h);
+
+    float ex = min(position.x, size.x - position.x);
+    float ey = min(position.y, size.y - position.y);
+    float feather = 0.35 + 0.65 * smoothstep(0.0, 22.0, ex) * smoothstep(0.0, 22.0, ey);
+
+    float t = time + 1.45;
+    float2 disp = float2(0.82, 0.28);
+    float2 chR = recognizeChannel(position,  disp,  1.0, size, t, level, breath, mark, feather);
+    float2 chG = recognizeChannel(position, float2(0.0), 0.0, size, t, level, breath, mark, feather);
+    float2 chB = recognizeChannel(position, -disp, -1.0, size, t, level, breath, mark, feather);
+
+    float chroma = dark > 0.5 ? 0.42 : 0.34;
+    float dMono = (chR.x + chG.x + chB.x) / 3.0;
+    float mMono = (chR.y + chG.y + chB.y) / 3.0;
+    float3 dVec = mix(float3(dMono), float3(chR.x, chG.x, chB.x), chroma);
+    float3 mVec = mix(float3(mMono), float3(chR.y, chG.y, chB.y), chroma * 0.7);
+
+    float3 bg = float3(pageColor.rgb);
+    float3 ink = float3(inkColor.rgb);
+    float3 outRgb;
+    if (dark > 0.5) {
+        // Luminous silver-primary dots & diffuse caustic mist over the dark sheet.
+        float3 tint = mix(ink, float3(0.95, 0.95, 0.99), 0.42);
+        outRgb = bg + mVec * tint * 0.10 + dVec * tint * 0.46 * (1.0 - bg);
+    } else {
+        // Optical subtractive ink dispersion over the light primary-tinted sheet.
+        float3 comp = 1.0 - ink;
+        outRgb = bg - mVec * (0.075 * comp + 0.015) - dVec * (0.34 * comp + 0.06);
+    }
+    outRgb = clamp(mix(bg, outRgb, vis), 0.0, 1.0);
+    return half4(half3(outRgb), 1.0h);
+}
