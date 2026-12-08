@@ -37,6 +37,10 @@
     <string name="inbox_sheet_paste_no_link">未识别到音乐链接。请在音乐 App 的分享菜单中复制链接。</string>
     <string name="inbox_sheet_paste_sources">支持 %1$s 的链接</string>
     <string name="inbox_sheet_paste_sources_separator">、</string>
+    <!-- 名单之外还有平台：%3$d 是全部平台数（英文用 %2$d，即其余的数）。 -->
+    <plurals name="inbox_sheet_paste_sources_more">
+        <item quantity="other">支持 %1$s等 %3$d 个平台的链接</item>
+    </plurals>
     <string name="inbox_sheet_scan">扫描专辑条码</string>
     <string name="inbox_sheet_scan_hint">CD 或黑胶唱片条码</string>
     <string name="inbox_sheet_add">加入收件箱</string>

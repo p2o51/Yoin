@@ -39,6 +39,12 @@
     <string name="inbox_sheet_paste_no_link">No music link found. Copy the link from the music app\'s Share menu.</string>
     <string name="inbox_sheet_paste_sources">Works with links from %1$s</string>
     <string name="inbox_sheet_paste_sources_separator">", "</string>
+    <!-- More services on than the line names: "… and %2$d more" counts the rest (%3$d is all of them, for languages
+         that count those instead). -->
+    <plurals name="inbox_sheet_paste_sources_more">
+        <item quantity="one">Works with links from %1$s and %2$d more</item>
+        <item quantity="other">Works with links from %1$s and %2$d more</item>
+    </plurals>
     <string name="inbox_sheet_scan">Scan album barcode</string>
     <string name="inbox_sheet_scan_hint">CD or vinyl barcode</string>
     <string name="inbox_sheet_add">Add to Inbox</string>
