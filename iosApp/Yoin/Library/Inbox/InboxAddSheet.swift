@@ -825,18 +825,6 @@ struct InboxCapacitySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var unlimited = InboxStore.shared.unlimited
 
-    /// The sheet's way in for a widget key.
-    static func mode(_ way: WidgetLink.InboxWay) -> InboxSheetModel.Mode {
-        switch way {
-        case .add, .paste: .pick
-        case .identify: InboxFeatures.recognitionEnabled ? .identify : .pick
-        case .scan: .barcode
-        }
-    }
-
-    /// The widget's paste, still to read (once Yoin is in front).
-    @State private var pendingPaste = false
-
     private var scheme: CoverScheme {
         model.isIdle ? .brand(dark: colorScheme == .dark) : CoverScheme(album: model.playback.album, dark: colorScheme == .dark)
     }
