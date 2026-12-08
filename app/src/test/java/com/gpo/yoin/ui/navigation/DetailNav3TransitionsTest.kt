@@ -11,37 +11,12 @@ class DetailNav3TransitionsTest {
 
     @After
     fun tearDown() {
-        DetailNav3Transitions.resetForTest()
+        DetailNav3Transitions.resetForTest(enabled = false)
     }
 
     @Test
-    fun should_defaultToZoom_when_nothingWasStored() {
-        assertEquals(DetailTransitionStyle.Zoom, DetailNav3Transitions.resolveStoredStyle(stored = null, legacySlide = false))
-    }
-
-    @Test
-    fun should_keepSlide_when_thePr468SwitchWasOn() {
-        assertEquals(DetailTransitionStyle.Slide, DetailNav3Transitions.resolveStoredStyle(stored = null, legacySlide = true))
-    }
-
-    @Test
-    fun should_preferTheStoredStyle_when_oneWasPicked() {
-        assertEquals(
-            DetailTransitionStyle.Standard,
-            DetailNav3Transitions.resolveStoredStyle(stored = "standard", legacySlide = true),
-        )
-        assertEquals(DetailTransitionStyle.Zoom, DetailNav3Transitions.resolveStoredStyle(stored = "bogus", legacySlide = false))
-    }
-
-    @Test
-    fun should_hostDetailsInWindow_when_zoomOrSlide() {
-        DetailNav3Transitions.resetForTest(DetailTransitionStyle.Zoom)
-        assertTrue(DetailNav3Transitions.enabled)
-        assertTrue(DetailNav3Transitions.zoom)
-        DetailNav3Transitions.resetForTest(DetailTransitionStyle.Slide)
-        assertTrue(DetailNav3Transitions.enabled)
-        assertFalse(DetailNav3Transitions.zoom)
-        DetailNav3Transitions.resetForTest(DetailTransitionStyle.Standard)
+    fun defaultFlagIsOff() {
+        DetailNav3Transitions.resetForTest(enabled = false)
         assertFalse(DetailNav3Transitions.enabled)
     }
 

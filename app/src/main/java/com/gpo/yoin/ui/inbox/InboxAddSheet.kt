@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +59,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -65,6 +68,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -86,6 +91,7 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -180,11 +186,16 @@ internal fun InboxAddSheet(
         if (state.recognize is InboxRecognizeState.Denied && micGranted()) onIdentify(true)
         onPauseOrDispose {}
     }
+    val scope = rememberCoroutineScope()
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = sheetColor,
-        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
+        // The sheet runs edge to edge (under the navigation bar too) and the content keeps clear of the bars
+        // itself, inside the recognition's field, so the field covers the whole sheet (YOI-65).
+        contentWindowInsets = { WindowInsets(0) },
+        // The handle is drawn by the content, over the field (the sheet's own slot sits outside it).
+        dragHandle = null,
     ) {
         InboxAddSheetContent(
             state = state,
@@ -203,7 +214,26 @@ internal fun InboxAddSheet(
             onAddRecognized = onAddRecognized,
             visuals = visuals,
             colors = { colors },
-            modifier = Modifier.navigationBarsPadding().imePadding(),
+            contentModifier = Modifier
+                .windowInsetsPadding(BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .navigationBarsPadding()
+                .imePadding(),
+            dragHandle = {
+                val dismissLabel = stringResource(R.string.inbox_cd_close_sheet)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            dismiss(dismissLabel) {
+                                scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+                                true
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BottomSheetDefaults.DragHandle()
+                }
+            },
         )
         val start = flightStart
         if (adding != null && start != null && !reduced) {
@@ -254,10 +284,15 @@ internal fun InboxAddSheetContent(
     onAddRecognized: () -> Unit = {},
     visuals: RecognizeVisuals? = null,
     colors: () -> RecognizeColors = { RecognizeColors(Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent, Color.Transparent) },
+    // Inside the field: the bars' insets (the field itself runs under them, edge to edge).
+    contentModifier: Modifier = Modifier,
+    // The sheet's handle, drawn here so the field runs behind it too; null where the frame draws its own.
+    dragHandle: (@Composable () -> Unit)? = null,
 ) {
     // While recognizing, the whole sheet is the field (its dots, and the found cover's cells flying in).
     val field = if (visuals != null && state.mode == InboxSheetMode.Recognize) Modifier.recognizeField(visuals, colors) else Modifier
-    Column(modifier.then(field).fillMaxWidth().padding(bottom = 16.dp)) {
+    Column(modifier.then(field).then(contentModifier).fillMaxWidth().padding(bottom = 16.dp)) {
+        dragHandle?.invoke()
         AnimatedContent(
             targetState = state.mode,
             transitionSpec = {

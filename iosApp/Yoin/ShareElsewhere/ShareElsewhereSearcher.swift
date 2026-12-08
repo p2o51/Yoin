@@ -23,7 +23,7 @@ struct ShareRateLimited: Error {}
 ///   song with an ISRC is also looked up by ISRC, so the same recording is found even under a localized title.
 /// - Spotify: only through the Spotify account in use; without one Spotify has no public search, and its link comes
 ///   from song.link or the "Search on Spotify" row.
-/// - QQ Music: `c.y.qq.com/soso/fcgi-bin/client_search_cp`; NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`;
+/// - QQ Music: `client_search_cp` on `c.y.qq.com` / `shc.y.qq.com`, else the `u.y.qq.com` gateway (qqMusic); NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`;
 ///   Deezer: `api.deezer.com/search` (+ `/album`, `/artist`), whose songs carry their ISRC.
 /// - TIDAL, Amazon Music, Qobuz, LINE MUSIC: no public search; their links come from song.link where it lists them
 ///   ([describe] reads the page through Open in Yoin's MusicLinkLookup), otherwise a "Search on …" row.
@@ -38,19 +38,26 @@ final class NetworkShareElsewhereSearcher: ShareElsewhereSearcher {
     private let activeSpotify: @MainActor () -> SpotifySource?
     private let storefront: @MainActor () -> String
     private let deezerBase: String
+    /// QQ Music's routes in the order first tried (web hosts, then gateway hosts), and per kind the one that last answered.
+    private let qqRoutes: [(base: String, gateway: Bool)]
+    private var qqPreferred: [ShareKind: Int] = [:]
 
     init(fetch: @escaping ShareFetch = ShareHTTP.live,
          apple: @escaping AppleCatalog = NetworkShareElsewhereSearcher.liveAppleCatalog,
          lookup: MusicLinkLookup?,
          activeSpotify: @escaping @MainActor () -> SpotifySource?,
          storefront: @escaping @MainActor () -> String = { ShareElsewhereServices.storefront },
-         deezerBase: String = "https://api.deezer.com/") {
+         deezerBase: String = "https://api.deezer.com/",
+         qqWebBases: [String] = NetworkShareElsewhereSearcher.qqWebBases,
+         qqGatewayBases: [String] = NetworkShareElsewhereSearcher.qqGatewayBases) {
         self.fetch = fetch
         self.apple = apple
         self.lookup = lookup
         self.activeSpotify = activeSpotify
         self.storefront = storefront
         self.deezerBase = deezerBase
+        func trimmed(_ base: String) -> String { base.hasSuffix("/") ? String(base.dropLast()) : base }
+        qqRoutes = qqWebBases.map { (trimmed($0), false) } + qqGatewayBases.map { (trimmed($0), true) }
     }
 
     func canSearch(_ service: OpenInLink.Service, kind: ShareKind) -> Bool {
@@ -106,15 +113,57 @@ final class NetworkShareElsewhereSearcher: ShareElsewhereSearcher {
         return parseAppleSongs(root, storefront: sf, fromSearch: false)
     }
 
+    /// QQ Music over its web hosts, then its `musicu.fcg` gateway: `c.y.qq.com` answered every search with HTTP 500 on
+    /// 2026-12-07 (YOI-64) and `shc.y.qq.com` / the gateway each fail now and then, so every route is tried in turn, starting
+    /// with the one that last answered for this kind. A route that answers (even with nothing found) ends the search;
+    /// only when every route fails does the search fail, as ShareRateLimited if any route asked us to wait.
     private func qqMusic(_ kind: ShareKind, _ query: String) async throws -> [ShareCandidate] {
+        let start = qqPreferred[kind] ?? 0
+        var failure: Error?
+        for offset in qqRoutes.indices {
+            let index = (start + offset) % qqRoutes.count
+            let route = qqRoutes[index]
+            do {
+                let found = route.gateway ? try await qqGateway(route.base, kind, query) : try await qqWeb(route.base, kind, query)
+                qqPreferred[kind] = index
+                return found
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw error }
+                if !(failure is ShareRateLimited) { failure = error }
+            }
+        }
+        throw failure ?? URLError(.cannotFindHost)
+    }
+
+    private func qqWeb(_ base: String, _ kind: ShareKind, _ query: String) async throws -> [ShareCandidate] {
         let type = switch kind { case .track: "0"; case .album: "8"; case .artist: "9" }
-        var c = URLComponents(string: "https://c.y.qq.com/soso/fcgi-bin/client_search_cp")!
+        guard var c = URLComponents(string: base + "/soso/fcgi-bin/client_search_cp") else { throw URLError(.badURL) }
         c.queryItems = [
             .init(name: "w", value: query), .init(name: "p", value: "1"), .init(name: "n", value: String(Self.results)),
             .init(name: "format", value: "json"), .init(name: "t", value: type), .init(name: "new_json", value: "1"),
             .init(name: "cr", value: "1"),
         ]
-        return Self.parseQq(try await fetchJson(c.url, referer: "https://y.qq.com/"), kind: kind)
+        let root = try await fetchJson(c.url, referer: Self.qqReferer)
+        guard Self.qqCodeIsZero(root), (root["data"] as? [String: Any])?[Self.qqListKey(kind)] is [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
+        return Self.parseQq(root, kind: kind)
+    }
+
+    private func qqGateway(_ base: String, _ kind: ShareKind, _ query: String) async throws -> [ShareCandidate] {
+        let searchType = switch kind { case .track: 0; case .artist: 1; case .album: 2 }
+        let body: [String: Any] = [
+            "comm": ["ct": "19", "cv": "1859", "uin": "0"],
+            "req_1": [
+                "module": "music.search.SearchCgiService",
+                "method": "DoSearchForQQMusicDesktop",
+                "param": ["query": query, "search_type": searchType, "num_per_page": Self.results, "page_num": 1],
+            ],
+        ]
+        let root = try await fetchJson(URL(string: base + "/cgi-bin/musicu.fcg"), referer: Self.qqReferer,
+                                       postBody: try JSONSerialization.data(withJSONObject: body))
+        guard let found = Self.parseQqGateway(root, kind: kind) else { throw URLError(.cannotParseResponse) }
+        return found
     }
 
     private func netEase(_ kind: ShareKind, _ query: String) async throws -> [ShareCandidate] {
@@ -177,9 +226,15 @@ final class NetworkShareElsewhereSearcher: ShareElsewhereSearcher {
         }
     }
 
-    private func fetchJson(_ url: URL?, referer: String) async throws -> [String: Any] {
+    /// GET [url], or POST [postBody] (JSON) to it.
+    private func fetchJson(_ url: URL?, referer: String, postBody: Data? = nil) async throws -> [String: Any] {
         guard let url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
+        if let postBody {
+            request.httpMethod = "POST"
+            request.httpBody = postBody
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue(ShareHTTP.browserUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(referer, forHTTPHeaderField: "Referer")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -196,6 +251,9 @@ final class NetworkShareElsewhereSearcher: ShareElsewhereSearcher {
     nonisolated static let bodyBytes = 1024 * 1024
     nonisolated static let artPx = 300
     nonisolated static let deezerReferer = "https://www.deezer.com/"
+    nonisolated static let qqWebBases = ["https://c.y.qq.com", "https://shc.y.qq.com"]
+    nonisolated static let qqGatewayBases = ["https://u.y.qq.com", "https://u6.y.qq.com"]
+    nonisolated static let qqReferer = "https://y.qq.com/"
 
     /// The developer-token catalog read (MusicKit adds the token; no Music User Token is asked for).
     nonisolated static let liveAppleCatalog: AppleCatalog = { path, query in
@@ -256,40 +314,63 @@ final class NetworkShareElsewhereSearcher: ShareElsewhereSearcher {
             .replacingOccurrences(of: "{f}", with: "jpg")
     }
 
-    /// QQ Music `client_search_cp` (new_json=1): `data.song.list`, `data.album.list` or `data.singer.list`.
+    /// QQ Music `client_search_cp`: `data.song.list`, `data.album.list` or `data.singer.list`. Songs come in the
+    /// new_json keys (`mid`, `title`, `album{mid,title}`) or the old ones (`songmid`, `songname`, `albummid`); albums and
+    /// singers in the old keys (`albumMID`, `singerMID`, … even with new_json=1) or the new ones.
     nonisolated static func parseQq(_ root: [String: Any], kind: ShareKind) -> [ShareCandidate] {
         guard let data = root["data"] as? [String: Any] else { return [] }
+        return parseQqLists(data, kind: kind)
+    }
+
+    /// The `musicu.fcg` gateway's `DoSearchForQQMusicDesktop` answer: `req_1.data.body` holds the same lists as parseQq.
+    /// nil when the gateway refused (any `code` other than 0; it answers 2001 now and then) or sent no list.
+    nonisolated static func parseQqGateway(_ root: [String: Any], kind: ShareKind) -> [ShareCandidate]? {
+        guard qqCodeIsZero(root), let reply = root["req_1"] as? [String: Any], ShareJSON.int(reply, "code") == 0,
+              let body = (reply["data"] as? [String: Any])?["body"] as? [String: Any],
+              body[qqListKey(kind)] is [String: Any] else { return nil }
+        return parseQqLists(body, kind: kind)
+    }
+
+    private nonisolated static func parseQqLists(_ data: [String: Any], kind: ShareKind) -> [ShareCandidate] {
         func list(_ key: String) -> [[String: Any]] { ShareJSON.objects(data[key] as? [String: Any], "list") }
+        func str(_ o: [String: Any], _ keys: String...) -> String? { keys.lazy.compactMap { ShareJSON.str(o, $0) }.first }
         switch kind {
         case .track:
             return list("song").compactMap { song in
-                guard let mid = ShareJSON.str(song, "mid"),
-                      let title = ShareJSON.str(song, "title") ?? ShareJSON.str(song, "name") else { return nil }
+                guard let mid = str(song, "mid", "songmid"), let title = str(song, "title", "name", "songname") else { return nil }
                 let album = song["album"] as? [String: Any]
-                let albumMid = album.flatMap { ShareJSON.str($0, "mid") }
+                let albumMid = album.flatMap { str($0, "mid") } ?? str(song, "albummid")
                 return ShareCandidate(service: .qqMusic, kind: kind, title: title, artist: names(song["singer"]),
                                       url: "https://y.qq.com/n/ryqq/songDetail/\(mid)",
-                                      album: album.flatMap { ShareJSON.str($0, "title") ?? ShareJSON.str($0, "name") },
+                                      album: album.flatMap { str($0, "title", "name") } ?? str(song, "albumname"),
                                       durationSec: ShareJSON.int(song, "interval").flatMap { $0 > 0 ? $0 : nil },
                                       artworkUrl: albumMid.map { "https://y.gtimg.cn/music/photo_new/T002R300x300M000\($0).jpg" })
             }
         case .album:
             return list("album").compactMap { album in
-                guard let mid = ShareJSON.str(album, "albumMID"), let title = ShareJSON.str(album, "albumName") else { return nil }
-                return ShareCandidate(service: .qqMusic, kind: kind, title: title, artist: ShareJSON.str(album, "singerName"),
+                guard let mid = str(album, "albumMID", "mid"), let title = str(album, "albumName", "title", "name") else { return nil }
+                return ShareCandidate(service: .qqMusic, kind: kind, title: title,
+                                      artist: str(album, "singerName") ?? names(album["singer_list"] ?? album["singer"]),
                                       url: "https://y.qq.com/n/ryqq/albumDetail/\(mid)",
                                       artworkUrl: "https://y.gtimg.cn/music/photo_new/T002R300x300M000\(mid).jpg",
-                                      year: ShareJSON.str(album, "publicTime").flatMap { Int($0.prefix(4)) },
+                                      year: str(album, "publicTime", "time_public").flatMap { Int($0.prefix(4)) },
                                       trackCount: ShareJSON.int(album, "song_count"))
             }
         case .artist:
             return list("singer").compactMap { singer in
-                guard let mid = ShareJSON.str(singer, "singerMID"), let name = ShareJSON.str(singer, "singerName") else { return nil }
+                guard let mid = str(singer, "singerMID", "mid"), let name = str(singer, "singerName", "name", "title") else { return nil }
                 return ShareCandidate(service: .qqMusic, kind: kind, title: name, artist: nil,
                                       url: "https://y.qq.com/n/ryqq/singer/\(mid)",
                                       artworkUrl: "https://y.gtimg.cn/music/photo_new/T001R300x300M000\(mid).jpg")
             }
         }
+    }
+
+    /// A QQ answer's top-level `code` is 0, or absent.
+    private nonisolated static func qqCodeIsZero(_ root: [String: Any]) -> Bool { root["code"] == nil || ShareJSON.int(root, "code") == 0 }
+
+    private nonisolated static func qqListKey(_ kind: ShareKind) -> String {
+        switch kind { case .track: "song"; case .album: "album"; case .artist: "singer" }
     }
 
     /// NetEase `cloudsearch/pc`: `result.songs` (`ar`, `al`, `dt` ms), `result.albums` or `result.artists`.

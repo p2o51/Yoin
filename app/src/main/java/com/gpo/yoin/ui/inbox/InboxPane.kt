@@ -278,6 +278,9 @@ internal fun InboxPane(
     landing: InboxLanding? = null,
     landingTarget: InboxLandingTarget? = null,
     onLandingShown: () -> Unit = {},
+    // False while the "+" sheet is up: on a tablet the sheet is a centred panel, and the button beside it under the
+    // scrim read as part of the sheet (YOI-65). It shrinks away and comes back as the sheet goes.
+    addVisible: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -336,22 +339,31 @@ internal fun InboxPane(
                 )
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = {
-                haptics.performTick()
-                onAddClick()
-            },
-            expanded = true,
-            icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
-            text = { Text(stringResource(R.string.inbox_add_fab)) },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        AnimatedVisibility(
+            visible = addVisible,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = .6f),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = .6f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = bottom)
-                .handPointer()
-                .demoTarget("inboxAdd"),
-        )
+                .padding(end = 16.dp, bottom = bottom),
+        ) {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    haptics.performTick()
+                    onAddClick()
+                },
+                expanded = true,
+                icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
+                text = { Text(stringResource(R.string.inbox_add_fab)) },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .handPointer()
+                    .demoTarget("inboxAdd"),
+            )
+        }
     }
 }
 
