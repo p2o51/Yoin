@@ -25,6 +25,8 @@ struct ShellBar: View {
     var npNamespace: Namespace.ID
     /// iPad (PadShell): one of the bar's two floating pieces on its own. nil = the phone's whole bar.
     var pad: PadBarPart? = nil
+    /// iPad's player: its width, from the room the dock leaves it (PadDock).
+    var padPlayerWidth: CGFloat = PadDockMetrics.playerWidth
     @Namespace private var glassNS
 
     /// iPad's floating glass (PadShell, 51 2026-11-11): the nav capsule (Home, Library, Search, always
@@ -138,7 +140,7 @@ struct ShellBar: View {
                     navButton(.library)
                     searchButton
                 } else if pad == .player {
-                    if !model.isIdle { pill.frame(width: PadDockMetrics.playerWidth) }
+                    if !model.isIdle { pill.frame(width: padPlayerWidth) }
                 } else if model.isDetail, let album = model.detailAlbum {
                     playSplit(album)
                         .disabled(model.detailPlayUnavailable)
@@ -286,16 +288,22 @@ struct ShellBar: View {
 
     // MARK: Now Playing pill
 
+    /// iPad's player wide enough for its playback keys (Android YOI-52's centred bar, 300 → 340dp reveal).
+    private var padKeys: Bool { pad == .player && padPlayerWidth >= PadDockMetrics.keysMinWidth }
+
     private var pill: some View {
         let p = model.playback
         let progress = Double(p.positionSec) / Double(p.track.durationSec)
+        let keys = padKeys
         return Button {
             tap(.pill) {
                 if model.isPad { model.openNowPlayingOnPad() } else { model.setNowPlaying(expanded: true) }
             }
         } label: {
             // iPad too: Full Now Playing grows out of this pill and folds back into it (Android #190).
-            PillContent(np: model.np)
+            // With the keys: no progress at all (Android YOI-52: no times, no line, the wash hidden), and the
+            // title runs up to the keys.
+            PillContent(np: model.np, showWash: !keys, trailingRoom: keys ? BarTransportKeys.width : 0)
                 // A pointer over the pill: the hovered state layer inside its glass.
                 .hoverLayer(in: Capsule())
                 .contentShape(.capsule)
@@ -305,6 +313,18 @@ struct ShellBar: View {
         .buttonStyle(.plain)
         .simultaneousGesture(longPress(.pill, openPlayingSongMenu))
         .accessibilityAction(named: "Song options", openPlayingSongMenu)
+        .accessibilityLabel("Now playing, \(p.track.title) by \(p.album.artist)")
+        .accessibilityValue(model.player.currentTrack != nil
+                            ? (p.isPlaying ? String(localized: "Playing") : String(localized: "Paused"))
+                            : "\(Int(progress * 100)) percent played")
+        .overlay(alignment: .trailing) {
+            // Over the pill's button (a key takes its own touch), inside its glass like the title.
+            if keys {
+                BarTransportKeys(scheme: scheme)
+                    .padding(.trailing, BarTransportKeys.endInset)
+                    .transition(.opacity)
+            }
+        }
         .labGlass("miniPlayer", scheme: scheme, brand: brand, auto: scheme.primaryContainer, in: Capsule())
         .background {
             // World (R5): the folded room's ambient already breathes in the pill.
@@ -319,10 +339,7 @@ struct ShellBar: View {
         // While Now Playing is up (or morphing), the morph's glass shape is
         // the pill: it starts and ends exactly on this frame.
         .opacity(model.np.mounted ? 0 : 1)
-        .accessibilityLabel("Now playing, \(p.track.title) by \(p.album.artist)")
-        .accessibilityValue(model.player.currentTrack != nil
-                            ? (p.isPlaying ? String(localized: "Playing") : String(localized: "Paused"))
-                            : "\(Int(progress * 100)) percent played")
+        .allowsHitTesting(!(keys && model.np.mounted))
     }
 
     // MARK: Album page form
@@ -535,6 +552,8 @@ struct PillContent: View {
     var showCover = true
     var showTitle = true
     var showWash = true
+    /// Room kept free at the trailing end (iPad's playback keys sit there, over the pill).
+    var trailingRoom: CGFloat = 0
     /// True inside `NowPlayingMorph`: the morph draws `PillWash` while `np.mounted` is still true
     /// (whereas `ShellBar`'s own hidden pill suppresses it while `np.mounted` is true to avoid
     /// redrawing the blurred world behind Now Playing).
@@ -618,7 +637,7 @@ struct PillContent: View {
         .offset(x: -Self.pushTravel * push)
         .opacity(1 - 0.9 * abs(push))
         .padding(.leading, 9)
-        .padding(.trailing, 12)
+        .padding(.trailing, trailingRoom > 0 ? trailingRoom + BarTransportKeys.endInset + 4 : 12)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .background {
             // The engine's position is read inside PlaybackPosition, so
@@ -853,5 +872,103 @@ extension CGRect {
             && abs(minY - other.minY) <= tolerance
             && abs(width - other.width) <= tolerance
             && abs(height - other.height) <= tolerance
+    }
+}
+
+/// iPad's now-playing pill keys (Android `BarTransport` after YOI-52, "cleaner Now Playing bar on wide
+/// layouts"): after the title, play/pause, next, shuffle, repeat — plain symbols in the pill's ink, no disc,
+/// no previous, no times. The boxes tile the row 40 apart, centre to centre, each the pill's full height,
+/// so a touch lands on the key whose box holds it. Shuffle is a switch; repeat steps all → one → off and is
+/// struck through when off. A key whose axis leaves the default (shuffle on, repeat one or off) sits on a
+/// soft 34 disc of the ink (Android's lit rule, the play-mode pill's). Spotify's own song: Spotify's modes.
+struct BarTransportKeys: View {
+    var scheme: CoverScheme
+    @Environment(AppModel.self) private var model
+    @State private var ticks = 0
+
+    static let pitch: CGFloat = 40
+    static let width: CGFloat = pitch * 4
+    /// From the pill's trailing edge to the last key's box.
+    static let endInset: CGFloat = 6
+
+    private var ink: Color { GlassLab.solidSurfaces ? scheme.onPrimaryContainer : Yoin.ink }
+
+    var body: some View {
+        let player = model.player
+        let playing = model.playback.isPlaying
+        let shuffle = player.shownShuffle
+        let repeatMode = player.shownRepeatMode
+        HStack(spacing: 0) {
+            key(playing ? "pause_filled" : "play_filled", lit: false,
+                label: playing ? String(localized: "Pause") : String(localized: "Play")) {
+                player.togglePlayPause()
+            }
+            key("skip_next_filled", lit: false, label: String(localized: "playback.next", defaultValue: "Next")) {
+                player.next()
+            }
+            key("shuffle", lit: shuffle, label: String(localized: "Shuffle")) {
+                player.setShownShuffle(!shuffle)
+            }
+            .accessibilityValue(shuffle ? String(localized: "On") : String(localized: "Off"))
+            .accessibilityAddTraits(.isToggle)
+            key("repeat", lit: repeatMode != .all, one: repeatMode == .one, off: repeatMode == .off,
+                label: String(localized: "Repeat")) {
+                player.setShownRepeat(repeatMode.next)
+            }
+            .accessibilityValue(repeatMode == .one ? String(localized: "repeat one")
+                                : repeatMode == .off ? String(localized: "repeat off") : String(localized: "repeat all"))
+        }
+        .foregroundStyle(ink)
+        .frame(height: 60)
+        .sensoryFeedback(.selection, trigger: ticks)
+        .animation(Yoin.effects, value: shuffle)
+        .animation(Yoin.effects, value: repeatMode)
+        .animation(Yoin.standardFastSpatial, value: playing)
+        #if DEBUG
+        // `-barKeysDemo YES`: steps every key once through the real player (QA recordings without touch).
+        .task {
+            guard UserDefaults.standard.bool(forKey: "barKeysDemo") else { return }
+            let steps: [@MainActor () -> Void] = [
+                { player.setShownShuffle(true) }, { player.setShownRepeat(.one) }, { player.setShownRepeat(.off) },
+                { player.togglePlayPause() }, { player.togglePlayPause() }, { player.next() },
+                { player.setShownShuffle(false) }, { player.setShownRepeat(.all) },
+            ]
+            try? await Task.sleep(for: .seconds(3))
+            for step in steps {
+                ticks += 1
+                step()
+                try? await Task.sleep(for: .seconds(1.4))
+            }
+        }
+        #endif
+    }
+
+    private func key(_ icon: String, lit: Bool, one: Bool = false, off: Bool = false, label: String,
+                     action: @escaping () -> Void) -> some View {
+        Button {
+            ticks += 1
+            action()
+        } label: {
+            YoinIcon(icon, size: 24)
+                .overlay(alignment: .bottomTrailing) {
+                    if one { Text(verbatim: "1").font(.gsf(9, .bold)).offset(x: 3, y: 2) }
+                }
+                .overlay {
+                    // Android `repeatOffSlash`.
+                    Capsule()
+                        .frame(width: 1.75, height: 26)
+                        .rotationEffect(.degrees(-45))
+                        .scaleEffect(y: off ? 1 : 0.001)
+                        .opacity(off ? 1 : 0)
+                }
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 34, height: 34)
+                .background(ink.opacity(lit ? 0.14 : 0), in: .circle)
+                .frame(width: Self.pitch, height: 60)
+                .contentShape(.rect)
+                .hoverLayer(in: Circle().inset(by: 3))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
     }
 }
