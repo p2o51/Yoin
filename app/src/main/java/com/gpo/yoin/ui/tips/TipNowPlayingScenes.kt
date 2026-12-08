@@ -720,7 +720,6 @@ private fun DemoNowPlayingStage(
                 detailProgress = 0f,
                 dismissFraction = { 0f },
                 onBack = {},
-                onEnterImmersive = {},
                 onAlbumClick = {},
                 onArtistClick = {},
                 onPlaylistClick = {},

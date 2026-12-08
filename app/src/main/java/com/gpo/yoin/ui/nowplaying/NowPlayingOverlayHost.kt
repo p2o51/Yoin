@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -336,6 +337,41 @@ fun NowPlayingOverlayHost(
         stageBackScope.launch { stageBack.progress.animateTo(0f, stageBackSpec) }
     }
 
+    // YOI-62 (51): ONE back controller for the expanded page (lyrics, About, Note) — the top bar's arrow, the
+    // docked cover beside it and system back. The arrow (pointing left) turns a fifth of the way down as the
+    // preview (StageBackPreview.collapseArrow; the gesture snaps it from the finger below), then the collapse
+    // turns it the rest of the way while the page returns to the resting player. A tap (or a back with no
+    // progress, 3-button / a11y) plays that preview on its own, then commits.
+    val collapseTap = remember { arrayOfNulls<Job>(1) }
+    val collapseTapSpec = YoinMotion.fastSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val stageModeNow by rememberUpdatedState(stageMode)
+    val collapseStage: () -> Boolean = remember(viewModel, stageBack, stageBackScope) {
+        {
+            if (stageModeNow != NowPlayingStageMode.Expanded) {
+                viewModel.stepBackStage()
+            } else {
+                if (collapseTap[0]?.isActive != true) {
+                    collapseTap[0] = stageBackScope.launch {
+                        stageBack.collapseArrow.animateTo(1f, collapseTapSpec)
+                        viewModel.stepBackStage()
+                    }
+                }
+                true
+            }
+        }
+    }
+    // The arrow preview's settle owner outside a gesture: a cancel (or a re-expand) springs it home; after a
+    // commit it holds while the detail spring turns the arrow down, then clears where it can't show (detail 0).
+    LaunchedEffect(stageMode, stageProgress, stageProgress.isGestureDriving) {
+        if (stageProgress.isGestureDriving) return@LaunchedEffect
+        if (stageMode == NowPlayingStageMode.Expanded) {
+            if (collapseTap[0]?.isActive != true) stageBack.collapseArrow.animateTo(0f, stageBackSpec)
+        } else {
+            snapshotFlow { stageProgress.detail }.first { it <= 0f }
+            stageBack.collapseArrow.snapTo(0f)
+        }
+    }
+
     // isGestureDriving is a KEY, not just an early-return guard: when a gesture
     // ends (endGesture flips the flag) this effect re-runs and reconciles the
     // shared progress to the CURRENT stageMode. That re-convergence is what
@@ -391,7 +427,11 @@ fun NowPlayingOverlayHost(
     val closeNowPlaying = {
         dismissDragPx = 0f
         predictiveBackProgress = 0f
-        stageBackScope.launch { stageBack.progress.snapTo(0f) }
+        collapseTap[0]?.cancel()
+        stageBackScope.launch {
+            stageBack.progress.snapTo(0f)
+            stageBack.collapseArrow.snapTo(0f)
+        }
         viewModel.setStageMode(NowPlayingStageMode.Compact)
         onExpandedChange(false)
     }
@@ -418,7 +458,7 @@ fun NowPlayingOverlayHost(
     val closeBackLevel = backLive && !stageBackLevel && !fullscreenBackLevel
 
     BackHandler(enabled = stageBackLevel) {
-        viewModel.stepBackStage()
+        collapseStage()
     }
     BackHandler(enabled = fullscreenBackLevel) {
         viewModel.setMediumFullscreen(false)
@@ -459,11 +499,15 @@ fun NowPlayingOverlayHost(
                 if (startY.isNaN()) startY = event.touchY
                 stageBack.swipeEdge = event.swipeEdge
                 stageBack.touchYDelta = event.touchY - startY
-                stageBack.progress.snapTo(YoinMotion.backGestureEasing.transform(event.progress))
+                val eased = YoinMotion.backGestureEasing.transform(event.progress)
+                stageBack.progress.snapTo(eased)
+                // YOI-62: the top bar's arrow turns with the finger (a fifth of its turn at most).
+                stageBack.collapseArrow.snapTo(eased)
             }
             // COMMIT: run the real reshape (detail 1→0) via the reconcile; the
             // scale springs back to 1 (below) as the stage un-scales into Compact.
-            viewModel.stepBackStage()
+            // No progress came (3-button / a11y back): the tap's path, preview turn then collapse.
+            if (startY.isNaN()) collapseStage() else viewModel.stepBackStage()
         } catch (e: CancellationException) {
             throw e
         } finally {
@@ -898,7 +942,7 @@ fun NowPlayingOverlayHost(
                         stageProgress = stageProgress,
                         detailPage = detailPage,
                         onStageModeChange = onStageModeChange,
-                        onStageBack = viewModel::stepBackStage,
+                        onStageBack = collapseStage,
                         onDetailPageChange = viewModel::setDetailPage,
                         notesState = notesState,
                         noteDraft = viewModel.noteDraft,
