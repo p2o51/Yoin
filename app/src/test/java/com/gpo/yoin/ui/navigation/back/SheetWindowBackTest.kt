@@ -1,6 +1,14 @@
 package com.gpo.yoin.ui.navigation.back
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -64,6 +72,33 @@ class SheetWindowBackTest {
         rule.waitForIdle()
 
         assertTrue("back on the sheet's window must dismiss it", dismissed)
+    }
+
+    @Test
+    fun should_shrinkTheSheet_when_aPredictiveBackIsDraggedOnItsWindow() {
+        // YOI-65 (Inbox's "+" sheet on a tablet looked still under the gesture): the gesture's progress reaches M3's
+        // predictive shrink through the bridge, so the sheet follows the finger a little.
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinModalBottomSheet(onDismissRequest = {}) {
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .testTag("body"),
+                )
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_000)
+        val rest = rule.onNodeWithTag("body").getBoundsInRoot()
+        val dispatcher = (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher
+        rule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(200f, 0f, 1f, BackEventCompat.EDGE_LEFT))
+        }
+        rule.mainClock.advanceTimeBy(500)
+        val dragged = rule.onNodeWithTag("body").getBoundsInRoot()
+        assertTrue("rest ${rest.width}, dragged ${dragged.width}", dragged.width < rest.width - 20.dp)
     }
 
     @Test

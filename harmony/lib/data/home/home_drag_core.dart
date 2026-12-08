@@ -128,12 +128,16 @@ class HomeDragCore {
   double _edgeGuardY = 0;
   double _edgeGuardMs = 0;
 
-  // The finger where the last decision was made (NaN: none yet), the arrangement (and side) before the last
-  // change, and the arrangement the dragged block was last placed in (the one the list laid out).
+  // The finger where the last decision was made (NaN: none yet), the arrangement (and side / stick) before
+  // the last change, and the arrangement the dragged block was last placed in (the one the list laid out).
   double _decidedX = double.nan;
   double _decidedY = double.nan;
-  (DragArrangement, HomeDragLane?)? _beforeStep;
+  (DragArrangement, HomeDragLane?, double, double)? _beforeStep;
   DragArrangement? _laidOut;
+
+  // Vertical stickiness envelope of a newly formed pair (mirrors :shared HomeDragCore.kt).
+  double _pairStickTop = double.nan;
+  double _pairStickBottom = double.nan;
 
   (DragArrangement, bool)? _rowsFor;
   List<HomeFeedRow> _rowsCache = const [];
@@ -172,6 +176,8 @@ class HomeDragCore {
     _decidedY = double.nan;
     _beforeStep = null;
     _laidOut = null;
+    _pairStickTop = double.nan;
+    _pairStickBottom = double.nan;
     _side = lane == HomeDragLane.full ? null : lane;
     _origin = before;
     _travel = 0;
@@ -209,16 +215,21 @@ class HomeDragCore {
     final k = dragRowIndexOf(dragged, rows);
     if (k < 0) return const HomeDragFrameNone();
     if (_travel >= _travelPx && dragLayoutFollows([for (final b in view.visible) b.key], rows, rows[k].first)) {
-      final step = _decide(dragged, live, _side, rows, k, view);
+      final decision = _decide(dragged, live, _side, _pairStickTop, _pairStickBottom, rows, k, view);
       _decidedX = _fingerX;
       _decidedY = _fingerY;
+      final step = decision.$1;
       if (step != null) {
-        _beforeStep = (live, _side);
+        _beforeStep = (live, _side, _pairStickTop, _pairStickBottom);
         _arrangement = step.arrangement;
         _side = step.side;
+        _pairStickTop = decision.$2;
+        _pairStickBottom = decision.$3;
         _travel = 0;
         return HomeDragFrameStep(step.arrangement, step.side);
       }
+      _pairStickTop = decision.$2;
+      _pairStickBottom = decision.$3;
     }
     final edge = dragEdgeBand(_edgePx, view.areaTop, view.areaBottom);
     if (_edgeGuard != 0) {
@@ -253,6 +264,10 @@ class HomeDragCore {
   void scrolled(double consumedPx) {
     final moved = consumedPx.abs();
     _travel += moved;
+    if (!_pairStickTop.isNaN) {
+      _pairStickTop -= consumedPx;
+      _pairStickBottom -= consumedPx;
+    }
     // At the list's end nothing moves: the finger pairs there as anywhere.
     _edgeScrolling = moved > 0;
   }
@@ -281,6 +296,8 @@ class HomeDragCore {
     _dragging = null;
     _arrangement = null;
     _side = null;
+    _pairStickTop = double.nan;
+    _pairStickBottom = double.nan;
   }
 
   // A quick drag lets go within a frame or two of its last moves: decide where the finger let go.
@@ -291,24 +308,31 @@ class HomeDragCore {
     if (_fingerX == _decidedX && _fingerY == _decidedY) return;
     final prior = _beforeStep;
     final laidOut = _laidOut;
-    final (base, baseSide) = prior != null && laidOut != null && laidOut != live && laidOut == prior.$1
-        ? prior
-        : (live, _side);
+    final usePrior = prior != null && laidOut != null && laidOut != live && laidOut == prior.$1;
+    final base = usePrior ? prior.$1 : live;
+    final baseSide = usePrior ? prior.$2 : _side;
+    final baseStickTop = usePrior ? prior.$3 : _pairStickTop;
+    final baseStickBottom = usePrior ? prior.$4 : _pairStickBottom;
     final rows = rowsOf(base, view.twoColumn);
     final k = dragRowIndexOf(dragged, rows);
     if (k < 0) return;
     if (!dragLayoutFollows([for (final b in view.visible) b.key], rows, rows[k].first)) return;
-    final step = _decide(dragged, base, baseSide, rows, k, view);
+    final decision = _decide(dragged, base, baseSide, baseStickTop, baseStickBottom, rows, k, view);
+    final step = decision.$1;
     _arrangement = step?.arrangement ?? base;
     _side = step != null ? step.side : baseSide;
+    _pairStickTop = decision.$2;
+    _pairStickBottom = decision.$3;
     _decidedX = _fingerX;
     _decidedY = _fingerY;
   }
 
-  DragSideStepArrange? _decide(
+  (DragSideStepArrange?, double, double) _decide(
     HomeSection dragged,
     DragArrangement live,
     HomeDragLane? side,
+    double stickTop,
+    double stickBottom,
     List<HomeFeedRow> rows,
     int k,
     HomeDragView view,
@@ -323,6 +347,30 @@ class HomeDragCore {
       }
     }
     if (view.twoColumn) {
+      var nextStickTop = stickTop;
+      var nextStickBottom = stickBottom;
+      DragRowBand? own;
+      for (final b in bands) {
+        if (b.row.sections.contains(dragged)) {
+          own = b;
+          break;
+        }
+      }
+      var effectiveBands = bands;
+      if (side != null && own != null && !nextStickTop.isNaN) {
+        if (_fingerY >= own.top && _fingerY <= own.bottom) {
+          nextStickTop = double.nan;
+          nextStickBottom = double.nan;
+        } else {
+          effectiveBands = [
+            for (final b in bands)
+              if (identical(b, own))
+                DragRowBand(b.row, math.min(b.top, nextStickTop), math.max(b.bottom, nextStickBottom))
+              else
+                b,
+          ];
+        }
+      }
       final rel = dragRel(_fingerX, view.contentLeft, view.contentWidth);
       // While the edge scroll carries rows under the finger, it pairs with none of them.
       final step = dragSideStep(
@@ -332,15 +380,34 @@ class HomeDragCore {
         side: side,
         rel: rel,
         fingerY: _fingerY,
-        bands: bands,
+        bands: effectiveBands,
         bufferPx: _bufferPx,
         pairing: !_edgeScrolling,
       );
       switch (step) {
         case DragSideStepArrange():
-          return step.arrangement != live || step.side != side ? step : null;
+          if (step.arrangement == live && step.side == side) {
+            return (null, nextStickTop, nextStickBottom);
+          }
+          final oldPartner = side != null ? dragPartnerOf(live.pairs, dragged) : null;
+          final newPartner = step.side != null ? dragPartnerOf(step.arrangement.pairs, dragged) : null;
+          if (step.side == null) {
+            nextStickTop = double.nan;
+            nextStickBottom = double.nan;
+          } else if (newPartner != null && newPartner != oldPartner) {
+            DragRowBand? targetBand;
+            for (final b in bands) {
+              if (b.row.sections.contains(newPartner)) {
+                targetBand = b;
+                break;
+              }
+            }
+            nextStickTop = targetBand?.top ?? double.nan;
+            nextStickBottom = targetBand?.bottom ?? double.nan;
+          }
+          return (step, nextStickTop, nextStickBottom);
         case DragSideStepStay():
-          return null;
+          return (null, nextStickTop, nextStickBottom);
         case DragSideStepVertical():
           break;
       }
@@ -353,12 +420,12 @@ class HomeDragCore {
     }
 
     final slot = bandOf(rows[k]);
-    if (slot == null) return null;
+    if (slot == null) return (null, double.nan, double.nan);
     final prev = k - 1 >= 0 ? bandOf(rows[k - 1]) : null;
     final next = k + 1 < rows.length ? bandOf(rows[k + 1]) : null;
     final dir = dragSwapDir(_fingerY - _grabY, slot, prev, next);
-    if (dir == 0) return null;
+    if (dir == 0) return (null, double.nan, double.nan);
     final ids = dragSwapRow(live.ids, live.pairs, dragged, dir, view.twoColumn);
-    return DragSideStepArrange(DragArrangement(ids, live.pairs), null);
+    return (DragSideStepArrange(DragArrangement(ids, live.pairs), null), double.nan, double.nan);
   }
 }

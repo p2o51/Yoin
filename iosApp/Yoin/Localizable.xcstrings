@@ -18552,17 +18552,6 @@
         }
       }
     },
-    "Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Open in Yoin in the share menu.": {
-      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_receive_body",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「在 Yoin 中打开」，直接在 Yoin 里听。"
-          }
-        }
-      }
-    },
     "Links you send": {
       "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_send_label",
       "localizations": {
@@ -19705,6 +19694,417 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开关于"
+          }
+        }
+      }
+    },
+    "Saved in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收进"
+          }
+        }
+      }
+    },
+    "Checking playlists": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查播放列表"
+          }
+        }
+      }
+    },
+    "Find a playlist": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找播放列表"
+          }
+        }
+      }
+    },
+    "Recently updated": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近更新"
+          }
+        }
+      }
+    },
+    "Loading playlists…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取播放列表…"
+          }
+        }
+      }
+    },
+    "No playlists you can add to yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有可以添加的播放列表"
+          }
+        }
+      }
+    },
+    "Couldn't load playlists": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取播放列表失败"
+          }
+        }
+      }
+    },
+    "No playlist called “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有叫“%@”的播放列表。"
+          }
+        }
+      }
+    },
+    "New, made when you’re done": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建，完成时创建"
+          }
+        }
+      }
+    },
+    "Collaborative": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "协作"
+          }
+        }
+      }
+    },
+    "Changes when you’re done": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成时生效"
+          }
+        }
+      }
+    },
+    "Updated today": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天更新"
+          }
+        }
+      }
+    },
+    "Updated yesterday": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "昨天更新"
+          }
+        }
+      }
+    },
+    "Updated %lld days ago": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Updated %lld day ago"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Updated %lld days ago"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天前更新"
+          }
+        }
+      }
+    },
+    "Updated last week": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上周更新"
+          }
+        }
+      }
+    },
+    "Updated in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@更新"
+          }
+        }
+      }
+    },
+    "Added to %@ and %lld more": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Added to %@ and %lld more"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Added to %@ and %lld more"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加到 %@ 和另外 %lld 个播放列表"
+          }
+        }
+      }
+    },
+    "Removed from %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从 %@ 移除"
+          }
+        }
+      }
+    },
+    "Removed from %@ and %lld more": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed from %@ and %lld more"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Removed from %@ and %lld more"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从 %@ 和另外 %lld 个播放列表移除"
+          }
+        }
+      }
+    },
+    "Updated %lld playlists": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Updated %lld playlist"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Updated %lld playlists"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新 %lld 个播放列表"
+          }
+        }
+      }
+    },
+    "Playlist changes undone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已撤销播放列表的更改"
+          }
+        }
+      }
+    },
+    "Some playlist changes couldn't be undone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些播放列表的更改无法撤销"
+          }
+        }
+      }
+    },
+    "Couldn't remove from %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从 %@ 移除"
+          }
+        }
+      }
+    },
+    "Couldn't update %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更新 %@"
+          }
+        }
+      }
+    },
+    "Created %@ but couldn't add tracks": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已创建 %@，但无法添加曲目"
+          }
+        }
+      }
+    },
+    "Change account": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换账号"
+          }
+        }
+      }
+    },
+    "inbox.kind.playlist": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlist"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌单"
+          }
+        }
+      }
+    },
+    "inbox.kind.artist": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artist"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "艺人"
+          }
+        }
+      }
+    },
+    "inbox.open_in_yoin": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Yoin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Yoin 中打开"
+          }
+        }
+      }
+    },
+    "share_inbox.match_later": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will match later"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后匹配"
+          }
+        }
+      }
+    },
+    "Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Save to Inbox in the share menu.": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_receive_body iOS: the share menu entry is Save to Inbox / 存入收件箱 (#493, Rebecca 2026-12-08).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「存入收件箱」，直接在 Yoin 里听。"
           }
         }
       }

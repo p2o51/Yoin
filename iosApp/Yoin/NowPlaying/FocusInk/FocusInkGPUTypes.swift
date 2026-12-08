@@ -132,6 +132,11 @@ struct FocusInkCompU {
     var uAdapt = SIMD4<Float>()
     var uPale = SIMD4<Float>()
     var uZoneT = SIMD4<Float>()
+    /// YOI-47: the lines under the shown controls dim (px: the controls' top, fade length, how much).
+    var uLyrDim = SIMD4<Float>()
+    /// YOI-47, the like: px tap x, y; s since it (< 0: none); 1 = Reduce Motion. And its accent ink (sRGB).
+    var uLike = SIMD4<Float>(0, 0, -1, 0)
+    var uLikeAcc = SIMD4<Float>()
 }
 
 /// One lyric line's own uniforms (Android LINE's uBox … uLC4, the line's slice of uLBox … uLC).

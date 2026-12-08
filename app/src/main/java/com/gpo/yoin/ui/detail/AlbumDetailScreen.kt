@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.detail
 
-import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.component.pointerPressPreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -775,8 +774,6 @@ private fun AlbumDetailContent(
                 ExpressiveMediaArtwork(
                     model = content.coverArtUrl,
                     contentDescription = content.albumName,
-                    // Zoomed out of a card: that card's cover until this one loads.
-                    placeholderModel = LocalDetailZoomHero.current?.placeholderModel,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
@@ -1512,7 +1509,7 @@ private fun AlbumHeroDetails(
         // height + overflow Visible), which reads better than a hard ellipsis cut.
         Text(
             text = if (content.songs.isEmpty()) {
-                buildAnnotatedString { if (!content.isSeed) append(content.albumName) }
+                buildAnnotatedString { append(content.albumName) }
             } else {
                 buildAlbumTrackTitles(
                     songs = content.songs,
@@ -1967,12 +1964,10 @@ private fun AlbumWideOverview(
                 modifier = Modifier.size(width = AlbumWideCoverSide + 40.dp, height = AlbumWideCoverSide + 20.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                val zoomHero = LocalDetailZoomHero.current
                 ExpressiveMediaArtwork(
                     model = content.coverArtUrl,
                     contentDescription = content.albumName,
-                    modifier = Modifier.size(AlbumWideCoverSide).then(zoomHero?.anchor ?: Modifier),
-                    placeholderModel = zoomHero?.placeholderModel,
+                    modifier = Modifier.size(AlbumWideCoverSide),
                     shape = YoinArtworkShapes.Hero,
                     fallbackIcon = YoinSymbols.Album,
                     border = null,
@@ -2111,7 +2106,7 @@ private fun AlbumLandscapeOverview(
                     // exactly like portrait (overflow Visible, unbounded height).
                     Text(
                         text = if (content.songs.isEmpty()) {
-                            buildAnnotatedString { if (!content.isSeed) append(content.albumName) }
+                            buildAnnotatedString { append(content.albumName) }
                         } else {
                             buildAlbumTrackTitles(
                                 songs = content.songs,
@@ -2252,7 +2247,7 @@ private fun AlbumShortOverview(
                 // exactly like portrait (overflow Visible, unbounded height).
                 Text(
                     text = if (content.songs.isEmpty()) {
-                        buildAnnotatedString { if (!content.isSeed) append(content.albumName) }
+                        buildAnnotatedString { append(content.albumName) }
                     } else {
                         buildAlbumTrackTitles(
                             songs = content.songs,

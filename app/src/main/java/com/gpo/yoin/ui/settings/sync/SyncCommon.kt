@@ -49,10 +49,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,7 +79,10 @@ import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.data.sync.CloudScopeCounts
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.FloatingActionsBar
+import com.gpo.yoin.ui.component.ProvideSeamBarField
 import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -89,6 +94,7 @@ import com.gpo.yoin.ui.settings.SettingsRowIcon
 import com.gpo.yoin.ui.settings.handoffProgress
 import com.gpo.yoin.ui.settings.serviceIdentity
 import com.gpo.yoin.ui.settings.serviceLineGroups
+import com.gpo.yoin.ui.settings.settingsSurfaces
 import com.gpo.yoin.ui.settings.tone
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -99,8 +105,9 @@ import java.util.Locale
 
 /**
  * A Cloud sync sub-page: the Settings bar (back arrow, or close for a flow) whose title takes over from the
- * large [headline] as it scrolls away, the column (crumb, headline, lead, [content]) and an optional pinned
- * [footer] for the page's main action.
+ * large [headline] as it scrolls away, the column (crumb, headline, lead, [content]) and an optional
+ * [footer] for the page's main action. The footer floats in the bar's pill (YOI-54: no fixed bottom
+ * bars): the page scrolls on under it and its rows break into the pill's halftone field.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,73 +133,80 @@ internal fun SyncPage(
         headlineHeight.floatValue = it.size.height.toFloat().coerceAtLeast(1f)
     }
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
-        SettingsPageBackground(modifier = modifier) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = barTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = if (headline == null && header == null) {
-                                        1f
-                                    } else {
-                                        handoffProgress(viewportTop, headlineTop, headlineHeight)
-                                    }
-                                    translationY = (1f - alpha) * size.height * 0.5f
+        ProvideSeamBarField {
+            SettingsPageBackground(modifier = modifier) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Text(
+                                    text = barTitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = if (headline == null && header == null) {
+                                            1f
+                                        } else {
+                                            handoffProgress(viewportTop, headlineTop, headlineHeight)
+                                        }
+                                        translationY = (1f - alpha) * size.height * 0.5f
+                                    },
+                                )
+                            },
+                            navigationIcon = {
+                                if (close) SyncCloseButton(onBack) else SettingsBackButton(onClick = onBack)
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        )
+                    },
+                    snackbarHost = { YoinSnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        if (footer != null) {
+                            FloatingActionsBar(
+                                actions = { buttonHeight ->
+                                    CompositionLocalProvider(LocalFlowButtonHeight provides buttonHeight) { footer() }
                                 },
                             )
-                        },
-                        navigationIcon = {
-                            if (close) SyncCloseButton(onBack) else SettingsBackButton(onClick = onBack)
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    )
-                },
-                snackbarHost = { YoinSnackbarHost(snackbarHostState) },
-                bottomBar = {
-                    if (footer != null) {
-                        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + navBottom),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = footer,
-                        )
+                        }
+                    },
+                ) { innerPadding ->
+                    // With a footer the scaffold's bottom padding is the pill's footprint: the column
+                    // runs on under the pill and only its content ends clear of it.
+                    val bottom = if (footer == null) {
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    } else {
+                        innerPadding.calculateBottomPadding()
                     }
-                },
-            ) { innerPadding ->
-                val navBottom = if (footer == null) {
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                } else {
-                    0.dp
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
-                        .seamDissolveViewport(top = SeamTop.Chrome) { scroll.value.toFloat() }
-                        .verticalScroll(scroll)
-                        .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp + navBottom),
-                ) {
-                    if (header != null) {
-                        header(titleModifier)
-                    } else if (headline != null || crumb != null) {
-                        SyncHeadline(crumb = crumb, headline = headline, lead = lead, titleModifier = titleModifier)
+                    val page = settingsSurfaces().page
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
+                            .then(
+                                if (footer != null) {
+                                    Modifier.floatingActionsField(scroll, page)
+                                } else {
+                                    Modifier.seamDissolveViewport(top = SeamTop.Chrome) { scroll.value.toFloat() }
+                                },
+                            )
+                            .verticalScroll(scroll)
+                            .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp + bottom),
+                    ) {
+                        if (header != null) {
+                            header(titleModifier)
+                        } else if (headline != null || crumb != null) {
+                            SyncHeadline(crumb = crumb, headline = headline, lead = lead, titleModifier = titleModifier)
+                        }
+                        content()
                     }
-                    content()
                 }
             }
         }
@@ -542,7 +556,7 @@ internal fun OutcomeHero(
     }
 }
 
-/** A flow's pinned buttons: an optional text button, then the main one filling the row (with a count). */
+/** A flow's buttons in the floating pill: an optional text button, then the main one filling the row (with a count). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RowScope.FlowButtons(
@@ -554,8 +568,9 @@ internal fun RowScope.FlowButtons(
     onSecondary: () -> Unit = {},
 ) {
     val haptics = rememberYoinHaptics()
+    val height = LocalFlowButtonHeight.current
     if (secondary != null) {
-        TextButton(onClick = onSecondary, modifier = Modifier.height(56.dp).handPointer()) { Text(secondary) }
+        TextButton(onClick = onSecondary, modifier = Modifier.height(height).handPointer()) { Text(secondary, maxLines = 1) }
     }
     Button(
         onClick = {
@@ -566,7 +581,7 @@ internal fun RowScope.FlowButtons(
         shapes = ButtonDefaults.shapes(),
         modifier = Modifier
             .weight(1f)
-            .height(56.dp)
+            .height(height)
             .handPointer(enabled = primaryEnabled),
     ) {
         Text(primary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -582,6 +597,9 @@ internal fun RowScope.FlowButtons(
         }
     }
 }
+
+/** The pill's button height, for [FlowButtons] (48dp in the portrait bar, 44dp centred). */
+internal val LocalFlowButtonHeight = staticCompositionLocalOf { 56.dp }
 
 /** A pill search field. */
 @Composable

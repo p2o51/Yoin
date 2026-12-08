@@ -245,12 +245,17 @@ private fun footerFor(
             }
         }
     }
+    // Matching: back only says the flow is busy, so Cancel (confirmed first) stays the one way to stop it.
     TransferStep.Matching -> {
         {
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onCancel, modifier = Modifier.height(56.dp).handPointer()) { Text(stringResource(R.string.settings_xfer_cancel)) }
+            TextButton(onClick = onCancel, modifier = Modifier.height(LocalFlowButtonHeight.current).handPointer()) {
+                Text(stringResource(R.string.settings_xfer_cancel))
+            }
         }
     }
+    // Review: back steps to the summary; Cancel (confirmed first) ends the whole transfer and drops the
+    // review, so it stays beside Copy in the pill.
     TransferStep.Review -> {
         {
             FlowButtons(

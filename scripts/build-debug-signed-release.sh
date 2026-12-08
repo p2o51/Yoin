@@ -4,12 +4,36 @@
 #   Yoin-<versionName>-release-debug-signed-<yyyymmdd>-<sha7>.apk
 #
 # Invoked in the background by .git/hooks/post-commit after every commit;
-# safe to run by hand too. Logs to release/auto-build.log. Serialized with a
-# lock dir so rapid consecutive commits queue instead of racing; each run
-# builds whatever HEAD is when it starts (an outdated queued run is skipped
-# if its target sha already has an APK).
+# safe to run by hand too. Logs to release/auto-build.log.
+#
+# The build runs in its own checkout, never in the worktree that committed: a
+# detached git worktree beside the main one (<main worktree>-auto-build, e.g.
+# ~/Developer/Yoin-auto-build), shared by all of this repo's worktrees and
+# serialized with a lock in the git common dir. Each run checks out whatever
+# HEAD is when it starts (an outdated queued run is skipped if its target sha
+# already has an APK), with local.properties and the gitignored SDK AARs in
+# app/libs copied from the committing worktree.
+#
+# Why not build in place: the commit's worktree usually has a Gradle build of
+# its own going (an agent's assemble, tests or lint). Two builds writing the
+# same app/build race each other, and this one's inputs differ (it bundles
+# Sing's models, so BuildConfig differs and Kotlin recompiles every class
+# that reads it). On 2026-12-07 the other build's ASM transform read the
+# Kotlin classes while they were being rewritten, and Gradle stored its output
+# without those ~300 classes in the shared build cache under a valid key: every
+# later releaseDebugSigned build of that source, clean or not, failed in R8
+# with "Missing class com.gpo.yoin.AppContainer".
 set -u
-cd "$(git rev-parse --show-toplevel)" || exit 1
+# Git exports GIT_DIR / GIT_INDEX_FILE (and sometimes GIT_WORK_TREE / GIT_PREFIX) to
+# hooks. Left set, every `git -C <auto-build worktree> ...` below would act on the
+# committing worktree instead: on 2026-12-07 a run detached its HEAD and rewrote
+# its index. Clear them so each git call resolves its repo from its own -C path.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+SRC="$(git rev-parse --show-toplevel)" || exit 1
+cd "$SRC" || exit 1
+COMMON="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 1
+MAIN="$(dirname "$COMMON")"
+BUILD_WT="$MAIN-auto-build"
 
 if [ -z "${JAVA_HOME:-}" ] || [ ! -d "${JAVA_HOME:-}" ]; then
     if [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
@@ -20,38 +44,66 @@ if [ -z "${JAVA_HOME:-}" ] || [ ! -d "${JAVA_HOME:-}" ]; then
 fi
 
 mkdir -p release
-LOG="release/auto-build.log"
-LOCK="release/.auto-build.lock"
+LOG="$SRC/release/auto-build.log"
+LOCK="$COMMON/yoin-auto-build.lock"
 
-# Queue behind a running build (gradle would serialize anyway, but this keeps
-# the log readable and lets us skip stale runs). Stale locks (>30min) break.
+# Queue behind a running build (from this or any other worktree). A lock whose
+# owner is gone is broken; give up after 60 minutes of waiting.
 tries=0
 while ! mkdir "$LOCK" 2>/dev/null; do
-    if [ "$(find "$LOCK" -maxdepth 0 -mmin +30 2>/dev/null | wc -l)" -gt 0 ]; then
+    owner="$(cat "$LOCK/pid" 2>/dev/null)"
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+        rm -rf "$LOCK"
+        continue
+    fi
+    if [ -z "$owner" ] && [ "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null | wc -l)" -gt 0 ]; then
         rm -rf "$LOCK"
         continue
     fi
     tries=$((tries + 1))
-    [ "$tries" -gt 360 ] && exit 0
+    [ "$tries" -gt 720 ] && exit 0
     sleep 5
 done
+echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK"' EXIT
 
-SHA="$(git rev-parse --short=7 HEAD)"
+SHA="$(git rev-parse HEAD)"
+SHORT="$(git rev-parse --short=7 HEAD)"
 DATE="$(date +%Y%m%d)"
 VERSION="$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)"
-OUT="release/Yoin-${VERSION:-unknown}-release-debug-signed-${DATE}-${SHA}.apk"
+OUT="$SRC/release/Yoin-${VERSION:-unknown}-release-debug-signed-${DATE}-${SHORT}.apk"
 
 if [ -f "$OUT" ]; then
-    echo "[$(date '+%F %T')] $SHA already built ($OUT), skipping" >> "$LOG"
+    echo "[$(date '+%F %T')] $SHORT already built ($OUT), skipping" >> "$LOG"
     exit 0
 fi
 
-echo "[$(date '+%F %T')] building $SHA -> $OUT" >> "$LOG"
+echo "[$(date '+%F %T')] building $SHORT in $BUILD_WT -> $OUT" >> "$LOG"
+
+fail() {
+    echo "[$(date '+%F %T')] BUILD FAILED for $SHORT: $1" >> "$LOG"
+    exit 1
+}
+
+if [ -e "$BUILD_WT/.git" ]; then
+    git -C "$BUILD_WT" checkout -q --detach --force "$SHA" >> "$LOG" 2>&1 || fail "checkout in $BUILD_WT"
+    git -C "$BUILD_WT" clean -q -fd >> "$LOG" 2>&1 || fail "clean in $BUILD_WT"
+else
+    git worktree add -q --detach "$BUILD_WT" "$SHA" >> "$LOG" 2>&1 || fail "git worktree add $BUILD_WT"
+fi
+
+# The untracked inputs the build reads, as the committing worktree has them.
+rm -f "$BUILD_WT/local.properties"
+[ -f local.properties ] && cp -p local.properties "$BUILD_WT/local.properties"
+git -C "$BUILD_WT" ls-files -z --others --ignored --exclude-standard -- 'app/libs/*.aar' |
+    (cd "$BUILD_WT" && xargs -0 rm -f)
+git ls-files -z --others --ignored --exclude-standard -- 'app/libs/*.aar' |
+    while IFS= read -r -d '' aar; do cp -p "$aar" "$BUILD_WT/$aar" || fail "copy $aar"; done || exit 1
+
 # Sideloaded, so no Play AI Pack: bundle Sing's models in the APK.
-if ./gradlew assembleReleaseDebugSigned -PyoinSingBundledModels=true -q >> "$LOG" 2>&1; then
-    cp app/build/outputs/apk/releaseDebugSigned/app-releaseDebugSigned.apk "$OUT"
+if (cd "$BUILD_WT" && ./gradlew assembleReleaseDebugSigned -PyoinSingBundledModels=true -q) >> "$LOG" 2>&1; then
+    cp "$BUILD_WT/app/build/outputs/apk/releaseDebugSigned/app-releaseDebugSigned.apk" "$OUT" || fail "copy APK"
     echo "[$(date '+%F %T')] OK $OUT ($(du -h "$OUT" | cut -f1))" >> "$LOG"
 else
-    echo "[$(date '+%F %T')] BUILD FAILED for $SHA — see log above" >> "$LOG"
+    fail "see log above"
 fi
