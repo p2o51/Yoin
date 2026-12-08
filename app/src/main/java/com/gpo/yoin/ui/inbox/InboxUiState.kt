@@ -11,6 +11,7 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 
@@ -56,6 +57,12 @@ data class InboxRowUi(
     val linkUrl: String? = null,
     /** Kept from a link not read yet: the row says "<service> link · Will match later". */
     val pending: Boolean = false,
+    /**
+     * An artist put in from Yoin's menus whose service has no public link (a Navidrome artist): its id there
+     * ([com.gpo.yoin.data.model.MediaId] as a string), opened as Yoin's own artist page in the account it was
+     * added from (its one match, [InboxViewModel.open]).
+     */
+    val artistId: String? = null,
 ) {
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
@@ -64,6 +71,18 @@ data class InboxRowUi(
     /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
     val opensFromLink: Boolean
         get() = linkUrl != null && accounts.isEmpty()
+
+    /** Opened at the row's end: from its link, or as Yoin's own artist page ([artistId]). */
+    val opensInYoin: Boolean
+        get() = opensFromLink || (artistId != null && accounts.isEmpty())
+}
+
+/** [entry]'s own artist page in Yoin: an artist from Yoin's menus with no link to open it by. */
+internal fun ownArtistId(entry: InboxEntry): String? {
+    if (entry.kind != InboxKind.Artist || entry.linkUrl != null) return null
+    val provider = entry.originProvider ?: return null
+    val id = entry.originId?.takeIf(String::isNotBlank) ?: return null
+    return MediaId(provider, id).toString()
 }
 
 @Immutable
@@ -206,6 +225,7 @@ internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = Inb
     accounts = emptyList(),
     linkUrl = entry.linkUrl,
     pending = entry.pending,
+    artistId = ownArtistId(entry),
 )
 
 internal fun inboxRows(
@@ -229,6 +249,7 @@ internal fun inboxRows(
             listedAt = item.entry.listedAt,
             linkUrl = item.entry.linkUrl,
             pending = item.entry.pending,
+            artistId = ownArtistId(item.entry),
             // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
             accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]

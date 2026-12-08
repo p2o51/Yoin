@@ -51,6 +51,8 @@ import com.gpo.yoin.ui.detail.hasQueueableSongs
 import com.gpo.yoin.ui.detail.playArtist
 import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
 import com.gpo.yoin.ui.detail.rememberDetailMenu
+import com.gpo.yoin.ui.detail.albumInboxAdd
+import com.gpo.yoin.ui.detail.artistInboxAdd
 import com.gpo.yoin.ui.detail.rememberDetailWebLink
 import com.gpo.yoin.ui.navigation.trackCoverArtId
 import com.gpo.yoin.ui.settings.SettingsActivity
@@ -173,6 +175,7 @@ internal fun AlbumPaneEntry(
             onMessage = onMessage,
         ),
         albumLink = albumLink,
+        onAddToInbox = albumInboxAdd(app.container, route.albumId),
     )
     val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
     val currentOnAddToPlaylist by rememberUpdatedState(onAddToPlaylist)
@@ -324,6 +327,7 @@ internal fun ArtistPaneEntry(
         tracks = { viewModel.getAllTracks() },
         onMessage = onMessage,
         onAddToPlaylist = null,
+        onAddToInbox = artistInboxAdd(app.container, route.artistId),
     )
     val share = {
         val title = content?.artistName ?: context.getString(R.string.shell_share_artist_fallback)
