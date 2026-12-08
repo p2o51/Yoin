@@ -44,8 +44,8 @@
     <string name="bar_mute">静音</string>
     <string name="bar_unmute">取消静音</string>
     <string name="bar_volume_apple_music">Apple Music 跟随 Mac 的系统音量</string>
-    <string name="bar_like_hold">喜欢 · 长按添加到播放列表</string>
-    <string name="bar_unlike_hold">取消喜欢 · 长按添加到播放列表</string>
+    <string name="bar_like_menu">喜欢 · 右键添加到播放列表</string>
+    <string name="bar_unlike_menu">取消喜欢 · 右键添加到播放列表</string>
     <string name="heart_save_failed">无法保存到收藏</string>
     <string name="heart_remove_failed">无法从收藏移除</string>
     <string name="library_added">已加入 Apple Music 资料库</string>

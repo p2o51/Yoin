@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -409,8 +410,9 @@ class BottomBarUiTest {
         }
     }
 
+    /** YOI-61: Add to playlist is the heart's right-click menu (it was the heart's hold); a click only likes. */
     @Test
-    fun holdingTheHeartOpensThePlaylistPickerAndAdds() {
+    fun rightClickingTheHeartOffersAddToPlaylistAndAdds() {
         subsonic.playlists["pl-rain"] = FakeSubsonicServer.Playlist("Rainy commute", "demo")
         subsonic.playlists["pl-late"] = FakeSubsonicServer.Playlist("Late Night Drive", "demo", java.util.concurrent.CopyOnWriteArrayList(listOf("x1", "x2")))
         subsonic.playlists["pl-shared"] = FakeSubsonicServer.Playlist("Shared by Mika", "mika")
@@ -419,30 +421,29 @@ class BottomBarUiTest {
             setContent { Harness(sc.app, 1280, dark = false) }
             frames(1500)
             val heartBefore = heart()
-            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press() }
-            frames(HEART_LONG_PRESS_MS + 150)
-            assertTrue(sc.app.popover is com.gpo.yoin.desktop.app.Popover.AddToPlaylist, "the playlist popover opened while held: ${sc.app.popover}")
-            onNodeWithTag(BarTags.HEART).performMouseInput { release() }
+            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press(MouseButton.Secondary); release(MouseButton.Secondary) }
             frames(300)
+            assertNotNull(sc.app.menu, "the heart's menu opened")
             assertSameRect(heartBefore, heart(), "the heart")
-            assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a long press doesn't unlike")
+            assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a right-click doesn't unlike")
             assertTrue(subsonic.writes.isEmpty(), "no heart or score write: ${subsonic.writes}")
             assertTrue(!barShown(), "no rating bar from the heart")
+            // Add to playlist › cascades the picker, as in the track menus.
+            onNodeWithTag(MenuTags.row("Add to playlist")).performMouseInput { moveTo(center) }
+            frames(400)
             eventually("the writable playlists listed") { runCatching { onNodeWithTag(PlaylistTags.row("pl-late")).getBoundsInRoot() }.isSuccess }
             assertTrue(runCatching { onNodeWithTag(PlaylistTags.row("pl-shared")).getBoundsInRoot() }.isFailure, "someone else's playlist is left out")
             frames(400)
             shoot("picker-light-1280")
-            // A click toggles (staged, nothing written yet); Done commits.
+            // A click toggles (staged, nothing written yet); leaving the menu commits.
             onNodeWithTag(PlaylistTags.row("pl-late")).performMouseInput { click(center) }
             frames(400)
-            assertTrue(subsonic.playlistWrites.isEmpty(), "a toggle writes nothing until Done")
-            onNodeWithTag(PlaylistTags.DONE).performMouseInput { click(center) }
+            assertTrue(subsonic.playlistWrites.isEmpty(), "a toggle writes nothing until the menu closes")
+            onNodeWithTag(PopupTags.OUTSIDE).performMouseInput { click(Offset(20f, 20f)) }
             eventually("added on the server") { subsonic.playlists["pl-late"]?.songs?.lastOrNull() == sc.item.track.id }
-            eventually("the snack") { sc.app.snack?.text == "Added to Late Night Drive" }
-            assertTrue(sc.app.popover == null, "the popover closed")
+            eventually("the menu closed") { sc.app.menu == null }
             assertEquals(listOf(FakeSubsonicServer.PlaylistWrite("updatePlaylist", "pl-late", null, listOf(sc.item.track.id))), subsonic.playlistWrites)
-            frames(300)
-            shoot("picker-added-snack-light-1280")
+            assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "still liked")
         }
     }
 
@@ -470,29 +471,35 @@ class BottomBarUiTest {
         }
     }
 
+    /** YOI-61: the heart acts on the press (no hold to wait for); with no playlists its right-click does nothing. */
     @Test
-    fun aHoldDoesNothingWhereThereAreNoPlaylists() {
+    fun theHeartActsOnThePressAndHasNoMenuWhereThereAreNoPlaylists() {
         val stack = RateHoldState()
         var toggled = 0
+        var opened = 0
         run {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
                     YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            RateStack(8f, Heart.Library(com.gpo.yoin.desktop.data.LibraryMembership.NOT_ADDED, false), stack, { toggled++ }, {}, onHeartLongPress = null)
+                            RateStack(
+                                8f, Heart.Library(com.gpo.yoin.desktop.data.LibraryMembership.NOT_ADDED, false), stack, { toggled++ }, {},
+                                heartMenu = null, onOpenMenu = { opened++ },
+                            )
                         }
                     }
                 }
             }
             frames(600)
-            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press() }
-            frames(HEART_LONG_PRESS_MS + 300)
+            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press(MouseButton.Secondary); release(MouseButton.Secondary) }
+            frames(300)
+            assertEquals(0, toggled, "a right-click never toggles")
+            assertEquals(0, opened, "no menu where the account can't add to playlists")
+            onNodeWithTag(BarTags.HEART).performMouseInput { press() }
+            assertEquals(1, toggled, "the press adds to the library at once, before the release and before any frame")
             onNodeWithTag(BarTags.HEART).performMouseInput { release() }
             frames(300)
-            assertEquals(0, toggled, "a hold on a key with no long press does nothing (never a click)")
-            onNodeWithTag(BarTags.HEART).performMouseInput { click(center) }
-            frames(300)
-            assertEquals(1, toggled, "a click still adds to the library")
+            assertEquals(1, toggled, "the release adds nothing more")
         }
     }
 

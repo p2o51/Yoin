@@ -1,8 +1,8 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -387,10 +387,10 @@ private fun EchoBigCard(
             .then(if (album != null) Modifier.contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, album, scope) } else Modifier)
             .then(
                 if (openable || card.written) {
-                    Modifier.pointerHoverIcon(PointerIcon.Hand)
-                        .combinedClickable(interaction, null, onDoubleClick = { album?.let { scope.launch { app.playItem(it) } } }) {
-                            openEcho(app, card, activeAccountId)
-                        }
+                    // YOI-61: opens on the press; no double-click to play (the menu's Play, the cover's hover morph stays).
+                    Modifier.desktopClickable(interactionSource = interaction, indication = null) {
+                        openEcho(app, card, activeAccountId)
+                    }
                 } else {
                     Modifier
                 },
@@ -500,8 +500,7 @@ private fun EchoesRow(app: YoinApp, tiles: List<EchoTileModel>, width: Float, on
                 t, size, interaction,
                 Modifier.testTag(EchoesTags.tile(i))
                     .then(if (item != null) Modifier.contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) } else Modifier)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .combinedClickable(interaction, null, onDoubleClick = { item?.let { scope.launch { app.playItem(it) } } }) { onClick(i) },
+                    .desktopClickable(interactionSource = interaction, indication = null) { onClick(i) },
             )
         }
     }

@@ -149,7 +149,7 @@ class MemoriesState(private val app: YoinApp, private val random: Random = Rando
         else app.store.setAlbumMemoryTitle(ref.accountId, ref.provider, ref.androidId, title, now = app.clock())
     }
 
-    /** The library item for a card (right-click menu, double-click play), the account in use's only. */
+    /** The library item for a card (its right-click menu), the account in use's only. */
     fun item(memory: MacMemory): LibraryItem? {
         if (memory.otherAccount != null || app.library.value?.source != memory.ref.source) return null
         return LibraryItem(memory.ref.albumId, ItemKind.ALBUM, memory.ref.source, memory.albumName, memory.artist, app.library.value?.coverUrl(memory.coverRef, 600), memory.coverRef, memory.year)

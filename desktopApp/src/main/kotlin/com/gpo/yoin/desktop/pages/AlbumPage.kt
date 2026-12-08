@@ -10,10 +10,10 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -154,6 +154,10 @@ import com.gpo.yoin.desktop.data.AlbumScoreKind
 import com.gpo.yoin.shared.detail.ScrapbookTilt
 import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
+import com.gpo.yoin.desktop.app.latencyMark
+import com.gpo.yoin.desktop.shell.ClickFire
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.desktopClickable
 
 @Composable
 fun AlbumPage(app: YoinApp, route: Route.Album) {
@@ -213,6 +217,7 @@ object PageTags {
     const val TITLE = "page.title"
     const val MORE = "page.more"
     fun row(i: Int) = "page.row.$i"
+    fun rowPlay(i: Int) = "page.row.$i.play"
 }
 
 /** The album's score: the mean of its rated songs (Memories' album rule), null when none is rated. */
@@ -335,7 +340,8 @@ private fun Header(
                     if (head.kind == ItemKind.ALBUM) com.gpo.yoin.shared.release.YoinReleaseMarks.nameWithoutKindSuffix(head.title, head.releaseKind) else head.title,
                     style = titleStyle,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_TITLE).testTag(PageTags.TITLE),
+                    modifier = Modifier.weight(1f, fill = false).popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_TITLE).testTag(PageTags.TITLE)
+                        .let { m -> val (pa, ps) = com.gpo.yoin.desktop.app.LocalProbePage.current; m.latencyMark("page.content", head.key, pa, ps) },
                 )
                 // The album's E (Android: after the title in the header).
                 if (head.explicit || (head.kind == ItemKind.ALBUM && c.tracks.any { it.explicit })) {
@@ -420,9 +426,11 @@ fun PlayButton(label: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val bg by animateColorAsState(if (hovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f) else MaterialTheme.colorScheme.primary, YoinMotion.fastEffectsSpec())
+    val pressed by source.collectIsPressedAsState()
     Row(
-        Modifier.height(48.dp).clip(YoinShapeTokens.Full).background(bg).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-            .clickable(source, null, onClick = onClick).padding(start = 18.dp, end = 22.dp),
+        Modifier.height(48.dp).clip(YoinShapeTokens.Full).background(if (pressed) MaterialTheme.colorScheme.primary.copy(alpha = 0.80f) else bg)
+            .desktopClickable(fire = ClickFire.Release, interactionSource = source, indication = null, focusShape = YoinShapeTokens.Full, onClick = onClick)
+            .padding(start = 18.dp, end = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(YoinSymbols.PlayFilled, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
@@ -447,26 +455,21 @@ private fun TrackList(
 ) {
     val isAlbum = c.head.kind == ItemKind.ALBUM
     val hearts by app.marks.hearts.collectAsState()
-    LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+    val listState = rememberLazyListState()
+    Box(modifier.fillMaxHeight()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         // A playlist may list a song twice: its rows are keyed by place too.
         itemsIndexed(c.tracks, key = { i, t -> if (isAlbum) t.key else "${rowIndex(i)}:${t.key}" }) { i, t ->
             val source = remember { MutableInteractionSource() }
             val hovered by source.collectIsHoveredAsState()
             val now = t.track.id == playingId
             val sel = t.key == selected
-            val bg by animateColorAsState(
-                when {
-                    sel -> MaterialTheme.colorScheme.secondaryContainer
-                    hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
-                    else -> Color.Transparent
-                },
-                YoinMotion.fastEffectsSpec(),
-            )
+            // Hover and press: the theme's state layer (instant); the selection is the container fill.
+            val bg = if (sel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
             val heart = app.marks.heartOf(t, hearts)
             val score = store.ratings[t.key]
             Row(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg).testTag(PageTags.row(i))
-                    .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
                     .menuTargetRing(app, t.key, RoundedCornerShape(12.dp))
                     .then(if (i == 0) Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) else Modifier)
                     .contextMenu({ app.dismissTip(); app.openMenu(it) }) { at ->
@@ -475,14 +478,24 @@ private fun TrackList(
                             playlist = c.head.takeIf { !isAlbum }, playlistRow = rowIndex(i),
                         )
                     }
-                    .combinedClickable(source, null, onDoubleClick = { app.dismissTip(); app.play(c.tracks, i, c.playContext()) }) { app.dismissTip(); onSelect(t) }
+                    // YOI-61: the press selects (AppKit tables select on mouse-down); the second click of a double-click
+                    // (macOS's click count) plays — the first is never held back to wait for it.
+                    .desktopClickable(
+                        interactionSource = source,
+                        onDoubleClick = { app.dismissTip(); app.play(c.tracks, i, c.playContext()) },
+                    ) { app.dismissTip(); onSelect(t) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
                     when {
                         now -> Icon(YoinSymbols.Equalizer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        hovered -> Icon(YoinSymbols.PlayFilled, null, modifier = Modifier.size(16.dp))
+                        // The hover's play glyph plays (Spotify's row), on release; its press never selects the row.
+                        hovered -> Box(
+                            Modifier.size(28.dp).clip(CircleShape).testTag(PageTags.rowPlay(i))
+                                .desktopClickable(fire = ClickFire.Release, onClickLabel = labels.play) { app.dismissTip(); app.play(c.tracks, i, c.playContext()) },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(YoinSymbols.PlayFilled, labels.play, modifier = Modifier.size(16.dp)) }
                         else -> Text("${if (isAlbum) (t.number ?: i + 1) else i + 1}", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -523,6 +536,8 @@ private fun TrackList(
                 }
             }
         }
+    }
+    PageScrollbar(listState)
     }
 }
 

@@ -30,7 +30,7 @@ import kotlinx.coroutines.swing.Swing
  * -Pyoin.dev.signin=<url>|<user>|<password> (sign in to a mock server at launch; the token pair stays in
  * memory — [usesMemorySecrets] — so a dev run never writes to the login Keychain),
  * -Pyoin.dev.marks=<steps> (after play and route, on the playing song, through the same calls the bar's
- * score ring's hold and the heart make: rate:<0–10>, clear, heart, playlist (the picker the heart's long press
+ * score ring's hold and the heart make: rate:<0–10>, clear, heart, playlist (the picker the heart's menu
  * opens), addto:<playlist id>, newlist:<name>, wait:<ms>; e.g. rate:8.6,wait:800,heart) — for checking the
  * write-back against the mock server.
  * -Pyoin.dev.queue=<steps> (after play and route, through the same calls the menus and the queue card make; each step
@@ -166,7 +166,7 @@ object DevHooks {
                     "rate" -> a.getOrNull(1)?.toFloatOrNull()?.let { app.rate(item, it) }
                     "clear" -> app.rate(item, null)
                     "heart" -> app.toggleLike(item)
-                    // The heart's long press: the playlist picker; then add to <playlist id> / create <name>.
+                    // The heart's menu (Add to playlist): the playlist picker; then add to <playlist id> / create <name>.
                     "playlist" -> app.requestAddToPlaylist(item)
                     // Straight through the popover's commit: add to <playlist id> / create <name>.
                     "addto" -> a.getOrNull(1)?.let { id ->

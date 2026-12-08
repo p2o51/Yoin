@@ -1,9 +1,10 @@
 package com.gpo.yoin.desktop.pages
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -157,6 +158,11 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+import com.gpo.yoin.desktop.app.latencyTarget
+import com.gpo.yoin.desktop.res.menu_play
+import com.gpo.yoin.desktop.shell.ClickFire
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.desktopClickable
 
 private class HomeData(
     val recent: List<LibraryItem>,
@@ -348,7 +354,8 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
             rows.forEach { row ->
                 when (row) {
                     is HomeFeedRow.Halves -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -359,6 +366,7 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
                 }
             }
         }
+        PageScrollbar(scroll)
         // The compact Edit Home key (owner: Edit Home still needed, in a compact place).
         Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 20.dp)) {
             RoundKey(YoinSymbols.Edit, stringResource(Res.string.edit_home), { app.overlay = Overlay.EditHome }, size = 36.dp, iconSize = 18.dp)
@@ -368,15 +376,68 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
 
 // ------------------------------------------------------------------------------------------ pieces
 
-/** Click opens, double-click plays, right-click the menu: every Home cell. */
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * A click opens — on the press, never held back for a double-click (YOI-61) — and a right-click opens the menu: every
+ * Home, Library, Artist and Search cell. Play is the cover's hover key ([CoverWithPlay], owner 2026-12-07: Spotify's,
+ * instead of double-click to play). [source] shares the cell's hover with that key.
+ */
 @Composable
 fun Modifier.itemGestures(app: YoinApp, item: LibraryItem, source: MutableInteractionSource? = null): Modifier {
     val scope = rememberCoroutineScope()
     val labels = menuLabels()
-    return this.pointerHoverIcon(PointerIcon.Hand)
+    return this.latencyTarget("item:" + item.key)
         .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) }
-        .combinedClickable(source, null, onDoubleClick = { scope.launch { app.playItem(item) } }) { app.open(item) }
+        .clip(CellShape)
+        .desktopClickable(interactionSource = source) { app.open(item) }
+}
+
+private val CellShape = RoundedCornerShape(12.dp)
+
+/**
+ * A cell's cover with Spotify's play key over its bottom-end corner while the cell ([hover], the source passed to
+ * [itemGestures]) is hovered; the key plays the album / playlist / artist (on release) and the click under it never
+ * reaches the cell. Songs have no key (their row plays).
+ */
+@Composable
+fun CoverWithPlay(
+    app: YoinApp,
+    item: LibraryItem,
+    hover: MutableInteractionSource,
+    modifier: Modifier = Modifier,
+    keySize: Dp = 36.dp,
+    cover: @Composable () -> Unit,
+) {
+    Box(modifier) {
+        cover()
+        val hovered by hover.collectIsHoveredAsState()
+        if (hovered && item.kind != ItemKind.SONG) {
+            HoverPlayKey(app, item, Modifier.align(Alignment.BottomEnd).padding(4.dp), keySize)
+        }
+    }
+}
+
+/** The play key itself (a primary disc, the play glyph), for [CoverWithPlay]. */
+@Composable
+fun HoverPlayKey(app: YoinApp, item: LibraryItem, modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    val scope = rememberCoroutineScope()
+    val label = stringResource(Res.string.menu_play)
+    val on = MaterialTheme.colorScheme.onPrimary
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides on) {
+        Box(
+            modifier.testTag(HomeTags.playKey(item.key)).size(size).shadow(4.dp, CircleShape).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .desktopClickable(fire = ClickFire.Release, onClickLabel = label) { scope.launch { app.playItem(item) } }
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(YoinSymbols.PlayFilled, null, tint = on, modifier = Modifier.size(size * 0.5f))
+        }
+    }
+}
+
+/** Test tags of Home's (and every cell's) pieces. */
+object HomeTags {
+    fun playKey(key: String) = "cell.play.$key"
 }
 
 @Composable
@@ -451,11 +512,12 @@ private fun kindLabel(k: ItemKind) = when (k) {
 @Composable
 private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
     val it = a.item
+    val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it).padding(14.dp),
+        modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackdropArtwork(it.coverUrl, it.kind, size = 92.dp)
+        CoverWithPlay(app, it, hover) { BackdropArtwork(it.coverUrl, it.kind, size = 92.dp) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -472,11 +534,12 @@ private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
 @Composable
 private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
     val it = a.item
+    val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it).padding(14.dp),
+        modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackdropArtwork(it.coverUrl, it.kind, size = 84.dp)
+        CoverWithPlay(app, it, hover) { BackdropArtwork(it.coverUrl, it.kind, size = 84.dp) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -491,9 +554,10 @@ private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
 @Composable
 private fun ActivitySmall(app: YoinApp, a: Activity, modifier: Modifier) {
     val it = a.item
-    Column(modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it).padding(12.dp)) {
+    val hover = remember { MutableInteractionSource() }
+    Column(modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            BackdropArtwork(it.coverUrl, it.kind, size = 48.dp)
+            CoverWithPlay(app, it, hover, keySize = 28.dp) { BackdropArtwork(it.coverUrl, it.kind, size = 48.dp) }
             Column(Modifier.padding(start = 8.dp)) {
                 Text(kindLabel(it.kind), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
                 timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -531,9 +595,12 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (c, span) ->
                     val wd = (cell * span + 12f * (span - 1)).dp
-                    Row(Modifier.width(wd).itemGestures(app, c.item)) {
+                    val hover = remember { MutableInteractionSource() }
+                    Row(Modifier.width(wd).itemGestures(app, c.item, hover)) {
                         Column(Modifier.width(cell.dp)) {
-                            BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
+                            CoverWithPlay(app, c.item, hover) {
+                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
+                            }
                             Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             Text(c.item.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -598,8 +665,9 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
             tiles.chunked(cols).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { a ->
-                        Row(Modifier.width(190.dp).clip(RoundedCornerShape(10.dp)).itemGestures(app, a), verticalAlignment = Alignment.CenterVertically) {
-                            CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp)
+                        val hover = remember { MutableInteractionSource() }
+                        Row(Modifier.width(190.dp).clip(RoundedCornerShape(10.dp)).itemGestures(app, a, hover), verticalAlignment = Alignment.CenterVertically) {
+                            CoverWithPlay(app, a, hover, keySize = 28.dp) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
                             Column(Modifier.padding(start = 10.dp)) {
                                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -618,8 +686,9 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
 fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Dp = 88.dp) {
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 12.dp)) {
         items(items, key = { it.key }) { a ->
-            Column(Modifier.width(size + 8.dp).itemGestures(app, a)) {
-                BackdropArtwork(a.coverUrl, a.kind, size = size)
+            val hover = remember { MutableInteractionSource() }
+            Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
+                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Text(
                     if (a.kind == ItemKind.PLAYLIST) a.songCount?.let { stringResource(Res.string.n_songs, it) }.orEmpty() else a.subtitle.orEmpty(),
@@ -743,8 +812,8 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
                             .shadow((8 - depth).coerceAtLeast(1).dp, RoundedCornerShape(16.dp))
                             .clip(RoundedCornerShape(16.dp))
                             .background(tintedCard(cover))
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .combinedClickable(onDoubleClick = {}) {
+                            // YOI-61: on the press, no double-click (its empty handler only held every click 300 ms).
+                            .desktopClickable {
                                 if (depth == 0) app.nav.go(Route.Memories(c.key)) else top = i
                             },
                     ) {

@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.shell
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,7 +120,7 @@ import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
-import com.gpo.yoin.desktop.res.bar_like_hold
+import com.gpo.yoin.desktop.res.bar_like_menu
 import com.gpo.yoin.desktop.res.bar_like
 import com.gpo.yoin.desktop.res.bar_unlike
 import com.gpo.yoin.desktop.res.bar_library_add
@@ -143,7 +144,7 @@ import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.res.bar_queue
 import com.gpo.yoin.desktop.res.bar_ring_hint
 import com.gpo.yoin.desktop.res.bar_score
-import com.gpo.yoin.desktop.res.bar_unlike_hold
+import com.gpo.yoin.desktop.res.bar_unlike_menu
 import com.gpo.yoin.desktop.res.bar_unmute
 import com.gpo.yoin.desktop.res.bar_volume
 import com.gpo.yoin.desktop.res.bar_volume_apple_music
@@ -164,6 +165,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import com.gpo.yoin.desktop.app.latencyMark
+import com.gpo.yoin.desktop.app.latencyTarget
 
 /** The playback position now, ticking while playing (the player samples it; the UI extrapolates). */
 @Composable
@@ -225,14 +228,14 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
             RoundKey(YoinSymbols.OpenInFull, stringResource(Res.string.bar_focus), { app.focusMode = !app.focusMode }, keys = "$CMD L", tipAbove = true, size = ToolKey, iconSize = 20.dp)
             RoundKey(
                 YoinSymbols.Queue, stringResource(Res.string.bar_queue), { app.togglePopover(Popover.Queue()) },
-                selected = app.popover is Popover.Queue, tipAbove = true, size = ToolKey, iconSize = 22.dp,
-                modifier = Modifier.popAnchor(app, Anchors.QUEUE),
+                selected = app.popover is Popover.Queue, tipAbove = true, size = ToolKey, iconSize = 22.dp, fire = ClickFire.Press,
+                modifier = Modifier.popAnchor(app, Anchors.QUEUE).latencyTarget("queue"),
             )
             // Apple Music plays on this Mac only (prototype: no Devices key for an Apple Music account).
             if (store.activeAccount?.kind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
                 RoundKey(
                     YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.togglePopover(Popover.Devices()) },
-                    selected = app.popover is Popover.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp,
+                    selected = app.popover is Popover.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp, fire = ClickFire.Press,
                     modifier = Modifier.popAnchor(app, Anchors.DEVICES),
                 )
             }
@@ -270,7 +273,7 @@ private fun TransportColumn(app: YoinApp, s: DesktopPlaybackState, pos: Long, du
             Spacer(Modifier.width(2.dp))
             BarKey(
                 rememberVectorPainter(YoinSymbols.SkipNextFilled), stringResource(Res.string.bar_next), { app.player.next() },
-                keys = "$CMD →", enabled = enabled, tint = on,
+                keys = "$CMD →", enabled = enabled, tint = on, modifier = Modifier.latencyTarget("next"),
             )
             Spacer(Modifier.weight(1f))
             PlayModeKey(s.playMode) { app.cyclePlayMode() }
@@ -324,11 +327,12 @@ private fun PlayKey(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val label = stringResource(if (playing) Res.string.bar_pause_pill else Res.string.bar_play_pill)
     Tip(label, stringResource(Res.string.kc_space), above = true) {
         Box(
-            Modifier.testTag(BarTags.PLAY).size(width, PlayKeySize).clip(YoinShapeTokens.Full)
+            Modifier.testTag(BarTags.PLAY).latencyMark("play", playing, settled = { width == (if (playing) PlayPillWidth else PlayKeySize) })
+                .size(width, PlayKeySize).clip(YoinShapeTokens.Full)
                 .background(if (enabled) bg else bg.copy(alpha = 0.4f))
                 .drawBehind { if (veil > 0f) drawRect(fg.copy(alpha = veil)) }
-                .focusRing(YoinShapeTokens.Full)
-                .hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick),
+                // Its own veil (onPrimary over the primary fill), instant on the desktop; plays / pauses on release.
+                .desktopClickable(enabled = enabled, fire = ClickFire.Release, interactionSource = source, indication = null, focusShape = YoinShapeTokens.Full, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(rememberPlayPauseSymbolPainter(playing), label, tint = fg, modifier = Modifier.size(20.dp))
@@ -354,6 +358,7 @@ private fun BarKey(
     width: Dp = 36.dp,
     height: Dp = 36.dp,
     iconSize: Dp = 20.dp,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit = {},
 ) {
     val source = remember { MutableInteractionSource() }
@@ -362,11 +367,9 @@ private fun BarKey(
     val veil by animateFloatAsState(if (!enabled) 0f else if (pressed) 0.14f else if (hovered) 0.08f else 0f, YoinMotion.fastEffectsSpec())
     Tip(label, keys, above = true) {
         Box(
-            Modifier.size(width, height).clip(YoinShapeTokens.Full)
+            modifier.size(width, height).clip(YoinShapeTokens.Full)
                 .drawBehind { if (veil > 0f) drawRect(tint.copy(alpha = veil)) }
-                .focusRing(YoinShapeTokens.Full)
-                .hoverable(source)
-                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick) else Modifier),
+                .desktopClickable(enabled = enabled, fire = ClickFire.Release, interactionSource = source, indication = null, focusShape = YoinShapeTokens.Full, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(iconSize))
@@ -547,6 +550,7 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
         }
     }
     val ringHint = stringResource(Res.string.bar_ring_hint)
+    val labels = menuLabels()
     RateStack(
         score = score,
         heart = heart,
@@ -554,7 +558,9 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
         onToggleLike = { app.toggleLike(currentItem) },
         onRingClick = { app.showSnack(ringHint) },
         onRelease = onRelease,
-        onHeartLongPress = if (app.canAddToPlaylist(item)) ({ app.requestAddToPlaylist(currentItem, Anchors.HEART) }) else null,
+        // YOI-61: Add to playlist is the heart's right-click menu (it was the heart's 450 ms hold).
+        heartMenu = if (app.canAddToPlaylist(item)) ({ at -> heartMenu(app, labels, at, currentItem) }) else null,
+        onOpenMenu = { app.openMenu(it) },
         modifier = modifier,
         heartLit = (app.popover as? Popover.AddToPlaylist)?.anchor == Anchors.HEART,
         heartModifier = Modifier.popAnchor(app, Anchors.HEART),
@@ -568,8 +574,8 @@ private data class RateTexts(val rated: String, val cleared: String, val restore
  * The ring over the heart with the hold gesture and the rising bar, without the app (UI tests drive it
  * with a fake store). Holding the ring rates: [onRelease] gets what the release did; a click on the ring
  * ([onRingClick]) only tells how. A click on the heart toggles it ([onToggleLike]: likes on Subsonic and
- * Spotify, adds to the library on Apple Music); a long press on it calls [onHeartLongPress] (add to a
- * playlist; null: the heart has no long press, as Apple Music's library key on Android).
+ * Spotify, adds to the library on Apple Music) on the press; a right-click opens [heartMenu]'s menu through
+ * [onOpenMenu] (Add to playlist ›; null: no menu, where the account can't add to playlists).
  */
 @Composable
 fun RateStack(
@@ -580,7 +586,8 @@ fun RateStack(
     onRelease: (RateOutcome) -> Unit,
     modifier: Modifier = Modifier,
     onRingClick: () -> Unit = {},
-    onHeartLongPress: (() -> Unit)? = null,
+    heartMenu: ((androidx.compose.ui.geometry.Offset) -> MenuSpec?)? = null,
+    onOpenMenu: (MenuSpec) -> Unit = {},
     heartLit: Boolean = false,
     heartModifier: Modifier = Modifier,
     /** VoiceOver's way to rate without the hold: the ring is an adjustable 0–10 (null clears). */
@@ -600,7 +607,10 @@ fun RateStack(
             ) {
                 HoldRing(score, hold, { armed }, { over }, onRingClick, onRelease, onSetScore)
             }
-            HeartKey(heart, onToggleLike, onHeartLongPress, heartLit, heartModifier)
+            HeartKey(
+                heart, onToggleLike, addsToPlaylist = heartMenu != null, heartLit,
+                if (heartMenu != null) heartModifier.contextMenu(onOpenMenu, heartMenu) else heartModifier,
+            )
         }
         // The rising bar and its label, anchored at the ring's top centre (they don't take room in the bar).
         if (shown > 0.01f) {
@@ -809,18 +819,15 @@ private class ClearMorphShape(private val armed: () -> Float, private val over: 
     }
 }
 
-/** How long the heart is held before it adds the song to a playlist (Android's long click). */
-const val HEART_LONG_PRESS_MS = 450L
-
 /**
- * The heart (prototype .b3-heart): 28 dp on a round back, filled in the tertiary colour when liked. A click
- * likes ([onToggle]); held [HEART_LONG_PRESS_MS] it calls [onLongPress] (Android's Now Playing heart: add to
- * playlist) and the release does nothing more; with no [onLongPress] (the account can't add to playlists) a hold
- * does nothing at all. On Apple Music, which has no heart, the same key is Android's library button (add / in
- * library / pending) and has no long press there either.
+ * The heart (prototype .b3-heart): 28 dp on a round back, filled in the tertiary colour when liked. A click likes
+ * ([onToggle]) on the press (YOI-61, owner 2026-12-07: no hold any more, so nothing waits to tell a click from a hold);
+ * Add to playlist is its right-click menu ([addsToPlaylist]: the caller's [contextMenu] in [modifier]; also ⇧⌘D and the
+ * track menus), none where the account can't add to playlists. On Apple Music, which has no heart, the same key is Android's library button (add / in
+ * library / pending).
  */
 @Composable
-private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Unit)?, lit: Boolean = false, modifier: Modifier = Modifier) {
+private fun HeartKey(heart: Heart, onToggle: () -> Unit, addsToPlaylist: Boolean, lit: Boolean = false, modifier: Modifier = Modifier) {
     val liked = heart.on
     val c = MaterialTheme.colorScheme
     // Liked: the vivid tertiary (prototype --vivid: tertiary in dark, the bright tertiaryContainer in light).
@@ -841,13 +848,6 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Uni
         },
         YoinMotion.defaultEffectsSpec(),
     )
-    var pressed by remember { mutableStateOf(false) }
-    val squish by animateFloatAsState(if (pressed) 1f else 0f, YoinMotion.fastSpatialSpring())
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val toggle by rememberUpdatedState(onToggle)
-    val longPress by rememberUpdatedState(onLongPress)
-    val addLabel = stringResource(Res.string.sc_add_to_playlist)
     val label = stringResource(
         when (heart) {
             is Heart.Library -> when (heart.membership) {
@@ -856,9 +856,9 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Uni
                 else -> Res.string.bar_library_add
             }
             else -> when {
-                onLongPress == null -> if (liked) Res.string.bar_unlike else Res.string.bar_like
-                liked -> Res.string.bar_unlike_hold
-                else -> Res.string.bar_like_hold
+                !addsToPlaylist -> if (liked) Res.string.bar_unlike else Res.string.bar_like
+                liked -> Res.string.bar_unlike_menu
+                else -> Res.string.bar_like_menu
             }
         },
     )
@@ -867,70 +867,23 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Uni
             modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)
                 // While its popover is open the heart keeps a primary halo (the popover's anchor, no scrim).
                 .then(if (lit) Modifier.drawBehind { drawCircle(c.primary.copy(alpha = 0.55f), radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier)
-                // VoiceOver (Mac 0.8 WP9): a button (the press is a gesture here), its long press an action.
-                .semantics {
-                    contentDescription = label
-                    role = Role.Button
-                    onClick { toggle(); true }
-                    longPress?.let { lp -> onLongClick(addLabel) { lp(); true } }
-                }
-                .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                .pointerInput(Unit) {
-                    val gestures = this
-                    coroutineScope {
-                        gestures.awaitEachGesture {
-                            val down = awaitFirstDown()
-                            down.consume()
-                            pressed = true
-                            var fired = false
-                            // Held past the long press: the picker, or nothing at all where songs can't go into
-                            // playlists (never a like: the hand meant to hold).
-                            val timer = launch {
-                                delay(HEART_LONG_PRESS_MS)
-                                fired = true
-                                pressed = false
-                                longPress?.invoke()
-                            }
-                            var inside = true
-                            try {
-                                while (true) {
-                                    val e = awaitPointerEvent()
-                                    val ch = e.changes.firstOrNull { it.id == down.id } ?: break
-                                    ch.consume()
-                                    val p = ch.position
-                                    inside = p.x >= 0 && p.y >= 0 && p.x <= size.width && p.y <= size.height
-                                    if (!ch.pressed) break
-                                }
-                            } finally {
-                                timer.cancel()
-                                pressed = false
-                            }
-                            if (!fired && inside) toggle()
-                        }
-                    }
-                },
+                .clip(CircleShape).background(bg)
+                .desktopClickable(onClickLabel = label, onClick = onToggle)
+                .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.matchParentSize()
-                    .graphicsLayer { val s = 1f - 0.1f * squish; scaleX = s; scaleY = s }
-                    .clip(CircleShape).background(bg)
-                    .drawBehind { if (hovered) drawRect(fg.copy(alpha = 0.08f)) },
-                contentAlignment = Alignment.Center,
-            ) {
-                when {
-                    heart is Heart.Library && heart.working ->
-                        CircularProgressIndicator(Modifier.size(14.dp), color = fg, strokeWidth = 2.dp)
-                    heart is Heart.Library -> Icon(
-                        when (heart.membership) {
-                            LibraryMembership.ADDED -> YoinSymbols.LibraryAdded
-                            LibraryMembership.PENDING -> YoinSymbols.Refresh
-                            else -> YoinSymbols.LibraryAdd
-                        },
-                        null, tint = fg, modifier = Modifier.size(16.dp),
-                    )
-                    else -> Icon(rememberFavoriteSymbolPainter(liked), null, tint = fg.copy(alpha = if (heart is Heart.None) 0.38f else 1f), modifier = Modifier.size(16.dp))
-                }
+            when {
+                heart is Heart.Library && heart.working ->
+                    CircularProgressIndicator(Modifier.size(14.dp), color = fg, strokeWidth = 2.dp)
+                heart is Heart.Library -> Icon(
+                    when (heart.membership) {
+                        LibraryMembership.ADDED -> YoinSymbols.LibraryAdded
+                        LibraryMembership.PENDING -> YoinSymbols.Refresh
+                        else -> YoinSymbols.LibraryAdd
+                    },
+                    null, tint = fg, modifier = Modifier.size(16.dp),
+                )
+                else -> Icon(rememberFavoriteSymbolPainter(liked), null, tint = fg.copy(alpha = if (heart is Heart.None) 0.38f else 1f), modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -958,8 +911,14 @@ private fun TitleBlock(app: YoinApp, item: TrackItem?, maxWidth: Dp) {
             return@Column
         }
         AnimatedContent(item.track.title, transitionSpec = { fadeIn(YoinMotion.defaultEffectsSpec()) togetherWith fadeOut(YoinMotion.fastEffectsSpec()) }) {
+            val probe = if (com.gpo.yoin.desktop.app.LatencyProbe.enabled) {
+                val a = transition.animateFloat({ YoinMotion.defaultEffectsSpec() }) { s -> if (s == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+                Modifier.latencyMark("title", it, { a.value }, { !transition.isRunning && a.value >= 0.99f })
+            } else {
+                Modifier
+            }
             Text(
-                it, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                it, modifier = probe, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
             )
         }
@@ -978,7 +937,6 @@ private fun TitleBlock(app: YoinApp, item: TrackItem?, maxWidth: Dp) {
 private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val coverScale by animateFloatAsState(if (hovered) 1.04f else 1f, YoinMotion.spatialSpring())
     val turn by animateFloatAsState(if (panelOpen) 180f else 0f, YoinMotion.spatialSpring())
     val nudge by animateFloatAsState(if (hovered) (if (panelOpen) 2f else -2f) else 0f, YoinMotion.fastSpatialSpring())
     val arrow by animateColorAsState(
@@ -992,13 +950,14 @@ private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
     val panelLabel = stringResource(if (panelOpen) Res.string.bar_panel_close else Res.string.bar_panel_open)
     Tip(panelLabel, "$CMD ⇧ P", above = true) {
         Row(
-            Modifier.testTag(BarTags.COVER).clip(RoundedCornerShape(10.dp)).focusRing(RoundedCornerShape(10.dp)).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                .clickable(source, null, role = Role.Button) { app.togglePanel() }
+            Modifier.testTag(BarTags.COVER).clip(RoundedCornerShape(10.dp))
+                // No hover scale on the desktop (YOI-61): the arrow's nudge and colour are the hover.
+                .desktopClickable(fire = ClickFire.Release, interactionSource = source, indication = null, focusShape = RoundedCornerShape(10.dp)) { app.togglePanel() }
                 // VoiceOver: the cover and arrow are pictures; the key says what it does.
                 .semantics(mergeDescendants = true) { contentDescription = panelLabel },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val coverModifier = Modifier.size(ShellLayout.BAR_COVER.dp).graphicsLayer { scaleX = coverScale; scaleY = coverScale }
+            val coverModifier = Modifier.size(ShellLayout.BAR_COVER.dp)
             if (coverUrl != null) {
                 CoverImage(coverUrl, coverModifier, RoundedCornerShape(8.dp), requestSize = 112.dp)
             } else {

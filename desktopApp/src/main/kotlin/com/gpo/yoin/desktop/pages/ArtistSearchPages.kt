@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.res.*
 import com.gpo.yoin.desktop.shell.Chip
 import androidx.compose.ui.platform.testTag
@@ -88,6 +90,8 @@ import com.gpo.yoin.desktop.res.search_notes
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.rememberStaleLoad
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.SectionTitle
 import com.gpo.yoin.desktop.shell.ShellLayout
@@ -229,8 +233,9 @@ private fun ArtistFollowKey(app: YoinApp, artist: LibraryItem) {
 fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Int = 112) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         items.forEach { a ->
-            Column(Modifier.width((size + 8).dp).itemGestures(app, a)) {
-                BackdropArtwork(a.coverUrl, a.kind, size = size.dp)
+            val hover = remember { MutableInteractionSource() }
+            Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
+                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -255,9 +260,10 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
     Column {
         songs.forEachIndexed { i, t ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp))
                     .contextMenu({ app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, songs, i) }
-                    .combinedClickableCompat(onDouble = { app.play(songs, i) }) { app.play(songs, i) }
+                    // A click plays (YOI-61: on the press; the double-click did the same, after a 300 ms wait).
+                    .desktopClickable { app.play(songs, i) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -300,6 +306,9 @@ fun searchNotes(q: String, notes: Map<String, List<com.gpo.yoin.desktop.data.Not
     return notes.flatMap { (k, list) -> list.filter { it.text.contains(s, true) }.map { NoteHit(k, titleOf(k) ?: k, it.atMs, it.text) } }
 }
 
+/** How long Search waits after a keystroke before it asks (YOI-61: 250 → 120 ms). */
+const val SEARCH_DEBOUNCE_MS = 120L
+
 /**
  * Search (prototype dkSearch): the top row's field drives it (or this page's own field when the row only
  * has the round search key); best match, songs, your notes, albums, artists, playlists.
@@ -308,8 +317,9 @@ fun searchNotes(q: String, notes: Map<String, List<com.gpo.yoin.desktop.data.Not
 fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val q = app.searchQuery
     var debounced by remember { mutableStateOf(q) }
+    // YOI-61: a short debounce, and the last results stay up while the next ones load (no spinner page per pause).
     LaunchedEffect(q) {
-        delay(250)
+        delay(SEARCH_DEBOUNCE_MS)
         debounced = q
     }
     val store by app.store.data.collectAsState()
@@ -340,7 +350,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             return@Column
         }
-        val (load, retry) = rememberLoad(app.libraryEpoch, debounced) { app.library.value?.search(debounced) ?: SearchHits() }
+        val (load, retry) = rememberStaleLoad(app.libraryEpoch, debounced) { app.library.value?.search(debounced) ?: SearchHits() }
         val noteHits = remember(debounced, store.notes) {
             searchNotes(debounced, store.notes) { k -> store.plays.firstOrNull { "${it.track.source.name.lowercase()}:${it.track.id}" == k }?.track?.title }
         }
@@ -355,18 +365,21 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                     }
                     return@Column
                 }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                val scroll = rememberScrollState()
+                Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         best?.let { b ->
+                            val hover = remember { MutableInteractionSource() }
                             Column(Modifier.width(360.dp)) {
                                 SectionTitle(stringResource(Res.string.search_best), Modifier.padding(start = 12.dp, bottom = 8.dp))
                                 Row(
                                     Modifier.fillMaxWidth().height(150.dp).clip(YoinContainerShapes.Panel).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .itemGestures(app, b).padding(18.dp),
+                                        .itemGestures(app, b, hover).padding(18.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    BackdropArtwork(b.coverUrl, b.kind, size = 108.dp)
+                                    CoverWithPlay(app, b, hover) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
                                     Column(Modifier.padding(start = 16.dp)) {
                                         Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(
@@ -406,6 +419,8 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                             }
                         }
                     }
+                }
+                PageScrollbar(scroll)
                 }
             }
         }

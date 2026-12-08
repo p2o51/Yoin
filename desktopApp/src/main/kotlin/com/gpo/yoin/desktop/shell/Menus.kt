@@ -173,6 +173,21 @@ fun trackMenu(
 }
 
 /**
+ * The bar heart's right-click menu (YOI-61: Add to playlist moved here from the heart's 450 ms hold, so a click on the
+ * heart likes at once): the song's head and Add to playlist ›, the playlist popover cascading as in the track menus.
+ */
+fun heartMenu(app: YoinApp, l: MenuLabels, at: Offset, item: TrackItem): MenuSpec? {
+    if (!app.canAddToPlaylist(item)) return null
+    val t = item.track
+    return MenuSpec(
+        at,
+        MenuHeader(t.coverUrl, t.title, listOfNotNull(t.artist.ifBlank { null }, t.album).joinToString(" · ")),
+        listOf(listOf(MenuAction(YoinSymbols.Playlist, l.addToPlaylist, "⇧$CMD D", submenu = PlaylistTarget.of(item)))),
+        target = item.key,
+    )
+}
+
+/**
  * An album / playlist / artist menu (prototype dkMenu shelf): play, shuffle, open; play next / add to queue / Add to
  * playlist › (all its songs, Android's detail menu); go to artist, copy; an album's Clear album scores… alone in the
  * destructive last group (a confirm dialog: it spans many songs and devices).

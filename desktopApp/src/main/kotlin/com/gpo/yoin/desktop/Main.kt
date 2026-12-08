@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,12 +63,17 @@ import kotlin.system.exitProcess
 import org.jetbrains.compose.resources.getString
 
 fun main() {
+    // YOI-61: the mouse wheel scrolls per notch, at once (Compose desktop otherwise animates each notch for up to
+    // 100 ms); a trackpad's precise deltas were already direct. Read by DesktopScrollConfig, before any window.
+    System.setProperty("compose.scrolling.smooth.enabled", "false")
     // Before anything touches AWT: the menu bar is macOS's own (MacMenuBar), and the app menu says Yoin under
     // `gradle run` too (the packaged app's name comes from its bundle).
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Yoin")
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
+    // -Dyoin.dev.latency=1: input → first changed frame (YOI-61; development only).
+    com.gpo.yoin.desktop.app.LatencyProbe.install()
     // One Yoin per data dir: a second launch brings the first to the front (or says it's running) and quits.
     val storeFile = LocalStore.defaultFile()
     var bringToFront: () -> Unit = {}
@@ -429,6 +436,7 @@ private fun shell(app: YoinApp) = application {
         val bridge = remember { TitleBarBridge(window) }
         DisposableEffect(Unit) {
             mainWindow = window
+            com.gpo.yoin.desktop.app.LatencyProbe.window = window
             val bar = menuBar.create()
             window.jMenuBar = bar
             onDispose {
@@ -475,7 +483,10 @@ private fun shell(app: YoinApp) = application {
         }
         YoinDesktopTheme(seed, mode) {
             CompositionLocalProvider(LocalTitleBar provides bridge) {
-                YoinShell(app)
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                    YoinShell(app)
+                    com.gpo.yoin.desktop.app.LatencyProbe.Overlay(app)
+                }
             }
         }
     }

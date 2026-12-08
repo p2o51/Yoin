@@ -3,6 +3,8 @@ package com.gpo.yoin.desktop.shell
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import com.gpo.yoin.desktop.app.latencyMark
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,25 +85,35 @@ fun YoinShell(app: YoinApp) {
                         ),
                 ) {
                     CompositionLocalProvider(LocalMainWidth provides m.mainWidth) {
-                        AnimatedContent(
-                            app.nav.current,
-                            transitionSpec = {
-                                (fadeIn(YoinMotion.defaultEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = YoinMotion.scaleFrom(0.98f))) togetherWith
-                                    fadeOut(YoinMotion.fastEffectsSpec())
-                            },
-                            contentKey = { r -> if (r is Route.Search) "search" else r },
-                        ) { route ->
-                            when (route) {
-                                Route.Home -> HomePage(app)
-                                Route.Library -> LibraryPage(app)
-                                is Route.Album -> AlbumPage(app, route)
-                                is Route.Playlist -> PlaylistPage(app, route)
-                                is Route.Artist -> ArtistPage(app, route)
-                                is Route.Search -> SearchPage(app, m)
-                                is Route.Memories -> com.gpo.yoin.desktop.pages.MemoriesPage(app, route)
-                                Route.MemoryLedger -> com.gpo.yoin.desktop.pages.MemoryLedgerPage(app)
-                                Route.Settings -> SettingsPage(app)
-                                Route.SignIn -> SignInPage(app)
+                        val current = app.nav.current
+                        if (YoinMotion.desktop) {
+                            // YOI-61: the new page replaces the old one in the next frame — no cross-fade, no scale,
+                            // the old page out of composition at once (Spotify / AppKit). Search keeps one page across
+                            // queries.
+                            key(pageKey(current)) {
+                                CompositionLocalProvider(com.gpo.yoin.desktop.app.LocalProbePage provides Pair({ 1f }, { true })) {
+                                    Box(Modifier.fillMaxSize().latencyMark("page", probeKey(current))) { Page(app, current, m) }
+                                }
+                            }
+                        } else {
+                            AnimatedContent(
+                                current,
+                                transitionSpec = {
+                                    (fadeIn(YoinMotion.defaultEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = YoinMotion.scaleFrom(0.98f))) togetherWith
+                                        fadeOut(YoinMotion.fastEffectsSpec())
+                                },
+                                contentKey = ::pageKey,
+                            ) { route ->
+                                // YOI-61 latency probe: the page's fade, mirrored on the same transition and spec.
+                                val probe = if (com.gpo.yoin.desktop.app.LatencyProbe.enabled) {
+                                    val a = transition.animateFloat({ YoinMotion.defaultEffectsSpec() }) { s -> if (s == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+                                    Pair({ a.value }, { !transition.isRunning && a.value >= 0.99f })
+                                } else {
+                                    Pair({ 1f }, { true })
+                                }
+                                CompositionLocalProvider(com.gpo.yoin.desktop.app.LocalProbePage provides probe) {
+                                    Box(Modifier.fillMaxSize().latencyMark("page", probeKey(route), probe.first, probe.second)) { Page(app, route, m) }
+                                }
                             }
                         }
                     }
@@ -128,6 +141,34 @@ fun YoinShell(app: YoinApp) {
         PopupLayer(app)
     }
     }
+}
+
+/** One page per route; Search is one page whatever the query. */
+private fun pageKey(r: Route): Any = if (r is Route.Search) "search" else r
+
+@Composable
+private fun Page(app: YoinApp, route: Route, m: ShellLayout.Metrics) {
+    when (route) {
+        Route.Home -> HomePage(app)
+        Route.Library -> LibraryPage(app)
+        is Route.Album -> AlbumPage(app, route)
+        is Route.Playlist -> PlaylistPage(app, route)
+        is Route.Artist -> ArtistPage(app, route)
+        is Route.Search -> SearchPage(app, m)
+        is Route.Memories -> com.gpo.yoin.desktop.pages.MemoriesPage(app, route)
+        Route.MemoryLedger -> com.gpo.yoin.desktop.pages.MemoryLedgerPage(app)
+        Route.Settings -> SettingsPage(app)
+        Route.SignIn -> SignInPage(app)
+    }
+}
+
+/** A route as the latency probe names it. */
+private fun probeKey(r: Route): String = when (r) {
+    is Route.Album -> "album:${r.id}"
+    is Route.Playlist -> "playlist:${r.id}"
+    is Route.Artist -> "artist:${r.id}"
+    is Route.Search -> "search"
+    else -> r.toString().substringBefore('(').lowercase()
 }
 
 /** The open surface's view of an AWT key (null: not one a surface takes). */

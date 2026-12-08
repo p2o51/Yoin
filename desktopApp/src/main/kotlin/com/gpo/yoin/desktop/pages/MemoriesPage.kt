@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -12,7 +13,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -393,10 +393,8 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
                 CoverImage(
                     cover,
                     Modifier.size(side).then(
-                        if (item != null) Modifier.contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) }
-                            .combinedClickable(onDoubleClick = { app.launch { app.playItem(item) } }) { openMemoryAlbum(app, m) }
-                        else Modifier.clickable { openMemoryAlbum(app, m) },
-                    ).pointerHoverIcon(PointerIcon.Hand),
+                        if (item != null) Modifier.contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) } else Modifier,
+                    ).clip(YoinArtworkShapes.Cover).desktopClickable { openMemoryAlbum(app, m) },
                     YoinArtworkShapes.Cover, requestSize = 600.dp, fallbackIcon = YoinSymbols.Album,
                 )
                 MemorySeal(m, Modifier.offset(x = side - 52.dp, y = side - 56.dp), size = if (spread) 84.dp else 76.dp)

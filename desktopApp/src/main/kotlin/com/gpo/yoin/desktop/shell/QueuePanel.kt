@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.shell
 
+import androidx.compose.ui.layout.onSizeChanged
 import com.gpo.yoin.desktop.ported.component.edgeFade
 
 import androidx.compose.animation.AnimatedVisibility
@@ -151,7 +152,14 @@ fun QueueCard(app: YoinApp) {
             val queuedLabel = stringResource(Res.string.queue_queued)
             val nextLabel = stringResource(Res.string.queue_next_up)
             val clearLabel = stringResource(Res.string.queue_clear)
-            LazyColumn(Modifier.weight(1f, fill = false).edgeFade(0.dp, 20.dp), contentPadding = PaddingValues(bottom = 14.dp)) {
+            // YOI-61: Yoin's scrollbar on the list (as tall as the list, which is only as tall as its rows).
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            var listHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            Box(Modifier.weight(1f, fill = false)) {
+            LazyColumn(
+                Modifier.edgeFade(0.dp, 20.dp).onSizeChanged { listHeight = it.height },
+                state = listState, contentPadding = PaddingValues(bottom = 14.dp),
+            ) {
                 sections.now?.let { now ->
                     item(key = "now-label") { SectionLabel(nowLabel) }
                     item(key = "now:${now.entryId}") {
@@ -172,6 +180,12 @@ fun QueueCard(app: YoinApp) {
                     item(key = "next-label") { SectionLabel(nextLabel) }
                     queueSection(app, sections.next, reorderNext, canMove, labels, s.queueEditable)
                 }
+            }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.foundation.VerticalScrollbar(
+                androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                Modifier.align(Alignment.TopEnd).padding(end = 3.dp, top = 4.dp).height(with(density) { (listHeight - 8 * density.density).coerceAtLeast(0f).toDp() }),
+            )
             }
         }
     }

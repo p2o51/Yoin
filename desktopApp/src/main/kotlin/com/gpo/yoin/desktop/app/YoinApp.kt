@@ -729,7 +729,7 @@ class YoinApp(
     val playlistWritesHere: Boolean get() = library.value?.playlistWrites == true
 
     /**
-     * The heart's long press, ⇧⌘D and the track menu's submenu: the Add to playlist popover for [item]
+     * ⇧⌘D and the menus' Add to playlist › submenu (the heart's right-click menu too): the Add to playlist popover for [item]
      * (Android `requestAddCurrentToPlaylist`), anchored to [anchor].
      */
     fun requestAddToPlaylist(item: TrackItem, anchor: String = Anchors.HEART) {

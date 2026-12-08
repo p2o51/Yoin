@@ -76,6 +76,7 @@ import com.gpo.yoin.desktop.res.shortcuts
 import com.gpo.yoin.symbols.YoinSymbols
 import java.time.LocalTime
 import org.jetbrains.compose.resources.stringResource
+import com.gpo.yoin.desktop.app.latencyTarget
 
 /**
  * The one integrated top row (owner 2026-12-03, Spotify-for-Mac-like): traffic lights + back / forward
@@ -93,8 +94,8 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            RoundKey(YoinSymbols.ChevronLeft, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "$CMD [", enabled = app.nav.canGoBack, size = 36.dp)
-            RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.nav_forward), { app.nav.forward() }, keys = "$CMD ]", enabled = app.nav.canGoForward, size = 36.dp)
+            RoundKey(YoinSymbols.ChevronLeft, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "$CMD [", enabled = app.nav.canGoBack, size = 36.dp, modifier = Modifier.latencyTarget("back"), fire = ClickFire.Press)
+            RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.nav_forward), { app.nav.forward() }, keys = "$CMD ]", enabled = app.nav.canGoForward, size = 36.dp, fire = ClickFire.Press)
         }
         Row(
             Modifier.align(Alignment.Center),
@@ -119,7 +120,7 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
                 )
             }
             RoundKey(YoinSymbols.Keyboard, stringResource(Res.string.shortcuts), { app.overlay = Overlay.Shortcuts }, keys = "?")
-            RoundKey(YoinSymbols.Settings, stringResource(Res.string.settings), { app.nav.go(Route.Settings) }, keys = "$CMD ,", selected = app.nav.current == Route.Settings)
+            RoundKey(YoinSymbols.Settings, stringResource(Res.string.settings), { app.nav.go(Route.Settings) }, keys = "$CMD ,", selected = app.nav.current == Route.Settings, fire = ClickFire.Press)
             AccountAvatar(app)
         }
     }
@@ -142,7 +143,7 @@ private fun greeting(): String {
 private fun HomeKey(selected: Boolean, onClick: () -> Unit) {
     RoundKey(
         if (selected) YoinSymbols.HomeFilled else YoinSymbols.Home,
-        stringResource(Res.string.nav_home), onClick, keys = "$CMD 1", selected = selected, size = 44.dp,
+        stringResource(Res.string.nav_home), onClick, keys = "$CMD 1", selected = selected, size = 44.dp, fire = ClickFire.Press,
     )
 }
 

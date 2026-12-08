@@ -28,8 +28,9 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 
 /**
  * M3 Expressive press morph (Android's backdrop shapes on Home): while [interactionSource] is hovered or pressed,
- * the shape tweens from [base] to the rounded [MaterialShapes.Triangle] token on the expressive fast spatial spring
- * (Android `YoinMotion.fastSpatialSpec(role = Expressive)`) and springs back when the pointer leaves. One
+ * the shape tweens from [base] to the rounded [MaterialShapes.Triangle] token and springs back when the pointer leaves:
+ * on the desktop profile critically damped, ≈ 110 ms, no bounce ([YoinMotion.morphSpec]; owner 2026-12-07, YOI-61),
+ * on the phone profile the expressive fast spatial spring (Android `YoinMotion.fastSpatialSpec(role = Expressive)`). One
  * remembered Shape reads the spring in createOutline, so the morph only re-resolves the outline (draw phase).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -43,7 +44,7 @@ fun rememberPressMorphShape(
     val isPressed by interactionSource.collectIsPressedAsState()
     val progress = animateFloatAsState(
         targetValue = if (isHovered || isPressed) 1f else 0f,
-        animationSpec = YoinMotion.fastSpatialSpring(),
+        animationSpec = YoinMotion.morphSpec(),
         label = "pressShapeMorph",
     )
     val morph = remember(base, pressed) { Morph(base, pressed) }

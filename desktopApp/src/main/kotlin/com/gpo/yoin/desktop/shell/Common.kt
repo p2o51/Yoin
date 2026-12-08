@@ -8,7 +8,14 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -152,7 +159,8 @@ private class TipPosition(val above: Boolean, val gap: Int) : androidx.compose.u
 @Composable
 fun TipBubble(label: String, keys: String?) {
     val c = MaterialTheme.colorScheme
-    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    // Desktop (YOI-61): the tip is there in its first frame (the 450 ms hover delay is the only wait).
+    val shown = remember { androidx.compose.animation.core.Animatable(if (YoinMotion.surfacesOpenInstantly) 1f else 0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, YoinMotion.fastSpatialSpring()) }
     Row(
         Modifier.graphicsLayer {
@@ -201,7 +209,8 @@ fun RoundKey(
     iconSize: Dp = 22.dp,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     tipAbove: Boolean = false,
-) = RoundKey(rememberVectorPainter(icon), label, onClick, modifier, keys, selected, enabled, size, iconSize, tint, tipAbove)
+    fire: ClickFire = ClickFire.Release,
+) = RoundKey(rememberVectorPainter(icon), label, onClick, modifier, keys, selected, enabled, size, iconSize, tint, tipAbove, fire)
 
 /** [RoundKey] with a painter glyph (Yoin Symbols' animated painters). */
 @Composable
@@ -217,23 +226,15 @@ fun RoundKey(
     iconSize: Dp = 22.dp,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     tipAbove: Boolean = false,
+    /** [ClickFire.Press] for keys that navigate or open a popover (YOI-61); commits act on release. */
+    fire: ClickFire = ClickFire.Release,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        when {
-            selected -> MaterialTheme.colorScheme.secondaryContainer
-            hovered && enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            else -> Color.Transparent
-        },
-        YoinMotion.fastEffectsSpec(),
-    )
+    // Hover and press: the theme's state layer (instant 8 % / 12 %), drawn over the selected fill.
+    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Tip(label, keys, above = tipAbove) {
         Box(
             modifier.size(size).clip(CircleShape).background(bg)
-                .focusRing(CircleShape)
-                .hoverable(source)
-                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+                .desktopClickable(enabled = enabled, fire = fire, focusShape = CircleShape, onClick = onClick)
                 .semantics { if (selected) this.selected = true },
             contentAlignment = Alignment.Center,
         ) {
@@ -307,14 +308,10 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: (@Compos
     }
 }
 
-/** A clickable surface that lifts a little on hover (Home cards, rows). */
+/** A clickable surface (Home cards, rows): the state layer on hover and press, acting on press (YOI-61). */
 @Composable
-fun Modifier.hoverCard(shape: Shape, base: Color, onClick: () -> Unit): Modifier {
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val c by animateColorAsState(if (hovered) lerpTo(base, MaterialTheme.colorScheme.onSurface, 0.06f) else base, YoinMotion.fastEffectsSpec())
-    return this.clip(shape).background(c).focusRing(shape).hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick)
-}
+fun Modifier.hoverCard(shape: Shape, base: Color, onClick: () -> Unit): Modifier =
+    this.clip(shape).background(base).desktopClickable(focusShape = shape, onClick = onClick)
 
 fun lerpTo(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.lerp(a, b, t)
 
@@ -327,9 +324,19 @@ sealed interface Load<out T> {
 
 /** Runs [block] whenever [keys] change (or retry is pressed) and exposes it as a [Load]. */
 @Composable
-fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> {
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> = loadOf(false, keys, block)
+
+/**
+ * [rememberLoad], but the last value stays on screen while the next one loads (Search, YOI-61: results aren't blanked
+ * to a spinner on every pause in typing) — only the first load shows [Load.Loading].
+ */
+@Composable
+fun <T> rememberStaleLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> = loadOf(true, keys, block)
+
+@Composable
+private fun <T> loadOf(keepStale: Boolean, keys: Array<out Any?>, block: suspend () -> T): Pair<Load<T>, () -> Unit> {
     var attempt by remember { mutableIntStateOf(0) }
-    var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
+    var state by if (keepStale) remember { mutableStateOf<Load<T>>(Load.Loading) } else remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
     LaunchedEffect(*keys, attempt) {
         if (state !is Load.Ready) state = Load.Loading
         state = try {
@@ -371,4 +378,24 @@ fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modi
         )
         TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
     }
+}
+
+/**
+ * Yoin's always-visible scrollbar on a long page or list (YOI-61, the theme's [androidx.compose.foundation.LocalScrollbarStyle]):
+ * on the container's end edge, inset a little from its rounded corners.
+ */
+@Composable
+fun BoxScope.PageScrollbar(state: ScrollState, modifier: Modifier = Modifier) =
+    VerticalScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+
+@Composable
+fun BoxScope.PageScrollbar(state: LazyListState, modifier: Modifier = Modifier) =
+    VerticalScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+
+@Composable
+fun BoxScope.PageScrollbar(state: LazyGridState, modifier: Modifier = Modifier) =
+    VerticalScrollbar(rememberScrollbarAdapter(state), modifier.scrollbarPlace(this))
+
+private fun Modifier.scrollbarPlace(box: BoxScope): Modifier = with(box) {
+    this@scrollbarPlace.align(Alignment.CenterEnd).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp, end = 3.dp)
 }

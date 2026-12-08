@@ -1,7 +1,10 @@
 package com.gpo.yoin.desktop.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -29,7 +32,10 @@ val LocalYoinDark = staticCompositionLocalOf { false }
 /**
  * The same seed → ColorScheme path the apps use, through :shared's MCU port (ExpressiveRoles,
  * SchemeExpressive SPEC_2025). The seed is the playing cover's colour, so the whole window is tinted by
- * it ("tinted rooms", V1); a new seed animates on the effects spring instead of snapping.
+ * it ("tinted rooms", V1). On the desktop profile (YOI-61) a new seed snaps — one recomposition, in the frame the new
+ * song shows, instead of ~240 ms of whole-window recompositions — and the window runs the desktop's input feel: the
+ * [DesktopStateLayer] instead of Material's ripple, [DesktopMotionScheme], and Yoin's scrollbar. The phone profile
+ * (`-Dyoin.dev.motion=phone`) keeps the old cross-fade, the expressive motion scheme and the ripple.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -40,14 +46,24 @@ fun YoinDesktopTheme(seedArgb: Int, mode: ThemeMode = ThemeMode.SYSTEM, content:
         ThemeMode.DARK -> true
     }
     val target = remember(seedArgb, dark) { expressiveScheme(seedArgb, dark) }
-    val scheme = animatedScheme(target)
+    val scheme = if (YoinMotion.desktop) target else animatedScheme(target)
     CompositionLocalProvider(LocalYoinDark provides dark) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = if (YoinMotion.desktop) DesktopMotionScheme else MotionScheme.expressive(),
             typography = yoinTypography(),
-            content = content,
-        )
+        ) {
+            if (YoinMotion.desktop) {
+                CompositionLocalProvider(
+                    LocalIndication provides DesktopStateLayer,
+                    LocalRippleConfiguration provides null,
+                    LocalScrollbarStyle provides yoinScrollbarStyle(),
+                    content = content,
+                )
+            } else {
+                CompositionLocalProvider(LocalScrollbarStyle provides yoinScrollbarStyle(), content = content)
+            }
+        }
     }
 }
 
