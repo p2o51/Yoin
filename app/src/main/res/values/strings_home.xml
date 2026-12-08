@@ -318,7 +318,7 @@
     <string name="home_tip_inbox_title">Inbox</string>
     <string name="home_tip_inbox">Tap Inbox at the top of Library to save songs and albums for later — open an item to match it across your accounts, swipe left to add to Library, or swipe right to archive</string>
     <string name="tip_inbox_step_1">Tap Inbox at the top of Library</string>
-    <string name="tip_inbox_step_2">Add by search, album barcode, or a shared link</string>
+    <string name="tip_inbox_step_2">Paste a link, share from a music app, or scan an album barcode</string>
     <string name="tip_inbox_step_3">Tap an item to find it across your accounts</string>
     <string name="tip_inbox_step_4">Swipe left to add straight to Library</string>
     <string name="tip_inbox_step_5">Swipe right to archive and keep things tidy</string>

@@ -152,6 +152,84 @@ final class ShareElsewhereTests: XCTestCase {
         XCTAssertEqual(singer.first?.url, "https://y.qq.com/n/ryqq/singer/001Erp1x1jDOoQ")
     }
 
+    /// shc.y.qq.com keeps the old album keys even with new_json=1; old-format songs; the gateway's lists and its 2001.
+    func test_should_readQqOldFormatsAndGatewayAnswers() {
+        let album = NetworkShareElsewhereSearcher.parseQq(json("""
+            {"code":0,"data":{"album":{"curnum":1,"list":[{"albumID":8220,"albumMID":"000MkMni19ClKG","albumName":"叶惠美",
+            "publicTime":"2003-07-31","singerMID":"0025NhlN2yWrP4","singerName":"周杰伦","song_count":11}]},"tab":8}}
+            """), kind: .album).first
+        XCTAssertEqual(album?.title, "叶惠美")
+        XCTAssertEqual(album?.artist, "周杰伦")
+        XCTAssertEqual(album?.year, 2003)
+        XCTAssertEqual(album?.url, "https://y.qq.com/n/ryqq/albumDetail/000MkMni19ClKG")
+        let song = NetworkShareElsewhereSearcher.parseQq(json("""
+            {"data":{"song":{"list":[{"songmid":"0039MnYb0qxYhV","songname":"晴天","albummid":"000MkMni19ClKG",
+            "albumname":"叶惠美","interval":269,"singer":[{"name":"周杰伦"}]}]}}}
+            """), kind: .track).first
+        XCTAssertEqual(song?.title, "晴天")
+        XCTAssertEqual(song?.album, "叶惠美")
+        XCTAssertEqual(song?.url, "https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV")
+        let singers = json("""
+            {"code":0,"req_1":{"code":0,"data":{"body":{"singer":{"list":[{"singerMID":"0025NhlN2yWrP4","singerName":"周杰伦"}]},
+            "song":{"list":[]}}}}}
+            """)
+        XCTAssertEqual(NetworkShareElsewhereSearcher.parseQqGateway(singers, kind: .artist)?.first?.url,
+                       "https://y.qq.com/n/ryqq/singer/0025NhlN2yWrP4")
+        XCTAssertEqual(NetworkShareElsewhereSearcher.parseQqGateway(singers, kind: .track)?.count, 0)
+        XCTAssertNil(NetworkShareElsewhereSearcher.parseQqGateway(
+            json(#"{"code":0,"req_1":{"code":2001,"data":{"body":{"singer":{"list":[]}}}}}"#), kind: .artist))
+    }
+
+    /// YOI-64: c.y.qq.com answers 500, so the search moves on to shc.y.qq.com and asks it first next time; with both web
+    /// hosts down, singers come from the gateway.
+    func test_should_walkQqHosts_andRememberTheOneThatAnswered() async throws {
+        let sunny = ShareSubject(kind: .track, title: "晴天", artist: "周杰伦", durationSec: 269)
+        let songs = """
+            {"code":0,"data":{"song":{"list":[{"mid":"0039MnYb0qxYhV","title":"晴天","interval":269,
+            "singer":[{"name":"周杰伦"}],"album":{"mid":"000MkMni19ClKG","title":"叶惠美"}}]}}}
+            """
+        let singers = #"{"code":0,"req_1":{"code":0,"data":{"body":{"singer":{"list":[{"singerMID":"0025NhlN2yWrP4","singerName":"周杰伦"}]}}}}}"#
+        let log = RequestLog()
+        let searcher = NetworkShareElsewhereSearcher(fetch: { request in
+            _ = log.add(request)
+            switch request.url!.host! {
+            case "shc.test" where request.url!.query!.contains("t=0"): return (200, Data(songs.utf8))
+            case "u.test": return (200, Data(singers.utf8))
+            default: return (500, Data())
+            }
+        }, apple: { _, _ in [:] }, lookup: nil, activeSpotify: { nil }, storefront: { "jp" },
+           qqWebBases: ["https://cy.test", "https://shc.test/"], qqGatewayBases: ["https://u.test"])
+
+        let found = try await searcher.search(.qqMusic, subject: sunny, query: sunny.defaultQuery)
+        XCTAssertEqual(found.first?.url, "https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV")
+        _ = try await searcher.search(.qqMusic, subject: sunny, query: sunny.defaultQuery)
+        XCTAssertEqual(log.requests.map { $0.url!.host! }, ["cy.test", "shc.test", "shc.test"])
+        XCTAssertEqual(log.requests.first?.url?.path, "/soso/fcgi-bin/client_search_cp")
+
+        let artist = ShareSubject(kind: .artist, title: "周杰伦")
+        let singer = try await searcher.search(.qqMusic, subject: artist, query: artist.defaultQuery)
+        XCTAssertEqual(singer.first?.url, "https://y.qq.com/n/ryqq/singer/0025NhlN2yWrP4")
+        let gateway = log.requests.last!
+        XCTAssertEqual(gateway.httpMethod, "POST")
+        XCTAssertEqual(gateway.url?.path, "/cgi-bin/musicu.fcg")
+        let param = ((ShareJSON.object(gateway.httpBody!)?["req_1"] as? [String: Any])?["param"] as? [String: Any])
+        XCTAssertEqual(param?["search_type"] as? Int, 1)
+    }
+
+    func test_should_failQqSearch_whenEveryHostFails_asRateLimitedIfOneAskedToWait() async {
+        let searcher = NetworkShareElsewhereSearcher(fetch: { request in
+            (request.url!.host! == "shc.test" ? 429 : 500, Data())
+        }, apple: { _, _ in [:] }, lookup: nil, activeSpotify: { nil }, storefront: { "jp" },
+           qqWebBases: ["https://cy.test", "https://shc.test"], qqGatewayBases: ["https://u.test"])
+        let sunny = ShareSubject(kind: .track, title: "晴天", artist: "周杰伦")
+        do {
+            _ = try await searcher.search(.qqMusic, subject: sunny, query: sunny.defaultQuery)
+            XCTFail("expected a failure")
+        } catch {
+            XCTAssertTrue(error is ShareRateLimited)
+        }
+    }
+
     func test_should_readNetEaseSongs_andNothingWithoutAResult() {
         let song = NetworkShareElsewhereSearcher.parseNetEase(json("""
             {"result":{"songs":[{"id":1409311773,"name":"夜に駆ける","ar":[{"name":"YOASOBI"}],

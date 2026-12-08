@@ -1,0 +1,199 @@
+@file:Suppress("ktlint:standard:function-naming") // Composables are PascalCase
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.gpo.yoin.ui.library
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.AppContainer
+import com.gpo.yoin.R
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.Artist
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.source.WebLinkKind
+import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.detail.TrackMenuGroup
+import com.gpo.yoin.ui.detail.TrackMenuRowItem
+import com.gpo.yoin.ui.detail.openInLabel
+import com.gpo.yoin.ui.detail.rememberDetailShare
+import com.gpo.yoin.ui.detail.rememberDetailWebLink
+import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import kotlinx.coroutines.launch
+
+/** What an album's or artist's long-press in Library is about (YOI-63): the item as the cell or tile has it. */
+@Immutable
+sealed interface LibraryEntityMenuTarget {
+    val coverUrl: String?
+
+    data class AlbumTarget(val album: Album, override val coverUrl: String?) : LibraryEntityMenuTarget
+
+    data class ArtistTarget(val artist: Artist, override val coverUrl: String?) : LibraryEntityMenuTarget
+}
+
+/**
+ * Library's album and artist long-press (its collection and its search results): set by [LibraryScreen], which
+ * shows [LibraryEntityMenuSheet]; null elsewhere (no long-press).
+ */
+internal val LocalLibraryEntityLongClick = staticCompositionLocalOf<((LibraryEntityMenuTarget) -> Unit)?> { null }
+
+/**
+ * An album's or artist's long-press sheet, as a song's is ([com.gpo.yoin.ui.detail.TrackMenuSheet]): the item,
+ * then 加入收件箱 — so something found by Library's search goes into the Inbox from where it was found — then Share
+ * and Open in Spotify / Apple Music where the service has a link. A tap opens the page as before.
+ */
+@Composable
+internal fun LibraryEntityMenuSheet(
+    target: LibraryEntityMenuTarget,
+    container: AppContainer,
+    onDismissRequest: () -> Unit,
+) {
+    val haptics = rememberYoinHaptics()
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close: () -> Unit = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
+    }
+    val (kind, id, title, subtitle) = when (target) {
+        is LibraryEntityMenuTarget.AlbumTarget -> Quad(WebLinkKind.Album, target.album.id, target.album.name, target.album.artist)
+        is LibraryEntityMenuTarget.ArtistTarget -> Quad(
+            WebLinkKind.Artist,
+            target.artist.id,
+            target.artist.name,
+            stringResource(R.string.library_kind_artist),
+        )
+    }
+    val link = rememberDetailWebLink(container, kind, id.toString())
+    val share = rememberDetailShare(container, kind, id.toString(), link)
+    val context = LocalContext.current
+    val openIn = openInLabel(link, context.resources)
+    val rows = listOfNotNull(
+        EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {
+            when (target) {
+                is LibraryEntityMenuTarget.AlbumTarget -> container.inboxQuickAdd.album(target.album)
+                is LibraryEntityMenuTarget.ArtistTarget ->
+                    container.inboxQuickAdd.artist(target.artist.id, target.artist.name, target.artist.coverArt)
+            }
+        },
+        EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) { share(title) },
+        if (openIn != null && link != null) {
+            EntityRow(openIn, YoinSymbols.Launch) {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                }
+            }
+        } else {
+            null
+        },
+    )
+    YoinModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
+    ) {
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        LibraryEntityMenuBody(
+            target = target,
+            title = title,
+            subtitle = subtitle,
+            rows = rows,
+            onRowClick = { row ->
+                haptics.performContextClick()
+                row.onClick()
+                close()
+            },
+            modifier = Modifier.padding(bottom = 16.dp + navBottom),
+        )
+    }
+}
+
+/** The sheet's content: the item, then its rows. On its own so renders can draw it in place. */
+@Composable
+internal fun LibraryEntityMenuBody(
+    target: LibraryEntityMenuTarget,
+    title: String,
+    subtitle: String?,
+    rows: List<EntityRow>,
+    onRowClick: (EntityRow) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExpressiveMediaArtwork(
+                model = target.coverUrl,
+                contentDescription = null,
+                modifier = Modifier.size(56.dp),
+                shape = if (target is LibraryEntityMenuTarget.ArtistTarget) CircleShape else YoinArtworkShapes.Thumb,
+                fallbackIcon = if (target is LibraryEntityMenuTarget.ArtistTarget) YoinSymbols.Artist else YoinSymbols.Album,
+                tonalElevation = 0.dp,
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                subtitle?.takeIf(String::isNotBlank)?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        TrackMenuGroup(count = rows.size) { index, shape ->
+            val row = rows[index]
+            TrackMenuRowItem(label = row.label, icon = row.icon, shape = shape, onClick = { onRowClick(row) })
+        }
+    }
+}
+
+internal class EntityRow(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
+private data class Quad(val kind: WebLinkKind, val id: MediaId, val title: String, val subtitle: String?)

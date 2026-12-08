@@ -3,6 +3,7 @@ package com.gpo.yoin.data.inbox
 import androidx.room.withTransaction
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.openin.SharedPlaylist
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -247,6 +248,11 @@ class InboxRepository(
         val now = clock()
         val otherListed = other.state == InboxEntryRow.STATE_INBOX
         dao.deleteMatches(pending.id)
+        // Songs read with the pending entry go with it to [other], unless [other] has its own.
+        dao.playlist(pending.id)?.let { songs ->
+            if (dao.playlist(other.id) == null) dao.upsertPlaylist(songs.copy(entryId = other.id))
+            dao.deletePlaylist(pending.id)
+        }
         dao.delete(pending.id)
         val listed = pending.state == InboxEntryRow.STATE_INBOX
         dao.upsert(
@@ -279,6 +285,23 @@ class InboxRepository(
         evictOverflow(now)
     }
 
+    // ── Shared playlists' songs (YOI-63) ────────────────────────────────────────────────────────────
+
+    /** Keeps [playlist]'s songs with entry [entryId] (replacing what was kept); nothing when there's no such entry. */
+    suspend fun savePlaylist(entryId: String, playlist: SharedPlaylist) = database.withTransaction {
+        if (dao.byId(entryId) == null) return@withTransaction
+        dao.upsertPlaylist(InboxPlaylistCodec.toRow(entryId, playlist, clock()))
+    }
+
+    /** The songs kept with [entryId]; null when none are (not a NetEase / QQ Music playlist, or not read yet). */
+    suspend fun playlist(entryId: String): InboxPlaylist? = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow)
+
+    fun observePlaylist(entryId: String): Flow<InboxPlaylist?> =
+        dao.observePlaylist(entryId).map { row -> row?.let(InboxPlaylistCodec::fromRow) }.distinctUntilChanged()
+
+    /** The listed entries that have songs kept with them. */
+    val playlistIds: Flow<Set<String>> = dao.observeListedPlaylistIds().map { it.toSet() }.distinctUntilChanged()
+
     /** Listed entries kept from a link whose title isn't read yet, oldest first. */
     suspend fun pendingLinks(): List<InboxEntry> = dao.listedPendingLinks().map { it.toEntry() }
 
@@ -302,6 +325,7 @@ class InboxRepository(
     suspend fun undo(result: InboxAddResult) = database.withTransaction {
         if (result.created) {
             dao.deleteMatches(result.entryId)
+            dao.deletePlaylist(result.entryId)
             dao.delete(result.entryId)
         } else {
             result.previous?.let { dao.upsert(it) }

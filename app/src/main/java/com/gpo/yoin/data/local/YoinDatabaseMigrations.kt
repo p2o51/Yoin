@@ -8,7 +8,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Room schema migrations and database creation callbacks for [YoinDatabase].
  *
  * Migrations are ordered numerically from v1 → v39, followed by [MIGRATION_LIBRARY_ALBUM_DATES]
- * (v39 → v40), [MIGRATION_INBOX] (v40 → v41) and [MIGRATION_INBOX_LINK] (v41 → v42) in [ALL].
+ * (v39 → v40), [MIGRATION_INBOX] (v40 → v41), [MIGRATION_INBOX_LINK] (v41 → v42) and
+ * [MIGRATION_INBOX_PLAYLIST] (v42 → v43) in [ALL].
  */
 object YoinDatabaseMigrations {
 
@@ -1187,6 +1188,7 @@ object YoinDatabaseMigrations {
         MIGRATION_LIBRARY_ALBUM_DATES,
         MIGRATION_INBOX,
         MIGRATION_INBOX_LINK,
+        MIGRATION_INBOX_PLAYLIST,
     )
 
     private fun migratePrivateDataToProfileScope(db: SupportSQLiteDatabase) {

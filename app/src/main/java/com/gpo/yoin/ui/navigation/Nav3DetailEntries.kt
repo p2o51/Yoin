@@ -52,12 +52,13 @@ import com.gpo.yoin.ui.detail.prefetchPlaylistDetail
 import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
 import com.gpo.yoin.ui.detail.rememberDetailIsPlaying
 import com.gpo.yoin.ui.detail.rememberDetailMenu
+import com.gpo.yoin.ui.detail.albumInboxAdd
+import com.gpo.yoin.ui.detail.artistInboxAdd
 import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerProgress
 import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerState
 import com.gpo.yoin.ui.detail.rememberDetailShare
 import com.gpo.yoin.ui.detail.rememberDetailWebLink
 import com.gpo.yoin.ui.detail.rememberOfflineToggle
-import com.gpo.yoin.ui.detail.seededFor
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
@@ -214,6 +215,7 @@ internal fun Nav3AlbumDetailEntry(
             onMessage = nowPlayingViewModel::postMessage,
         ),
         albumLink = albumLink,
+        onAddToInbox = albumInboxAdd(app.container, albumId),
     )
     val currentOnPushArtist by rememberUpdatedState(onPushArtist)
     val trackMenu = remember(app.container, nowPlayingViewModel, viewModel) {
@@ -235,8 +237,7 @@ internal fun Nav3AlbumDetailEntry(
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                     AlbumDetailScreen(
-                        // Zoomed out of a card and still loading: the card's seed in the real layout.
-                        uiState = uiState.seededFor(albumId),
+                        uiState = uiState,
                         onBackClick = onBack,
                         onLeavePage = onBack,
                         onSongClick = { songId -> playSong(songId) },
@@ -421,6 +422,7 @@ internal fun Nav3ArtistDetailEntry(
         tracks = { viewModel.getAllTracks() },
         onMessage = nowPlayingViewModel::postMessage,
         onAddToPlaylist = null,
+        onAddToInbox = artistInboxAdd(app.container, artistId),
     )
 
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
@@ -428,7 +430,7 @@ internal fun Nav3ArtistDetailEntry(
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                     ArtistDetailScreen(
-                        uiState = uiState.seededFor(artistId),
+                        uiState = uiState,
                         onBackClick = onBack,
                         onLeavePage = onBack,
                         onAlbumClick = { albumId ->
@@ -625,7 +627,7 @@ internal fun Nav3PlaylistDetailEntry(
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                 ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                     PlaylistDetailScreen(
-                        uiState = uiState.seededFor(playlistId),
+                        uiState = uiState,
                         onBackClick = onBack,
                         onLeavePage = onBack,
                         leavePageRequests = viewModel.deleted,
