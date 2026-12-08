@@ -116,6 +116,7 @@ import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxViewModel
+import com.gpo.yoin.ui.inbox.TakeInboxLaunch
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -299,6 +300,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
         }
     }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
+    TakeInboxLaunch(viewModel, onShowInbox = { selected = true })
     val chip = LibraryInboxChip(
         selected = selected,
         full = state.full,
@@ -317,7 +319,17 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
-            onOpen = viewModel::open,
+            onOpen = { id ->
+                // A NetEase / QQ Music playlist (YOI-63): its songs, to copy to an account; anything else, its link.
+                val url = (state.rows + state.archived).firstOrNull { it.id == id }?.linkUrl
+                if (com.gpo.yoin.data.inbox.InboxPlaylist.readsSongs(url)) {
+                    context.startActivity(
+                        com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity.inboxPlaylistIntent(context, id),
+                    )
+                } else {
+                    viewModel.open(id)
+                }
+            },
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
@@ -327,7 +339,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             InboxAddSheet(
                 state = sheet,
                 onDismiss = viewModel::closeSheet,
-                onQuery = viewModel::search,
+                onPasteText = viewModel::pasteLink,
                 onAdd = viewModel::add,
                 onBarcode = viewModel::onBarcode,
                 onModeChange = viewModel::showMode,
@@ -338,6 +350,8 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
                 onAddRecognized = viewModel::addRecognized,
                 landingTarget = landingTarget,
                 onLandingFlown = viewModel::onLandingFlown,
+                onPasteTyping = viewModel::clearPasteProblem,
+                onOpenShared = viewModel::openShared,
             )
         }
     }

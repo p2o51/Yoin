@@ -246,7 +246,9 @@ private fun TargetList(
     val haptics = rememberYoinHaptics()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(modifier = Modifier.padding(bottom = 16.dp + navBottom)) {
-        SheetTitle(stringResource(R.string.playlist_restore_title))
+        SheetTitle(
+            stringResource(if (backup.isSharedPlaylist) R.string.inbox_playlist_copy_title else R.string.playlist_restore_title),
+        )
         Text(
             text = backup.name,
             style = MaterialTheme.typography.titleMedium,

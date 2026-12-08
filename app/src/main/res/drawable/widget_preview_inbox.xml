@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inbox's picker image before Android 12 (previewImage): the 4×1's three pills on the widget's surface. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:width="300dp" android:height="76dp">
+    <item android:drawable="@drawable/widget_preview_inbox_surface" />
+    <item android:width="90dp" android:height="60dp" android:left="8dp" android:gravity="center_vertical|start"
+        android:drawable="@drawable/widget_preview_inbox_key" />
+    <item android:width="90dp" android:height="60dp" android:gravity="center"
+        android:drawable="@drawable/widget_preview_inbox_key" />
+    <item android:width="90dp" android:height="60dp" android:right="8dp" android:gravity="center_vertical|end"
+        android:drawable="@drawable/widget_preview_inbox_key" />
+</layer-list>
