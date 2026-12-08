@@ -169,8 +169,8 @@ struct HoldShareIllustration: View {
 }
 
 /// A link coming in, in one picture: a chat message holding a friend's link, then Yoin's card for it (the
-/// clipboard card, or what "Open in Yoin" in the share menu brings up) with its Open in Yoin button (Android
-/// ReceiveLinkIllustration).
+/// clipboard card) with its Open in Yoin button (Android ReceiveLinkIllustration). The share menu's entry is Save to
+/// Inbox since #493 (iOS #522), which the text beside it names.
 struct ReceiveLinkIllustration: View {
     var scheme: CoverScheme
     var container: Color
@@ -241,7 +241,7 @@ struct MagicTwoWays: View {
         VStack(spacing: 12) {
             WaySection(container: outer, icon: "link", scheme: scheme,
                        label: String(localized: "Links you get"),
-                       text: String(localized: "Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Open in Yoin in the share menu.")) {
+                       text: String(localized: "Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Save to Inbox in the share menu.")) {
                 ReceiveLinkIllustration(scheme: scheme, container: inner)
             }
             WaySection(container: outer, icon: "share", scheme: scheme,
