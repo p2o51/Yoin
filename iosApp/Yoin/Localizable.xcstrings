@@ -20030,6 +20030,16 @@
           }
         }
       }
+    },
+    "Change account": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换账号"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

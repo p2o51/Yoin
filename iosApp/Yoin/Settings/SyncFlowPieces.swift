@@ -72,11 +72,14 @@ enum SyncCopy {
     }
 }
 
-/// A Cloud sync sub-page (Android SyncPage): the back (or close) button, the column, and the pinned footer
-/// with the page's main action.
+/// A Cloud sync sub-page (Android SyncPage): the back (or close) button, the column, and the page's main
+/// action floating in a glass pill over the column's foot (YOI-54: no fixed bottom bar; the rows scroll on
+/// under it), above the shell's bar.
 struct SyncFlowPage<Content: View, Footer: View>: View {
     var app: CoverScheme
     var close = false
+    /// Whether the step has an action (the pill shows only then).
+    var hasFooter = true
     var onBack: () -> Void
     @ViewBuilder var content: () -> Content
     @ViewBuilder var footer: () -> Footer
@@ -90,20 +93,14 @@ struct SyncFlowPage<Content: View, Footer: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaBar(edge: .top) { topBar.topEdgeBlur(app.surfaceContainer) }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 8) { footer() }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 16 + ShellBarMetrics.clearance)
-                .background {
-                    // Rows scroll away under the pinned action instead of showing through it.
-                    LinearGradient(stops: [.init(color: app.surfaceContainer.opacity(0), location: 0),
-                                           .init(color: app.surfaceContainer, location: 0.18)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .padding(.top, -16)
-                        .ignoresSafeArea(edges: .bottom)
-                }
+        .safeAreaBar(edge: .bottom) {
+            // A step with no action (progress) shows no pill.
+            if hasFooter {
+                FloatingActionsBar(clearance: ShellBarMetrics.clearance) { footer() }
+                    .transition(.opacity.combined(with: .offset(y: 24)))
+            }
         }
+        .animation(Yoin.spatial, value: hasFooter)
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
