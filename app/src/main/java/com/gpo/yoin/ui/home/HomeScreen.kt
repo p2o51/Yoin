@@ -218,6 +218,7 @@ fun HomeScreen(
             uiState = uiState,
             loadingReportsPressure = loadingReportsPressure,
             sections = homeLayout.sections,
+            homeLayout = homeLayout,
             editController = editController,
             footerNewBadge = unseenNewSections.isNotEmpty(),
             isPlaying = isPlaying,
@@ -286,6 +287,7 @@ fun HomeScreen(
 fun HomeContent(
     uiState: HomeUiState,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
+    homeLayout: HomeLayout? = null,
     // Home edit mode's shell controller; null = a standalone one (previews, tests).
     editController: HomeEditController? = null,
     // The feed's "Edit Home" footer is badged "New" (D5).
@@ -541,6 +543,7 @@ fun HomeContent(
                                 memoryPill = feed.memoryPill,
                                 homeCovered = homeCovered,
                                 sections = sections,
+                                homeLayout = homeLayout,
                                 onNavigateToSettings = onNavigateToSettings,
                                 activeAccount = activeAccount,
                                 onOpenAccounts = onOpenAccounts,

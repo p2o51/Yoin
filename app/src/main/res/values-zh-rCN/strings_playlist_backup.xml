@@ -43,6 +43,7 @@
     <string name="playlist_restore_skipped">已跳过</string>
     <string name="playlist_restore_not_found">未找到</string>
     <string name="playlist_restore_create">创建歌单</string>
+    <string name="playlist_restore_change_target">更换账号</string>
     <string name="playlist_restore_writing">正在 %1$s 上创建</string>
     <string name="playlist_restore_done">已在 %1$s 上创建</string>
     <string name="playlist_restore_not_created">未能在 %1$s 上创建</string>

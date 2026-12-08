@@ -10,6 +10,8 @@ import com.gpo.yoin.golden.GoldenTest
 import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -60,38 +62,46 @@ class ArtistHeaderRingRenders {
     @Config(qualifiers = "zh-rCN-w1440dp-h900dp-notnight")
     @Test fun desktop() = render("desktop-1440x900", 1440, 900)
 
-    private fun render(frame: String, width: Int, height: Int) {
+    // YOI-65: the tablet's middle column (shell | artist | Now Playing): a narrow page in a wide window.
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight")
+    @Test fun tabletMiddleColumn() = render("tablet-column-460x800", 1280, 800, column = 460)
+
+    private fun render(frame: String, width: Int, height: Int, column: Int? = null) {
         val dir = out
         assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         rule.setContent {
             YoinTheme {
-                ProvidePreviewWindow(widthDp = width, heightDp = height) {
-                    ArtistDetailScreen(
-                        uiState = ArtistDetailUiState.Content(
-                            artistId = "applemusic:605800394",
-                            artistName = "SZA",
-                            heroCoverArtUrl = null,
-                            albums = listOf(
-                                ArtistAlbum("1", "BOY IN RED - Single", null, 2026, 1, ReleaseType.Single, isExplicit = true),
-                                ArtistAlbum("2", "girl, get up. - Single", null, 2025, 1, ReleaseType.Single, isExplicit = true),
-                                ArtistAlbum("3", "SOS Deluxe: LANA", null, 2024, 42, ReleaseType.Album, isExplicit = true),
-                                ArtistAlbum("4", "SOS", null, 2022, 23, ReleaseType.Album, isExplicit = true),
-                                ArtistAlbum("5", "Ctrl", null, 2017, 14, ReleaseType.Album, isExplicit = true),
-                                ArtistAlbum("6", "Z", null, 2014, 10, ReleaseType.EP, isExplicit = true),
-                            ),
-                            listening = ArtistListeningSummary(
-                                playCount = 12,
-                                mostPlayed = listOf(
-                                    ArtistPlayedSong("s1", "Saturn", "Saturn", null, 186, 7),
-                                    ArtistPlayedSong("s2", "Good Days", "Good Days", null, 279, 5),
+                ProvidePreviewWindow(widthDp = column ?: width, heightDp = height) {
+                    androidx.compose.foundation.layout.Box(
+                        if (column != null) androidx.compose.ui.Modifier.width(column.dp) else androidx.compose.ui.Modifier,
+                    ) {
+                        ArtistDetailScreen(
+                            uiState = ArtistDetailUiState.Content(
+                                artistId = "applemusic:605800394",
+                                artistName = "SZA",
+                                heroCoverArtUrl = null,
+                                albums = listOf(
+                                    ArtistAlbum("1", "BOY IN RED - Single", null, 2026, 1, ReleaseType.Single, isExplicit = true),
+                                    ArtistAlbum("2", "girl, get up. - Single", null, 2025, 1, ReleaseType.Single, isExplicit = true),
+                                    ArtistAlbum("3", "SOS Deluxe: LANA", null, 2024, 42, ReleaseType.Album, isExplicit = true),
+                                    ArtistAlbum("4", "SOS", null, 2022, 23, ReleaseType.Album, isExplicit = true),
+                                    ArtistAlbum("5", "Ctrl", null, 2017, 14, ReleaseType.Album, isExplicit = true),
+                                    ArtistAlbum("6", "Z", null, 2014, 10, ReleaseType.EP, isExplicit = true),
+                                ),
+                                listening = ArtistListeningSummary(
+                                    playCount = 12,
+                                    mostPlayed = listOf(
+                                        ArtistPlayedSong("s1", "Saturn", "Saturn", null, 186, 7),
+                                        ArtistPlayedSong("s2", "Good Days", "Good Days", null, 279, 5),
+                                    ),
                                 ),
                             ),
-                        ),
-                        onBackClick = {},
-                        onAlbumClick = {},
-                        onRetry = {},
-                    )
+                            onBackClick = {},
+                            onAlbumClick = {},
+                            onRetry = {},
+                        )
+                    }
                 }
             }
         }

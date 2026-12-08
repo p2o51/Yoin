@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
@@ -104,6 +105,66 @@ class HomeCellMorphTest {
         assertEquals(setOf(full), contentWidths.toSet())
         assertTrue(composedWidths.all { it == half || it == full })
         assertEquals(full, composedWidths.last())
+    }
+
+    @Test
+    fun should_retargetWidthToFull_when_halfRevertsToFullMidSpring() {
+        var row: HomeFeedRow by mutableStateOf(HomeFeedRow.Full(HomeSection.Activities))
+        val blockWidths = mutableListOf<Int>()
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            val flips = remember {
+                HomeCellFlips(scope, { spring(stiffness = 200f) }, { spring() }).apply { enabled = { true } }
+            }
+            val cells = remember {
+                HomeFeedCells<Unit> { section, _ ->
+                    val morph = LocalHomeCellMorph.current
+                    Box(
+                        Modifier
+                            .homeCellMorphBlock(morph)
+                            .fillMaxWidth()
+                            .onPlaced { if (section == HomeSection.Activities) blockWidths += it.size.width },
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .homeCellMorphContent(morph)
+                                .height(100.dp),
+                        )
+                    }
+                }
+            }
+            Box(Modifier.width(820.dp)) {
+                HomeFeedRowLayout(
+                    row = row,
+                    span = null,
+                    gap = 20.dp,
+                    flips = flips,
+                    cells = cells,
+                    data = { Unit },
+                )
+            }
+        }
+        rule.waitForIdle()
+        val full = blockWidths.last()
+
+        // Narrow to half, advance partway so the width spring is still in flight,
+        // then revert back to full width before the narrowing spring finishes.
+        rule.mainClock.autoAdvance = false
+        blockWidths.clear()
+        row = HomeFeedRow.Halves(HomeSection.Activities, HomeSection.JumpBackIn)
+        Snapshot.sendApplyNotifications()
+        repeat(10) { rule.mainClock.advanceTimeByFrame() }
+        val midSpring = blockWidths.last()
+        assertTrue("expected width narrowing mid-spring, got $midSpring vs full=$full", midSpring in (full / 2) until full)
+
+        row = HomeFeedRow.Full(HomeSection.Activities)
+        Snapshot.sendApplyNotifications()
+        repeat(60) { rule.mainClock.advanceTimeByFrame() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertEquals(full, blockWidths.last())
     }
 
     @Test

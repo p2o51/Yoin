@@ -47,6 +47,18 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
 // APKs, local test builds. Off by default; never on for a Play upload.
 val singBundledModels = providers.gradleProperty("yoinSingBundledModels").orNull == "true"
 
+// Song recognition in the Inbox (听歌识曲, docs/design.md › Inbox). Apple's ShazamKit Android SDK is a developer
+// download that can't be redistributed, so like MusicKit it is gitignored (app/libs/README-shazamkit.md says where
+// to get it). With app/libs/shazamkit-android-*.aar present, the ShazamKit recognizer in src/shazamkit/ is built in;
+// without it src/noShazamkit/ stands in, the app never offers recognition, and nothing else changes.
+val shazamKitAar: File? = file("libs")
+    .listFiles { f -> f.isFile && f.name.startsWith("shazamkit-android-") && f.name.endsWith(".aar") }
+    ?.maxByOrNull { it.name }
+
+// -PyoinFakeRecognizer=true: debug builds offer recognition with a scripted fake (no microphone audio, no Apple),
+// to try the Inbox's listening states on a device without the AAR or a token. Never in release builds.
+val fakeRecognizer = providers.gradleProperty("yoinFakeRecognizer").orNull == "true"
+
 if (releaseTaskRequested && !hasReleaseKeystore) {
     throw GradleException(
         "Release signing requires ${releaseKeystorePropertiesFile.path}. " +
@@ -72,7 +84,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 42
+        versionCode = 44
         versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -86,10 +98,8 @@ android {
             ?: "747031130557-pnsffrq2rbmrhn5jq6ipamcdgtb5b6p3.apps.googleusercontent.com"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("boolean", "NANO_TEST", "false")
-        // The zoom's back-gesture diagnostics (tag ZoomBack, ui/navigation/zoom/ZoomBackLog): on in debug
-        // and releaseDebugSigned (device QA), off in the store release.
-        buildConfigField("boolean", "ZOOM_BACK_LOG", "false")
         buildConfigField("boolean", "SING_BUNDLED_MODELS", singBundledModels.toString())
+        buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "false")
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
@@ -123,7 +133,6 @@ android {
     buildTypes {
         debug {
             isPseudoLocalesEnabled = true
-            buildConfigField("boolean", "ZOOM_BACK_LOG", "true")
             // QA: -PyoinAppIdSuffix=.qa installs a second, empty copy beside the real one (a first run without
             // touching the installed app's accounts or database). Unset by default.
             (project.findProperty("yoinAppIdSuffix") as String?)?.let { applicationIdSuffix = it }
@@ -134,6 +143,7 @@ android {
                 buildConfigField("boolean", "NANO_TEST", "true")
                 manifestPlaceholders["appLabel"] = "Yoin Nano"
             }
+            if (fakeRecognizer) buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "true")
         }
         release {
             if (hasReleaseKeystore) {
@@ -149,12 +159,12 @@ android {
         // The real release build (R8 + resource shrink) signed with the DEBUG
         // key: installable anywhere without the upload keystore, and never
         // confusable with a Play upload. Built automatically per commit by the
-        // post-commit hook (scripts/build-debug-signed-release.sh).
+        // post-commit hook (scripts/build-debug-signed-release.sh), in its own
+        // worktree so it never races a build in the committing one.
         create("releaseDebugSigned") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
-            buildConfigField("boolean", "ZOOM_BACK_LOG", "true")
             // R8 copy of "Yoin Nano" (-PyoinNanoTest=true -PyoinAppIdSuffix=.nanotest): installs over the debug Nano
             // test copy (same debug key), beside the everyday app. Gemini Nano broke only under R8 (0.5.9), so
             // Nano changes are checked on this build, not on debug.
@@ -175,6 +185,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // One of two ShazamKitRecognizers objects: the real one with the AAR, the stand-in without it.
+    val recognizerSources = if (shazamKitAar != null) "src/shazamkit/java" else "src/noShazamkit/java"
+    sourceSets.getByName("main").kotlin.srcDir(recognizerSources)
 
     testOptions {
         unitTests {
@@ -282,6 +296,49 @@ if (singBundledModels) {
     }
 }
 
+/**
+ * ShazamKit's `libc++_shared.so`, as the app's own native library. ShazamKit and the MusicKit playback AAR each ship
+ * one, and two copies fail packaging. Only ShazamKit's (clang 18, 2025) serves both: it exports every libc++ symbol
+ * `libappleMusicSDK.so` imports, while `libsigx.so` needs `basic_stringbuf` / `basic_ostringstream` symbols the 2019
+ * MusicKit copy lacks. The app's own jniLibs take precedence over its dependencies', so this copy is the one packaged.
+ */
+abstract class ShazamKitLibcxx : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val aar: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val archives: ArchiveOperations
+
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @TaskAction
+    fun extract() {
+        fs.sync {
+            from(archives.zipTree(aar)) {
+                include("jni/*/libc++_shared.so")
+                eachFile { path = path.removePrefix("jni/") }
+            }
+            into(outputDir)
+            includeEmptyDirs = false
+        }
+    }
+}
+
+shazamKitAar?.let { shazamAar ->
+    val libcxx = tasks.register<ShazamKitLibcxx>("shazamKitLibcxx") {
+        aar.set(shazamAar)
+        outputDir.set(layout.buildDirectory.dir("generated/shazamKitLibcxx"))
+    }
+    androidComponents.onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(libcxx, ShazamKitLibcxx::outputDir)
+    }
+}
+
 // Room writes each schema version to app/schemas/ (commit them): the record later migrations are checked against.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -369,6 +426,12 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.gson)
     implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    // Apple's ShazamKit (when present; see shazamKitAar above) and what its docs list beside it: it calls Apple
+    // through Retrofit + Gson on OkHttp, with coroutines (all already here except Retrofit's Gson converter).
+    shazamKitAar?.let { aar ->
+        implementation(files(aar))
+        implementation(libs.retrofit.converter.gson)
+    }
 
     // Image loading
     implementation(libs.coil.compose)

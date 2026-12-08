@@ -78,6 +78,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.backup.BackupTrack
+import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.backup.BackupUnexported
 import com.gpo.yoin.data.backup.PlaylistBackupRecord
 import com.gpo.yoin.data.backup.PlaylistRestoreRecord
@@ -100,6 +101,8 @@ import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.openin.serviceNameRes
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 
 /** A backup's page, wired to its [PlaylistBackupViewModel]. */
 @Composable
@@ -107,6 +110,8 @@ internal fun PlaylistBackupRoute(
     viewModel: PlaylistBackupViewModel,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A shared playlist kept in the Inbox (YOI-63), not a backup: its songs and Copy to an account. */
+    sharedPlaylist: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val restore by viewModel.restore.collectAsState()
@@ -144,6 +149,7 @@ internal fun PlaylistBackupRoute(
         backingUp = backingUp,
         onDelete = viewModel::delete,
         modifier = modifier,
+        missingText = if (sharedPlaylist) stringResource(R.string.inbox_playlist_unreadable) else null,
     )
     if (sheetOpen) {
         PlaylistRestoreSheet(
@@ -160,7 +166,7 @@ internal fun PlaylistBackupRoute(
             onPick = viewModel::pickSearchResult,
             onCloseSearch = viewModel::closeSearch,
             onCreate = viewModel::createPlaylist,
-            onCancel = viewModel::cancelRestore,
+            onChangeTarget = viewModel::chooseAnotherTarget,
             onDismiss = viewModel::dismissSheet,
         )
     }
@@ -183,6 +189,8 @@ internal fun PlaylistBackupScreen(
     backingUp: Boolean = false,
     onRestoreVersion: (Long) -> Unit = {},
     nowMs: Long = remember { System.currentTimeMillis() },
+    /** What a missing page says (a shared playlist whose songs can't be read now); blank when null. */
+    missingText: String? = null,
 ) {
     val backup = (uiState as? PlaylistBackupUiState.Content)?.backup
     val title = backup?.name ?: stringResource(R.string.settings_playlist_backups_title)
@@ -213,7 +221,9 @@ internal fun PlaylistBackupScreen(
                         },
                         navigationIcon = { SettingsBackButton(onClick = onBackClick) },
                         actions = {
-                            if (backup != null) BackupOverflow(onDelete = { showDeleteConfirm = true })
+                            if (backup != null && !backup.isSharedPlaylist) {
+                                BackupOverflow(onDelete = { showDeleteConfirm = true })
+                            }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
@@ -239,6 +249,14 @@ internal fun PlaylistBackupScreen(
                         PlaylistBackupUiState.Loading, PlaylistBackupUiState.Missing ->
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 if (state == PlaylistBackupUiState.Loading) YoinLoadingIndicator()
+                                if (state == PlaylistBackupUiState.Missing && missingText != null) {
+                                    Text(
+                                        text = missingText,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 32.dp),
+                                    )
+                                }
                             }
                         is PlaylistBackupUiState.Content -> LazyColumn(
                             state = listState,
@@ -289,7 +307,9 @@ private fun LazyListScope.backupBody(
     backingUp: Boolean,
     onRestoreVersion: (Long) -> Unit,
 ) {
-    item("status") { BackupStatusCard(backup, nowMs) }
+    item("status") {
+        if (backup.isSharedPlaylist) SharedPlaylistCard(backup) else BackupStatusCard(backup, nowMs)
+    }
     item("actions") {
         val haptics = rememberYoinHaptics()
         Row(
@@ -311,7 +331,10 @@ private fun LazyListScope.backupBody(
                     .handPointer(enabled = backup.trackCount > 0),
             ) {
                 Icon(YoinSymbols.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                Text(stringResource(R.string.playlist_backup_restore), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(if (backup.isSharedPlaylist) R.string.inbox_playlist_copy else R.string.playlist_backup_restore),
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
             // Only the device that follows the playlist can read it again.
             if (backup.following && backup.sourceProfileId != null) {
@@ -714,6 +737,46 @@ private fun BackupStatusCard(backup: PlaylistBackupRecord, nowMs: Long) {
                     }
                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+/** A shared playlist kept in the Inbox, read in memory as a backup ([InboxPlaylist.toBackupRecord]). */
+internal val PlaylistBackupRecord.isSharedPlaylist: Boolean get() = sourceProvider == InboxPlaylist.PROVIDER
+
+/**
+ * A shared NetEase / QQ Music playlist's card in place of a backup's (YOI-63): its owner (or a program's radio), the
+ * service and how many songs, and its description.
+ */
+@Composable
+private fun SharedPlaylistCard(backup: PlaylistBackupRecord) {
+    val link = YoinMusicLinkParser.parse(backup.sourcePlaylistId)
+    val songs = pluralStringResource(R.plurals.inbox_match_tracks, backup.trackCount, backup.trackCount)
+    val details = listOfNotNull(
+        link?.service?.let { stringResource(serviceNameRes(it)) },
+        stringResource(R.string.inbox_playlist_episode).takeIf { link?.isNetEaseProgram == true },
+        songs,
+    ).joinToString(" · ")
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(32.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            backup.sourceProfileLabel.takeIf(String::isNotBlank)?.let { owner ->
+                Text(owner, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            backup.content.description?.takeIf(String::isNotBlank)?.let { description ->
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
     }

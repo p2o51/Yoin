@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
@@ -25,8 +26,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of the bar's playback keys (not a check: skipped unless YOIN_RENDER_OUT names a
- * folder): the centred bar of the tablet upright (Medium) and on its side (Expanded), its merged pose
- * over the detail column, and the phone's portrait bar, which keeps none.
+ * folder): the centred bar of the tablet upright (Medium) and on its side (Expanded), with shuffle and
+ * repeat resting, lit and off, its merged pose over the detail column, and the phone's portrait bar,
+ * which keeps none.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*BarTransportRenders'`
  */
@@ -42,6 +44,9 @@ class BarTransportRenders {
     @Config(qualifiers = "w800dp-h200dp-notnight")
     @Test fun medium() = render("bar-800-medium", centered = true, wide = false)
 
+    @Config(qualifiers = "w800dp-h200dp-night")
+    @Test fun mediumDark() = render("bar-800-medium-dark", centered = true, wide = false)
+
     @Config(qualifiers = "w1280dp-h200dp-notnight")
     @Test fun expanded() = render("bar-1280-expanded", centered = true, wide = true)
 
@@ -49,21 +54,38 @@ class BarTransportRenders {
     @Test fun expandedDark() = render("bar-1280-expanded-dark", centered = true, wide = true)
 
     @Config(qualifiers = "w1280dp-h200dp-notnight")
+    @Test fun expandedLit() = render("bar-1280-expanded-lit", centered = true, wide = true, mode = PlayMode.ShuffleRepeatOne)
+
+    @Config(qualifiers = "w1280dp-h200dp-night")
+    @Test fun expandedDarkLit() =
+        render("bar-1280-expanded-dark-lit", centered = true, wide = true, mode = PlayMode.ShuffleRepeatOne)
+
+    @Config(qualifiers = "w1280dp-h200dp-notnight")
+    @Test fun expandedRepeatOff() =
+        render("bar-1280-expanded-repeat-off", centered = true, wide = true, mode = PlayMode.RepeatOff)
+
+    @Config(qualifiers = "w1280dp-h200dp-notnight")
     @Test fun merged() = render("bar-1280-merged", centered = true, wide = true, pane = 1f)
 
     @Config(qualifiers = "w412dp-h200dp-notnight")
     @Test fun phone() = render("bar-412-phone", centered = false, wide = false)
 
-    private fun render(name: String, centered: Boolean, wide: Boolean, pane: Float = 0f) {
+    private fun render(
+        name: String,
+        centered: Boolean,
+        wide: Boolean,
+        pane: Float = 0f,
+        mode: PlayMode = PlayMode.RepeatAll,
+    ) {
         val dir = out
         assumeTrue("YOIN_RENDER_OUT not set", dir != null)
         dir!!.mkdirs()
         val transport = BarTransport(
             onTogglePlayPause = {},
             onSkipNext = {},
-            onSkipPrevious = {},
-            playhead = flowOf(BarPlayhead(66_000L, 240_000L)),
-            initialPlayhead = { BarPlayhead(66_000L, 240_000L) },
+            onSetPlayMode = {},
+            playMode = flowOf(mode),
+            initialPlayMode = { mode },
         )
         rule.setContent {
             YoinTheme {

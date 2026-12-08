@@ -71,7 +71,9 @@ import org.robolectric.annotation.GraphicsMode
  * Review renders of the Inbox as shipped in Library (not a check: skipped unless YOIN_RENDER_OUT names a folder):
  * the real Library page with the Inbox chip on, over fixed rows. On a phone (412dp) light and dark, in Chinese:
  * the list with an entry opened, its end (the footnote), the full Inbox (the oldest dissolving, the red mark), the
- * capacity page, the empty Inbox, the "+" sheet (ways in, search results, a scanned barcode) and the Open in Yoin
+ * capacity page, the empty Inbox, the "+" sheet (ways in, the paste field after a clipboard with no link, a pasted
+ * link kept, a scanned barcode, 听歌识曲's microphone rationale, listening, identifying, the song found and nothing
+ * found) and the Open in Yoin
  * card with 加入收件箱 and after it; on a tablet in portrait (800dp) and landscape (1280dp); and the full pair in
  * English. Files: `<YOIN_RENDER_OUT>/inbox-<frame>-<theme>-<screen>.png`.
  *
@@ -88,7 +90,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, SheetArchived, CapacityDebug }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetPasteField, SheetPasted, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -103,10 +105,19 @@ class InboxRenders {
     @Test fun tabletDark() = render("tablet", "dark", 800, 1280, TabletScreens)
 
     @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-xhdpi")
-    @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.Sheet, Screen.Capacity))
+    @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.SheetIdentify, Screen.Capacity))
+
+    @Config(qualifiers = "en-rUS-w412dp-h915dp-night-xxhdpi")
+    @Test fun phoneEnglishDark() = render("phone-en", "dark", 412, 915, listOf(Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted))
+
+    @Config(qualifiers = "en-rUS-w800dp-h1280dp-notnight-xhdpi")
+    @Test fun tabletEnglishLight() = render("tablet-en", "light", 800, 1280, listOf(Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted))
+
+    @Config(qualifiers = "en-rUS-w800dp-h1280dp-night-xhdpi")
+    @Test fun tabletEnglishDark() = render("tablet-en", "dark", 800, 1280, listOf(Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted))
 
     @Config(qualifiers = "en-rUS-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote))
+    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SheetPasteField, Screen.SheetPasted, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote, Screen.SheetIdentify, Screen.RecognizeRationale, Screen.RecognizeListening, Screen.RecognizeFound, Screen.RecognizeNoMatch))
 
     private fun render(frame: String, theme: String, width: Int, height: Int, screens: List<Screen>) {
         val dir = out
@@ -203,9 +214,17 @@ class InboxRenders {
                     archiveOpen = shown == Screen.Archived,
                     overlay = when (shown) {
                         Screen.Sheet -> { { Sheet(InboxSheetState(open = true)) } }
-                        Screen.SheetArchived -> { { Sheet(archivedSheet(cover)) } }
-                        Screen.SheetSearch -> { { Sheet(searchSheet(cover)) } }
+                        Screen.SheetPasteField -> { { Sheet(InboxSheetState(open = true, canRecognize = true, pasteField = true, pasteProblem = InboxPasteProblem.ClipboardHasNoLink)) } }
+                        Screen.SheetPasted -> { { Sheet(pastedSheet(cover)) } }
                         Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
+                        Screen.SheetIdentify -> { { Sheet(InboxSheetState(open = true, canRecognize = true)) } }
+                        Screen.RecognizeRationale -> { { Sheet(recognizeSheet(InboxRecognizeState.Rationale)) } }
+                        Screen.RecognizeListening -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening), level = .45f) } }
+                        Screen.RecognizeQuiet -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening).copy(quietHint = true), level = .01f) } }
+                        Screen.RecognizeGatherEarly -> { { RecognizeSheet(recognizeSheet(foundState(cover)), gather = .42f, emerge = .25f, mark = .35f) } }
+                        Screen.RecognizeGatherLate -> { { RecognizeSheet(recognizeSheet(foundState(cover)), gather = .74f, emerge = .6f, mark = 0f) } }
+                        Screen.RecognizeFound -> { { RecognizeSheet(recognizeSheet(foundState(cover))) } }
+                        Screen.RecognizeNoMatch -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.NoMatch)) } }
                         else -> null
                     },
                 )
@@ -279,8 +298,59 @@ class InboxRenders {
                 modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
             ) {
                 Box(Modifier.padding(top = 36.dp, bottom = 24.dp)) {
-                    InboxAddSheetContent(state, onQuery = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
+                    InboxAddSheetContent(state, onPaste = {}, onPasteText = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
                 }
+            }
+        }
+    }
+
+    /**
+     * The recognizing sheet as it draws in the app (its tint, the field over all of it, the stage), frozen: the final
+     * state of [state] (reduced motion's snap), or a moment of the found cover gathering ([gather], [emerge], [mark]).
+     */
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Composable
+    private fun RecognizeSheet(state: InboxSheetState, level: Float? = null, gather: Float? = null, emerge: Float? = null, mark: Float? = null) {
+        val visuals = rememberRecognizeVisuals()
+        val hit = (state.recognize as? InboxRecognizeState.Found)?.hit
+        DriveRecognizeVisuals(visuals, state.recognize, kotlinx.coroutines.flow.flowOf(level), hit?.coverUrl, reduced = true)
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(100)
+            visuals.time = 1.1f
+            visuals.breath.snapTo(if (state.recognize == InboxRecognizeState.Listening) 1f else 0f)
+            level?.let { visuals.haloLevel.snapTo(it); visuals.barLevel.snapTo(it) }
+            gather?.let { visuals.gather.snapTo(it) }
+            emerge?.let { visuals.emerge.snapTo(it) }
+            mark?.let { visuals.mark.snapTo(it) }
+        }
+        val cover = Color(0xFF6E3A3C)
+        val found = if (hit != null) 1f else 0f
+        val sheetColor = recognizeSheetColor(MaterialTheme.colorScheme.surfaceContainerLow, 1f, cover, found)
+        val colors = recognizeColors(sheetColor, cover, found)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = sheetColor,
+                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
+            ) {
+                // As in the app: the handle and the navigation bar's strip (24dp here) inside the field.
+                InboxAddSheetContent(
+                    state,
+                    onPaste = {},
+                    onPasteText = {},
+                    onAdd = {},
+                    onScan = {},
+                    onModeChange = {},
+                    autoFocus = false,
+                    visuals = visuals,
+                    colors = { colors },
+                    contentModifier = Modifier.padding(bottom = 24.dp),
+                    dragHandle = {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.BottomSheetDefaults.DragHandle()
+                        }
+                    },
+                )
             }
         }
     }
@@ -313,7 +383,7 @@ class InboxRenders {
     }
 
     private companion object {
-        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.Archived, Screen.SwipeArchiveArmed)
+        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted, Screen.Archived, Screen.SwipeArchiveArmed, Screen.RecognizeListening, Screen.RecognizeFound)
         const val NOW = 1_764_806_400_000L
         const val MIN = 60_000L
 
@@ -398,17 +468,36 @@ class InboxRenders {
             draft = InboxDraft(kind, title, line, origin = InboxOrigin.Searched),
         )
 
-        fun searchSheet(cover: (String, Int) -> String) = InboxSheetState(
+        /** A Spotify playlist link pasted and read: one entry, the share sheet's receipt. */
+        fun pastedSheet(cover: (String, Int) -> String) = InboxSheetState(
             open = true,
-            mode = InboxSheetMode.Search,
-            query = "blue rev",
-            hits = listOf(
-                hit("a1", InboxKind.Album, "Blue Rev", "Alvvays · 2022", cover("al9", 12), inInbox = true),
-                hit("a2", InboxKind.Album, "Antisocialites", "Alvvays · 2017", cover("al15", 9)),
-                hit("s1", InboxKind.Song, "Belinda Says", "Alvvays · Blue Rev", cover("al9", 12)),
-                hit("s2", InboxKind.Song, "Pharmacist", "Alvvays · Blue Rev", cover("al9", 12)),
-                hit("s3", InboxKind.Song, "Blue Rev (Live)", "Alvvays · Live at KEXP", cover("al14", 1)),
+            mode = InboxSheetMode.Link,
+            shared = com.gpo.yoin.data.inbox.ShareToInboxState.Kept(
+                entryId = "p1",
+                link = YoinMusicLink(
+                    YoinMusicLinkService.Spotify,
+                    YoinMusicLinkKind.Playlist,
+                    "37i9dQZF1DXdbXrPNafg9d",
+                    storefront = null,
+                    url = "https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d",
+                ),
+                kind = InboxKind.Playlist,
+                title = "City Pop Essentials",
+                artist = "Spotify",
+                artworkUrl = cover("al14", 1),
+                resolving = false,
             ),
+        )
+
+        fun recognizeSheet(recognize: InboxRecognizeState) = InboxSheetState(
+            open = true,
+            mode = InboxSheetMode.Recognize,
+            canRecognize = true,
+            recognize = recognize,
+        )
+
+        fun foundState(cover: (String, Int) -> String) = InboxRecognizeState.Found(
+            hit("r", InboxKind.Song, "Ajala", "Ezra Collective · Where I'm Meant to Be", cover("al0", 3)),
         )
 
         fun barcodeSheet(cover: (String, Int) -> String) = InboxSheetState(
@@ -418,14 +507,6 @@ class InboxRenders {
                 "0880882472926",
                 hit("b", InboxKind.Album, "Blue Rev", "Alvvays · 2022", cover("al9", 12)),
             ),
-        )
-
-        fun archivedSheet(cover: (String, Int) -> String) = searchSheet(cover).copy(
-            query = "alvvays",
-            archivedHits = listOf(
-                hit("x1", InboxKind.Song, "Pharmacist", "Alvvays · Blue Rev", cover("al9", 12)).copy(archivedId = "e7"),
-            ),
-            hits = searchSheet(cover).hits.drop(1),
         )
 
         fun prompt(cover: String) = OpenInPrompt(

@@ -42,8 +42,9 @@ import androidx.room.RoomDatabase
         LibraryAlbumDate::class,
         InboxEntryRow::class,
         InboxMatchRow::class,
+        InboxPlaylistRow::class,
     ],
-    version = INBOX_FROM + 1,
+    version = INBOX_PLAYLIST_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {

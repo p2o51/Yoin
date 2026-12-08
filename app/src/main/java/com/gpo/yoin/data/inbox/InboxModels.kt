@@ -16,7 +16,19 @@ import java.util.Locale
 enum class InboxKind(val token: String) {
     Song("song"),
     Album("album"),
+
+    /**
+     * A playlist shared in (YOI-46). It lives on its service alone, so it isn't looked for in each account and
+     * has no 加入资料库: the row opens it in Yoin (on its service's account, else a search for it).
+     */
+    Playlist("playlist"),
+
+    /** An artist shared in, kept like a [Playlist]: opened from the row, not matched per account. */
+    Artist("artist"),
     ;
+
+    /** Looked for in each account and added to a library from the row (songs and albums). */
+    val matchable: Boolean get() = this == Song || this == Album
 
     companion object {
         fun of(token: String): InboxKind = entries.firstOrNull { it.token == token } ?: Song
@@ -37,8 +49,14 @@ enum class InboxOrigin(val token: String) {
     /** A music link Yoin noticed on the clipboard. */
     Link("link"),
 
-    /** Heard around the listener (song recognition; not offered yet, [InboxFeatures.RECOGNITION_ENABLED]). */
+    /** Heard around the listener (song recognition, [InboxFeatures.RECOGNITION_COMPILED]). */
     Recognized("recognized"),
+
+    /**
+     * Put in from one of Yoin's own menus (a song's, an album's or an artist's 加入收件箱, YOI-63): "Added in Yoin".
+     * A build before it reads the token as [Searched].
+     */
+    Added("added"),
     ;
 
     companion object {
@@ -57,6 +75,8 @@ object InboxCapacity {
     fun weightOf(kind: InboxKind): Int = when (kind) {
         InboxKind.Song -> 1
         InboxKind.Album -> 1
+        InboxKind.Playlist -> 1
+        InboxKind.Artist -> 1
     }
 
     /** The cap in force, or null for none. */
@@ -78,10 +98,15 @@ fun interface InboxEntitlement {
     }
 }
 
-/** Ways in not offered yet, each behind one switch. */
+/** Ways in that depend on what the build holds. */
 object InboxFeatures {
-    /** Song recognition (听歌识曲): off until a real recognizer is in; no fake one ships. */
-    const val RECOGNITION_ENABLED: Boolean = false
+    /**
+     * Song recognition (听歌识曲) is built in: Apple's ShazamKit AAR was in app/libs (app/build.gradle.kts). The
+     * "+" sheet offers it only when this holds and a developer token is in hand
+     * ([com.gpo.yoin.data.recognition.SongRecognition.isAvailable]); builds without the AAR never show it. No fake
+     * recognizer ships: the debug-only `-PyoinFakeRecognizer=true` is the one way to see it without ShazamKit.
+     */
+    const val RECOGNITION_COMPILED: Boolean = com.gpo.yoin.data.recognition.shazam.ShazamKitRecognizers.COMPILED
 }
 
 /** Something about to be added. [known] is where it already is, when it came from one of the listener's accounts. */
@@ -101,6 +126,8 @@ data class InboxDraft(
     val originProvider: String? = null,
     val originId: String? = null,
     val known: InboxKnownMatch? = null,
+    /** The music link it came from ([com.gpo.yoin.shared.openin.YoinMusicLink.canonicalUrl]), when shared in. */
+    val linkUrl: String? = null,
 )
 
 /** The account the draft was found in and the match there (a search hit on the account in use). */
@@ -124,7 +151,18 @@ data class InboxEntry(
     val originId: String?,
     val addedAt: Long,
     val listedAt: Long,
-)
+    /** The music link it came from (a share), its canonical URL; null for one searched or scanned. */
+    val linkUrl: String? = null,
+) {
+    /**
+     * Kept from a shared link whose title isn't read yet (offline, a dead page): the row reads "Spotify link ·
+     * Will match later" and is filled in, then matched, once the link is read ([ShareToInbox.enrichPending]).
+     */
+    val pending: Boolean get() = linkUrl != null && title.isBlank()
+
+    /** Looked for in each account: a song or album whose title is known. */
+    val matchable: Boolean get() = kind.matchable && !pending
+}
 
 /** Where an entry is in one account. */
 data class InboxMatch(
@@ -157,7 +195,27 @@ data class InboxAddResult(
     internal val evicted: List<InboxEntryRow>,
 ) {
     val evictedIds: List<String> get() = evicted.map { it.id }
+
+    /** It was in the list already (not archived): the add only moved it to the top. */
+    val wasListed: Boolean get() = previous?.state == InboxEntryRow.STATE_INBOX
 }
+
+/**
+ * What keeping a shared link did ([InboxRepository.keepLink]): the entry (new and not read yet, or the one the
+ * link already was), whether it was in the list already, and what the add pushed off the end.
+ */
+data class InboxLinkKept(
+    val entry: InboxEntry,
+    val created: Boolean,
+    val wasListed: Boolean,
+    internal val evicted: List<InboxEntryRow>,
+)
+
+/**
+ * What filling a kept link in did ([InboxRepository.fillLink], [InboxRepository.relinkLink]): the entry it is now
+ * ([entryId], another one when [merged]) and whether that one was already in the list.
+ */
+data class InboxLinkFilled(val entryId: String, val merged: Boolean, val alreadyListed: Boolean)
 
 /** What an archive did, for its Undo: the row as it was, and whether it is kept (the unlimited Inbox) or gone. */
 data class InboxArchiveResult(
@@ -207,6 +265,7 @@ internal fun InboxEntryRow.toEntry(): InboxEntry = InboxEntry(
     originId = originId,
     addedAt = addedAt,
     listedAt = listedAt,
+    linkUrl = linkUrl,
 )
 
 internal fun InboxMatchRow.toMatch(): InboxMatch = InboxMatch(

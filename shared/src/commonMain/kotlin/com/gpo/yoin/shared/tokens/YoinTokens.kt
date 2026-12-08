@@ -510,6 +510,20 @@ object YoinTokens {
         /** Artwork dissolve: critically damped, slow. */
         val artworkDissolve = Spring(1.0, 45.0)
 
+        // Song recognition (the Inbox's 听歌识曲, docs/design.md › Inbox): slower than anything else here and all
+        // critically damped (no bounce), for its deliberate moments (owner-approved prototype v3, 2026-12-07).
+        /** The sheet's dots gathering into the found cover. */
+        val recognitionGather = Spring(1.0, 4.5)
+
+        /** The round shape growing from behind the cover, with the gather. */
+        val recognitionCircle = Spring(1.0, 5.0)
+
+        /** The sheet sinking and the found song flying into the Inbox list. */
+        val recognitionSettle = Spring(1.0, 40.0)
+
+        /** The Inbox rows making room for it. */
+        val recognitionRow = Spring(1.0, 60.0)
+
         /** Seam halftone flow settle (critically damped equivalent). */
         const val SEAM_FLOW_SETTLE_STIFFNESS = 90.0
 
