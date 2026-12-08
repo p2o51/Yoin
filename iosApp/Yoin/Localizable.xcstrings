@@ -19128,19 +19128,225 @@
         }
       }
     },
-    "inbox.sheet.search_hint": {
+    "inbox.sheet.paste": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Song, album or artist"
+            "value": "Paste link"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌名、专辑或艺术家"
+            "value": "粘贴链接"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste a music link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴音乐链接"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_clipboard_empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No music link on the clipboard. Paste one here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板里没有音乐链接，可以粘贴到这里。"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_no_link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No music link found. Copy the link from the music app's Share menu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未识别到音乐链接。请在音乐 App 的分享菜单中复制链接。"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_sources %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works with links from %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 %@ 的链接"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_sources_more %1$@ %2$lld": {
+      "comment": "The + sheet sources line when more services are on than it names. %2$lld is the rest or all of them, as inbox.sheet.paste_sources_count says (Android inbox_sheet_paste_sources_more).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works with links from %1$@ and %2$lld more"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 %1$@等 %2$lld 个平台的链接"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_sources_count": {
+      "comment": "Not shown. Which count the \"and N more\" line gives: \"rest\" (the services not named, as English does) or \"all\" (every service, as Chinese does: 等 9 个平台).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rest"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "all"
+          }
+        }
+      }
+    },
+    "inbox.sheet.paste_sources_separator": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        }
+      }
+    },
+    "inbox.kind.song": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Song"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌曲"
+          }
+        }
+      }
+    },
+    "share_inbox.saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to Inbox"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存入收件箱"
+          }
+        }
+      }
+    },
+    "share_inbox.already": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already in your Inbox"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在收件箱"
+          }
+        }
+      }
+    },
+    "share_inbox.reading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading the link…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取链接…"
+          }
+        }
+      }
+    },
+    "share_inbox.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
           }
         }
       }
@@ -19260,23 +19466,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新扫描"
-          }
-        }
-      }
-    },
-    "inbox.sheet.no_results": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No results"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未找到结果"
           }
         }
       }
