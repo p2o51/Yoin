@@ -1069,8 +1069,29 @@ key reaching the event thread; "before" = main with only the probe; the Mac was 
 | One wheel notch: moved / settled | 2 / 2 | 2 / 2 | 2 / 2 | 2 / 2 |
 | Home's scroll after Back | lost (8 / 8) | **kept (8 / 8)** | lost | **kept** |
 
-Not here yet: Focus mode's recomposition on every mouse move, seek on press with no slop on the wave, the menu-row
-highlight timing, `animateItem` placement in Library / the rail / Inbox, the toast's per-frame countdown.
+### Phase 3: nothing redraws for nothing (2026-12-09)
+
+| Piece | Where | Rule |
+|---|---|---|
+| Focus | `shell/FocusMode.kt` | the pointer moving only nudges a conflated channel (no state write): the idle timer restarts in a `collectLatest`, and `idle` changes only when the controls fade out or come back; the controls' fade is read in layers (and through a `derivedStateOf` for showing the bar); the 5 Hz position reaches the lyrics through `derivedStateOf` on the current line (`rememberPositionState`). Moving the mouse over Focus recomposes nothing |
+| Seek | `ported/component/WaveProgressBar.kt` | Spotify's bar: the **press** seeks (the playhead and the sound go there at once), the pointer drags the playhead from the first pixel (one gesture, no slop), the release commits where it ended (a press and release in place seeks once); after a seek the bar shows the new spot until the player reports it (no flash back to the old one). Only the time bubble reads the pointer, so hovering the bar recomposes the bubble alone |
+| Menu rows | `shell/ContextMenu.kt` | the highlight moves in the row's pointer handler (it came from a `LaunchedEffect` on the hover state, a recomposition and an effect later); a move over a row takes the highlight back after the keys moved it away |
+| List placement | `shell/Common.kt` (`itemPlacement`) | Library's grid and list, the rail and the Inbox lay out a sort, filter or view change at once on the desktop profile; the phone profile keeps `animateItem` |
+| Toasts | `shell/Toasts.kt` | the time left is an `Animatable` run down linearly (held while hovered) and read only in the hairline's draw: the countdown recomposes nothing (it was a `withFrameMillis` loop recomposing the toast every frame) |
+
+Probe: `-Pyoin.dev.latency=auto,feel3[,rounds=N][,quit]` — recompositions per second of Focus with the pointer still
+and moving, and of a toast left alone (`LatencyProbe.count`, a `SideEffect` in each composable); a press held 300 ms
+on the paused wave (`wave` slot = the shown fraction ×1000); a 30 px drag in 6 px steps; four menu rows hovered
+(`menu.hl`). Measured 2026-12-09 on this Mac (gradle run, fake player, the demo Subsonic server, 1280×820, 16 rounds,
+medians; "before" = phase 2 with the probe only):
+
+| Measure | before | after |
+|---|---|---|
+| Focus, pointer moving: recompositions / s | 59.8 | **0** |
+| Press on the wave → playhead there | 318 ms (on the release) | **8.8 ms** |
+| Drag release: playhead flashes back to the old spot | every time | **never** |
+| Hover → menu row lit | 5.6 ms | **2.4 ms** |
+| A toast counting down: recompositions / s | 60.5 | **0** |
 
 ## Not done yet
 

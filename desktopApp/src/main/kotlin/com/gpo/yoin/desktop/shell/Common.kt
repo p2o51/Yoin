@@ -491,3 +491,14 @@ fun YoinScrollbar(adapter: androidx.compose.foundation.v2.ScrollbarAdapter, modi
 private fun Modifier.scrollbarPlace(box: BoxScope): Modifier = with(box) {
     this@scrollbarPlace.align(Alignment.CenterEnd).fillMaxHeight().padding(top = 12.dp, bottom = 12.dp, end = 3.dp)
 }
+
+/**
+ * A list row's placement animation (`animateItem`) on the phone profile only (YOI-61 phase 3): on the desktop a sort,
+ * filter or view change lays the rows out at once, as Finder and Spotify do.
+ */
+fun androidx.compose.foundation.lazy.LazyItemScope.itemPlacement(): Modifier =
+    if (YoinMotion.desktop) Modifier else Modifier.animateItem()
+
+/** [itemPlacement] for a grid cell. */
+fun androidx.compose.foundation.lazy.grid.LazyGridItemScope.itemPlacement(): Modifier =
+    if (YoinMotion.desktop) Modifier else Modifier.animateItem()

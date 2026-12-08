@@ -5,9 +5,7 @@ import com.gpo.yoin.desktop.app.latencyTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -388,8 +386,8 @@ private fun MenuDivider() {
 private fun MenuRow(a: MenuAction, highlighted: Boolean, subOpen: Boolean, onHover: () -> Unit, onClick: () -> Unit, onPlaced: (Rect) -> Unit) {
     val c = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    LaunchedEffect(hovered) { if (hovered) onHover() }
+    val hover by androidx.compose.runtime.rememberUpdatedState(onHover)
+    val isHighlighted by androidx.compose.runtime.rememberUpdatedState(highlighted)
     val lit = highlighted || subOpen
     val bg = when {
         lit && a.destructive -> c.errorContainer
@@ -413,7 +411,21 @@ private fun MenuRow(a: MenuAction, highlighted: Boolean, subOpen: Boolean, onHov
             .latencyTarget("menu:" + a.label).then(if (lit) Modifier.latencyMark("menu.hl", a.label) else Modifier)
             .onGloballyPositioned { if (it.isAttached) onPlaced(Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
             .clip(MenuRowShape).background(bg)
-            .hoverable(source).clickable(source, null, onClick = onClick)
+            // YOI-61 phase 3: the highlight moves in the pointer handler itself, drawn in the next frame (it was set
+            // from a LaunchedEffect on the hover state: one frame late). A move takes it back after the keys moved it away.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Enter ||
+                            (e.type == androidx.compose.ui.input.pointer.PointerEventType.Move && !isHighlighted)
+                        ) {
+                            hover()
+                        }
+                    }
+                }
+            }
+            .clickable(source, null, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

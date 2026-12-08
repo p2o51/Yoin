@@ -24,7 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,23 +69,31 @@ private const val FocusMetaHeight = 92f
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
-    if (com.gpo.yoin.desktop.app.LatencyProbe.enabled) androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("focus") }
+    // Counted always (an atomic increment): the latency probe and the tests read how often this recomposes.
+    androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("focus") }
     val s by app.playback.collectAsState()
     val item = s.current?.let(app::itemFor)
-    var lastMove by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // YOI-61 phase 3: the pointer moving only nudges a channel (no state write), so moving the mouse over Focus
+    // recomposes nothing; `idle` changes only when the controls actually fade out or come back.
+    val activity = remember { Channel<Unit>(Channel.CONFLATED) }
     var idle by remember { androidx.compose.runtime.mutableStateOf(false) }
-    LaunchedEffect(lastMove) {
-        idle = false
-        delay(FocusIdleMs)
-        idle = true
+    LaunchedEffect(activity) {
+        activity.trySend(Unit)
+        activity.receiveAsFlow().collectLatest {
+            idle = false
+            delay(FocusIdleMs)
+            idle = true
+        }
     }
-    val chrome by animateFloatAsState(if (idle) 0f else 1f, YoinMotion.slowEffectsSpec())
+    // Read only in layers (draw) and through `barShown`: the fade itself recomposes nothing either.
+    val chrome = animateFloatAsState(if (idle) 0f else 1f, YoinMotion.slowEffectsSpec())
+    val barShown by remember { derivedStateOf { chrome.value > 0.01f } }
     val ly by app.lyrics.collectAsState()
-    val pos = rememberPositionMs(s)
+    val pos = rememberPositionState(s)
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() }
-            .onPointerEvent(PointerEventType.Press) { lastMove = System.currentTimeMillis() },
+            .onPointerEvent(PointerEventType.Move) { activity.trySend(Unit) }
+            .onPointerEvent(PointerEventType.Press) { activity.trySend(Unit) },
     ) {
         FocusBackdrop(s.isPlaying)
         val w = maxWidth.value
@@ -100,9 +111,11 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                     Box(Modifier.width(leftW.dp).fillMaxHeight().padding(start = margin.dp), contentAlignment = Alignment.CenterStart) {
                         CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, cover)
                     }
+                    // The 5 Hz position reaches the lyrics only when it changes the line.
+                    val line by remember(lyrics) { derivedStateOf { lyrics.lineIndexAt(pos.value) } }
                     LyricsList(
                         lines = lyrics.lines,
-                        currentIndex = lyrics.lineIndexAt(pos),
+                        currentIndex = line,
                         onSeek = { app.player.seekTo(it) },
                         lineStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium),
                         // The current line level with the cover's middle (the cover block, title under it, is
@@ -125,7 +138,7 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
         }
         // The leave key, top right, with Translate before it when there are lyrics; they fade with the bar.
         androidx.compose.foundation.layout.Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp).graphicsLayer { alpha = chrome },
+            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp).graphicsLayer { alpha = chrome.value },
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         ) {
             if (lyrics != null) {
@@ -140,9 +153,9 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
         // V1 keeps its own bar in Focus (translucent over the aurora), fading at ease.
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * YoinMotion.offsetFrom(24.dp.toPx()) },
+                .graphicsLayer { alpha = chrome.value; translationY = (1f - chrome.value) * YoinMotion.offsetFrom(24.dp.toPx()) },
         ) {
-            if (chrome > 0.01f) BottomBar(app, m, translucent = true)
+            if (barShown) BottomBar(app, m, translucent = true)
         }
     }
 }

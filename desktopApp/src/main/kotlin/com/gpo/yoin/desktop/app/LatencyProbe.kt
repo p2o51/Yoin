@@ -329,7 +329,8 @@ object LatencyProbe {
         counts.getOrPut(slot) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
     }
 
-    private fun countOf(slot: String) = counts[slot]?.get() ?: 0
+    /** How many times [slot] has recomposed so far. */
+    fun countOf(slot: String): Int = counts[slot]?.get() ?: 0
 
     /**
      * `auto,feel3` (YOI-61 phase 3). Each round: Focus with the pointer still for 2 s, then moving for 2 s
