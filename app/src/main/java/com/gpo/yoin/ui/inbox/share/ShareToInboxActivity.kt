@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -212,29 +213,7 @@ internal fun ShareToInboxHost(
         }
     }
     var touches by remember { mutableIntStateOf(0) }
-    var waitedOut by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(ShareToInboxActivity.READ_WAIT_MS)
-        waitedOut = true
-    }
-    val settled = when (val s = shown) {
-        ShareToInboxState.Saving -> waitedOut
-        is ShareToInboxState.NoLink -> true
-        is ShareToInboxState.Kept -> !s.resolving || waitedOut
-    }
-    val accessibility = LocalAccessibilityManager.current
-    val idle = if (shown is ShareToInboxState.NoLink) ShareToInboxActivity.NO_LINK_DISMISS_MS else ShareToInboxActivity.IDLE_DISMISS_MS
-    val timeout = accessibility?.calculateRecommendedTimeoutMillis(
-        idle,
-        containsIcons = true,
-        containsText = true,
-        containsControls = true,
-    ) ?: idle
-    LaunchedEffect(settled, touches, timeout) {
-        if (!settled) return@LaunchedEffect
-        delay(timeout)
-        leave()
-    }
+    LeaveWhenIdle(shown = shown, touches = touches, leave = leave)
     val reduced = rememberReducedMotion()
     YoinModalBottomSheet(
         onDismissRequest = onFinished,
@@ -259,6 +238,40 @@ internal fun ShareToInboxHost(
                     }
                 },
         )
+    }
+}
+
+/**
+ * The receipt's leaving, shared by the share sheet and the Inbox's own "+" sheet after a pasted link (YOI-63):
+ * [leave] runs [ShareToInboxActivity.IDLE_DISMISS_MS] after [shown] has settled (the link read, or
+ * [ShareToInboxActivity.READ_WAIT_MS] gone by) with no touch — [touches] going up starts the wait again — and
+ * longer where TalkBack asks for it (the system's recommended timeout).
+ */
+@Composable
+internal fun LeaveWhenIdle(shown: ShareToInboxState, touches: Int, leave: () -> Unit) {
+    var waitedOut by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(ShareToInboxActivity.READ_WAIT_MS)
+        waitedOut = true
+    }
+    val settled = when (shown) {
+        ShareToInboxState.Saving -> waitedOut
+        is ShareToInboxState.NoLink -> true
+        is ShareToInboxState.Kept -> !shown.resolving || waitedOut
+    }
+    val accessibility = LocalAccessibilityManager.current
+    val idle = if (shown is ShareToInboxState.NoLink) ShareToInboxActivity.NO_LINK_DISMISS_MS else ShareToInboxActivity.IDLE_DISMISS_MS
+    val timeout = accessibility?.calculateRecommendedTimeoutMillis(
+        idle,
+        containsIcons = true,
+        containsText = true,
+        containsControls = true,
+    ) ?: idle
+    val currentLeave by rememberUpdatedState(leave)
+    LaunchedEffect(settled, touches, timeout) {
+        if (!settled) return@LaunchedEffect
+        delay(timeout)
+        currentLeave()
     }
 }
 

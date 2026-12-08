@@ -1387,6 +1387,8 @@ struct NowPlayingView: View, Equatable {
                 // The single column: the time labels under the wave (no width threshold).
                 transport(p, control: controlSize, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: false))
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.controlsTop = $0 }
+                    // Focus: taps here (and round them) are the controls', never the ink lyrics' (YOI-66)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { focusInk.controlsRect = $0 }
                     // Focus v15 at ease: the controls step away and the ink lyrics run on through their slot
                     // (Android focus at ease); a tap anywhere brings them back.
                     .animation(focusIdleSpring) { $0.opacity(inkFocus && focusIdle ? 0 : 1) }
@@ -2214,16 +2216,27 @@ struct NowPlayingView: View, Equatable {
 
     /// Android LyricsFullscreenPane on the expanded page.
     /// [wideType]: the two columns' lyric type (nil on the phone column), with its page's height for the tail.
-    private func expandedLyrics(_ t: PlayableTrack, _ loaded: NowPlayingData.LoadedLyrics,
+    /// Every song's list opens on its faint title card (YOI-48); while its lyrics load, or when it has none,
+    /// the status row sits under the card.
+    private func expandedLyrics(_ t: PlayableTrack, _ state: NowPlayingData.LyricsState,
                                 wideType: DualPaneBudget.LyricType?, height: CGFloat) -> some View {
         let actions = LyricsActions.shared
-        let translations = actions.shownTranslations(t, count: loaded.lines.count)
-        let times = loaded.lyrics.lines.map(\.timeMs)
+        let loaded: NowPlayingData.LoadedLyrics? = if case .lines(let l) = state { l } else { nil }
+        let status: ExpandedLyricsList.Status? = switch state {
+        case .loading: .loading
+        case .none: .missing
+        case .lines: nil
+        }
+        let lines = loaded?.lines ?? []
+        let synced = loaded?.synced ?? false
+        let translations = actions.shownTranslations(t, count: lines.count)
+        let times = loaded?.lyrics.lines.map(\.timeMs) ?? []
         // No PlaybackPosition around it: a list built inside that closure kept the follow / recenter
         // values of the render that made the closure, so a scroll never stopped following and
         // Recenter never reached the list. It reads the playhead itself.
         return ExpandedLyricsList(
-                lines: loaded.lines, times: times, translations: translations, loaded: loaded,
+                lines: lines, times: times, translations: translations, loaded: loaded,
+                title: t.title, artist: t.artist, status: status, pageHeight: height,
                 follow: lyricsFollow && !lyricsSelecting, recenterTick: lyricsRecenterTick,
                 selecting: lyricsSelecting, selected: lyricsSelected, limitNudge: lyricsLimitNudge > 0,
                 scheme: scheme,
@@ -2232,7 +2245,7 @@ struct NowPlayingView: View, Equatable {
                     if !lyricsSelecting { lyricsFollow = false }
                     wakeLyricTools()
                 },
-                onTap: { i in lyricLineTapped(i, times: times, synced: loaded.synced) },
+                onTap: { i in lyricLineTapped(i, times: times, synced: synced) },
                 // Two-column focus prints the lyrics through the halftone (Android WidePlayingContent).
                 halftone: wide && stage == .focus,
                 // Two columns (option A): larger lines at a reading measure.
@@ -2807,13 +2820,13 @@ struct NowPlayingView: View, Equatable {
                               wideType: DualPaneBudget.LyricType? = nil) -> some View {
         switch page {
         case .lyrics:
-            lyricsHandoff(height: height) {
+            // A song's list holds its title card through loading (YOI-48): the lines arrive under it inside
+            // the list, instead of the page swapping a spinner for the list.
+            lyricsHandoff(height: height, holdsWhileLoading: engineTrack != nil && !EmptyDemo.on("lyrics")) {
                 if EmptyDemo.on("lyrics") {
                     lyricsMissing(clear: height, full: true)
-                } else if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
-                    expandedLyrics(t, loaded, wideType: wideType, height: height)
-                        // New lyrics (a search / edit applied) open as a new list.
-                        .id(ObjectIdentifier(loaded.lyrics))
+                } else if let t = engineTrack {
+                    expandedLyrics(t, data.lyricsState(t), wideType: wideType, height: height)
                         .frame(height: height, alignment: .top)
                 } else if let wideType, engineTrack == nil {
                     // The demo song (signed out, screenshots): its lines at the two columns' size.
@@ -2995,10 +3008,13 @@ struct NowPlayingView: View, Equatable {
     /// dissolve (reversed stepping back in the queue); loading → lines rise
     /// a short way into place while the indicator fades. Each side is its
     /// own subtree, so the leaving song keeps showing its own lines.
-    private func lyricsHandoff<C: View>(height: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
+    /// [holdsWhileLoading]: the content runs loading → lines itself (the expanded list, under its title card),
+    /// so it stays one subtree through the arrival.
+    private func lyricsHandoff<C: View>(height: CGFloat, holdsWhileLoading: Bool = false,
+                                        @ViewBuilder _ content: () -> C) -> some View {
         let key = engineTrack.map(NowPlayingData.key) ?? "mock"
         let ready: Bool = {
-            guard let t = engineTrack, case .loading = data.lyricsState(t) else { return true }
+            guard !holdsWhileLoading, let t = engineTrack, case .loading = data.lyricsState(t) else { return true }
             return false
         }()
         lyricsDirection.update(key: key, index: demo == nil ? model.player.currentIndex : 0)
@@ -4641,7 +4657,7 @@ private struct CoverMenuHold: ViewModifier {
 
 /// A loading indicator that shows only once loading has taken a beat (Android's
 /// lyrics wait the same before their indicator).
-private struct DelayedSpinner: View {
+struct DelayedSpinner: View {
     var tint: Color
     @State private var shown = false
     /// Under this, a load reads as instant.
@@ -4893,6 +4909,8 @@ extension NowPlayingView {
         .onChange(of: focusOffered && demo == nil, initial: true) { _, on in
             focusInk.eligible = on
             focusInk.twoColumn = true
+            // (the transport sits beside the lyrics here, not under them)
+            focusInk.controlsRect = nil
             focusInk.controlsShown = 1
         }
         .onChange(of: (budget.focus ?? budget.rest).cover, initial: true) { _, c in focusInk.focusCoverSize = c }

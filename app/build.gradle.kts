@@ -84,7 +84,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 43
+        versionCode = 44
         versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -98,9 +98,6 @@ android {
             ?: "747031130557-pnsffrq2rbmrhn5jq6ipamcdgtb5b6p3.apps.googleusercontent.com"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("boolean", "NANO_TEST", "false")
-        // The zoom's back-gesture diagnostics (tag ZoomBack, ui/navigation/zoom/ZoomBackLog): on in debug
-        // and releaseDebugSigned (device QA), off in the store release.
-        buildConfigField("boolean", "ZOOM_BACK_LOG", "false")
         buildConfigField("boolean", "SING_BUNDLED_MODELS", singBundledModels.toString())
         buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "false")
         manifestPlaceholders["appLabel"] = "@string/app_name"
@@ -136,7 +133,6 @@ android {
     buildTypes {
         debug {
             isPseudoLocalesEnabled = true
-            buildConfigField("boolean", "ZOOM_BACK_LOG", "true")
             // QA: -PyoinAppIdSuffix=.qa installs a second, empty copy beside the real one (a first run without
             // touching the installed app's accounts or database). Unset by default.
             (project.findProperty("yoinAppIdSuffix") as String?)?.let { applicationIdSuffix = it }
@@ -169,7 +165,6 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
-            buildConfigField("boolean", "ZOOM_BACK_LOG", "true")
             // R8 copy of "Yoin Nano" (-PyoinNanoTest=true -PyoinAppIdSuffix=.nanotest): installs over the debug Nano
             // test copy (same debug key), beside the everyday app. Gemini Nano broke only under R8 (0.5.9), so
             // Nano changes are checked on this build, not on debug.
