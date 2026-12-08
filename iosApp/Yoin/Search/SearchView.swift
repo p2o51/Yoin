@@ -839,6 +839,7 @@ struct SearchView: View {
                 SecondaryEntityButton(
                     target: .artist(name: a.name, id: a.serverId),
                     onOpen: { openArtist(a) },
+                    holdOpensMenu: true,
                     onPrimaryTap: { openArtist(a) }
                 ) {
                     VStack(alignment: .center, spacing: 0) {
@@ -889,6 +890,7 @@ struct SearchView: View {
         return SecondaryEntityButton(
             target: isArtist ? .artist(name: a.artist, id: a.artistId) : .album(a),
             onOpen: openAction,
+            holdOpensMenu: true,
             onPrimaryTap: openAction
         ) {
             VStack(alignment: isArtist ? .center : .leading, spacing: 0) {

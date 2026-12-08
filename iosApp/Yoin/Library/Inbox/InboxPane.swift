@@ -165,6 +165,8 @@ struct InboxPane: View {
     /// A shared entry opened through Open in Yoin's routing (its own service's account, else a search), with no
     /// card (Android #493: the row's end button and 在 Yoin 中打开).
     private func openInYoin(_ entry: InboxEntry) {
+        // An artist put in from a menu with no public link: Yoin's own page, in the account it came from.
+        if entry.opensArtistPage { return InboxQuickAdd.shared.openArtist(entry, model: model) }
         guard let url = entry.linkUrl, let link = OpenInLink.findFirst(url) else { return }
         model.openIn.open(link)
     }
@@ -321,7 +323,7 @@ struct InboxRowView: View {
                                 onAdd: { account in account.isActive ? commit(add: true) : onAddToLibrary(account.profileId) },
                                 onResearch: { onResearch($0.profileId) },
                                 onArchive: { commit(add: false) },
-                                onOpen: row.entry.linkUrl != nil ? onOpen : nil)
+                                onOpen: row.entry.opensInYoin ? onOpen : nil)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -331,7 +333,7 @@ struct InboxRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityActions {
             if row.canAddHere { Button(InboxCopy.addToLibrary) { commit(add: true) } }
-            if row.entry.linkUrl != nil { Button(InboxCopy.openInYoin, action: onOpen) }
+            if row.entry.opensInYoin { Button(InboxCopy.openInYoin, action: onOpen) }
             Button(InboxCopy.archive) { commit(add: false) }
         }
     }
@@ -366,7 +368,7 @@ struct InboxRowView: View {
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(InboxCopy.addToLibrary)
-            } else if row.entry.opensFromLink {
+            } else if row.entry.opensInYoin {
                 // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
                 Button(action: onOpen) {
                     YoinIcon("launch", size: 22)

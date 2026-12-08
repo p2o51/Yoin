@@ -88,7 +88,7 @@ enum InboxDemo {
         let albums = MockLibrary.allAlbums
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let origins: [(InboxOrigin, String?)] = [(.searched, nil), (.link, "Spotify"), (.scanned, nil), (.shared, "QQ 音乐"),
-                                                 (.searched, nil), (.link, "Apple Music")]
+                                                 (.added, nil), (.link, "Apple Music")]
         let count = mode == "few" ? 3 : InboxCapacity.freeLimit
         var book = InboxBook()
         let ages: [Int64] = [3, 47, 180, 1_500, 2_900, 5_000, 9_000, 12_000, 20_000, 30_000]
