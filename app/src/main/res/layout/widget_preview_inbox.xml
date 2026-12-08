@@ -2,6 +2,7 @@
 <!-- Inbox in the widget picker on Android 12–14 (previewLayout): the 4×1, a pill per way in on the widget's surface
      (the identify key shown whatever the build: the picker can't tell). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="76dp"
     android:layout_gravity="center_vertical"
@@ -27,7 +28,8 @@
             android:layout_height="20dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_yoin_link"
-            android:tint="@color/widget_preview_inbox_on_key" />
+            android:tint="@color/widget_preview_inbox_on_key"
+            tools:ignore="UseAppTint" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -57,7 +59,8 @@
             android:layout_height="20dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_yoin_mic"
-            android:tint="@color/widget_preview_inbox_on_key" />
+            android:tint="@color/widget_preview_inbox_on_key"
+            tools:ignore="UseAppTint" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -87,7 +90,8 @@
             android:layout_height="20dp"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_yoin_qr"
-            android:tint="@color/widget_preview_inbox_on_key" />
+            android:tint="@color/widget_preview_inbox_on_key"
+            tools:ignore="UseAppTint" />
 
         <TextView
             android:layout_width="wrap_content"
