@@ -668,15 +668,6 @@ struct AlbumDetailView: View {
     }
 
     private func header(album: Album, playlist: PlaylistInfo?, white: Bool, w: CGFloat, stripBar: Bool, dark: Bool) -> some View {
-        // Playlists: the header glass takes the playlist's own container color,
-        // so it reads clean over the colorful page instead of a grey film.
-        // Light: primaryContainer + its ink; dark: a high container (the
-        // expressive dark primaryContainer is mid-tone) + the primary ink.
-        let tinted = playlist != nil && !white
-        let ink: Color = white ? .white : !tinted ? app.onSurface : dark ? s.primary : s.onPrimaryContainer
-        let glass: Glass = white ? .regular.tint(.white.opacity(0.18)).interactive()
-            : !tinted ? .regular.interactive()
-            : .regular.tint(dark ? s.surfaceContainerHighest.opacity(0.7) : s.primaryContainer.opacity(0.6)).interactive()
         return VStack(spacing: 0) {
             HStack(spacing: Tokens.detail.HEADER_TITLE_GAP.cg) {
                 // The ← itself is drawn once above both twins (AlbumBackButton).
@@ -726,49 +717,10 @@ struct AlbumDetailView: View {
                     }
                     .lineLimit(1)
                 }
-                // Pulled up, the title gives up the stamp + 12 (+ 4 before a playlist's ⋮).
-                .modifier(AlbumTitlePullPaddingModifier(motion: motion, hasPlaylistMenu: playlist != nil))
+                // Pulled up, the title gives up the stamp + 12. A playlist's actions are in the ▾ menu (YOI-54):
+                // no ⋮ here, so its title room is the album's.
+                .modifier(AlbumTitlePullPaddingModifier(motion: motion, hasPlaylistMenu: false))
                 Spacer(minLength: 0)
-                let editable = playlist.map { model.store.isReal ? PlaylistActions.shared.canEdit($0, store: model.store) : true } ?? false
-                // Any playlist of the account in use can be backed up, followed or not (Android onBackUp),
-                // except one whose songs Spotify refused (nothing to back up).
-                let canBackUp = playlist != nil && playlist?.tracksUnavailable != true
-                    && (!model.store.isReal || PlaylistBackups.shared.source(model.store) != nil)
-                if let playlist, editable || canBackUp || model.detailOfflineCollection != nil {
-                    // ⋮: Cloud backup (Data/Backup: read whole and saved; the toast's View opens the
-                    // backup), then Rename and Delete when the user can write it (Android canWrite;
-                    // followed playlists and Apple Music show only Cloud backup).
-                    Menu {
-                        if canBackUp {
-                            Button {
-                                if model.store.isReal { PlaylistBackups.shared.backUp(playlist, library: model.store) }
-                            } label: {
-                                Label { Text("Cloud backup") } icon: { Image("yoin.cloud") }
-                            }
-                            .disabled(PlaylistBackups.shared.backingUp.contains(playlist.id.rawId))
-                        }
-                        if let c = model.detailOfflineCollection { OfflineMenuButton(collection: c) }
-                        // A followed playlist can still be downloaded, not renamed or deleted.
-                        if editable {
-                            Button { PlaylistActions.shared.renaming = playlist } label: {
-                                Label { Text("Rename") } icon: { Image("yoin.edit") }
-                            }
-                            Button(role: .destructive) { PlaylistActions.shared.deleting = playlist } label: {
-                                Label { Text("Delete") } icon: { Image("yoin.delete") }
-                            }
-                        }
-                    } label: {
-                        YoinIcon("more_vertical", size: 22)
-                            .foregroundStyle(ink)
-                            .frame(width: 40, height: 40)
-                            .contentShape(.circle)
-                    }
-                    .buttonStyle(.plain).pointerHighlight()
-                    .yGlassEffect(glass, in: .circle)
-                    .frame(width: 48, height: 48)
-                    .accessibilityLabel("More actions")
-                    .padding(.trailing, -12)
-                }
             }
             .frame(height: 52)
             if playlist == nil {

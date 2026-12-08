@@ -377,6 +377,8 @@ struct ShellBar: View {
                                                    style: .continuous)
             Menu {
                 Button("Shuffle play") { playDetail(shuffle: true) }
+                // A playlist's own actions (Download, Cloud backup, Rename, Delete): no ⋮ in its header (YOI-54).
+                if case .playlist(let id) = model.path.last { PlaylistMenuItems(playlistId: id) }
                 // Spotify plays its own song: only its queue takes songs, at the end (audit 11-15 #20).
                 if model.player.externalTrack == nil {
                     Button("Play next") { enqueueDetail(next: true) }
