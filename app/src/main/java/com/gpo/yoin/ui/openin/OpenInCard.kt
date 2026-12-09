@@ -3,8 +3,6 @@ package com.gpo.yoin.ui.openin
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -537,12 +535,12 @@ private fun Cover(url: String?, kind: YoinMusicLinkKind) {
     var loaded by remember(url) { mutableStateOf(false) }
     val alpha by animateFloatAsState(
         targetValue = if (loaded) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
         label = "openInCoverAlpha",
     )
     val scale by animateFloatAsState(
         targetValue = if (loaded) 1f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 340f),
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
         label = "openInCoverScale",
     )
     Box(

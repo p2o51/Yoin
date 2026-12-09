@@ -13,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -52,23 +51,14 @@ internal fun OpenInCausticVeil(
         arrival.animateTo(0f, tween(durationMillis = 1_800))
     }
     LaunchedEffect(pulseKey, loading) {
-        if (loading) {
-            var lastNanos = 0L
-            while (true) {
-                val nanos = withFrameNanos { it }
-                if (lastNanos != 0L) {
-                    val dt = ((nanos - lastNanos).coerceIn(0L, 64_000_000L)) / 1_000_000_000f
-                    sweep.snapTo((sweep.value + dt * 1.45f) % 620f)
-                }
-                lastNanos = nanos
-            }
-        } else {
-            sweep.snapTo(0.85f)
-            sweep.animateTo(
-                targetValue = 2.85f,
-                animationSpec = tween(durationMillis = 2_600, easing = LinearEasing),
-            )
-        }
+        sweep.snapTo(0.85f)
+        sweep.animateTo(
+            targetValue = if (loading) 3.45f else 2.85f,
+            animationSpec = tween(
+                durationMillis = if (loading) 3_000 else 2_400,
+                easing = LinearEasing,
+            ),
+        )
     }
 
     val pitchPx = with(LocalDensity.current) { 5.8.dp.toPx() }
