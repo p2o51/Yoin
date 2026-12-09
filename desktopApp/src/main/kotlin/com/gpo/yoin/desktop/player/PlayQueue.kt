@@ -21,7 +21,8 @@ data class QueueEntry(val id: Long, val track: DesktopTrack, val queued: Boolean
  * - [queuedAfterCurrent]: what "Clear" in Next in queue removes.
  *
  * While shuffled, [entries] is the shuffled play order and [original] the order it was given in, to go back to;
- * entries added while shuffled join [original] right after the entry they follow in play order.
+ * entries added while shuffled join [original] right after the entry they follow in play order. Turning shuffle on
+ * keeps the user-added entries still to play right after the current one ([shuffled]).
  */
 data class PlayQueue(
     val entries: List<QueueEntry> = emptyList(),
@@ -80,12 +81,17 @@ data class PlayQueue(
     fun queuedAfterCurrent(): List<Int> =
         ((index + 1) until entries.size).filter { entries[it].queued }.reversed()
 
-    /** Plays from [index] in a new order: it first, the rest shuffled; [original] keeps the given order. */
+    /**
+     * Plays from [index] in a new order: it first, then what the user added with Play next / Add to queue that is
+     * still to play ("Next in queue"), in its order, then the rest shuffled; [original] keeps the given order. Shuffle
+     * never deals out a song the user asked to hear next (YOI-34; Spotify's queue works the same way).
+     */
     fun shuffled(random: Random): PlayQueue {
         if (entries.isEmpty()) return this
         val start = index.coerceIn(entries.indices)
-        val rest = entries.indices.filter { it != start }.shuffled(random).map { entries[it] }
-        return PlayQueue(listOf(entries[start]) + rest, 0, original ?: entries)
+        val next = ((start + 1) until entries.size).filter { entries[it].queued }
+        val rest = entries.indices.filter { it != start && it !in next }.shuffled(random)
+        return PlayQueue((listOf(start) + next + rest).map { entries[it] }, 0, original ?: entries)
     }
 
     /** Back to the given order, at the current entry. */

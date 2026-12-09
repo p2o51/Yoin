@@ -151,6 +151,25 @@ class MacDesktopPlayerQueueTest {
     }
 
     @Test
+    fun turningShuffleOnKeepsPlayNextAndTheQueueNext_andTheEngineKeepsThemEnqueued() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(nd("a"), nd("b"), nd("c"), nd("d"), nd("e")), 0)
+        player.playNext(listOf(nd("x")))
+        player.addToQueue(listOf(nd("y")))
+        player.setPlayMode(PlayMode.SHUFFLE)
+        assertEquals(listOf("a", "x", "y"), ids.take(3), "shuffle doesn't deal out what the user asked to hear next")
+        assertTrue(s.isQueued(1) && s.isQueued(2))
+        // What follows the song is rewritten in place starting with x, y: the engine keeps the items it has for them.
+        assertTrue(native.calls.last().startsWith("replaceAfter(AV,1,${url("x")}|${url("y")}|"), native.calls.last())
+        // Play next while shuffled: right after the song, ahead of x.
+        player.playNext(listOf(nd("w")))
+        assertEquals(listOf("a", "w", "x", "y"), ids.take(4))
+        assertEquals("insert(AV,1,${url("w")})", edits.last())
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        assertEquals(listOf("a", "w", "x", "y", "b", "c", "d", "e"), ids)
+    }
+
+    @Test
     fun clearRemovesTheAddedSongsRunByRun() {
         player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
         player.addToQueue(listOf(nd("x"), nd("y")))
