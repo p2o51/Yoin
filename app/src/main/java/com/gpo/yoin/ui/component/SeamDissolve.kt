@@ -647,6 +647,52 @@ private class SeamHoldNode(var held: () -> Boolean) : Modifier.Node(), Traversab
 /** Whether [hold] (a [seamHold] around an element) holds it whole now (a snapshot read). */
 private fun heldBy(hold: SeamHoldNode?): Boolean = hold != null && hold.isAttached && hold.held()
 
+/**
+ * Stops inner [seamDissolve], [seamFade] and [seamHold] lookups from crossing into an outer
+ * [seamDissolveViewport] or [seamDissolve] print. Put this on a self-contained scaled/clipped
+ * surface (such as Tips' `DemoPhone`) so inner text is never lifted outside the surface's scale
+ * layer and clip bounds, inner prints keep their own nested viewport dissolve, and inner elements
+ * without a viewport of their own do not react to an outer page's seams.
+ */
+internal fun Modifier.seamBoundary(): Modifier =
+    this then SeamHostBarrierElement then SeamViewportBarrierElement then SeamHoldBarrierElement
+
+private data object SeamHostBarrierElement : ModifierNodeElement<SeamHostBarrierNode>() {
+    override fun create() = SeamHostBarrierNode()
+    override fun update(node: SeamHostBarrierNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "seamHostBarrier"
+    }
+}
+
+private class SeamHostBarrierNode : Modifier.Node(), TraversableNode {
+    override val traverseKey: Any get() = SeamHostKey
+}
+
+private data object SeamViewportBarrierElement : ModifierNodeElement<SeamViewportBarrierNode>() {
+    override fun create() = SeamViewportBarrierNode()
+    override fun update(node: SeamViewportBarrierNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "seamViewportBarrier"
+    }
+}
+
+private class SeamViewportBarrierNode : Modifier.Node(), TraversableNode {
+    override val traverseKey: Any get() = SeamViewportKey
+}
+
+private data object SeamHoldBarrierElement : ModifierNodeElement<SeamHoldBarrierNode>() {
+    override fun create() = SeamHoldBarrierNode()
+    override fun update(node: SeamHoldBarrierNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "seamHoldBarrier"
+    }
+}
+
+private class SeamHoldBarrierNode : Modifier.Node(), TraversableNode {
+    override val traverseKey: Any get() = SeamHoldKey
+}
+
 internal fun LazyGridState.seamScrolledPx(): Float =
     if (firstVisibleItemIndex > 0) Float.POSITIVE_INFINITY else firstVisibleItemScrollOffset.toFloat()
 

@@ -44,6 +44,7 @@ enum InboxCopy {
         case .searched: String(localized: "inbox.source.searched", defaultValue: "Searched")
         case .shared: String(format: NSLocalizedString("inbox.source.shared %@", value: "Shared from %@", comment: ""), service ?? "")
         case .link: String(format: NSLocalizedString("inbox.source.link %@", value: "%@ link", comment: ""), service ?? "")
+        case .added: String(localized: "inbox.source.added", defaultValue: "Added in Yoin")
         }
     }
 
@@ -55,6 +56,7 @@ enum InboxCopy {
         case .searched: "search"
         case .shared: "share"
         case .link: "link"
+        case .added: "add"
         }
     }
 
@@ -71,7 +73,35 @@ enum InboxCopy {
     }
 
     static var sheetTitle: String { String(localized: "inbox.sheet.title", defaultValue: "Add to Inbox") }
-    static var searchHint: String { String(localized: "inbox.sheet.search_hint", defaultValue: "Song, album or artist") }
+    // 粘贴链接 (YOI-63, Android #528): the "+" sheet's paste-a-link way in, and the line of services whose links it reads.
+    static var paste: String { String(localized: "inbox.sheet.paste", defaultValue: "Paste link") }
+    static var pasteHint: String { String(localized: "inbox.sheet.paste_hint", defaultValue: "Paste a music link") }
+    static var pasteClipboardEmpty: String {
+        String(localized: "inbox.sheet.paste_clipboard_empty", defaultValue: "No music link on the clipboard. Paste one here.")
+    }
+    static var pasteNoLink: String {
+        String(localized: "inbox.sheet.paste_no_link",
+               defaultValue: "No music link found. Copy the link from the music app's Share menu.")
+    }
+    static var sourcesSeparator: String { String(localized: "inbox.sheet.paste_sources_separator", defaultValue: ", ") }
+    /// "Works with links from Spotify, Apple Music" (every service named).
+    static func sources(_ names: String) -> String {
+        String(format: NSLocalizedString("inbox.sheet.paste_sources %@", value: "Works with links from %@", comment: ""), names)
+    }
+    /// "… and 5 more" (EN counts the rest, [more]) / 「…等 9 个平台的链接」 (zh counts them all, [total]): which one
+    /// is the language's own word, `inbox.sheet.paste_sources_count` ("rest" or "all").
+    static func sourcesMore(_ names: String, more: Int, total: Int) -> String {
+        let counts = String(localized: "inbox.sheet.paste_sources_count", defaultValue: "rest")
+        return String(format: NSLocalizedString("inbox.sheet.paste_sources_more %1$@ %2$lld",
+                                                value: "Works with links from %1$@ and %2$lld more", comment: ""),
+                      names, counts == "all" ? total : more)
+    }
+    static var songKind: String { String(localized: "inbox.kind.song", defaultValue: "Song") }
+    // The share receipt (Android strings_share_inbox.xml), shown in the sheet after a paste.
+    static var receiptSaved: String { String(localized: "share_inbox.saved", defaultValue: "Saved to Inbox") }
+    static var receiptAlready: String { String(localized: "share_inbox.already", defaultValue: "Already in your Inbox") }
+    static var receiptReading: String { String(localized: "share_inbox.reading", defaultValue: "Reading the link…") }
+    static var receiptDone: String { String(localized: "share_inbox.done", defaultValue: "Done") }
     static var scan: String { String(localized: "inbox.sheet.scan", defaultValue: "Scan album barcode") }
     static var scanHint: String { String(localized: "inbox.sheet.scan_hint", defaultValue: "CD or vinyl barcode") }
     static var sheetAdd: String { String(localized: "inbox.sheet.add", defaultValue: "Add to Inbox") }
@@ -79,7 +109,6 @@ enum InboxCopy {
     static var sheetAdded: String { String(localized: "inbox.sheet.added", defaultValue: "In your Inbox") }
     static var barcodeNone: String { String(localized: "inbox.sheet.barcode_none", defaultValue: "No album found for this barcode") }
     static var scanAgain: String { String(localized: "inbox.sheet.scan_again", defaultValue: "Scan again") }
-    static var noResults: String { String(localized: "inbox.sheet.no_results", defaultValue: "No results") }
     static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter barcode digits") }
     /// The typed-digits field's button (not "Scan album barcode": nothing is scanned there).
     static var barcodeLookup: String { String(localized: "inbox.sheet.barcode_lookup", defaultValue: "Look up") }
@@ -114,6 +143,17 @@ enum InboxCopy {
     }
     static var archiveNoteOK: String { String(localized: "inbox.archive_note_ok", defaultValue: "Got it") }
     static var debugUnlimited: String { String(localized: "inbox.debug_unlimited", defaultValue: "Debug · Unlimited Inbox") }
+
+    // YOI-63 (Android #531): 加入收件箱 in the song, album and artist menus, and the notice after it.
+    static var menuAdd: String { String(localized: "inbox.menu_add", defaultValue: "Add to Inbox") }
+    static var quickAdded: String { String(localized: "inbox.quick_add.added", defaultValue: "Added to Inbox") }
+    static var quickMoved: String {
+        String(localized: "inbox.quick_add.moved", defaultValue: "Already in your Inbox, moved to the top")
+    }
+    static var artistOtherAccount: String {
+        String(localized: "inbox.artist_other_account",
+               defaultValue: "This artist is in another account. Switch to it to open the page.")
+    }
 }
 
 /// One account's line under an entry (Android InboxAccountState).
@@ -141,7 +181,9 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     var id: String { entry.id }
 
     /// The account in use has it: the row's 加入资料库 (button and pull) is on.
-    var canAddHere: Bool { accounts.first(where: \.isActive)?.isFound ?? false }
+    /// Only a song or an album goes to a library (an artist put in from a menu keeps its own account's match, to
+    /// open its page there, not to add it).
+    var canAddHere: Bool { entry.kind.matchable && (accounts.first(where: \.isActive)?.isFound ?? false) }
 
     /// Android inboxRows: an account the entry hasn't been looked for in yet, or is being looked for in now,
     /// reads as searching.

@@ -124,31 +124,42 @@ final class InboxRecognizeTests: XCTestCase {
         XCTAssertEqual(ShazamKitRecognizer.failure(NSError(domain: "other", code: 1)), .unavailable)
     }
 
-    // MARK: The field (Android #523: sparse drifts, fuller at the edges)
+    // MARK: The field (YOI-67: alternating diagonal caustic ribbons with generous negative space)
 
-    func test_should_printTheFieldSparsely_andFullerAtTheEdges() {
-        var mid = 0.0, foot = 0.0
-        var n = 0
-        for q in 0..<60 {
-            for r in 0..<60 {
-                let x = Double(q) * 6, y = Double(r) * 5.2
-                let a = sin(x * 2 * .pi / 170), b = sin(y * 2 * .pi / 130)
-                let swell = 0.5 + 0.25 * (a + b) + (RecognizeField.siteHash(q, r) - 0.5) * RecognizeField.siteJitter
-                mid += RecognizeField.printed(swell, edge: 0) > 0.05 ? 1 : 0
-                foot += RecognizeField.printed(swell, edge: 1) > 0.05 ? 1 : 0
-                n += 1
+    func test_should_keepGenerousNegativeSpace_andSweepAcrossTheSheet() {
+        let w = 400.0, h = 480.0
+        func litFraction(at time: Double) -> Double {
+            var lit = 0, total = 0
+            for xi in 0..<25 {
+                for yi in 0..<30 {
+                    let x = (Double(xi) + 0.5) * w / 25
+                    let y = (Double(yi) + 0.5) * h / 30
+                    if RecognizeField.wave(x: x, y: y, width: w, height: h, time: time) > 0.16 { lit += 1 }
+                    total += 1
+                }
             }
+            return Double(lit) / Double(total)
         }
-        XCTAssertLessThan(mid / Double(n), 0.6, "open paper between the drifts")
-        XCTAssertGreaterThan(mid / Double(n), 0.1)
-        XCTAssertGreaterThan(foot, mid, "the bottom edge prints fuller")
-        XCTAssertEqual(RecognizeField.k0, 0.332, accuracy: 0.001)
+        let initial = litFraction(at: 0)
+        XCTAssertGreaterThan(initial, 0.12, "initial/reduced-motion frame shows a live ribbon")
+        XCTAssertLessThan(initial, 0.65, "generous calm negative space around the ribbon")
+        // Center brightness shifts as the ribbon glides across the cycle.
+        let c0 = RecognizeField.wave(x: w * 0.5, y: h * 0.5, width: w, height: h, time: 0)
+        let cMid = RecognizeField.wave(x: w * 0.5, y: h * 0.5, width: w, height: h, time: 1.8)
+        XCTAssertNotEqual(c0, cMid, accuracy: 0.1)
     }
 
-    func test_should_hashEachSiteToAFixedShare() {
-        let a = RecognizeField.siteHash(3, 7)
-        XCTAssertEqual(a, RecognizeField.siteHash(3, 7))
-        XCTAssertNotEqual(a, RecognizeField.siteHash(4, 7))
-        for q in -2..<40 { for r in 0..<40 { XCTAssertTrue((0...1).contains(RecognizeField.siteHash(q, r))) } }
+    func test_should_bloomSlightly_whenMicrophoneLevelRises() {
+        let quiet = RecognizeField.wave(x: 200, y: 240, width: 400, height: 480, time: 0.3, level: 0)
+        let loud = RecognizeField.wave(x: 200, y: 240, width: 400, height: 480, time: 0.3, level: 1)
+        XCTAssertGreaterThanOrEqual(loud, quiet)
+    }
+
+    func test_should_pullLuminosityInward_andClearEdgesDuringGather() {
+        let center = CGPoint(x: 200, y: 200)
+        let centerMid = RecognizeField.wave(x: 200, y: 200, width: 400, height: 480, time: 0.6, center: center, gather: 0.5)
+        let cornerLate = RecognizeField.wave(x: 18, y: 460, width: 400, height: 480, time: 0.6, center: center, gather: 0.75)
+        XCTAssertGreaterThan(centerMid, 0.35, "converging wave pools around the cover")
+        XCTAssertLessThan(cornerLate, 0.08, "outer corners clear as dots migrate inward")
     }
 }

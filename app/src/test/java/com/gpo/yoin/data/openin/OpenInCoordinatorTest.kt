@@ -225,7 +225,10 @@ class OpenInCoordinatorTest {
         val playlist = YoinMusicLinkParser.parse("https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d")!!
 
         openIn.requests.test {
-            openIn.openUrl(playlist.canonicalUrl)
+            assertEquals(
+                OpenInWay.Hit(OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)),
+                openIn.openKeptUrl(playlist.canonicalUrl),
+            )
             assertEquals(OpenInRequest.OpenHit(playlist, OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)), awaitItem())
             assertNull(openIn.prompt.value)
 
@@ -390,5 +393,99 @@ class OpenInCoordinatorTest {
             assertEquals(OpenInRequest.SearchLibrary("Blinding Lights"), awaitItem())
         }
         assertNull(openIn.prompt.value)
+    }
+
+    // ── Playlists and artists: never searched by their name (owner 2026-12-08) ─────────────────────────────
+
+    private val spotifyPlaylist = YoinMusicLinkParser.parse("https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d")!!
+    private val spotifyArtist = YoinMusicLinkParser.parse("https://open.spotify.com/artist/1Xyo4u8uXC1ZmMpatF05PJ")!!
+    private val netEasePlaylist = YoinMusicLinkParser.parse("https://music.163.com/playlist?id=19723756")!!
+
+    @Test
+    fun should_openThePlaylistOnItsServicesAccount_when_anotherAccountIsInUse() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+        val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "nav")
+
+        openIn.requests.test {
+            val way = openIn.openKept(spotifyPlaylist)
+            val hit = OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)
+            assertEquals(OpenInWay.Hit(hit), way)
+            assertEquals(OpenInRequest.OpenHit(spotifyPlaylist, hit), awaitItem())
+        }
+    }
+
+    @Test
+    fun should_leaveTheLinkToTheCaller_when_noAccountOpensThePlaylistOrArtist() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
+
+        openIn.requests.test {
+            assertEquals(OpenInWay.External(spotifyPlaylist.canonicalUrl), openIn.openKept(spotifyPlaylist))
+            assertEquals(OpenInWay.External(spotifyArtist.canonicalUrl), openIn.openKept(spotifyArtist))
+            assertEquals(OpenInWay.SharedPlaylist, openIn.openKept(netEasePlaylist))
+            advanceUntilIdle()
+            // Nothing searched.
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun should_stillSearchASong_when_keptFromAnotherService() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
+
+        openIn.requests.test {
+            assertEquals(OpenInWay.Routed, openIn.openKept(spotifyLink))
+            assertEquals(
+                OpenInRequest.SearchTarget(OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC), "Blinding Lights The Weeknd", metadata),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_followAShortLinkFirst_when_itIsKept() = runTest(UnconfinedTestDispatcher()) {
+        val lookup = FakeLookup(followed = mapOf(shortLink.url to spotifyPlaylist))
+        val openIn = coordinator(lookup, listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
+
+        assertEquals(OpenInWay.External(spotifyPlaylist.canonicalUrl), openIn.openKept(shortLink))
+    }
+
+    @Test
+    fun should_openTheLinkOutsideYoin_when_theCardsPlaylistHasNoAccount() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
+        openIn.offerClipboard(spotifyPlaylist)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(OpenInRequest.OpenExternal(spotifyPlaylist.canonicalUrl), awaitItem())
+        }
+    }
+
+    @Test
+    fun should_openTheInboxPlaylistPage_when_theCardsNetEasePlaylistHasNoAccount() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
+        openIn.offerClipboard(netEasePlaylist)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(OpenInRequest.OpenSharedPlaylist(netEasePlaylist), awaitItem())
+        }
+    }
+
+    @Test
+    fun should_openTheCardsArtistOnItsServicesAccount_when_anotherIsInUse() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+        val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "nav")
+        openIn.offerClipboard(spotifyArtist)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.OpenHit(spotifyArtist, OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)),
+                awaitItem(),
+            )
+        }
     }
 }

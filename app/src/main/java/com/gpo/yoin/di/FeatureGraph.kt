@@ -355,6 +355,27 @@ internal class FeatureGraph(
         )
     }
 
+    /** Auto-matches shared NetEase / QQ Music playlists in the Inbox across accounts with Live Updates. */
+    val inboxPlaylistMatcher: com.gpo.yoin.data.inbox.InboxPlaylistMatcher by lazy {
+        val profiles = profileManager()
+        com.gpo.yoin.data.inbox.InboxPlaylistMatcher(
+            scope = scope,
+            repository = inboxRepository,
+            accounts = object : InboxAccounts {
+                override suspend fun profiles(): List<Profile> {
+                    val active = profiles.activeProfileId.value
+                    return profiles.profiles.first().sortedByDescending { it.id == active }
+                }
+
+                override fun activeProfileId(): String? = profiles.activeProfileId.value
+
+                override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                    profiles.withSourceFor(profileId, block)
+            },
+            progressSink = com.gpo.yoin.ui.inbox.InboxPlaylistLiveUpdate(context),
+        )
+    }
+
     /** Share to Yoin: a shared link kept in the Inbox, then read (YOI-46). */
     val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox by lazy {
         com.gpo.yoin.data.inbox.ShareToInbox(
@@ -365,6 +386,7 @@ internal class FeatureGraph(
             serviceName = { service -> context.getString(com.gpo.yoin.ui.openin.serviceNameRes(service)) },
             serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
             scheduleRetry = { com.gpo.yoin.data.inbox.ShareToInboxWork.schedule(context) },
+            onPlaylistSaved = inboxPlaylistMatcher::enqueue,
         )
     }
 

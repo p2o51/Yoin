@@ -163,6 +163,8 @@ import com.gpo.yoin.ui.home.edit.HomeEditExitReason
 import com.gpo.yoin.ui.home.edit.rememberHomeEditController
 import com.gpo.yoin.ui.home.rememberMemoryBubbleShell
 import com.gpo.yoin.ui.home.reportMemoryBubbleShellPresses
+import com.gpo.yoin.ui.inbox.openInboxPlaylist
+import com.gpo.yoin.ui.inbox.openLinkOutside
 import com.gpo.yoin.ui.library.LibraryScreen
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryViewModel
@@ -1354,6 +1356,12 @@ private fun YoinShell(
                         null,
                         null,
                     )
+                    // The card's NetEase / QQ Music playlist: kept in the Inbox, its page of songs there.
+                    is OpenInRequest.OpenSharedPlaylist -> shellScope.launch {
+                        val entryId = app.container.shareToInbox.keep(request.link) ?: return@launch
+                        shellContext.openInboxPlaylist(entryId)
+                    }
+                    is OpenInRequest.OpenExternal -> shellContext.openLinkOutside(request.url)
                 }
             }
         }

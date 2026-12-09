@@ -38,19 +38,25 @@ class PlaylistBackupActivity : ComponentActivity() {
         val progress = RestoreLiveUpdate(this@PlaylistBackupActivity)
         setContent {
             YoinActivityRoot {
-                val viewModel: PlaylistBackupViewModel = viewModel(
-                    factory = if (inboxEntryId != null) {
-                        PlaylistBackupViewModel.inboxFactory(container, inboxEntryId, progress)
-                    } else {
-                        PlaylistBackupViewModel.Factory(container, checkNotNull(backupId), progress)
-                    },
-                )
-                PlaylistBackupRoute(
-                    viewModel = viewModel,
-                    onBackClick = { finish() },
-                    modifier = Modifier.fillMaxSize(),
-                    sharedPlaylist = inboxEntryId != null,
-                )
+                if (inboxEntryId != null) {
+                    val inboxViewModel: com.gpo.yoin.ui.inbox.InboxPlaylistViewModel = viewModel(
+                        factory = com.gpo.yoin.ui.inbox.InboxPlaylistViewModel.Factory(container, inboxEntryId),
+                    )
+                    com.gpo.yoin.ui.inbox.InboxPlaylistRoute(
+                        viewModel = inboxViewModel,
+                        onBackClick = { finish() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    val viewModel: PlaylistBackupViewModel = viewModel(
+                        factory = PlaylistBackupViewModel.Factory(container, checkNotNull(backupId), progress),
+                    )
+                    PlaylistBackupRoute(
+                        viewModel = viewModel,
+                        onBackClick = { finish() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }

@@ -32,6 +32,8 @@ extension AppModel {
             } else {
                 openSearch(from: .bar)
             }
+        case .openExternal(let url):
+            UIApplication.shared.open(url)
         }
     }
 

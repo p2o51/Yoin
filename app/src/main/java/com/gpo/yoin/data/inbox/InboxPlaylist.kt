@@ -6,8 +6,8 @@ import com.gpo.yoin.data.backup.PlaylistBackupContent
 import com.gpo.yoin.data.backup.PlaylistBackupRecord
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.data.openin.SharedPlaylistReader
 import com.gpo.yoin.data.openin.SharedPlaylistTrack
-import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import kotlinx.serialization.SerialName
@@ -85,8 +85,7 @@ data class InboxPlaylist(
          */
         fun readsSongs(linkUrl: String?): Boolean {
             val link = linkUrl?.let(YoinMusicLinkParser::parse) ?: return false
-            return link.kind == YoinMusicLinkKind.Playlist &&
-                (link.service == YoinMusicLinkService.NetEaseMusic || link.service == YoinMusicLinkService.QQMusic)
+            return SharedPlaylistReader.readsSongs(link)
         }
 
         /** The placeholder provider of [toBackupRecord]'s ids: a shared playlist's songs, not any account's. */

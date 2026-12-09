@@ -3,10 +3,8 @@ import SwiftUI
 import YoinShared
 import VisionKit
 
-/// A search or barcode result in the "+" sheet (Android InboxHitUi).
+/// A barcode result in the "+" sheet (Android InboxHitUi).
 struct InboxHit: Hashable, Identifiable {
-    /// An archived Inbox entry found by the sheet's search (the unlimited Inbox): adding it puts it back.
-    var archivedId: String? = nil
     var key: String
     var kind: InboxKind
     var title: String
@@ -17,79 +15,102 @@ struct InboxHit: Hashable, Identifiable {
     var dedupeKey: String { InboxDedupe.key(draft.kind, draft.title, draft.artist) }
 }
 
-/// The "+" sheet's state (Android InboxSheetState / InboxViewModel's sheet half): the active account's own search
-/// (its catalogue on Spotify and Apple Music, `search3` on a server), debounced, and the barcode lookup.
+/// What 粘贴链接 found wrong (Android InboxPasteProblem).
+enum InboxPasteProblem: Equatable {
+    /// The clipboard held no music link: the field opens to paste one into.
+    case clipboardHasNoLink
+    /// Text pasted into the field held no music link (said in the error colour).
+    case noLink
+}
+
+/// A pasted link, kept (Android ShareToInboxState.Kept in the sheet): the receipt follows its read.
+struct InboxPasted: Equatable {
+    /// The row it went to; once read, the row it ended up in (an entry kept another way, when it was the same).
+    var entryId: String
+    /// It was in the Inbox already: "Already in your Inbox".
+    var again: Bool
+    var link: OpenInLink
+    /// Its read is under way.
+    var reading: Bool
+}
+
+/// The "+" sheet's state (Android InboxSheetState / InboxViewModel's sheet half): a pasted link (YOI-63) and the
+/// barcode lookup. Searching is Library's (#531: "Add to Inbox" in its menus).
 @MainActor
 @Observable
 final class InboxSheetModel {
-    enum Mode: Equatable { case pick, search, barcode, identify }
+    enum Mode: Equatable { case pick, link, barcode, identify }
     enum Barcode: Equatable {
         case idle, scanning, looking(String), found(String, InboxHit), none(String)
     }
 
     var mode: Mode = .pick
-    var query = ""
-    private(set) var searching = false
-    private(set) var hits: [InboxHit] = []
-    private(set) var archivedHits: [InboxHit] = []
+    /// 粘贴链接 is a field: the clipboard held no music link.
+    private(set) var pasteField = false
+    private(set) var pasteProblem: InboxPasteProblem?
+    private(set) var pasted: InboxPasted?
     var barcode: Barcode = .idle
 
-    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var pasteTask: Task<Void, Never>?
     @ObservationIgnored private var barcodeTask: Task<Void, Never>?
     @ObservationIgnored var lookup: @Sendable (String) async throws -> BarcodeRelease?
+    /// Share to Yoin's pipeline (`ShareToInbox.keep`): a pasted link goes in as a shared one.
+    @ObservationIgnored var keep: @MainActor (String) -> ShareToInbox.Kept
 
     init(lookup: @escaping @Sendable (String) async throws -> BarcodeRelease? = { code in
         try await MusicBrainzBarcodeClient.shared.release(code)
-    }) {
+    }, keep: @escaping @MainActor (String) -> ShareToInbox.Kept = { ShareToInbox.shared.keep($0) }) {
         self.lookup = lookup
+        self.keep = keep
     }
 
-    static let debounce: Duration = .milliseconds(300)
-    static let maxAlbums = 4, leadingAlbums = 2, maxSongs = 6
-
-    func search(_ text: String, model: AppModel) {
-        query = text
-        mode = .search
-        searchTask?.cancel()
-        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else {
-            hits = []; archivedHits = []; searching = false
+    /// 粘贴链接 (YOI-63, Android `pasteLink`): [text] is what the clipboard held (read on the tap; nil when it held
+    /// nothing) or what was pasted into the field ([fromField]). A music link in it goes into the Inbox exactly as
+    /// sharing it in does (kept first, then read; a playlist is one entry; the same item again is "Already in your
+    /// Inbox") and the sheet shows the receipt, which follows the read. No link: the field opens (or stays) and
+    /// says why.
+    func paste(_ text: String?, fromField: Bool = false) {
+        pasteTask?.cancel()
+        let pastedText = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let noLink: InboxPasteProblem = fromField ? .noLink : .clipboardHasNoLink
+        guard !pastedText.isEmpty else {
+            pasteField = true
+            pasteProblem = fromField ? nil : noLink
             return
         }
-        searching = true
-        searchTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.debounce)
-            guard let self, !Task.isCancelled else { return }
-            let active = model.profiles.activeId
-            archivedHits = InboxStore.shared.searchArchived(q).map { Self.archivedHit($0, store: model.store, activeId: active) }
-            let found: [InboxHit]
-            if model.store.isReal {
-                let r = try? await model.store.mentionSearch(q)
-                guard !Task.isCancelled, query == text else { return }
-                found = Self.hits(albums: r?.albums ?? [], songs: r?.songs ?? [], activeId: active)
-            } else {
-                // Signed out (the demo library): its albums and songs, so the sheet reads the same.
-                found = Self.mockHits(q, library: model.library)
-            }
-            guard query == text else { return }
-            hits = found
-            searching = false
+        let kept = keep(pastedText)
+        guard case let .saved(entryId, again) = kept.outcome, let link = kept.link else {
+            pasteField = true
+            pasteProblem = noLink
+            return
         }
+        pasted = InboxPasted(entryId: entryId, again: again, link: link, reading: kept.reading != nil)
+        pasteField = false
+        pasteProblem = nil
+        mode = .link
+        guard let reading = kept.reading else { return }
+        pasteTask = Task { [weak self] in
+            let id = await reading.value
+            guard let self, !Task.isCancelled, var shown = pasted, shown.entryId == entryId else { return }
+            if let id { shown.entryId = id }
+            shown.reading = false
+            pasted = shown
+        }
+    }
+
+    /// Typing in the paste field: what it said about the last paste goes.
+    func clearPasteProblem() {
+        if pasteProblem != nil { pasteProblem = nil }
     }
 
     func close() {
-        searchTask?.cancel()
+        pasteTask?.cancel()
         barcodeTask?.cancel()
     }
 
-    /// Adds a search or barcode result (the sheet stays, the result reading 已在收件箱); an archived one comes back.
+    /// Adds a barcode result (the sheet stays, the result reading 已在收件箱).
     func add(_ hit: InboxHit) {
-        if let archived = hit.archivedId {
-            InboxCoordinator.shared.unarchive(archived)
-            archivedHits.removeAll { $0.archivedId == archived }
-        } else {
-            InboxCoordinator.shared.add(hit.draft)
-        }
+        InboxCoordinator.shared.add(hit.draft)
     }
 
     /// A barcode read off an album: its release, as an album to add.
@@ -105,58 +126,6 @@ final class InboxSheetModel {
         }
     }
 
-    // MARK: Hits (Android songHit / albumHit / barcodeHit / archivedHit)
-
-    /// Albums first (two), the songs, then the rest of the albums.
-    static func hits(albums: [Album], songs: [PlaylistEntry], activeId: String?) -> [InboxHit] {
-        let a = albums.prefix(maxAlbums).map { albumHit($0, activeId: activeId) }
-        let s = songs.prefix(maxSongs).map { songHit($0, activeId: activeId) }
-        return Array(a.prefix(leadingAlbums)) + s + Array(a.dropFirst(leadingAlbums))
-    }
-
-    /// A public cover URL to keep, or a Subsonic cover id (its URL carries credentials).
-    private static func cover(_ palette: CoverPalette, provider: String) -> (url: String?, key: String?) {
-        guard let url = palette.cover?.url else { return (nil, nil) }
-        if provider == MediaRef.companion.PROVIDER_SUBSONIC { return (nil, LibraryStore.coverKey(url, provider: provider)) }
-        return (url.absoluteString, nil)
-    }
-
-    static func songHit(_ e: PlaylistEntry, activeId: String?) -> InboxHit {
-        let t = e.track
-        let provider = t.id.provider
-        let artist = t.artist ?? e.album.artist
-        let (url, key) = cover(e.album.palette, provider: provider)
-        let draft = InboxDraft(
-            kind: .song, title: t.title, artist: artist, album: e.album.title.isEmpty ? nil : e.album.title,
-            artworkUrl: url, coverKey: key, coverProfileId: key == nil ? nil : activeId,
-            durationSec: t.durationSec > 0 ? t.durationSec : nil, origin: .searched,
-            originProvider: provider, originId: t.id.rawId,
-            known: activeId.map {
-                InboxKnownMatch(profileId: $0, match: InboxMatch(provider: provider, state: .found(
-                    mediaId: t.id.rawId, title: t.title, detail: e.album.title.isEmpty ? nil : e.album.title,
-                    year: e.album.year > 0 ? e.album.year : nil, inLibrary: t.starred)))
-            })
-        return InboxHit(key: "song:\(provider):\(t.id.rawId)", kind: .song, title: t.title,
-                        line: [artist, e.album.title].filter { !$0.isEmpty }.joined(separator: " · "),
-                        palette: e.album.palette, draft: draft)
-    }
-
-    static func albumHit(_ a: Album, activeId: String?) -> InboxHit {
-        let provider = a.id.provider
-        let (url, key) = cover(a.palette, provider: provider)
-        let draft = InboxDraft(
-            kind: .album, title: a.title, artist: a.artist, artworkUrl: url, coverKey: key,
-            coverProfileId: key == nil ? nil : activeId, origin: .searched, originProvider: provider, originId: a.id.rawId,
-            known: activeId.map {
-                InboxKnownMatch(profileId: $0, match: InboxMatch(provider: provider, state: .found(
-                    mediaId: a.id.rawId, title: a.title, detail: a.artist, year: a.year > 0 ? a.year : nil,
-                    trackCount: a.tracks.isEmpty ? nil : a.tracks.count, inLibrary: a.starred)))
-            })
-        return InboxHit(key: "album:\(provider):\(a.id.rawId)", kind: .album, title: a.title,
-                        line: [a.artist, a.year > 0 ? String(a.year) : ""].filter { !$0.isEmpty }.joined(separator: " · "),
-                        palette: a.palette, draft: draft)
-    }
-
     static func barcodeHit(_ code: String, _ r: BarcodeRelease) -> InboxHit {
         let draft = InboxDraft(kind: .album, title: r.title, artist: r.artist, artworkUrl: r.coverUrl, upc: code,
                                origin: .scanned)
@@ -164,43 +133,87 @@ final class InboxSheetModel {
                         line: [r.artist, r.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
                         palette: AppleMusicMapping.palette(r.coverUrl.flatMap(URL.init(string:)), key: code), draft: draft)
     }
+}
 
-    static func archivedHit(_ e: InboxEntry, store: LibraryStore, activeId: String?) -> InboxHit {
-        InboxHit(archivedId: e.id, key: "archived:\(e.id)", kind: e.kind, title: e.title,
-                 line: [e.artist, e.album ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
-                 palette: InboxCovers.palette(e, store: store, activeId: activeId),
-                 draft: InboxDraft(kind: e.kind, title: e.title, artist: e.artist, origin: e.origin))
+/// The line under 粘贴链接 (Android `linkSourcesLine`, owner's call on #528): the first four services whose links
+/// Yoin reads now, the big four first (Spotify, Apple Music, QQ Music, NetEase Cloud Music, whichever are on), then
+/// the rest as a count: "… NetEase Cloud Music and 5 more" (the rest) / 「…网易云音乐等 9 个平台的链接」 (all of
+/// them). Built from the shared parser's services less those turned off in Magic links, so it can't drift.
+struct InboxLinkSources: Equatable {
+    var named: [OpenInLink.Service]
+    var more: Int
+    var total: Int
+
+    static let leading: [OpenInLink.Service] = [.spotify, .appleMusic, .qqMusic, .netEaseMusic]
+    static let namedCount = 4
+
+    init(enabled: [OpenInLink.Service]) {
+        var ordered: [OpenInLink.Service] = []
+        for service in Self.leading + OpenInLink.Service.allCases where enabled.contains(service) && !ordered.contains(service) {
+            ordered.append(service)
+        }
+        named = Array(ordered.prefix(Self.namedCount))
+        more = ordered.count - named.count
+        total = ordered.count
     }
 
-    static func mockHits(_ q: String, library: any MusicLibrary) -> [InboxHit] {
-        let albums = library.albums()
-        let words = q.lowercased()
-        let matched = albums.filter { "\($0.title) \($0.artist)".lowercased().contains(words) }
-        let pool = matched.isEmpty ? albums : matched
-        let songs = pool.flatMap { a in a.tracks.prefix(2).map { PlaylistEntry(album: a, track: $0) } }
-        return hits(albums: Array(pool), songs: songs, activeId: nil)
+    /// The line; nil with every service off.
+    var text: String? {
+        guard !named.isEmpty else { return nil }
+        let names = named.map(\.displayName).joined(separator: InboxCopy.sourcesSeparator)
+        return more == 0 ? InboxCopy.sources(names) : InboxCopy.sourcesMore(names, more: more, total: total)
     }
 }
 
-/// The Inbox's "+" (Android InboxAddSheet): a search field (the account in use's own search) and "Scan album
-/// barcode" (VisionKit's data scanner reads an EAN / UPC; MusicBrainz names the album). Adding keeps the sheet up,
-/// the result reading 已在收件箱.
+/// The Inbox's "+" (Android InboxAddSheet, YOI-63): the ways in. 粘贴链接 (for when a music app's share sheet didn't
+/// offer Yoin: the link goes in as sharing it does, and the sheet shows the receipt, then leaves), with the line of
+/// services it reads; 识别歌曲 (ShazamKit); and 扫描专辑条码 (VisionKit's data scanner reads an EAN / UPC;
+/// MusicBrainz names the album). Searching is Library's: a result goes in from its menu.
 struct InboxAddSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sheet = InboxSheetModel()
+    /// What is typed or pasted into 粘贴链接's field.
     @State private var typed = ""
-    /// The barcode typed by hand (its own field: typing in the search one would leave the barcode pane).
+    /// The barcode typed by hand.
     @State private var digits = ""
     /// The camera scanner, or the digits field when there is none (re-read as camera access changes).
     @State private var scanner: InboxScannerState = InboxCameraGate().now
-    @FocusState private var searchFocused: Bool
+    @FocusState private var pasteFocused: Bool
     /// 识别歌曲 while it is on (the sheet is the recognition then).
     @State private var recognize: InboxRecognizeModel?
+    /// The pick and receipt panes' own height: the sheet fits them (the barcode pane and recognition take it all).
+    @State private var fitted: CGFloat = 0
+    /// Touches on the receipt: each one holds off its leaving.
+    @State private var touches = 0
+    /// The receipt has waited long enough for a slow read: it may leave all the same.
+    @State private var waitedOut = false
     var initialMode: InboxSheetModel.Mode = .pick
-    var demoQuery: String? = nil
+    /// Opened from the Inbox widget's Paste link: the clipboard is read once Yoin is in front (iOS only lets the
+    /// app in front read it, and may ask to allow it), and the receipt or the field follows.
+    var pasteOnOpen = false
+    /// Screenshots (DEBUG): a paste as if it came off the clipboard (`-inboxSheetDemo paste|pastefield|pastebad`).
+    var demoPaste: (text: String?, fromField: Bool)? = nil
+
+    /// The receipt leaves about 2.5 s after it settles with no touch (Android `LeaveWhenIdle`, the share sheet's
+    /// own timing); a read slower than [readWait] doesn't hold it up.
+    static let idleLeave: Duration = .milliseconds(2500)
+    static let readWait: Duration = .seconds(8)
+
+    /// The sheet's way in for a widget key.
+    static func mode(_ way: WidgetLink.InboxWay) -> InboxSheetModel.Mode {
+        switch way {
+        case .add, .paste: .pick
+        case .identify: InboxFeatures.recognitionEnabled ? .identify : .pick
+        case .scan: .barcode
+        }
+    }
+
+    /// The widget's paste, still to read (once Yoin is in front).
+    @State private var pendingPaste = false
 
     private var scheme: CoverScheme {
         model.isIdle ? .brand(dark: colorScheme == .dark) : CoverScheme(album: model.playback.album, dark: colorScheme == .dark)
@@ -208,6 +221,7 @@ struct InboxAddSheet: View {
 
     private var listed: Set<String> { InboxStore.shared.listedKeys }
 
+    private var fits: Bool { sheet.mode == .pick || sheet.mode == .link }
 
     var body: some View {
         Group {
@@ -221,13 +235,13 @@ struct InboxAddSheet: View {
             }
         }
         .animation(Yoin.effects, value: sheet.mode == .identify)
-        .presentationDetents([.large])
+        .presentationDetents(fits && fitted > 0 ? [.height(fitted)] : [.large])
         .presentationDragIndicator(.visible)
         .onDisappear { recognize?.stop() }
     }
 
     private func openIdentify() {
-        searchFocused = false
+        pasteFocused = false
         let model = InboxRecognizeModel()
         recognize = model
         sheet.mode = .identify
@@ -242,38 +256,41 @@ struct InboxAddSheet: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(InboxCopy.sheetTitle)
-                .yoinRole(Tokens.type.titleLarge)
-                .foregroundStyle(scheme.onSurface)
-                .padding(.horizontal, 24)
-                .padding(.top, 24)
-                .padding(.bottom, 16)
-            searchField
-                .padding(.horizontal, 16)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    switch sheet.mode {
-                    case .pick:
-                        if InboxFeatures.recognitionEnabled { identifyRow }
-                        scanRow
-                    case .search: searchResults
-                    case .barcode: barcodePane
-                    case .identify: EmptyView()
-                    }
+            switch sheet.mode {
+            case .pick:
+                pick.transition(.opacity)
+            case .link:
+                receipt.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            case .barcode:
+                title
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) { barcodePane }
+                        .padding(.vertical, 12)
                 }
-                .padding(.vertical, 12)
-                .animation(Yoin.spatial, value: sheet.mode)
+                .transition(.opacity)
+            case .identify:
+                EmptyView()
             }
-            .scrollDismissesKeyboard(.interactively)
         }
+        .frame(maxWidth: .infinity, maxHeight: fits ? nil : .infinity, alignment: .top)
+        .animation(Yoin.spatial, value: sheet.mode)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            guard fits, height > 0 else { return }
+            withAnimation(Yoin.spatial) { fitted = height }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())
         .onAppear {
             if initialMode == .identify { return openIdentify() }
             sheet.mode = initialMode
-            if let demoQuery {
-                typed = demoQuery
-                sheet.search(demoQuery, model: model)
-            }
+            if initialMode == .barcode { sheet.barcode = .scanning }
+            if let demoPaste { sheet.paste(demoPaste.text, fromField: demoPaste.fromField) }
+            if pasteOnOpen { pendingPaste = true }
+        }
+        .onChange(of: PasteLaunch(pending: pendingPaste, active: scenePhase == .active), initial: true) { _, now in
+            guard now.pending, now.active else { return }
+            pendingPaste = false
+            readClipboard()
         }
         .onDisappear { sheet.close() }
         // The camera, asked for once when the barcode pane opens; read again on coming back (from Settings, say),
@@ -286,6 +303,35 @@ struct InboxAddSheet: View {
             guard phase == .active else { return }
             Task { await checkScanner(ask: false) }
         }
+        // The receipt waits for a slow read only so long.
+        .task(id: sheet.mode == .link) {
+            waitedOut = false
+            guard sheet.mode == .link else { return }
+            try? await Task.sleep(for: Self.readWait)
+            if !Task.isCancelled { waitedOut = true }
+        }
+        // …and leaves once settled and left alone (not for VoiceOver: it stays until Done, as the share card does).
+        .task(id: LeaveKey(settled: settled, touches: touches)) {
+            guard settled, !UIAccessibility.isVoiceOverRunning else { return }
+            try? await Task.sleep(for: Self.idleLeave)
+            if !Task.isCancelled { dismiss() }
+        }
+    }
+
+    private struct PasteLaunch: Equatable {
+        var pending: Bool
+        var active: Bool
+    }
+
+    private struct LeaveKey: Hashable {
+        var settled: Bool
+        var touches: Int
+    }
+
+    /// The receipt is settled: the link read (or not readable), or read for long enough.
+    private var settled: Bool {
+        guard sheet.mode == .link, let pasted = sheet.pasted else { return false }
+        return !pasted.reading || waitedOut
     }
 
     private func checkScanner(ask: Bool) async {
@@ -294,30 +340,134 @@ struct InboxAddSheet: View {
         withAnimation(Yoin.spatial) { scanner = state }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 12) {
-            YoinIcon("search", size: 22).foregroundStyle(scheme.onSurfaceVariant)
-            TextField(InboxCopy.searchHint, text: $typed)
-                .font(.gsf(16))
-                .foregroundStyle(scheme.onSurface)
-                .focused($searchFocused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onChange(of: typed) { _, q in sheet.search(q, model: model) }
-            if !typed.isEmpty {
-                Button {
-                    typed = ""
-                    sheet.mode = .pick
-                } label: {
-                    YoinIcon("close", size: 20).foregroundStyle(scheme.onSurfaceVariant).frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear")
+    private var title: some View {
+        Text(InboxCopy.sheetTitle)
+            .yoinRole(Tokens.type.titleLarge)
+            .foregroundStyle(scheme.onSurface)
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            .padding(.bottom, 16)
+    }
+
+    // MARK: Pick
+
+    private var pick: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title
+            pasteLink.padding(.horizontal, 16)
+            Spacer().frame(height: 16)
+            if InboxFeatures.recognitionEnabled { identifyRow }
+            scanRow
+        }
+        .padding(.bottom, 16)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// 粘贴链接 (YOI-63), the small way in: a pill that reads the clipboard when tapped (iOS may ask to allow it; the
+    /// system Paste control at its end pastes without asking); when that held no music link it is a field to paste
+    /// one into instead, saying why. Under it, the services whose links Yoin reads.
+    private var pasteLink: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if sheet.pasteField { pasteFieldView } else { pastePill }
+            }
+            .transition(.opacity)
+            if let problem = sheet.pasteProblem {
+                Text(problem == .noLink ? InboxCopy.pasteNoLink : InboxCopy.pasteClipboardEmpty)
+                    .yoinRole(Tokens.type.bodySmall)
+                    .foregroundStyle(problem == .noLink ? scheme.error : scheme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if let line = InboxLinkSources(enabled: OpenInSettings.shared.enabledServices).text {
+                Text(line)
+                    .yoinRole(Tokens.type.bodySmall)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 56)
-        .background(scheme.surfaceContainerHigh, in: .capsule)
+        .animation(Yoin.spatial, value: sheet.pasteField)
+        .animation(Yoin.spatial, value: sheet.pasteProblem)
+    }
+
+    private static let pasteHeight: CGFloat = 52
+
+    private var pastePill: some View {
+        HStack(spacing: 8) {
+            Button(action: readClipboard) {
+                HStack(spacing: 12) {
+                    YoinIcon("link", size: 20).foregroundStyle(scheme.primary)
+                    Text(InboxCopy.paste)
+                        .yoinRole(Tokens.type.titleSmall)
+                        .foregroundStyle(scheme.onSurface)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 16)
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.selection, trigger: sheet.pasteField)
+            // The system's Paste control: reads the clipboard on the tap, without asking.
+            PasteButton(payloadType: PastedLink.self) { items in
+                Task { @MainActor in sheet.paste(items.first?.text) }
+            }
+            .buttonBorderShape(.capsule)
+            .labelStyle(.titleAndIcon)
+            .tint(scheme.primary)
+            .padding(.trailing, 8)
+        }
+        .frame(height: Self.pasteHeight)
+        .background(scheme.surfaceContainerHighest, in: .capsule)
+    }
+
+    /// The field the pill becomes when the clipboard had no link: paste one, then add it (the keyboard's Done too).
+    private var pasteFieldView: some View {
+        let empty = typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 12) {
+            YoinIcon("link", size: 20).foregroundStyle(scheme.onSurfaceVariant)
+            TextField(InboxCopy.pasteHint, text: $typed)
+                .font(.gsf(16))
+                .foregroundStyle(scheme.onSurface)
+                .focused($pasteFocused)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit(submitTyped)
+                .onChange(of: typed) { sheet.clearPasteProblem() }
+            Button(action: submitTyped) {
+                YoinIcon("add", size: 22)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .frame(width: 40, height: 40)
+                    .background(scheme.secondaryContainer, in: .circle)
+            }
+            .buttonStyle(PressScale())
+            .disabled(empty)
+            .opacity(empty ? 0.38 : 1)
+            .accessibilityLabel(InboxCopy.sheetAdd)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .frame(height: Self.pasteHeight)
+        .background(scheme.surfaceContainerHighest, in: .capsule)
+        .onAppear { if demoPaste == nil { pasteFocused = true } }
+    }
+
+    /// The pill's tap: the clipboard read now, never ahead of it.
+    private func readClipboard() {
+        let board = UIPasteboard.general
+        sheet.paste(board.string ?? board.url?.absoluteString)
+    }
+
+    private func submitTyped() {
+        guard !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        sheet.paste(typed, fromField: true)
     }
 
     /// 识别歌曲 (Android #488): the sheet becomes the recognition.
@@ -343,7 +493,7 @@ struct InboxAddSheet: View {
 
     private var scanRow: some View {
         Button {
-            searchFocused = false
+            pasteFocused = false
             sheet.mode = .barcode
             sheet.barcode = .scanning
         } label: {
@@ -365,24 +515,35 @@ struct InboxAddSheet: View {
         .buttonStyle(PressScale())
     }
 
-    @ViewBuilder
-    private var searchResults: some View {
-        if !sheet.archivedHits.isEmpty {
-            sectionHeader(InboxCopy.archived)
-            ForEach(sheet.archivedHits) { hitRow($0) }
+    // MARK: Receipt
+
+    /// The pasted link, kept: the share sheet's receipt, in the sheet (Android `ShareToInboxSheetContent`, its
+    /// "Find it in Library › Inbox" left out inside the Inbox). It leaves by itself once settled.
+    private var receipt: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let pasted = sheet.pasted {
+                InboxPastedReceipt(pasted: pasted, scheme: scheme, reduceMotion: reduceMotion,
+                                   onOpen: { open(pasted) }, onDone: { dismiss() })
+            }
         }
-        if sheet.searching && sheet.hits.isEmpty {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 32)
-        } else if sheet.hits.isEmpty && sheet.archivedHits.isEmpty {
-            Text(InboxCopy.noResults)
-                .yoinRole(Tokens.type.bodyLarge)
-                .foregroundStyle(scheme.onSurfaceVariant)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 32)
-        } else {
-            ForEach(sheet.hits) { hitRow($0) }
+        .padding(.top, 28)
+        .padding(.bottom, 16)
+        .fixedSize(horizontal: false, vertical: true)
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in touches += 1 })
+    }
+
+    /// 在 Yoin 中打开: the sheet goes, then the link opens through Open in Yoin's routing (no card), as its row does.
+    private func open(_ pasted: InboxPasted) {
+        let link = InboxStore.shared.entry(pasted.entryId)?.linkUrl.flatMap(OpenInLink.findFirst) ?? pasted.link
+        dismiss()
+        let openIn = model.openIn
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            openIn.open(link)
         }
     }
+
+    // MARK: Barcode
 
     private func sectionHeader(_ text: String) -> some View {
         Text(text)
@@ -394,7 +555,7 @@ struct InboxAddSheet: View {
     }
 
     private func hitRow(_ hit: InboxHit) -> some View {
-        let inInbox = hit.archivedId == nil && listed.contains(hit.dedupeKey)
+        let inInbox = listed.contains(hit.dedupeKey)
         return HStack(spacing: 14) {
             InboxCover(kind: hit.kind, palette: hit.palette, size: 48, stroke: scheme.onSurface)
             VStack(alignment: .leading, spacing: 2) {
@@ -425,14 +586,14 @@ struct InboxAddSheet: View {
             Button {
                 withAnimation(Yoin.spatial) { sheet.add(hit) }
             } label: {
-                YoinIcon(hit.archivedId != nil ? "undo" : "add", size: 22)
+                YoinIcon("add", size: 22)
                     .foregroundStyle(scheme.onSecondaryContainer)
                     .frame(width: 40, height: 40)
                     .background(scheme.secondaryContainer, in: .circle)
                     .frame(width: 48, height: 48)
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel(hit.archivedId != nil ? InboxCopy.unarchive : InboxCopy.sheetAdd)
+            .accessibilityLabel(InboxCopy.sheetAdd)
             .sensoryFeedback(.success, trigger: inInbox)
         }
     }

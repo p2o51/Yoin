@@ -101,7 +101,17 @@ git ls-files -z --others --ignored --exclude-standard -- 'app/libs/*.aar' |
     while IFS= read -r -d '' aar; do cp -p "$aar" "$BUILD_WT/$aar" || fail "copy $aar"; done || exit 1
 
 # Sideloaded, so no Play AI Pack: bundle Sing's models in the APK.
-if (cd "$BUILD_WT" && ./gradlew assembleReleaseDebugSigned -PyoinSingBundledModels=true -q) >> "$LOG" 2>&1; then
+#
+# Heap: gradle.properties' 2 GB is sized for everyday debug builds. This one is
+# a full R8 release build with Sing's models bundled, and on 2026-12-08 it
+# failed run after run with "Gradle build daemon has been stopped: since the
+# JVM garbage collector is thrashing"; a build with 10 GB went through. Only
+# this script gets the bigger heap (a command-line -D overrides gradle.properties).
+# --no-daemon: the build runs in a single-use JVM that exits with it, rather
+# than leaving a 10 GB daemon idling for hours after every commit or reusing a
+# daemon whose heap an earlier build left full.
+if (cd "$BUILD_WT" && ./gradlew assembleReleaseDebugSigned -PyoinSingBundledModels=true \
+        --no-daemon "-Dorg.gradle.jvmargs=-Xmx10g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" -q) >> "$LOG" 2>&1; then
     cp "$BUILD_WT/app/build/outputs/apk/releaseDebugSigned/app-releaseDebugSigned.apk" "$OUT" || fail "copy APK"
     echo "[$(date '+%F %T')] OK $OUT ($(du -h "$OUT" | cut -f1))" >> "$LOG"
 else
