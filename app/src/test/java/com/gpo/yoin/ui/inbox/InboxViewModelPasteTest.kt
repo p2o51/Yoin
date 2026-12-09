@@ -12,6 +12,7 @@ import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
@@ -89,7 +90,10 @@ class InboxViewModelPasteTest {
                 shared += text
                 answer(text)
             },
-            openSharedLink = { link: YoinMusicLink, _: MusicLinkMetadata? -> opened += link },
+            openSharedLink = { link: YoinMusicLink, _: MusicLinkMetadata? ->
+                opened += link
+                OpenInWay.Routed
+            },
             disabledLinkServices = disabled,
         )
     }

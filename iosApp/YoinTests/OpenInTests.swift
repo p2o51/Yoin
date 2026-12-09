@@ -647,4 +647,68 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(focus.take(for: album1, songIds: [song1, song2]), song2)
         XCTAssertNil(focus.take(for: album1, songIds: [song1, song2]))
     }
+
+    // MARK: Playlist & artist routing (never search their title)
+
+    func testWayOpensPlaylistAndArtistOnOwnServiceOrExternally() throws {
+        let spPlaylist = try XCTUnwrap(OpenInLink.parse("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
+        let neteasePlaylist = try XCTUnwrap(OpenInLink.parse("https://music.163.com/playlist?id=24381616"))
+        let amArtist = try XCTUnwrap(OpenInLink.parse("https://music.apple.com/us/artist/the-killers/6483093"))
+        let spTrack = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
+
+        let both = [profile("am", .appleMusic, created: 1, name: "AM"),
+                    profile("sp", .spotify, created: 2, name: "51")]
+        let onlyAM = [profile("am", .appleMusic, created: 1, name: "AM")]
+
+        // Even when Apple Music is active, a Spotify playlist hits the Spotify account rather than searching AM.
+        XCTAssertEqual(OpenInRouting.way(spPlaylist, profiles: both, activeId: "am"),
+                       .hit(.hit(profileId: "sp", profileName: "51", service: .spotify)))
+        // Without a Spotify account, it opens externally instead of searching its title.
+        XCTAssertEqual(OpenInRouting.way(spPlaylist, profiles: onlyAM, activeId: "am"),
+                       .external(spPlaylist.canonicalUrl))
+        // Cross-service playlists without native reader on iOS open externally.
+        XCTAssertEqual(OpenInRouting.way(neteasePlaylist, profiles: both, activeId: "sp"),
+                       .external(neteasePlaylist.canonicalUrl))
+        // Artists follow the same rule: own service hits, missing service opens externally.
+        XCTAssertEqual(OpenInRouting.way(amArtist, profiles: both, activeId: "sp"),
+                       .hit(.hit(profileId: "am", profileName: "Apple Music", service: .appleMusic)))
+        XCTAssertEqual(OpenInRouting.way(amArtist, profiles: [profile("sp", .spotify, created: 2, name: "51")], activeId: "sp"),
+                       .external(amArtist.canonicalUrl))
+        // Songs stay routed normally.
+        XCTAssertEqual(OpenInRouting.way(spTrack, profiles: onlyAM, activeId: "am"), .routed)
+    }
+
+    func testCoordinatorNeverSearchesPlaylistOrArtistTitleAcrossServices() async throws {
+        let lookup = FakeLookup()
+        lookup.metadata = MusicLinkMetadata(kind: .playlist, title: "Late Night Rain", artist: "Curator")
+        let neteasePlaylist = try XCTUnwrap(OpenInLink.parse("https://music.163.com/playlist?id=24381616"))
+        let spPlaylist = try XCTUnwrap(OpenInLink.parse("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
+        let amArtist = try XCTUnwrap(OpenInLink.parse("https://music.apple.com/us/artist/the-killers/6483093"))
+
+        let both = [profile("am", .appleMusic, created: 1, name: "AM"),
+                    profile("sp", .spotify, created: 2, name: "51")]
+        let (c, box) = coordinator(both, active: "am", lookup: lookup)
+
+        // Card accept on NetEase playlist -> openExternal, never searchTarget.
+        c.offer(neteasePlaylist)
+        await settle()
+        c.accept()
+        await settle()
+        XCTAssertEqual(box.requests, [.openExternal(try XCTUnwrap(URL(string: neteasePlaylist.canonicalUrl)))])
+
+        // Direct open() on Spotify playlist while Apple Music is active -> openHit on Spotify, leaving any prompt alone.
+        box.requests.removeAll()
+        c.offer(try XCTUnwrap(OpenInLink.findFirst(spotifyTrack)))
+        let activePromptSerial = c.prompt?.serial
+        c.open(spPlaylist)
+        await settle()
+        XCTAssertEqual(box.requests, [.openHit(spPlaylist, profileId: "sp", metadata: nil)])
+        XCTAssertEqual(c.prompt?.serial, activePromptSerial, "direct open() must not dismiss an active clipboard card")
+
+        // Direct open() on Apple Music artist when user only has Spotify -> openExternal.
+        let (cSp, boxSp) = coordinator([profile("sp", .spotify, created: 1, name: "51")], active: "sp", lookup: lookup)
+        cSp.open(amArtist)
+        await settle()
+        XCTAssertEqual(boxSp.requests, [.openExternal(try XCTUnwrap(URL(string: amArtist.canonicalUrl)))])
+    }
 }

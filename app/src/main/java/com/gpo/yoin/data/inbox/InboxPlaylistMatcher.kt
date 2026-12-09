@@ -1,0 +1,319 @@
+package com.gpo.yoin.data.inbox
+
+import com.gpo.yoin.data.backup.BackupTrack
+import com.gpo.yoin.data.backup.PlaylistSnapshots
+import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.transfer.PlaylistTransfer
+import com.gpo.yoin.data.transfer.RestoreReview
+import com.gpo.yoin.data.transfer.ReviewStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Live progress while one shared Inbox playlist is being matched against one account. */
+data class InboxPlaylistMatchProgress(
+    val entryId: String,
+    val profileId: String,
+    val profileName: String,
+    val playlistName: String,
+    val done: Int,
+    val total: Int,
+)
+
+/** External progress surface for Inbox playlist auto-matching (Android 16 Live Updates). */
+interface InboxPlaylistProgressSink {
+    fun matching(
+        entryId: String,
+        playlistName: String,
+        profileName: String,
+        done: Int,
+        total: Int,
+        outcomes: List<ReviewStatus> = emptyList(),
+    )
+
+    fun finished(
+        entryId: String,
+        playlistName: String,
+        profileName: String,
+        found: Int,
+        total: Int,
+    )
+
+    fun clear()
+
+    object None : InboxPlaylistProgressSink {
+        override fun matching(
+            entryId: String,
+            playlistName: String,
+            profileName: String,
+            done: Int,
+            total: Int,
+            outcomes: List<ReviewStatus>,
+        ) = Unit
+
+        override fun finished(
+            entryId: String,
+            playlistName: String,
+            profileName: String,
+            found: Int,
+            total: Int,
+        ) = Unit
+
+        override fun clear() = Unit
+    }
+}
+
+/**
+ * Background auto-matcher for shared playlists (NetEase / QQ Music) kept in the Inbox.
+ *
+ * - Runs **one playlist at a time** through a serial channel so Spotify / catalog rate limits
+ *   are respected.
+ * - Auto-matches up to [AUTO_MATCH_CAP] (300) tracks per profile when a playlist is added or
+ *   when a new profile is missing matches; longer playlists can resume via [continueMatching].
+ * - Emits live progress to [active] (for M3E wavy progress ring & playlist page) and [progressSink]
+ *   (Android 16 Live Updates).
+ */
+class InboxPlaylistMatcher(
+    private val scope: CoroutineScope,
+    private val repository: InboxRepository,
+    private val accounts: InboxAccounts,
+    private val transfer: PlaylistTransfer = PlaylistTransfer(),
+    private val progressSink: InboxPlaylistProgressSink = InboxPlaylistProgressSink.None,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val autoCap: Int = AUTO_MATCH_CAP,
+) {
+    private sealed interface Request {
+        data class Auto(val entryId: String) : Request
+        data class Continue(val entryId: String, val profileId: String) : Request
+    }
+
+    private val queue = Channel<Request>(capacity = Channel.UNLIMITED)
+
+    private val _active = MutableStateFlow<InboxPlaylistMatchProgress?>(null)
+    val active: StateFlow<InboxPlaylistMatchProgress?> = _active.asStateFlow()
+
+    private val _pendingEntryIds = MutableStateFlow<Set<String>>(emptySet())
+    val pendingEntryIds: StateFlow<Set<String>> = _pendingEntryIds.asStateFlow()
+
+    init {
+        scope.launch {
+            for (request in queue) {
+                when (request) {
+                    is Request.Auto -> runAuto(request.entryId)
+                    is Request.Continue -> runContinue(request.entryId, request.profileId)
+                }
+            }
+        }
+    }
+
+    /** Enqueues [entryId] for auto-matching across all configured profiles (up to [autoCap] tracks). */
+    fun enqueue(entryId: String) {
+        _pendingEntryIds.update { it + entryId }
+        queue.trySend(Request.Auto(entryId))
+    }
+
+    /** Enqueues the remaining unchecked tracks (> [autoCap]) of [entryId] on [profileId]. */
+    fun continueMatching(entryId: String, profileId: String) {
+        _pendingEntryIds.update { it + entryId }
+        queue.trySend(Request.Continue(entryId, profileId))
+    }
+
+    private suspend fun runAuto(entryId: String) {
+        try {
+            val entry = repository.entry(entryId) ?: return
+            val playlist = repository.playlist(entryId) ?: return
+            if (playlist.tracks.isEmpty()) return
+            val profiles = accounts.profiles()
+            val targetLimit = minOf(playlist.tracks.size, autoCap)
+            for (profile in profiles) {
+                val existing = repository.playlistMatch(entryId, profile.id)
+                if (existing != null && existing.checkedCount >= targetLimit) continue
+                matchSlice(
+                    entry = entry,
+                    playlist = playlist,
+                    profile = profile,
+                    existing = existing,
+                    upTo = targetLimit,
+                )
+            }
+        } finally {
+            _pendingEntryIds.update { it - entryId }
+        }
+    }
+
+    private suspend fun runContinue(entryId: String, profileId: String) {
+        try {
+            val entry = repository.entry(entryId) ?: return
+            val playlist = repository.playlist(entryId) ?: return
+            if (playlist.tracks.isEmpty()) return
+            val profile = accounts.profiles().firstOrNull { it.id == profileId } ?: return
+            val existing = repository.playlistMatch(entryId, profile.id)
+            if (existing != null && existing.checkedCount >= playlist.tracks.size) return
+            matchSlice(
+                entry = entry,
+                playlist = playlist,
+                profile = profile,
+                existing = existing,
+                upTo = playlist.tracks.size,
+            )
+        } finally {
+            _pendingEntryIds.update { it - entryId }
+        }
+    }
+
+    private suspend fun matchSlice(
+        entry: InboxEntry,
+        playlist: InboxPlaylist,
+        profile: Profile,
+        existing: InboxPlaylistMatch?,
+        upTo: Int,
+    ) {
+        val total = playlist.tracks.size
+        val startIndex = existing?.checkedCount?.coerceIn(0, upTo) ?: 0
+        if (startIndex >= upTo) return
+
+        val accumulated = linkedMapOf<Int, InboxPlaylistTrackMatch>()
+        existing?.tracks?.forEach { accumulated[it.position] = it }
+
+        val outcomes = ArrayList<ReviewStatus>(upTo)
+        for (i in 0 until startIndex) {
+            outcomes += accumulated[i]?.toReviewStatus() ?: ReviewStatus.NotFound
+        }
+
+        val profileName = profile.displayName.ifBlank { profile.provider }
+        val playlistName = entry.title.ifBlank { playlist.owner.orEmpty() }
+        val sliceTracks = playlist.tracks.subList(startIndex, upTo).mapIndexed { offset, track ->
+            val pos = startIndex + offset
+            PlaylistSnapshots.toTrack(
+                BackupTrack(
+                    title = track.title,
+                    artists = track.artists,
+                    album = track.album,
+                    durationSec = track.durationSec,
+                    sourceTrackId = MediaId(InboxPlaylist.PROVIDER, "${entry.id}:$pos").toString(),
+                ),
+            )
+        }
+
+        _active.value = InboxPlaylistMatchProgress(
+            entryId = entry.id,
+            profileId = profile.id,
+            profileName = profileName,
+            playlistName = playlistName,
+            done = startIndex,
+            total = upTo,
+        )
+        progressSink.matching(
+            entryId = entry.id,
+            playlistName = playlistName,
+            profileName = profileName,
+            done = startIndex,
+            total = upTo,
+            outcomes = outcomes.toList(),
+        )
+
+        var lastPersisted = startIndex
+        var completedSlice = false
+        try {
+            val matched = accounts.withSource(profile.id) { source ->
+                transfer.resolve(
+                    tracks = sliceTracks,
+                    target = source,
+                    onResolved = { resolution ->
+                        val pos = startIndex + resolution.position
+                        // Respect any manual pick/removal that happened while matching was in flight.
+                        val current = accumulated[pos]
+                        if (current == null || (!current.isRemoved && current.status != InboxPlaylistTrackMatch.STATUS_PICKED)) {
+                            accumulated[pos] = InboxPlaylistTrackMatch.fromResolution(pos, resolution)
+                        }
+                        outcomes += RestoreReview.statusOf(resolution)
+                    },
+                    onProgress = { doneInSlice, _ ->
+                        val doneTotal = startIndex + doneInSlice
+                        _active.value = InboxPlaylistMatchProgress(
+                            entryId = entry.id,
+                            profileId = profile.id,
+                            profileName = profileName,
+                            playlistName = playlistName,
+                            done = doneTotal,
+                            total = upTo,
+                        )
+                        progressSink.matching(
+                            entryId = entry.id,
+                            playlistName = playlistName,
+                            profileName = profileName,
+                            done = doneTotal,
+                            total = upTo,
+                            outcomes = outcomes.toList(),
+                        )
+                    },
+                )
+                true
+            } ?: false
+
+            if (matched) {
+                completedSlice = true
+                // Merge with any user edits (replace/remove) written to Room during the run.
+                val latest = repository.playlistMatch(entry.id, profile.id)?.byPosition.orEmpty()
+                latest.forEach { (pos, row) ->
+                    if (row.isRemoved || row.status == InboxPlaylistTrackMatch.STATUS_PICKED) {
+                        accumulated[pos] = row
+                    }
+                }
+                val finalMatch = InboxPlaylistMatch(
+                    entryId = entry.id,
+                    profileId = profile.id,
+                    provider = profile.provider,
+                    checkedCount = upTo,
+                    totalTracks = total,
+                    tracks = accumulated.values.sortedBy { it.position },
+                    completed = upTo >= total,
+                    updatedAt = clock(),
+                )
+                repository.savePlaylistMatch(finalMatch)
+                progressSink.finished(
+                    entryId = entry.id,
+                    playlistName = playlistName,
+                    profileName = profileName,
+                    found = finalMatch.foundCount,
+                    total = finalMatch.effectiveTotal,
+                )
+            } else {
+                progressSink.clear()
+            }
+        } catch (cancelled: CancellationException) {
+            progressSink.clear()
+            throw cancelled
+        } catch (_: Exception) {
+            // Save partial progress if we matched at least one track before failing.
+            val doneNow = _active.value?.done ?: lastPersisted
+            if (!completedSlice && doneNow > lastPersisted) {
+                repository.savePlaylistMatch(
+                    InboxPlaylistMatch(
+                        entryId = entry.id,
+                        profileId = profile.id,
+                        provider = profile.provider,
+                        checkedCount = doneNow,
+                        totalTracks = total,
+                        tracks = accumulated.values.sortedBy { it.position },
+                        completed = false,
+                        updatedAt = clock(),
+                    ),
+                )
+            }
+            progressSink.clear()
+        } finally {
+            _active.value = null
+        }
+    }
+
+    companion object {
+        const val AUTO_MATCH_CAP = 300
+    }
+}

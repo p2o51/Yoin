@@ -8,11 +8,16 @@ import com.gpo.yoin.data.inbox.InboxItem
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistMatch
+import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.recognition.RecognitionError
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 
 /** One account's line under an entry. */
@@ -40,6 +45,30 @@ data class InboxAccountUi(
     val state: InboxAccountState,
 )
 
+/** Live auto-match progress shown beside a shared playlist row (M3E wavy ring + "32/64"). */
+@Immutable
+data class InboxPlaylistProgressUi(
+    val done: Int,
+    val total: Int,
+    val profileName: String,
+)
+
+/** One account's auto-match summary under an expanded shared playlist row ("Spotify · 找到 62/64"). */
+@Immutable
+data class InboxPlaylistAccountUi(
+    val profileId: String,
+    val name: String,
+    val provider: String,
+    val isActive: Boolean,
+    val foundCount: Int,
+    val totalCount: Int,
+    val checkedCount: Int,
+    val isMatching: Boolean,
+    val isQueued: Boolean,
+    val canSavePlaylist: Boolean,
+    val savingPlaylist: Boolean = false,
+)
+
 @Immutable
 data class InboxRowUi(
     val id: String,
@@ -63,6 +92,10 @@ data class InboxRowUi(
      * added from (its one match, [InboxViewModel.open]).
      */
     val artistId: String? = null,
+    /** Live auto-match progress when this row is a shared playlist currently matching. */
+    val playlistProgress: InboxPlaylistProgressUi? = null,
+    /** Per-account auto-match rows when this entry is a shared NetEase / QQ Music playlist. */
+    val playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
 ) {
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
@@ -233,10 +266,41 @@ internal fun inboxRows(
     profiles: List<Profile>,
     activeProfileId: String?,
     searching: Set<InboxSearchKey>,
+    playlistMatches: Map<String, Map<String, InboxPlaylistMatch>> = emptyMap(),
+    activePlaylistMatch: InboxPlaylistMatchProgress? = null,
+    pendingPlaylistIds: Set<String> = emptySet(),
+    savingPlaylistKeys: Set<InboxSearchKey> = emptySet(),
     coverUrl: (InboxEntry) -> String?,
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
     return items.map { item ->
+        val isSharedPlaylist = item.entry.kind == InboxKind.Playlist && InboxPlaylist.readsSongs(item.entry.linkUrl)
+        val entryPlaylistMatches = playlistMatches[item.entry.id].orEmpty()
+        val live = activePlaylistMatch?.takeIf { it.entryId == item.entry.id }
+        val progressUi = live?.let { InboxPlaylistProgressUi(it.done, it.total, it.profileName) }
+        val playlistAccountRows = if (!isSharedPlaylist || ordered.isEmpty()) {
+            emptyList()
+        } else {
+            ordered.map { profile ->
+                val match = entryPlaylistMatches[profile.id]
+                val isMatching = live?.profileId == profile.id
+                val isQueued = !isMatching && match == null && item.entry.id in pendingPlaylistIds
+                val canSave = Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(profile.provider).capabilities
+                InboxPlaylistAccountUi(
+                    profileId = profile.id,
+                    name = profile.displayName,
+                    provider = profile.provider,
+                    isActive = profile.id == activeProfileId,
+                    foundCount = match?.foundCount ?: 0,
+                    totalCount = if (isMatching) live.total else (match?.effectiveTotal ?: 0),
+                    checkedCount = if (isMatching) live.done else (match?.checkedCount ?: 0),
+                    isMatching = isMatching,
+                    isQueued = isQueued,
+                    canSavePlaylist = canSave,
+                    savingPlaylist = InboxSearchKey(item.entry.id, profile.id) in savingPlaylistKeys,
+                )
+            }
+        }
         InboxRowUi(
             id = item.entry.id,
             kind = item.entry.kind,
@@ -250,6 +314,8 @@ internal fun inboxRows(
             linkUrl = item.entry.linkUrl,
             pending = item.entry.pending,
             artistId = ownArtistId(item.entry),
+            playlistProgress = progressUi,
+            playlistAccounts = playlistAccountRows,
             // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
             accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]
