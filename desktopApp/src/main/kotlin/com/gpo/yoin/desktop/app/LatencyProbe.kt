@@ -142,7 +142,16 @@ object LatencyProbe {
             }
             LaunchedEffect(r) { delay(300); if (ring == r) ring = null }
         }
-        if (auto) LaunchedEffect(Unit) { if (setting.orEmpty().split(",").contains("nav")) navAutopilot(app) else autopilot(app) }
+        if (auto) {
+            LaunchedEffect(Unit) {
+                val parts = setting.orEmpty().split(",")
+                when {
+                    parts.contains("nav") -> navAutopilot(app)
+                    parts.contains("feel3") -> feel3Autopilot(app)
+                    else -> autopilot(app)
+                }
+            }
+        }
     }
 
 
@@ -310,6 +319,162 @@ object LatencyProbe {
     }
 
     private fun first(prefix: String) = targets.keys.firstOrNull { it.startsWith("$prefix#") } ?: prefix
+
+    // ------------------------------------------------------------------ recomposition counts (YOI-61 phase 3)
+
+    private val counts = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+    /** One recomposition of [slot] (a `SideEffect` in the composable's own body calls it). */
+    fun count(slot: String) {
+        counts.getOrPut(slot) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+    }
+
+    /** How many times [slot] has recomposed so far. */
+    fun countOf(slot: String): Int = counts[slot]?.get() ?: 0
+
+    /**
+     * `auto,feel3` (YOI-61 phase 3). Each round: Focus with the pointer still for 2 s, then moving for 2 s
+     * (`rate focus still|moving <per s>`); press on the paused wave at 75 % and hold 300 ms (`phase seek.press`, the
+     * `wave` slot is the shown fraction ×1000); press at 25 % and drag 30 px in 6 px steps (`phase seek.drag`, each step
+     * an input); open an album card's menu and move over four rows (`phase menu.hover`, slot `menu.hl`); a toast for 2 s
+     * (`rate toast <recompositions per s>`).
+     */
+    private suspend fun feel3Autopilot(app: YoinApp) {
+        val parts = setting.orEmpty().split(",")
+        val rounds = parts.firstOrNull { it.startsWith("rounds=") }?.removePrefix("rounds=")?.toIntOrNull() ?: 6
+        delay(2_000)
+        window?.let { w -> System.err.println("yoin.dev.latency: window ${w.x},${w.y},${w.width},${w.height}") }
+        delay(parts.firstOrNull { it.startsWith("wait=") }?.removePrefix("wait=")?.toLongOrNull() ?: 4_000)
+        System.err.println("yoin.dev.latency: feel3 autopilot, $rounds rounds")
+        fun phase(name: String) = System.err.println("yoin.dev.latency: phase $name")
+        fun rate(name: String, n: Int, ms: Long) = System.err.println("yoin.dev.latency: rate $name ${"%.1f".format(n * 1000.0 / ms)}")
+        repeat(rounds) { round ->
+            inputNanos = 0L
+            app.nav.root(Route.Home)
+            delay(1_000)
+            // 1. Focus: still, then the pointer moving.
+            app.focusMode = true
+            delay(1_500)
+            var c0 = countOf("focus")
+            delay(2_000)
+            rate("focus still", countOf("focus") - c0, 2_000)
+            c0 = countOf("focus")
+            val t0 = System.currentTimeMillis()
+            var i = 0
+            while (System.currentTimeMillis() - t0 < 2_000) {
+                moveTo(0.3f + 0.4f * ((i % 50) / 50f), 0.4f + 0.1f * ((i / 50) % 2))
+                i++
+                delay(8)
+            }
+            rate("focus moving", countOf("focus") - c0, System.currentTimeMillis() - t0)
+            app.focusMode = false
+            delay(1_200)
+            // 2. Seek: press and hold on the paused wave.
+            if (app.playback.value.isPlaying) app.player.pause()
+            delay(600)
+            phase("seek.press")
+            press(first("wave"), 0.75f, holdMs = 300)
+            delay(800)
+            phase("seek.drag")
+            drag(first("wave"), 0.25f, steps = 5, stepPx = 6)
+            delay(800)
+            // 3. Menu rows: right-click a card, then move over rows.
+            phase("menu.open")
+            val card = targets.keys.filter { it.startsWith("item:") && ":album:" in it && (targets[it]?.top ?: -1f) > 0f }
+                .minByOrNull { targets[it]?.top ?: 0f }
+            if (card != null) press(card, 0.5f, holdMs = 60, button = 3)
+            delay(700)
+            phase("menu.hover")
+            val rows = targets.keys.filter { it.startsWith("menu:") }.sortedBy { targets[it]?.top ?: 0f }.take(5)
+            for (r in rows.drop(1)) {
+                hover(r)
+                delay(180)
+            }
+            key(KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED, app)
+            delay(600)
+            // 4. A toast left alone.
+            moveTo(0.9f, 0.1f)
+            app.showSnack("Latency probe ${round + 1}", holdMs = 6_000)
+            delay(800)
+            c0 = countOf("toast")
+            delay(2_000)
+            rate("toast", countOf("toast") - c0, 2_000)
+            app.toasts.toList().forEach { app.dismissToast(it.id) }
+            delay(800)
+            System.err.println("yoin.dev.latency: round ${round + 1} done")
+        }
+        System.err.println("yoin.dev.latency: autopilot done")
+        if (parts.contains("quit")) {
+            delay(500)
+            app.shutdown()
+            kotlin.system.exitProcess(0)
+        }
+    }
+
+    private fun component(xPx: Float, yPx: Float): Pair<java.awt.Component, java.awt.Point>? {
+        val w = window ?: return null
+        val scale = w.graphicsConfiguration?.defaultTransform?.scaleX ?: 2.0
+        val root = (w as? javax.swing.RootPaneContainer)?.contentPane ?: return null
+        val x = (xPx / scale).toInt()
+        val y = (yPx / scale).toInt()
+        val c = SwingUtilities.getDeepestComponentAt(root, x, y) ?: return null
+        return c to SwingUtilities.convertPoint(root, x, y, c)
+    }
+
+    private fun post(at: Pair<java.awt.Component, java.awt.Point>, id: Int, mods: Int, count: Int, button: Int = MouseEvent.NOBUTTON) {
+        val (c, p) = at
+        Toolkit.getDefaultToolkit().systemEventQueue.postEvent(MouseEvent(c, id, System.currentTimeMillis(), mods, p.x, p.y, count, false, button))
+    }
+
+    /** The pointer to a fraction of the window (no input stamp: a plain move). */
+    private fun moveTo(fx: Float, fy: Float) {
+        val w = window ?: return
+        val scale = w.graphicsConfiguration?.defaultTransform?.scaleX ?: 2.0
+        val root = (w as? javax.swing.RootPaneContainer)?.contentPane ?: return
+        val at = component((root.width * fx * scale).toFloat(), (root.height * fy * scale).toFloat()) ?: return
+        post(at, MouseEvent.MOUSE_MOVED, 0, 0)
+    }
+
+    /** The pointer onto [name]'s centre, stamped as an input (a hover is the interaction). */
+    private fun hover(name: String) {
+        val b = targets[name] ?: return
+        val at = component(b.center.x, b.center.y) ?: return
+        input("hover", System.currentTimeMillis())
+        post(at, MouseEvent.MOUSE_MOVED, 0, 0)
+    }
+
+    /** Press at [fx] across [name] (mid height), hold [holdMs], release. */
+    private suspend fun press(name: String, fx: Float, holdMs: Long, button: Int = 1) {
+        val b = targets[name] ?: run { System.err.println("yoin.dev.latency: no target $name"); return }
+        val at = component(b.left + b.width * fx, b.center.y) ?: return
+        val (down, btn) = if (button == 3) InputEvent.BUTTON3_DOWN_MASK to MouseEvent.BUTTON3 else InputEvent.BUTTON1_DOWN_MASK to MouseEvent.BUTTON1
+        post(at, MouseEvent.MOUSE_MOVED, 0, 0)
+        delay(120)
+        ring = Offset(b.left + b.width * fx, b.center.y) to System.nanoTime()
+        post(at, MouseEvent.MOUSE_PRESSED, down, 1, btn)
+        delay(holdMs)
+        post(at, MouseEvent.MOUSE_RELEASED, 0, 1, btn)
+        post(at, MouseEvent.MOUSE_CLICKED, 0, 1, btn)
+    }
+
+    /** Press at [fx] across [name], then [steps] moves of [stepPx] (window px, each stamped), then release. */
+    private suspend fun drag(name: String, fx: Float, steps: Int, stepPx: Int) {
+        val b = targets[name] ?: run { System.err.println("yoin.dev.latency: no target $name"); return }
+        val x0 = b.left + b.width * fx
+        val start = component(x0, b.center.y) ?: return
+        post(start, MouseEvent.MOUSE_MOVED, 0, 0)
+        delay(120)
+        post(start, MouseEvent.MOUSE_PRESSED, InputEvent.BUTTON1_DOWN_MASK, 1, MouseEvent.BUTTON1)
+        delay(150)
+        for (s in 1..steps) {
+            val at = component(x0 + s * stepPx, b.center.y) ?: return
+            input("drag", System.currentTimeMillis())
+            post(at, MouseEvent.MOUSE_DRAGGED, InputEvent.BUTTON1_DOWN_MASK, 0, MouseEvent.NOBUTTON)
+            delay(120)
+        }
+        val end = component(x0 + steps * stepPx, b.center.y) ?: return
+        post(end, MouseEvent.MOUSE_RELEASED, 0, 1, MouseEvent.BUTTON1)
+    }
 
     /** Hover ([hoverMs] before the press), then press and (a mouse click's usual 90 ms later) release at [name]'s centre. */
     private suspend fun click(name: String, hoverMs: Long = 150) {

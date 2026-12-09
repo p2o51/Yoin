@@ -170,15 +170,23 @@ import com.gpo.yoin.desktop.app.latencyTarget
 /** The playback position now, ticking while playing (the player samples it; the UI extrapolates). */
 @Composable
 fun rememberPositionMs(s: DesktopPlaybackState): Long {
-    val pos by produceState(s.positionMs, s) {
+    val pos by rememberPositionState(s)
+    return pos
+}
+
+/**
+ * [rememberPositionMs] as a state, for a reader that only needs what it implies (Focus's current lyric line through
+ * `derivedStateOf`), so the 5 Hz tick doesn't recompose it (YOI-61 phase 3).
+ */
+@Composable
+fun rememberPositionState(s: DesktopPlaybackState): androidx.compose.runtime.State<Long> =
+    produceState(s.positionMs, s) {
         value = s.positionMs
         while (s.isPlaying) {
             value = (s.positionMs + (System.nanoTime() / 1_000_000 - s.positionSampledAtMs)).coerceAtMost(s.durationMs ?: Long.MAX_VALUE)
             delay(200)
         }
     }
-    return pos
-}
 
 /** Test tags for the bar's pieces (UI tests and screenshots). */
 object BarTags {

@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.itemPlacement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.ClickFire
@@ -404,7 +405,7 @@ private fun CollectionGrid(
         verticalArrangement = Arrangement.spacedBy(if (list) 12.dp else 16.dp),
     ) {
         items(cells, key = { it.key }) { a ->
-            if (list) LibraryListRow(app, a, inAll, Modifier.animateItem()) else LibraryGridCell(app, a, Modifier.animateItem())
+            if (list) LibraryListRow(app, a, inAll, itemPlacement()) else LibraryGridCell(app, a, itemPlacement())
         }
         items(songs.size, key = { i -> "s:" + songs[i].key }, span = { GridItemSpan(maxLineSpan) }) { i ->
             val t = songs[i]

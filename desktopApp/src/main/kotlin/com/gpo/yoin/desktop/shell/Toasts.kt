@@ -1,5 +1,10 @@
 package com.gpo.yoin.desktop.shell
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
+import kotlinx.coroutines.flow.collectLatest
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_close
 import org.jetbrains.compose.resources.stringResource
@@ -95,12 +100,16 @@ fun ToastHost(app: YoinApp, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
+    // Counted always (an atomic increment): the latency probe and the tests read how often this recomposes.
+    androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("toast") }
     val c = MaterialTheme.colorScheme
     val dark = LocalYoinDark.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val hoveredNow by rememberUpdatedState(hovered)
-    var left by remember { mutableFloatStateOf(t.showMs.toFloat()) }
+    // Time left as a fraction, animated linearly and read only in the hairline's draw (YOI-61 phase 3): the countdown
+    // recomposes nothing; it was a `withFrameMillis` loop writing a state the layout read, a recomposition every frame.
+    val left = remember { Animatable(1f) }
     val enter = remember { Animatable(0f) }
     val leave = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
@@ -115,13 +124,12 @@ private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
     }
     LaunchedEffect(t.id) { enter.animateTo(1f, YoinMotion.spatialSpring()) }
     LaunchedEffect(t.id) {
-        var last = withFrameMillis { it }
-        while (left > 0f) {
-            val now = withFrameMillis { it }
-            if (!hoveredNow) left -= (now - last)
-            last = now
+        // Runs down while the pointer is off the toast; hovering holds it where it is.
+        snapshotFlow { hoveredNow }.collectLatest { hovering ->
+            if (hovering || left.value <= 0f) return@collectLatest
+            left.animateTo(0f, tween((left.value * t.showMs).toInt().coerceAtLeast(1), easing = LinearEasing))
+            dismiss()
         }
-        dismiss()
     }
     val older by animateFloatAsState(if (newest) 0f else 1f, YoinMotion.spatialSpring())
     val bg = lerpTo(c.inverseSurface, c.inverseOnSurface, 0.12f * older)
@@ -176,9 +184,12 @@ private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
         }
         // Time left: a hairline along the bottom edge.
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomStart) {
+            val ink = c.inversePrimary.copy(alpha = 0.7f)
             Box(
-                Modifier.fillMaxWidth((left / t.showMs).coerceIn(0f, 1f)).height(2.dp)
-                    .clip(RoundedCornerShape(2.dp)).background(c.inversePrimary.copy(alpha = 0.7f)),
+                Modifier.fillMaxWidth().height(2.dp).drawBehind {
+                    val w = size.width * left.value.coerceIn(0f, 1f)
+                    drawRoundRect(ink, size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                },
             )
         }
     }
