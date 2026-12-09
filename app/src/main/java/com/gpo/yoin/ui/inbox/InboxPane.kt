@@ -677,10 +677,10 @@ internal fun InboxRow(
     onLandingShown: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    // A recognized song landing here: its cover arrives by flight, then its words fade in.
+    // A recognized song landing here: its cover springs into place, then its words spring in cleanly.
     val words = remember(row.id) { Animatable(if (landing != null && !landing.landed) 0f else 1f) }
     val landed = landing?.landed
-    val wordsSpec = YoinMotion.slowEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    val wordsSpec = YoinMotion.recognitionRowSpring<Float>()
     LaunchedEffect(landed) {
         if (landed == true) {
             words.animateTo(1f, wordsSpec)
@@ -790,7 +790,15 @@ internal fun InboxRow(
                     )
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f).graphicsLayer { alpha = words.value }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            alpha = words.value.coerceIn(0f, 1f)
+                            translationX = (1f - words.value) * 10.dp.toPx()
+                        },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,

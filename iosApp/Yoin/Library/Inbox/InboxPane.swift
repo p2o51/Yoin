@@ -63,7 +63,7 @@ struct InboxPane: View {
         }
         // The FAB's room (Android FabReserve).
         .padding(.bottom, 72)
-        .animation(Yoin.spatial, value: rows.map(\.id))
+        .animation(.spring(response: 0.36, dampingFraction: 0.72).speed(LaunchConfig.animationSpeed), value: rows.map(\.id))
         .animation(Yoin.effects, value: rows)
         .onAppear { if InboxDemo.expandFirst, expanded == nil { expanded = rows.first?.id } }
         .task {
@@ -95,7 +95,12 @@ struct InboxPane: View {
                                      onResearch: { coordinator.research(row.id, profileId: $0) },
                                      onArchive: { archive(row.id) },
                                      onOpen: { openInYoin(row.entry) })
-                            .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.88, anchor: .topLeading)
+                                    .combined(with: .offset(y: -14))
+                                    .combined(with: .opacity),
+                                removal: .opacity
+                            ))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
@@ -300,6 +305,7 @@ struct InboxRowView: View {
     @State private var offset: CGFloat = 0
     @State private var rowWidth: CGFloat = 1
     @State private var committed = 0
+    @State private var landingPop = false
 
     static let cover: CGFloat = 64
     static let commitFraction: CGFloat = 0.38
@@ -328,6 +334,20 @@ struct InboxRowView: View {
             }
         }
         .clipped()
+        .scaleEffect(landingPop ? 0.88 : 1, anchor: .leading)
+        .offset(y: landingPop ? 26 : 0)
+        .opacity(landingPop ? 0 : 1)
+        .onAppear {
+            guard !reduceMotion, InboxRecognizeModel.recentLandingId == row.id else { return }
+            InboxRecognizeModel.recentLandingId = nil
+            landingPop = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(190))
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.66).speed(LaunchConfig.animationSpeed)) {
+                    landingPop = false
+                }
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = max(1, $0) }
         .sensoryFeedback(.impact(weight: .light), trigger: armedAdd || armedArchive)
         .accessibilityElement(children: .contain)
