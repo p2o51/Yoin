@@ -124,7 +124,7 @@
     <!-- Inbox shared playlist auto-match, context playback, and missing-track actions -->
     <string name="inbox_playlist_live_matching">Matching playlist on %1$s</string>
     <string name="inbox_playlist_live_done">Playlist matched on %1$s</string>
-    <string name="inbox_playlist_live_done_body">%1$s · Found %2$d/%3$d</string>
+    <string name="inbox_playlist_live_done_body">%1$s: Found %2$d/%3$d</string>
     <string name="inbox_playlist_progress">%1$d/%2$d</string>
     <string name="inbox_playlist_found_count">Found %1$d/%2$d</string>
     <string name="inbox_playlist_matching_count">Matching %1$d/%2$d…</string>

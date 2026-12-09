@@ -115,7 +115,7 @@
     <!-- 收件箱歌单自动匹配、上下文播放与缺失曲目处理 -->
     <string name="inbox_playlist_live_matching">正在为 %1$s 匹配歌单</string>
     <string name="inbox_playlist_live_done">%1$s 歌单匹配完成</string>
-    <string name="inbox_playlist_live_done_body">%1$s · 找到 %2$d/%3$d 首</string>
+    <string name="inbox_playlist_live_done_body">%1$s：找到 %2$d/%3$d 首</string>
     <string name="inbox_playlist_progress">%1$d/%2$d</string>
     <string name="inbox_playlist_found_count">找到 %1$d/%2$d 首</string>
     <string name="inbox_playlist_matching_count">正在匹配 %1$d/%2$d…</string>
