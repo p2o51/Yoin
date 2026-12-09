@@ -32,16 +32,23 @@ Background: `docs/mac-compose-spike.md`.
   restarts the track after 3 s. Every native queue has a generation number; stale events are dropped.
 - State: the engines report every 0.5 s while playing (and on changes); `DesktopPlaybackState`
   carries `positionMs` + `positionSampledAtMs` for the UI to extrapolate.
-- Play modes (`PlayMode`, as Android's): shuffle reorders the JVM queue (current track first; turning it off
-  restores the given order), repeat one loads a one-track segment and reloads it at its end, and every mode
-  but `REPEAT_OFF` (the player's default until the app applies the saved mode) wraps after the last track.
-  A mode change mid-song is gapless on AVQueuePlayer (Mac 0.8 WP6): `yoin_player_replace_after` swaps every item
-  after the current one for the new order in one step — the run of AV songs that follows in the new order, nothing
-  for repeat one — and keeps the enqueued items whose URLs still match, so an unchanged next song keeps what it
-  preloaded; the playing item is never touched and nothing reloads. MusicKit (and an AV segment that already refused
-  an edit) still ends after the current entry (`yoin_player_end_after_current`) and the JVM loads the next segment at
-  the song's end. `MacPlayerRobustnessTest` (no reload, the engine moves into the new order) and `swift test`
-  (`testReplace…`) check it.
+- Play modes (`PlayMode`, as Android's): shuffle reorders the JVM queue (current track first, then the user's
+  Next in queue in order, the rest shuffled; turning it off restores the given order), repeat one loads a one-track
+  segment that the engine loops by itself, and every mode but `REPEAT_OFF` (the player's default until the app
+  applies the saved mode) wraps after the last track.
+  A mode change mid-song never touches the playing item (Mac 0.8 WP6, YOI-34): `yoin_player_replace_after` swaps every
+  item after the current one for the new order in one step — the run of songs for that engine that follows in the new
+  order, nothing for repeat one. AVQueuePlayer keeps the enqueued items whose URLs still match, so an unchanged next
+  song keeps what it preloaded; MusicKit removes its entries after the current one and inserts the new ones
+  `.afterCurrentEntry` (if it refuses: ends after the current entry and sends `cut`, as for queue edits).
+  **Repeat one** (`yoin_player_set_repeat_one`, sent after a repeat-one load and on a change mid-song): AVQueuePlayer
+  keeps a second item for the same song enqueued right after it, so it preloads and plays into it without a gap, and
+  enqueues the next copy when it does; MusicKit sets its own `repeatMode = .one`. Either way the engine sends `looped`
+  (event 6) and the JVM counts a new play (`playSerial`) with nothing reloaded; before YOI-34 the song ended, the JVM
+  loaded it again, and each loop had a short gap. An `ended` under repeat one (the copy failed) still plays it again
+  the old way. A segment that already refused an edit ends after the current entry (`yoin_player_end_after_current`).
+  `MacPlayerRobustnessTest`, `MacDesktopPlayerQueueTest` (no reload, the engine moves into the new order, loops
+  without a reload) and `swift test` (`testReplace…`, `testRepeatOne…`, `testTheCopyTakingOver…`) check it.
 - Queue edits (`playNext`, `addToQueue`, `removeAt`, `move`, `clearQueued`, `skipToIndex`; rules in
   `PlayQueue.kt`, parity in `docs/mac-ui.md`): the JVM queue changes first, then the loaded segment in place through
   `yoin_player_insert` / `yoin_player_remove` / `yoin_player_move` (engine indexes, always after the current item), so

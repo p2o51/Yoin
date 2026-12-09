@@ -42,6 +42,7 @@ class JnaMacPlayerNative(private val lib: YoinMacLib) : MacPlayerNative {
     override fun move(engine: MacEngine, from: Int, to: Int) = lib.yoin_player_move(engine.id, from, to)
     override fun replaceAfter(engine: MacEngine, index: Int, items: List<String>) =
         lib.yoin_player_replace_after(engine.id, index, items.joinToString("\n"))
+    override fun setRepeatOne(engine: MacEngine, on: Boolean) = lib.yoin_player_set_repeat_one(engine.id, if (on) 1 else 0)
 
     override fun setGains(gains: Map<String, Float>) =
         lib.yoin_player_set_gains(gains.entries.joinToString("\n") { (id, v) -> "$id\t$v" })

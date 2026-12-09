@@ -512,7 +512,9 @@ longer rows (`AppleMusicMapper.song`).
   a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
   lost. “…” carries on from here when it's back." and resumes where it was.
 - **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
-- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs.
+- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs, and on Apple Music
+  songs since YOI-34 (MusicKit's entries rewritten in place); repeat one loops in the engine without a reload or a gap
+  (`docs/mac-player.md`, "Routing and queues").
 - **The phone's album About on the scrapbook**, read only (no AI on the Mac): cloud sync now keeps `album_about`
   (`MacAlbumAboutSyncAdapter`: :shared's `AlbumAboutSyncAdapter` per language over the store's `albumAbouts`; every
   language kept, never rewritten — the Mac relays the phone's versions as they are; the language shown is the one

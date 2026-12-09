@@ -29,11 +29,12 @@ fun interface Cancellable {
  * on whichever engine it needs. A generation number on every native queue drops stale events.
  *
  * Play modes are the JVM's too: shuffle reorders the queue (the original order is kept to go back to),
- * repeat one loads a one-track segment and plays it again at its end, and every mode but REPEAT_OFF starts
- * the queue over after its last track. A mode change while an AVQueuePlayer segment plays rewrites what follows the
- * current track in place ([MacPlayerNative.replaceAfter]): the song plays on, the next one comes from the new order,
- * and an unchanged next song keeps what it preloaded, so the hand-over stays gapless. MusicKit (and a segment that
- * already refused an edit) asks the engine to end after the current track instead ([MacPlayerNative.endAfterCurrent]).
+ * repeat one loads a one-track segment that the engine plays again by itself ([MacPlayerNative.setRepeatOne],
+ * [MacPlayerEvent.Looped]: no reload, no gap), and every mode but REPEAT_OFF starts the queue over after its last
+ * track. A mode change mid-song rewrites what follows the current track in place ([MacPlayerNative.replaceAfter], on
+ * either engine): the song plays on, the next one comes from the new order, and an unchanged next song keeps what it
+ * preloaded, so the hand-over stays gapless. A segment that already refused an edit (MusicKit) asks the engine to end
+ * after the current track instead ([MacPlayerNative.endAfterCurrent]).
  *
  * Queue edits (Play next, Add to queue, remove, move, clear, [PlayQueue]'s rules) change the JVM's queue first and
  * then the loaded segment in place — [MacPlayerNative.insert] / [MacPlayerNative.remove] / [MacPlayerNative.move] —
@@ -230,17 +231,18 @@ class MacDesktopPlayer(
         val seg = segment ?: return@locked
         if (finished) return@locked
         val engineCurrent = s.index - seg.base
-        if (seg.engine == MacEngine.AV && !seg.sealed) {
+        if (!seg.sealed) {
             // Gapless: what follows the song is rewritten in place for the new order (nothing for repeat one, which
-            // plays the song again at its end); an unchanged next song keeps what it preloaded.
+            // the engine plays again by itself); an unchanged next song keeps what it preloaded.
             val end = if (mode.repeatOne) index + 1 else runEnd(_state.value.queue, index, seg.engine)
             native.replaceAfter(seg.engine, engineCurrent + 1, (index + 1 until end).map { itemFor(_state.value.queue[it]) })
             segment = Segment(seg.engine, start = index, end = end, base = index - engineCurrent)
         } else {
-            // MusicKit (and a segment that already refused an edit): end after this track, and go on from there.
+            // A segment that already refused an edit: end after this track, and go on from there.
             native.endAfterCurrent(seg.engine)
-            segment = Segment(seg.engine, start = index, end = index + 1, base = index - engineCurrent, sealed = seg.sealed)
+            segment = Segment(seg.engine, start = index, end = index + 1, base = index - engineCurrent, sealed = true)
         }
+        if (mode.repeatOne != old.repeatOne) native.setRepeatOne(seg.engine, mode.repeatOne)
     }
 
     override fun setStreamQuality(quality: StreamQuality) = locked {
@@ -436,6 +438,8 @@ class MacDesktopPlayer(
             sendGains()
         }
         native.setQueue(seg.engine, generation, items, index - seg.start, positionMs, autoplay)
+        // Repeat one: the engine plays the song again by itself (no reload at its end).
+        if (mode.repeatOne) native.setRepeatOne(seg.engine, true)
         setState {
             it.copy(
                 index = index, isPlaying = autoplay, positionMs = positionMs, positionSampledAtMs = clock(),
@@ -521,6 +525,14 @@ class MacDesktopPlayer(
                         syncNowPlaying()
                     }
                 }
+            }
+            is MacPlayerEvent.Looped -> {
+                // Repeat one: the engine started the song over by itself. A new play of it (the scrobbler counts it).
+                current(event.engine, event.generation) ?: return@locked
+                if (finished) return@locked
+                watchIndex = -1
+                setState { it.copy(positionMs = 0, positionSampledAtMs = clock(), playSerial = it.playSerial + 1, error = null) }
+                syncNowPlaying()
             }
             is MacPlayerEvent.Cut -> {
                 // The engine refused an edit and now ends after its current item: go on from the JVM's queue then.
