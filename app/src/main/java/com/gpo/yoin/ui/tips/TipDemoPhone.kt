@@ -48,6 +48,9 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.component.LocalSeamBarField
+import com.gpo.yoin.ui.component.LocalSeamSideEdges
+import com.gpo.yoin.ui.component.seamBoundary
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -400,7 +403,11 @@ private fun DemoScreen(
     Layout(
         content = {
             ProvidePreviewWindow(widthDp = screenWidth.value.roundToInt(), heightDp = heightDp) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalDemoTargets provides targets) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalDemoTargets provides targets,
+                    LocalSeamBarField provides null,
+                    LocalSeamSideEdges provides null,
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -411,7 +418,11 @@ private fun DemoScreen(
                 }
             }
         },
-        modifier = Modifier.fillMaxSize().clipToBounds().then(KeepBringIntoViewInside),
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .then(KeepBringIntoViewInside)
+            .seamBoundary(),
     ) { measurables, constraints ->
         val w = screenWidth.roundToPx()
         val h = (w.toFloat() * constraints.maxHeight / constraints.maxWidth).roundToInt()
