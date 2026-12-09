@@ -166,3 +166,10 @@ fun Modifier.desktopClickable(
             }
         }
 }
+
+/**
+ * The hand cursor for a Material control (Button, TextButton, Switch… — YOI-61 phase 2): Yoin's own keys get it from
+ * [desktopClickable]; Material's draw their own press and hover, so they only need the cursor. A disabled control
+ * keeps the arrow. Menu rows keep the arrow too (the macOS convention).
+ */
+fun Modifier.handCursor(enabled: Boolean = true): Modifier = if (enabled) this.pointerHoverIcon(PointerIcon.Hand) else this

@@ -97,10 +97,11 @@ import com.gpo.yoin.desktop.shell.SectionTitle
 import com.gpo.yoin.desktop.shell.ShellLayout
 import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.menuLabels
-import com.gpo.yoin.desktop.shell.rememberLoad
 import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.gpo.yoin.desktop.app.latencyMark
 import org.jetbrains.compose.resources.stringResource
 
 object ArtistTags {
@@ -116,39 +117,61 @@ object ArtistTags {
  */
 @Composable
 fun ArtistPage(app: YoinApp, route: Route.Artist) {
-    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
-        app.library.value?.artist(route.id) ?: throw IllegalStateException("no library")
+    val (load, retry) = rememberDetailLoad<com.gpo.yoin.desktop.data.ArtistPage>(app, ItemKind.ARTIST, route.id)
+    // YOI-61 phase 2: until the artist is read, the page stands on the item it was opened from (its head at once).
+    val item = remember(route.id) { app.details.item(route.source, ItemKind.ARTIST, route.id) }
+    val a = (load as? Load.Ready)?.value ?: item?.let { com.gpo.yoin.desktop.data.ArtistPage(it, emptyList()) }
+    if (a == null) {
+        if (load is Load.Failed) FailedState(load.error, retry) else LoadingState()
+        return
     }
-    when (load) {
-        Load.Loading -> LoadingState()
-        is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> {
-            val a = load.value
-            val lib = app.library.value
-            var filter by remember(route.id) { mutableStateOf(com.gpo.yoin.shared.release.ReleaseKindFilter.All) }
-            val releases = remember(a.albums) {
-                a.albums.sortedWith(compareByDescending<LibraryItem> { it.releaseDate ?: it.year?.toString() ?: "" }.thenBy { it.title.lowercase() })
-            }
-            val offered = remember(releases) { com.gpo.yoin.shared.release.YoinReleaseMarks.offeredFilters(releases.mapNotNull { it.releaseKind }) }
-            val shown = releases.filter { com.gpo.yoin.shared.release.YoinReleaseMarks.filterAccepts(filter, it.releaseKind) }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
+    val pending = load !is Load.Ready
+    val lib = app.library.value
+    val playScope = androidx.compose.runtime.rememberCoroutineScope()
+    var filter by androidx.compose.runtime.saveable.rememberSaveable(route.id) { mutableStateOf(com.gpo.yoin.shared.release.ReleaseKindFilter.All) }
+    val releases = remember(a.albums) {
+        a.albums.sortedWith(compareByDescending<LibraryItem> { it.releaseDate ?: it.year?.toString() ?: "" }.thenBy { it.title.lowercase() })
+    }
+    val offered = remember(releases) { com.gpo.yoin.shared.release.YoinReleaseMarks.offeredFilters(releases.mapNotNull { it.releaseKind }) }
+    val shown = releases.filter { com.gpo.yoin.shared.release.YoinReleaseMarks.filterAccepts(filter, it.releaseKind) }
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                CoverImage(a.artist.coverUrl, Modifier.size(120.dp), CircleShape, requestSize = 240.dp, fallbackIcon = YoinSymbols.Artist)
+                Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                    Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        a.artist.title, color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.latencyMark("page.content", a.artist.key),
+                    )
+                    // While the artist is read the count isn't known yet: the line keeps its place, empty.
+                    Text(
+                        if (pending) "" else stringResource(Res.string.n_albums, a.albums.size),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (lib != null && lib.favoriteItems && lib.source == route.source) {
+                    ArtistFollowKey(app, a.artist)
                     Spacer(Modifier.width(12.dp))
-                    CoverImage(a.artist.coverUrl, Modifier.size(120.dp), CircleShape, requestSize = 240.dp, fallbackIcon = YoinSymbols.Artist)
-                    Column(Modifier.padding(start = 20.dp).weight(1f)) {
-                        Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(a.artist.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
-                        Text(stringResource(Res.string.n_albums, a.albums.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (lib != null && lib.favoriteItems && lib.source == route.source) {
-                        ArtistFollowKey(app, a.artist)
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    PlayButton(stringResource(Res.string.album_play)) {
-                        if (a.topTracks.isNotEmpty()) app.play(a.topTracks) else a.albums.firstOrNull()?.let { app.open(it) }
+                }
+                PlayButton(stringResource(Res.string.album_play)) {
+                    when {
+                        pending -> playScope.launch { app.playItem(a.artist) }
+                        a.topTracks.isNotEmpty() -> app.play(a.topTracks)
+                        else -> a.albums.firstOrNull()?.let { app.open(it) }
                     }
                 }
+            }
+            if (pending) {
+                // The rest is being read: nothing for a moment, then a quiet ring; a failure says so in place.
+                Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                    if (load is Load.Failed) FailedState(load.error, retry) else LoadingState()
+                }
+            } else {
                 if (a.topTracks.isNotEmpty()) {
                     SectionTitle(stringResource(Res.string.artist_top), Modifier.padding(top = 28.dp, start = 12.dp, bottom = 8.dp))
                     SongRows(app, a.topTracks.take(10))
@@ -178,6 +201,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                 CoverGrid(app, shown, Modifier.padding(start = 12.dp))
             }
         }
+        PageScrollbar(scroll)
     }
 }
 

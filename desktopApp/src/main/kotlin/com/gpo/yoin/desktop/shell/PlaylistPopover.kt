@@ -413,8 +413,9 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
         val rows = state.rows()
         val listState = rememberLazyListState()
         LaunchedEffect(state.highlight) { if (state.highlight >= 0) runCatching { listState.animateScrollToItem(itemIndexOf(rows, state, state.highlight)) } }
+        Box(Modifier.weight(1f, fill = false)) {
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = maxList).edgeFade(0.dp, 20.dp),
+            Modifier.fillMaxWidth().heightIn(max = maxList).edgeFade(0.dp, 20.dp),
             state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
         ) {
@@ -476,6 +477,8 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
                     Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(12.dp))
                 }
             }
+        }
+        FittedScrollbar(listState)
         }
         Footer(state, close)
     }

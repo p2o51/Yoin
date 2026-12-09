@@ -209,7 +209,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(SpotifyTags.ERROR)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.testTag(SpotifyTags.CONTINUE)) {
+                Button(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.handCursor(!busy && clientId.isNotBlank()).testTag(SpotifyTags.CONTINUE)) {
                     Text(stringResource(Res.string.spotify_continue))
                 }
                 if (busy) {
@@ -218,7 +218,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                         stringResource(Res.string.spotify_waiting), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag(SpotifyTags.WAITING),
                     )
-                    TextButton(onClick = { app.spotifySignIn.cancel() }, modifier = Modifier.testTag(SpotifyTags.CANCEL)) { Text(stringResource(Res.string.spotify_cancel)) }
+                    TextButton(onClick = { app.spotifySignIn.cancel() }, modifier = Modifier.handCursor().testTag(SpotifyTags.CANCEL)) { Text(stringResource(Res.string.spotify_cancel)) }
                 }
             }
         }

@@ -49,6 +49,13 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     @Volatile
     var newestCount: Int? = null
 
+    /** `getAlbum` waits for this to open before it answers (a server across a slow network); null: at once. */
+    @Volatile
+    var albumGate: java.util.concurrent.CountDownLatch? = null
+
+    /** Every `getAlbum` request's id. */
+    val albumCalls = CopyOnWriteArrayList<String>()
+
     /** Every `getAlbumList2` request's (type, offset, size). */
     val albumListCalls = CopyOnWriteArrayList<Triple<String, Int, Int>>()
 
@@ -106,7 +113,11 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
                     val range = (offset until (offset + size).coerceAtMost(count))
                     ok(""""albumList2":{"album":[${range.joinToString(",") { albumJson(it) }}]}""")
                 }
-                "getAlbum" -> id.removePrefix("al-").toIntOrNull()?.takeIf { it < albumCount }?.let { ok(""""album":${albumJson(it, withSongs = true)}""") } ?: failed()
+                "getAlbum" -> {
+                    albumCalls += id
+                    albumGate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    id.removePrefix("al-").toIntOrNull()?.takeIf { it < albumCount }?.let { ok(""""album":${albumJson(it, withSongs = true)}""") } ?: failed()
+                }
                 "getSong" -> ok(""""song":${song(id)}""")
                 "getArtists" -> ok(""""artists":{"index":[{"name":"A","artist":[{"id":"ar-1","name":"$artistName","albumCount":$albumCount${if ("ar-1" in starred) ",\"starred\":\"2026-12-01T10:00:00Z\"" else ""}}]}]}""")
                 "getArtist" -> if (id == "ar-1") {

@@ -1,5 +1,8 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.app.latencyLive
+import com.gpo.yoin.desktop.app.latencyMark
+import com.gpo.yoin.desktop.shell.handCursor
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.animation.core.animateFloatAsState
@@ -37,6 +40,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -143,7 +147,7 @@ import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.itemMenu
 import com.gpo.yoin.desktop.shell.lerpTo
 import com.gpo.yoin.desktop.shell.menuLabels
-import com.gpo.yoin.desktop.shell.rememberLoad
+import androidx.compose.runtime.mutableStateOf
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.shared.echoes.EchoesHomeMode
 import com.gpo.yoin.shared.home.HomeFeedRow
@@ -164,7 +168,7 @@ import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 
-private class HomeData(
+private data class HomeData(
     val recent: List<LibraryItem>,
     val newest: List<LibraryItem>,
     val frequent: List<LibraryItem>,
@@ -196,8 +200,27 @@ fun HomePage(app: YoinApp) {
         Welcome(app)
         return
     }
-    val (load, retry) = rememberLoad(app.libraryEpoch) { loadHome(app) }
-    when (load) {
+    // YOI-61 phase 2: Home as last read draws at once (Back, ⌘1) — with its scroll put back by the shell — and is read
+    // again quietly; the new read replaces it only if something changed.
+    val epoch = app.libraryEpoch
+    var attempt by remember(epoch) { mutableStateOf(0) }
+    var load by remember(epoch) {
+        mutableStateOf<Load<HomeData?>>((app.keptHome as? Pair<*, *>)?.takeIf { it.first == epoch }?.let { Load.Ready(it.second as HomeData?) } ?: Load.Loading)
+    }
+    LaunchedEffect(epoch, attempt) {
+        val shown = load is Load.Ready
+        load = try {
+            val home = loadHome(app)
+            app.keptHome = epoch to home
+            Load.Ready(home)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (shown) load else Load.Failed(e)
+        }
+    }
+    val retry = { attempt++; Unit }
+    when (val load = load) {
         Load.Loading -> LoadingState()
         is Load.Failed -> FailedState(load.error, retry)
         is Load.Ready -> load.value?.let { HomeContent(app, it) } ?: Welcome(app)
@@ -212,7 +235,7 @@ private fun Welcome(app: YoinApp) {
             stringResource(Res.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
         )
-        Button(onClick = { app.nav.go(Route.SignIn) }) { Text(stringResource(Res.string.welcome_sign_in)) }
+        Button(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.welcome_sign_in)) }
     }
 }
 
@@ -355,7 +378,12 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
     }
     Box(Modifier.fillMaxSize()) {
         val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        val probeId = remember { Any() } // the latency probe: each Home drawn anew counts as a change
+        Column(
+            Modifier.fillMaxSize().latencyTarget("home.list").latencyMark("page.content", "home#" + System.identityHashCode(probeId)).latencyLive("home.scroll") { scroll.value }
+                .verticalScroll(scroll).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
             rows.forEach { row ->
                 when (row) {
                     is HomeFeedRow.Halves -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -386,9 +414,32 @@ fun Modifier.itemGestures(app: YoinApp, item: LibraryItem, source: MutableIntera
     val scope = rememberCoroutineScope()
     val labels = menuLabels()
     return this.latencyTarget("item:" + item.key)
+        .prefetchOnHover(app, item)
         .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) }
         .clip(CellShape)
         .desktopClickable(interactionSource = source) { app.open(item) }
+}
+
+/**
+ * Reads the album / playlist / artist page behind [item] while the pointer rests on it (YOI-61 phase 2,
+ * [com.gpo.yoin.desktop.app.HoverPrefetch]: a 150 ms dwell, cancelled on leaving, held while scrolling, bounded).
+ */
+@Composable
+fun Modifier.prefetchOnHover(app: YoinApp, item: LibraryItem): Modifier {
+    if (item.kind == com.gpo.yoin.desktop.data.ItemKind.SONG) return this
+    val current by androidx.compose.runtime.rememberUpdatedState(item)
+    androidx.compose.runtime.DisposableEffect(item.key) { onDispose { app.hoverPrefetch.exit(current) } }
+    return this.pointerInput(item.key) {
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                when (e.type) {
+                    androidx.compose.ui.input.pointer.PointerEventType.Enter -> app.hoverPrefetch.enter(current)
+                    androidx.compose.ui.input.pointer.PointerEventType.Exit -> app.hoverPrefetch.exit(current)
+                }
+            }
+        }
+    }
 }
 
 private val CellShape = RoundedCornerShape(12.dp)

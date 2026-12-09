@@ -240,6 +240,13 @@ class YoinApp(
     @Volatile
     private var connected: MarkConnection? = null
 
+    /** Home's lists as last read, with the [libraryEpoch] they belong to: Home draws them at once, then reads again. */
+    @Volatile
+    var keptHome: Any? = null
+
+    /** The album / playlist / artist pages read this session, for the account in use ([com.gpo.yoin.desktop.data.DetailCache]; declared before anything that connects an account). */
+    val details = com.gpo.yoin.desktop.data.DetailCache(scope)
+
     /** Library's lists for the active account, kept and read again in the background ([LibraryFeed]). */
     val libraryFeed = LibraryFeed(scope, libraryCache)
 
@@ -605,7 +612,63 @@ class YoinApp(
         if (tracks.isNotEmpty()) queue(tracks, next)
     }
 
+    // ------------------------------------------------------------- detail pages (YOI-61 phase 2)
+
+
+    /**
+     * The read of an album / playlist ([com.gpo.yoin.desktop.data.TrackCollection]) or artist
+     * ([com.gpo.yoin.desktop.data.ArtistPage]) page: kept, under way, or started now. [refresh] reads a kept one again.
+     */
+    fun <T : Any> loadDetail(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, refresh: Boolean = false): kotlinx.coroutines.Deferred<T> {
+        val lib = library.value ?: throw IllegalStateException("no library")
+        return details.load(com.gpo.yoin.desktop.data.DetailCache.Key(kind, id), refresh) {
+            @Suppress("UNCHECKED_CAST")
+            when (kind) {
+                com.gpo.yoin.desktop.data.ItemKind.ALBUM -> lib.album(id)
+                com.gpo.yoin.desktop.data.ItemKind.PLAYLIST -> lib.playlist(id)
+                com.gpo.yoin.desktop.data.ItemKind.ARTIST -> lib.artist(id)
+                com.gpo.yoin.desktop.data.ItemKind.SONG -> throw IllegalArgumentException("a song has no page")
+            } as T
+        }
+    }
+
+    init {
+        // The latency probe's navigation run starts each round cold (development only).
+        LatencyProbe.resetCaches = {
+            details.clear()
+            keptHome = null
+        }
+    }
+
+    /** Cards and rail rows read their page while the pointer rests on them ([HoverPrefetch]). */
+    val hoverPrefetch = HoverPrefetch(
+        scope,
+        wanted = { item ->
+            item.kind != com.gpo.yoin.desktop.data.ItemKind.SONG && library.value?.source == item.source &&
+                !details.has(com.gpo.yoin.desktop.data.DetailCache.Key(item.kind, item.id))
+        },
+        prefetch = { item ->
+            details.rememberItem(item)
+            loadDetail<Any>(item.kind, item.id).await()
+        },
+        lastScrollAt = { ScrollActivity.lastAt },
+    )
+
+    /** Go to a song's album, its head drawn at once from the song (title, artist, cover) while the page loads. */
+    fun openAlbumOf(item: TrackItem) {
+        val id = item.albumId ?: return
+        val t = item.track
+        t.album?.takeIf { it.isNotBlank() }?.let { title ->
+            details.rememberItem(
+                LibraryItem(id, com.gpo.yoin.desktop.data.ItemKind.ALBUM, t.source, title, subtitle = t.artist, coverUrl = t.coverUrl, coverRef = item.coverRef, year = item.year),
+            )
+        }
+        nav.go(Route.Album(id, t.source, t.id))
+    }
+
     fun open(item: com.gpo.yoin.desktop.data.LibraryItem) {
+        // The page draws its head from the item at once (YOI-61 phase 2).
+        details.rememberItem(item)
         // Library's Recents counts what was opened here (Android `LibraryRecents`).
         if (item.kind != com.gpo.yoin.desktop.data.ItemKind.SONG) {
             val now = clock()
@@ -637,13 +700,19 @@ class YoinApp(
     suspend fun tracksFor(item: com.gpo.yoin.desktop.data.LibraryItem): List<TrackItem> = tracksOf(item)
 
     private suspend fun tracksOf(item: com.gpo.yoin.desktop.data.LibraryItem): List<TrackItem> {
-        val lib = library.value ?: return emptyList()
+        if (library.value == null) return emptyList()
+        // Through the page cache (YOI-61 phase 2): a page read this session (or hovered) plays at once; a stale one is
+        // read again first, so Play never starts an old list.
+        suspend fun <T : Any> read(kind: com.gpo.yoin.desktop.data.ItemKind, id: String): T =
+            loadDetail<T>(kind, id, refresh = details.isStale(com.gpo.yoin.desktop.data.DetailCache.Key(kind, id))).await()
         return runCatching {
             when (item.kind) {
-                com.gpo.yoin.desktop.data.ItemKind.ALBUM -> lib.album(item.id).tracks
-                com.gpo.yoin.desktop.data.ItemKind.PLAYLIST -> lib.playlist(item.id).tracks
-                com.gpo.yoin.desktop.data.ItemKind.ARTIST -> lib.artist(item.id).let { a ->
-                    a.topTracks.ifEmpty { a.albums.firstOrNull()?.let { lib.album(it.id).tracks }.orEmpty() }
+                com.gpo.yoin.desktop.data.ItemKind.ALBUM -> read<com.gpo.yoin.desktop.data.TrackCollection>(item.kind, item.id).tracks
+                com.gpo.yoin.desktop.data.ItemKind.PLAYLIST -> read<com.gpo.yoin.desktop.data.TrackCollection>(item.kind, item.id).tracks
+                com.gpo.yoin.desktop.data.ItemKind.ARTIST -> read<com.gpo.yoin.desktop.data.ArtistPage>(item.kind, item.id).let { a ->
+                    a.topTracks.ifEmpty {
+                        a.albums.firstOrNull()?.let { read<com.gpo.yoin.desktop.data.TrackCollection>(com.gpo.yoin.desktop.data.ItemKind.ALBUM, it.id).tracks }.orEmpty()
+                    }
                 }
                 com.gpo.yoin.desktop.data.ItemKind.SONG -> emptyList()
             }
@@ -715,9 +784,15 @@ class YoinApp(
 
     // ------------------------------------------------------------- playlists
 
-    /** Bumped after a playlist write: playlist pages reload. */
-    var playlistsEpoch by mutableStateOf(0)
-        private set
+    private var playlistsEpochState by mutableStateOf(0)
+
+    /** Bumped after a playlist write: playlist pages reload, and no kept playlist page is shown again ([details]). */
+    var playlistsEpoch: Int
+        get() = playlistsEpochState
+        private set(value) {
+            details.invalidate(com.gpo.yoin.desktop.data.ItemKind.PLAYLIST)
+            playlistsEpochState = value
+        }
 
     /** The library [item] belongs to, if it is the connected one. */
     private fun libraryFor(item: TrackItem): MusicLibrary? = library.value?.takeIf { it.source == item.track.source }
@@ -1355,6 +1430,7 @@ class YoinApp(
     }
 
     fun reload() {
+        details.clear()
         (library.value as? SpotifyLibrary)?.reload()
         libraryFeed.reload()
         libraryEpoch++
@@ -1396,6 +1472,9 @@ class YoinApp(
             p.attach(spotify?.api)
             if (spotify == null) (player as? RoutingDesktopPlayer)?.leaveSpotify()
         }
+        // Pages read under the last account (or the last sign-in of this one) are never shown again.
+        details.switchAccount(account?.id?.takeIf { library != null })
+        details.clear()
         _library.value = library
         libraryFeed.attach(account?.id?.takeIf { library != null }, library)
         if (account != null && library != null) {

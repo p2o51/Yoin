@@ -433,7 +433,7 @@ private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels
         Box(
             Modifier.size(28.dp).onGloballyPositioned { c -> keyAt = c.positionInWindow() + androidx.compose.ui.geometry.Offset(0f, c.size.height.toFloat()) }
                 .clip(YoinShapeTokens.Full).testTag(NoteEditTags.more(n.id))
-                .then(if (hovered || app.menu?.target == "note:" + n.id) Modifier.background(ink.copy(alpha = 0.08f)).clickable { app.openMenu(noteMenu(app, labels, keyAt, ref, n, playingHere)) } else Modifier),
+                .then(if (hovered || app.menu?.target == "note:" + n.id) Modifier.background(ink.copy(alpha = 0.08f)).handCursor().clickable { app.openMenu(noteMenu(app, labels, keyAt, ref, n, playingHere)) } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (hovered || app.menu?.target == "note:" + n.id) Icon(YoinSymbols.MoreHorizontal, stringResource(Res.string.note_actions), Modifier.size(18.dp), tint = ink.copy(alpha = 0.8f))
