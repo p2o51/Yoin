@@ -66,8 +66,14 @@ class MenuLabels(
     val removeFromPlaylist: String = "Remove from playlist",
 )
 
+/** Provided once by [YoinShell] so cards, rows and bars never re-resolve 26 Compose string resources per cell. */
+val LocalMenuLabels = androidx.compose.runtime.staticCompositionLocalOf<MenuLabels?> { null }
+
 @Composable
-fun menuLabels() = MenuLabels(
+fun menuLabels(): MenuLabels = LocalMenuLabels.current ?: readMenuLabels()
+
+@Composable
+internal fun readMenuLabels() = MenuLabels(
     stringResource(Res.string.menu_play), stringResource(Res.string.menu_play_next), stringResource(Res.string.menu_shuffle),
     stringResource(Res.string.menu_open), stringResource(Res.string.menu_write_note), stringResource(Res.string.menu_like),
     stringResource(Res.string.menu_unlike), stringResource(Res.string.menu_view_scrapbook), stringResource(Res.string.menu_go_album),

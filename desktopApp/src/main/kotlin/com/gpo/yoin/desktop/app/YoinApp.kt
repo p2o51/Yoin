@@ -244,6 +244,13 @@ class YoinApp(
     @Volatile
     var keptHome: Any? = null
 
+    /** Home's last computed Echoes & Memory Ledger (YOI-61 phase 4): Back to Home paints them on frame 0 without disk I/O. */
+    @Volatile
+    var keptHomeEchoes: Pair<Any, Any>? = null
+
+    @Volatile
+    var keptMemoryLedger: Pair<Any, Any>? = null
+
     /** The album / playlist / artist pages read this session, for the account in use ([com.gpo.yoin.desktop.data.DetailCache]; declared before anything that connects an account). */
     val details = com.gpo.yoin.desktop.data.DetailCache(scope)
 
@@ -440,7 +447,7 @@ class YoinApp(
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
         player.notices.onEach(::playerNotice).launchIn(scope)
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
-        // Each new current track: a recent play, and its lyrics.
+        // Each new current track: a recent play, its lyrics, and pre-warming the next track's cover & palette seed.
         player.state.map { it.current }.distinctUntilChanged().onEach { t ->
             // Android resets the translation on every song change: each song starts with its lines alone.
             showTranslation = false
@@ -450,6 +457,10 @@ class YoinApp(
                 loadLyrics(item)
                 // The heart from the service as the song starts (it may have changed on the phone).
                 marks.refresh(item)
+                // Pre-warm the next song's cover and theme seed so skipping or auto-advancing paints frame 0.
+                val s = player.state.value
+                val nextCover = s.queue.getOrNull(s.index + 1)?.coverUrl
+                if (nextCover != null) com.gpo.yoin.desktop.image.CoverImages.prefetch(nextCover, sizePx = 512, withSeed = true)
             }
         }.launchIn(scope)
     }
@@ -637,10 +648,12 @@ class YoinApp(
         LatencyProbe.resetCaches = {
             details.clear()
             keptHome = null
+            keptHomeEchoes = null
+            keptMemoryLedger = null
         }
     }
 
-    /** Cards and rail rows read their page while the pointer rests on them ([HoverPrefetch]). */
+    /** Cards and rail rows read their page (plus cover bitmap & seed) while the pointer rests on them ([HoverPrefetch]). */
     val hoverPrefetch = HoverPrefetch(
         scope,
         wanted = { item ->
@@ -649,6 +662,7 @@ class YoinApp(
         },
         prefetch = { item ->
             details.rememberItem(item)
+            com.gpo.yoin.desktop.image.CoverImages.prefetch(item.coverUrl, sizePx = 512, withSeed = true)
             loadDetail<Any>(item.kind, item.id).await()
         },
         lastScrollAt = { ScrollActivity.lastAt },
@@ -1431,6 +1445,9 @@ class YoinApp(
 
     fun reload() {
         details.clear()
+        keptHome = null
+        keptHomeEchoes = null
+        keptMemoryLedger = null
         (library.value as? SpotifyLibrary)?.reload()
         libraryFeed.reload()
         libraryEpoch++
@@ -1475,6 +1492,9 @@ class YoinApp(
         // Pages read under the last account (or the last sign-in of this one) are never shown again.
         details.switchAccount(account?.id?.takeIf { library != null })
         details.clear()
+        keptHome = null
+        keptHomeEchoes = null
+        keptMemoryLedger = null
         _library.value = library
         libraryFeed.attach(account?.id?.takeIf { library != null }, library)
         if (account != null && library != null) {

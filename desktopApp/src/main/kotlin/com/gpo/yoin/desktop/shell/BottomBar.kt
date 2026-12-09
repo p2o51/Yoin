@@ -162,6 +162,10 @@ import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyMark
@@ -173,6 +177,23 @@ fun rememberPositionMs(s: DesktopPlaybackState): Long {
     val pos by rememberPositionState(s)
     return pos
 }
+
+/**
+ * [rememberPositionMs] as a state driven directly from [playback] inside [produceState] (YOI-61 phase 4): readers
+ * that only need a derived value (Focus's and LyricsTab's current line through `derivedStateOf`) recompose 0 times/s
+ * on both the player's 4 Hz position samples and the UI's 5 Hz extrapolation ticks.
+ */
+@Composable
+fun rememberPositionState(playback: StateFlow<DesktopPlaybackState>): androidx.compose.runtime.State<Long> =
+    produceState(playback.value.positionMs, playback) {
+        playback.collectLatest { s ->
+            value = s.positionMs
+            while (s.isPlaying) {
+                value = (s.positionMs + (System.nanoTime() / 1_000_000 - s.positionSampledAtMs)).coerceAtMost(s.durationMs ?: Long.MAX_VALUE)
+                delay(200)
+            }
+        }
+    }
 
 /**
  * [rememberPositionMs] as a state, for a reader that only needs what it implies (Focus's current lyric line through
@@ -209,13 +230,35 @@ object BarTags {
  *
  * [translucent]: Focus's copy, over the aurora.
  */
+/** The subset of [DesktopPlaybackState] that [BottomBar] renders outside the progress wave (excludes 4 Hz positionMs). */
+private data class BarPlaybackSlice(
+    val current: com.gpo.yoin.desktop.player.DesktopTrack?,
+    val isPlaying: Boolean,
+    val playMode: PlayMode,
+    val durationMs: Long?,
+    val volume: Float,
+    val playingOn: String?,
+)
+
+private fun DesktopPlaybackState.barSlice() = BarPlaybackSlice(current, isPlaying, playMode, durationMs, volume, playingOn)
+
 @Composable
 fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier, translucent: Boolean = false) {
-    val s by app.playback.collectAsState()
-    val store by app.store.data.collectAsState()
-    val hearts by app.marks.hearts.collectAsState()
-    val item = s.current?.let(app::itemFor)
-    val pos = rememberPositionMs(s)
+    // Counted always (an atomic increment): verifies 0 recompositions/s during playback ticks and unrelated store writes.
+    androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("bar") }
+    // YOI-61 phase 4: exclude 4 Hz positionMs/positionSampledAtMs from BottomBar's playback slice and narrow store &
+    // heart subscriptions so only TransportProgressRow recomposes while a song plays (BottomBar: 0.0 recompositions/s).
+    val s by remember(app) { app.playback.map { it.barSlice() }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.barSlice())
+    val item = remember(s.current) { s.current?.let(app::itemFor) }
+    val itemKey = item?.key
+    val accountKind by remember(app) { app.store.data.map { it.activeAccount?.kind }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.activeAccount?.kind)
+    val trackScore by remember(app, itemKey) { app.store.data.map { d -> itemKey?.let { d.ratings[it] } }.distinctUntilChanged() }
+        .collectAsState(itemKey?.let { app.store.data.value.ratings[it] })
+    val trackHeart by remember(app, item) {
+        app.marks.hearts.map { hearts -> item?.let { app.marks.heartOf(it, hearts) } ?: Heart.None }.distinctUntilChanged()
+    }.collectAsState(item?.let { app.marks.heartOf(it, app.marks.hearts.value) } ?: Heart.None)
     val dur = s.durationMs ?: item?.track?.durationMs ?: 0L
     val room = MaterialTheme.colorScheme.surfaceContainerLow
     Box(
@@ -229,7 +272,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 .padding(start = ShellLayout.BAR_START.dp, end = ShellLayout.BAR_END.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TransportColumn(app, s, pos, dur, m.waveWidth.dp)
+            TransportColumn(app, s, dur, m.waveWidth.dp)
             VolumeControl(app, s, m.barVolumeSlider)
             Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
             RoundKey(YoinSymbols.OpenInFull, stringResource(Res.string.bar_focus), { app.focusMode = !app.focusMode }, keys = "$CMD L", tipAbove = true, size = ToolKey, iconSize = 20.dp)
@@ -239,7 +282,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 modifier = Modifier.popAnchor(app, Anchors.QUEUE).latencyTarget("queue"),
             )
             // Apple Music plays on this Mac only (prototype: no Devices key for an Apple Music account).
-            if (store.activeAccount?.kind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
+            if (accountKind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
                 RoundKey(
                     YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.togglePopover(Popover.Devices()) },
                     selected = app.popover is Popover.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp, fire = ClickFire.Press,
@@ -251,7 +294,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 tipAbove = true, enabled = item != null, size = ToolKey, iconSize = 22.dp,
             )
             if (item != null) {
-                RateColumn(app, item, store.ratings[item.key], app.marks.heartOf(item, hearts), Modifier.padding(start = 12.dp))
+                RateColumn(app, item, trackScore, trackHeart, Modifier.padding(start = 12.dp))
             } else {
                 Spacer(Modifier.width((12 + RateGeometry.HEART).dp))
             }
@@ -271,7 +314,7 @@ private val ToolKey = ShellLayout.BAR_TOOL_KEY.dp
  * end; below, Previous, the position, the wave and the length.
  */
 @Composable
-private fun TransportColumn(app: YoinApp, s: DesktopPlaybackState, pos: Long, dur: Long, waveWidth: Dp) {
+private fun TransportColumn(app: YoinApp, s: BarPlaybackSlice, dur: Long, waveWidth: Dp) {
     val enabled = s.current != null
     val on = MaterialTheme.colorScheme.onSurface
     Column(Modifier.width(IntrinsicSize.Max)) {
@@ -291,31 +334,41 @@ private fun TransportColumn(app: YoinApp, s: DesktopPlaybackState, pos: Long, du
                 keys = "$CMD ←", enabled = enabled, tint = on, height = 26.dp,
             )
             Spacer(Modifier.width(2.dp))
-            val timeStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal).withTabularFigures()
-            val dim = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(formatTrackDuration(pos), style = timeStyle, color = dim, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
-            Spacer(Modifier.width(6.dp))
-            val positionLabel = stringResource(Res.string.a11y_position)
-            WaveProgressBar(
-                progress = if (dur > 0) pos.toFloat() / dur else 0f,
-                durationMs = dur,
-                onSeek = { f -> app.player.seekTo((f * dur).toLong()) },
-                isPlaying = s.isPlaying,
-                height = 20.dp,
-                // VoiceOver: the song's position as a slider ("1:02 of 4:22"); setting it seeks.
-                modifier = Modifier.width(waveWidth).sliderSemantics(
-                    positionLabel, if (dur > 0) pos.toFloat() / dur else 0f,
-                    state = "${formatTrackDuration(pos)} / ${formatTrackDuration(dur.coerceAtLeast(0))}",
-                ) { f -> if (dur > 0) app.player.seekTo((f * dur).toLong()) },
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                formatTrackDuration(dur.coerceAtLeast(0)), style = timeStyle, color = dim, maxLines = 1, softWrap = false,
-                textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 30.dp),
-            )
-            Spacer(Modifier.width(2.dp))
+            TransportProgressRow(app, s.isPlaying, dur, waveWidth)
         }
     }
+}
+
+/**
+ * Leaf composable that owns the 4 Hz / 5 Hz position tick so only the elapsed timestamp and [WaveProgressBar]
+ * recompose while a song plays (YOI-61 phase 4).
+ */
+@Composable
+private fun TransportProgressRow(app: YoinApp, isPlaying: Boolean, dur: Long, waveWidth: Dp) {
+    val pos by rememberPositionState(app.playback)
+    val timeStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal).withTabularFigures()
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(formatTrackDuration(pos), style = timeStyle, color = dim, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
+    Spacer(Modifier.width(6.dp))
+    val positionLabel = stringResource(Res.string.a11y_position)
+    WaveProgressBar(
+        progress = if (dur > 0) pos.toFloat() / dur else 0f,
+        durationMs = dur,
+        onSeek = { f -> app.player.seekTo((f * dur).toLong()) },
+        isPlaying = isPlaying,
+        height = 20.dp,
+        // VoiceOver: the song's position as a slider ("1:02 of 4:22"); setting it seeks.
+        modifier = Modifier.width(waveWidth).sliderSemantics(
+            positionLabel, if (dur > 0) pos.toFloat() / dur else 0f,
+            state = "${formatTrackDuration(pos)} / ${formatTrackDuration(dur.coerceAtLeast(0))}",
+        ) { f -> if (dur > 0) app.player.seekTo((f * dur).toLong()) },
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(
+        formatTrackDuration(dur.coerceAtLeast(0)), style = timeStyle, color = dim, maxLines = 1, softWrap = false,
+        textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 30.dp),
+    )
+    Spacer(Modifier.width(2.dp))
 }
 
 /**
@@ -434,7 +487,7 @@ private fun PlayMode.toSymbol(): SymbolPlayMode = when (this) {
  * (AVQueuePlayer, Navidrome / Subsonic); MusicKit has no volume API, so Apple Music follows the Mac's.
  */
 @Composable
-private fun VolumeControl(app: YoinApp, s: DesktopPlaybackState, showSlider: Boolean) {
+private fun VolumeControl(app: YoinApp, s: BarPlaybackSlice, showSlider: Boolean) {
     val appleMusic = s.current?.source == DesktopSource.APPLE_MUSIC
     val muted = s.volume <= 0f
     val label = when {

@@ -76,6 +76,11 @@ class LibraryFeed(
         this.library = library
         _state.value = LibraryView()
         if (accountId == null || library == null) return
+        // Fast path: if this account's library is already in memory, expose it synchronously on frame 0.
+        cache.peekMemory(accountId)?.let { mem ->
+            _state.value = LibraryView(contents = mem.contents, fromDisk = mem.fromDisk, readAt = mem.readAt)
+            return
+        }
         val gen = generation
         diskJob = scope.launch {
             val entry = withContext(Dispatchers.IO) { runCatching { cache.read(accountId, library) }.getOrNull() } ?: return@launch

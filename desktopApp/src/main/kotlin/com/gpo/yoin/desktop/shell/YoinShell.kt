@@ -64,7 +64,11 @@ val LocalMainWidth = compositionLocalOf { 800f }
  */
 @Composable
 fun YoinShell(app: YoinApp) {
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+    val labels = readMenuLabels()
+    CompositionLocalProvider(
+        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+        LocalMenuLabels provides labels,
+    ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
     ) {

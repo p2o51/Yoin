@@ -54,6 +54,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.gpo.yoin.desktop.res.library_albums_so_far
 import com.gpo.yoin.desktop.res.library_more_songs_failed
 import com.gpo.yoin.desktop.res.library_update_failed
@@ -168,22 +170,48 @@ fun librarySortLabel(s: LibrarySort) = stringResource(
  * run's, or the snapshot from the last launch) and is read again in the background only when stale; a first read shows the
  * albums as they arrive. Songs page on as the list nears its end.
  */
+private data class LibraryStoreSlice(
+    val activeAccountId: String?,
+    val libraryLayout: String,
+    val librarySortName: String?,
+    val libraryOpens: Map<String, Long>,
+    val plays: List<com.gpo.yoin.desktop.data.PlayRecord>,
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryPage(app: YoinApp) {
     LibraryBench.pageOpened()
     val view by app.libraryFeed.state.collectAsState()
-    val store by app.store.data.collectAsState()
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
-    val savedFilter = remember { store.settings.libraryFilter }
+    val savedFilter = remember { app.store.data.value.settings.libraryFilter }
     var filter by remember { mutableStateOf(runCatching { LibraryFilter.valueOf(savedFilter) }.getOrDefault(LibraryFilter.ALL)) }
     var query by remember { mutableStateOf("") }
-    val layout = runCatching { LibraryLayout.valueOf(store.settings.libraryLayout) }.getOrDefault(LibraryLayout.Grid)
+    // YOI-61 phase 4: narrow store subscription so volume / panel / unrelated edits don't recompose Library;
+    // only collect libraryOpens/plays when Recents sort actually reads them.
+    val slice by remember(app, filter) {
+        app.store.data.map { d ->
+            val sortKey = "${d.activeAccount?.id}/${filter.name}"
+            LibraryStoreSlice(
+                activeAccountId = d.activeAccount?.id,
+                libraryLayout = d.settings.libraryLayout,
+                librarySortName = d.settings.librarySorts[sortKey],
+                libraryOpens = d.libraryOpens,
+                plays = d.plays,
+            )
+        }.distinctUntilChanged()
+    }.collectAsState(
+        app.store.data.value.let { d ->
+            val sortKey = "${d.activeAccount?.id}/${filter.name}"
+            LibraryStoreSlice(d.activeAccount?.id, d.settings.libraryLayout, d.settings.librarySorts[sortKey], d.libraryOpens, d.plays)
+        },
+    )
+    val layout = remember(slice.libraryLayout) { runCatching { LibraryLayout.valueOf(slice.libraryLayout) }.getOrDefault(LibraryLayout.Grid) }
     val source = app.library.value?.source
     val (albumsDated, playlistsDated) = LibrarySorting.dated(source)
     val offered = LibrarySorting.options(filter, albumsDated, playlistsDated)
-    val sortKey = "${store.activeAccount?.id}/${filter.name}"
-    val sort = LibrarySorting.resolve(store.settings.librarySorts[sortKey], offered)
+    val sortKey = "${slice.activeAccountId}/${filter.name}"
+    val sort = LibrarySorting.resolve(slice.librarySortName, offered)
     LibraryTip(app)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -268,10 +296,14 @@ fun LibraryPage(app: YoinApp) {
             else -> {
                 // Sorted and filtered once per change (20,000 albums), not on every recomposition.
                 val hiddenPlaylists = app.hiddenPlaylists.toSet()
-                val lastSeen = remember(store.libraryOpens, store.plays, c.recent) {
-                    val plays = HashMap<String, Long>()
-                    store.plays.forEach { p -> p.track.albumId?.let { plays.merge(itemKey(p.track.source, ItemKind.ALBUM, it), p.playedAt, ::maxOf) } }
-                    LibrarySorting.lastSeen(store.libraryOpens, plays, c.recent)
+                val lastSeen = remember(sort, slice.libraryOpens, slice.plays, c.recent) {
+                    if (sort != LibrarySort.Recents) {
+                        emptyMap()
+                    } else {
+                        val plays = HashMap<String, Long>()
+                        slice.plays.forEach { p -> p.track.albumId?.let { plays.merge(itemKey(p.track.source, ItemKind.ALBUM, it), p.playedAt, ::maxOf) } }
+                        LibrarySorting.lastSeen(slice.libraryOpens, plays, c.recent)
+                    }
                 }
                 val cells = remember(c, filter, query, sort, hiddenPlaylists, lastSeen) {
                     if (filter == LibraryFilter.SONGS) {
@@ -316,7 +348,6 @@ fun LibraryPage(app: YoinApp) {
  */
 @Composable
 private fun LibraryTip(app: YoinApp) {
-    val store by app.store.data.collectAsState()
     val tip = com.gpo.yoin.desktop.app.RichTipSpec(
         anchor = Anchors.LIBRARY_CHIPS,
         eyebrow = stringResource(Res.string.tip_eyebrow),
@@ -332,7 +363,7 @@ private fun LibraryTip(app: YoinApp) {
         onDismiss = { app.store.settings { it.copy(libraryTipShown = true) } },
     )
     LaunchedEffect(Unit) {
-        if (!store.settings.libraryTipShown) {
+        if (!app.store.data.value.settings.libraryTipShown) {
             kotlinx.coroutines.delay(600)
             if (app.tip == null) app.tip = tip
         }

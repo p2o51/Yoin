@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -158,6 +160,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
@@ -319,10 +323,31 @@ private suspend fun loadEchoes(app: YoinApp, d: StoreData, lib: MusicLibrary, ne
     return HomeEchoes(copy, date, covers, active?.id, fallback, tiles)
 }
 
+/** Only the store fields Home renders: excludes libraryOpens, settings, inbox and pendingScrobbles so clicks/volume never recompose Home. */
+private data class HomeStoreKey(
+    val activeAccountId: String?,
+    val accounts: List<com.gpo.yoin.desktop.data.Account>,
+    val plays: List<com.gpo.yoin.desktop.data.PlayRecord>,
+    val albumScores: Map<String, Float>,
+    val albumRatings: List<com.gpo.yoin.desktop.data.AlbumRatingRecord>,
+    val albumNotes: Map<String, List<com.gpo.yoin.desktop.data.Note>>,
+    val notes: Map<String, List<com.gpo.yoin.desktop.data.Note>>,
+    val localRatings: List<com.gpo.yoin.desktop.data.LocalRating>,
+    val homeLayouts: Map<String, com.gpo.yoin.desktop.data.HomeLayoutRecord>,
+)
+
+private fun StoreData.homeKey() = HomeStoreKey(
+    activeAccountId, accounts, plays, albumScores, albumRatings, albumNotes, notes, localRatings, homeLayouts,
+)
+
 @Composable
 private fun HomeContent(app: YoinApp, d: HomeData) {
-    val store by app.store.data.collectAsState()
-    val feed by app.libraryFeed.state.collectAsState()
+    SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("home") }
+    val storeKey by remember(app) { app.store.data.map { it.homeKey() }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.homeKey())
+    val store = app.store.data.value
+    val feedAlbums by remember(app) { app.libraryFeed.state.map { it.contents?.albums }.distinctUntilChanged() }
+        .collectAsState(app.libraryFeed.state.value.contents?.albums)
     val lib = app.library.value ?: return
     val mainW = LocalMainWidth.current
     val two = ShellLayout.homeTwoColumns(mainW)
@@ -331,20 +356,40 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
     LaunchedEffect(lib) { app.libraryFeed.open() }
     val w = mainW - 64f
     val half = if (two) (w - 32f) / 2 else w
-    val activities = remember(store.plays, d) { HomeFeed.activities(store.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
-    val jbi = remember(d, store.albumScores, store.albumRatings, store.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.shownAlbumScores, store.albumNotes) }
+    val activities = remember(storeKey.plays, d) { HomeFeed.activities(storeKey.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
+    val jbi = remember(d, storeKey.albumScores, storeKey.albumRatings, storeKey.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.shownAlbumScores, storeKey.albumNotes) }
     // Memories (Mac 0.8 WP16): Android's album Memories, read once a run (their albums' songs for the account in use).
     LaunchedEffect(app.libraryEpoch) { app.memories.open() }
     val recentlyPlayed = remember(d, activities) { HomeFeed.recentlyPlayed(d.recent, activities) }
-    val playlists = d.playlists.filterNot { it.id in app.hiddenPlaylists }.map(app::shownPlaylist)
-    val dayStamp = java.time.Instant.ofEpochMilli(app.clock()).atZone(app.zone).toLocalDate()
-    val echoes by produceState<HomeEchoes?>(null, store, feed.contents?.albums, lib, d, dayStamp) {
-        value = withContext(Dispatchers.Default) { loadEchoes(app, store, lib, d.newest) }
+    val hiddenPlaylists = app.hiddenPlaylists.toSet()
+    val playlists = remember(d.playlists, hiddenPlaylists, app.playlistsEpoch) {
+        d.playlists.filterNot { it.id in hiddenPlaylists }.map(app::shownPlaylist)
+    }
+    val dayStamp = remember(app.clock() / 60_000L, app.zone) {
+        java.time.Instant.ofEpochMilli(app.clock()).atZone(app.zone).toLocalDate()
+    }
+    val echoesKey = remember(storeKey, feedAlbums, lib, d.newest, dayStamp) {
+        listOf(storeKey, feedAlbums, lib, d.newest, dayStamp)
+    }
+    @Suppress("UNCHECKED_CAST")
+    val keptEchoes = remember(echoesKey) {
+        app.keptHomeEchoes?.takeIf { it.first == echoesKey }?.second as? HomeEchoes
+    }
+    val echoes by produceState<HomeEchoes?>(keptEchoes, echoesKey) {
+        if (keptEchoes != null) {
+            value = keptEchoes
+            return@produceState
+        }
+        val fresh = withContext(Dispatchers.Default) { loadEchoes(app, app.store.data.value, lib, d.newest) }
+        app.keptHomeEchoes = echoesKey to fresh
+        value = fresh
     }
     val sections = HomeSections(activities, jbi, recentlyPlayed, playlists, echoes, d.newest)
     // The account's layout (the phone's, through cloud sync), as Home shows it at this width: Android's
     // HomeLayout.forTwoColumn, then the sections this Mac draws that have something today, then the rows the pairs make.
-    val layout = remember(store.homeLayouts, store.activeAccount?.id, two) { HomeLayouts.of(store, store.activeAccount?.id).forTwoColumn(two) }
+    val layout = remember(storeKey.homeLayouts, storeKey.activeAccountId, storeKey.accounts, two) {
+        HomeLayouts.of(store, store.activeAccount?.id).forTwoColumn(two)
+    }
     val displayed = layout.enabledSections.filter { it in HomeLayouts.DRAWN && sections.hasContent(it) }
     val rows = homeFeedRows(displayed, layout.pairs, two)
     @Composable
@@ -377,15 +422,21 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        val scroll = rememberScrollState()
+        // YOI-61 phase 4: compose Home sections lazily so Back to Home only builds the rows on screen (cuts Back
+        // frame time dramatically instead of eagerly composing all 7 sections + 365-day Memories grid on frame 0).
+        val listState = rememberLazyListState()
         val probeId = remember { Any() } // the latency probe: each Home drawn anew counts as a change
-        Column(
-            Modifier.fillMaxSize().latencyTarget("home.list").latencyMark("page.content", "home#" + System.identityHashCode(probeId)).latencyLive("home.scroll") { scroll.value }
-                .verticalScroll(scroll).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp),
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().latencyTarget("home.list")
+                .latencyMark("page.content", "home#" + System.identityHashCode(probeId))
+                .latencyLive("home.scroll") { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset },
+            contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            rows.forEach { row ->
-                when (row) {
+            // Positional items so inserting Echoes at index 0 keeps viewport at top (matching Column scroll semantics).
+            items(rows.size) { i ->
+                when (val row = rows[i]) {
                     is HomeFeedRow.Halves -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                         section(row.left, half, Modifier.weight(1f))
                         section(row.right, half, Modifier.weight(1f))
@@ -394,7 +445,7 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
                 }
             }
         }
-        PageScrollbar(scroll)
+        PageScrollbar(listState)
         // The compact Edit Home key (owner: Edit Home still needed, in a compact place).
         Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 20.dp)) {
             RoundKey(YoinSymbols.Edit, stringResource(Res.string.edit_home), { app.overlay = Overlay.EditHome }, size = 36.dp, iconSize = 18.dp)
@@ -756,14 +807,41 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
  * — whose top card opens Memories on it, and Android's All Memories card: the count of memories written (or scores) over
  * the wall, which opens All Memories.
  */
+private data class MemoriesStoreKey(
+    val activeAccountId: String?,
+    val accounts: List<com.gpo.yoin.desktop.data.Account>,
+    val notes: Map<String, List<com.gpo.yoin.desktop.data.Note>>,
+    val albumNotes: Map<String, List<com.gpo.yoin.desktop.data.Note>>,
+    val localRatings: List<com.gpo.yoin.desktop.data.LocalRating>,
+    val albumRatings: List<com.gpo.yoin.desktop.data.AlbumRatingRecord>,
+    val albumMemoryTitles: List<com.gpo.yoin.desktop.data.AlbumTitleRecord>,
+    val memoryCopies: List<com.gpo.yoin.desktop.data.MemoryCopyRecord>,
+)
+
+private fun StoreData.memoriesKey() = MemoriesStoreKey(
+    activeAccountId, accounts, notes, albumNotes, localRatings, albumRatings, albumMemoryTitles, memoryCopies,
+)
+
 @Composable
 private fun MemoriesSection(app: YoinApp, width: Float) {
-    val store by app.store.data.collectAsState()
+    val storeKey by remember(app) { app.store.data.map { it.memoriesKey() }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.memoriesKey())
+    val store = app.store.data.value
     val language = remember { appProseLanguage() }
     val pool = app.memories.pool
-    val cards = remember(pool, store) { pool.orEmpty().take(5).mapNotNull { app.memories.resolve(store, it.ref.key, language) } }
-    val entries by produceState<List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>?>(null, store) {
-        value = withContext(Dispatchers.IO) { com.gpo.yoin.desktop.data.memories.MacMemoryLedger.entries(store, app.echoAlbums()) }
+    val cards = remember(pool, storeKey) { pool.orEmpty().take(5).mapNotNull { app.memories.resolve(store, it.ref.key, language) } }
+    @Suppress("UNCHECKED_CAST")
+    val keptEntries = remember(storeKey) {
+        app.keptMemoryLedger?.takeIf { it.first == storeKey }?.second as? List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>
+    }
+    val entries by produceState<List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>?>(keptEntries, storeKey) {
+        if (keptEntries != null) {
+            value = keptEntries
+            return@produceState
+        }
+        val fresh = withContext(Dispatchers.IO) { com.gpo.yoin.desktop.data.memories.MacMemoryLedger.entries(app.store.data.value, app.echoAlbums()) }
+        app.keptMemoryLedger = storeKey to fresh
+        value = fresh
     }
     val wide = width >= 720f
     val wall = @Composable { m: Modifier -> entries?.let { AllMemoriesCard(app, it, m) } }

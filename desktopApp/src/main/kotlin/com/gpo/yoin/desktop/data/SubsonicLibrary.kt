@@ -12,6 +12,8 @@ import com.gpo.yoin.shared.data.subsonic.SubsonicClient
 import com.gpo.yoin.shared.data.subsonic.SubsonicErrorKind
 import com.gpo.yoin.shared.data.subsonic.SubsonicException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Converts :shared's Subsonic models into the desktop's, with URLs built by the account's client. Pure
@@ -155,11 +157,14 @@ class SubsonicLibrary(
         return ArtistPage(head, albums, top)
     }
 
-    override suspend fun search(query: String): SearchHits {
-        val r = io { client.search3(query, 8, 20, 30) }
-        val playlists = runCatching { playlists() }.getOrDefault(emptyList())
-            .filter { it.title.contains(query, ignoreCase = true) }
-        return SearchHits(r.songs.map(map::song), r.albums.map(map::album), r.artists.map(map::artist), playlists)
+    override suspend fun search(query: String): SearchHits = coroutineScope {
+        val searchDeferred = async { io { client.search3(query, 8, 20, 30) } }
+        val playlistsDeferred = async {
+            runCatching { playlists() }.getOrDefault(emptyList())
+                .filter { it.title.contains(query, ignoreCase = true) }
+        }
+        val r = searchDeferred.await()
+        SearchHits(r.songs.map(map::song), r.albums.map(map::album), r.artists.map(map::artist), playlistsDeferred.await())
     }
 
     override suspend fun lyrics(track: TrackItem): Lyrics? =

@@ -26,6 +26,8 @@ import com.gpo.yoin.desktop.shell.handleSideWindowShortcut
 import com.gpo.yoin.desktop.theme.ReduceMotion
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -418,10 +420,15 @@ private fun shell(app: YoinApp) = application {
         kfm.addKeyEventDispatcher(dispatcher)
         onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
     }
-    val playing by app.playback.collectAsState()
-    val store by app.store.data.collectAsState()
-    val seed = rememberCoverSeed(playing.current?.coverUrl) ?: YoinVioletSeed
-    val mode = runCatching { ThemeMode.valueOf(store.settings.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+    // YOI-61 phase 4: collect only the two slices the window root needs (playing cover URL + theme mode) so
+    // routine clicks (libraryOpens), volume drags, play/pause, plays and ratings never recompose the window root.
+    val coverUrl by remember(app) { app.playback.map { it.current?.coverUrl }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.current?.coverUrl)
+    val themeModeName by remember(app) { app.store.data.map { it.settings.themeMode }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.settings.themeMode)
+    val seed = rememberCoverSeed(coverUrl) ?: YoinVioletSeed
+    val mode = remember(themeModeName) { runCatching { ThemeMode.valueOf(themeModeName) }.getOrDefault(ThemeMode.SYSTEM) }
+    androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("shell.root") }
     Window(
         onCloseRequest = {
             // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
