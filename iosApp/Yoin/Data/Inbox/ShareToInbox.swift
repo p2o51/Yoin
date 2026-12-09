@@ -47,17 +47,31 @@ final class ShareToInbox {
 
     /// Saves [text]'s first music link to the Inbox (kept before it is read), then reads it in the background.
     @discardableResult
-    func save(_ text: String) -> Outcome {
-        guard let link = OpenInLink.findFirst(text), serviceEnabled(link.service) else { return .noLink }
+    func save(_ text: String) -> Outcome { keep(text).outcome }
+
+    /// What [keep] did: the outcome, the link it found, and its read while one is under way (its answer: the row's
+    /// id once read, which can be another entry's when the link turns out to be something already kept; nil when
+    /// the link couldn't be read).
+    struct Kept {
+        var outcome: Outcome
+        var link: OpenInLink?
+        var reading: Task<String?, Never>?
+    }
+
+    /// [save], for the Inbox's own 粘贴链接 (YOI-63): a pasted link goes in exactly as a shared one, and the "+" sheet's
+    /// receipt follows its read.
+    func keep(_ text: String) -> Kept {
+        guard let link = OpenInLink.findFirst(text), serviceEnabled(link.service) else { return Kept(outcome: .noLink) }
         let kind = Self.kind(link.kind) ?? .song
         let draft = InboxDraft(kind: kind, title: "", artist: "", origin: .shared,
                                originService: link.service.displayName, linkUrl: link.canonicalUrl)
         let result = coordinator.store.addLink(draft)
         let entryId = result.entryId
+        var reading: Task<String?, Never>?
         if result.created || coordinator.store.entry(entryId)?.pending == true {
-            Task { await read(entryId, link: link, evicted: result.evicted) }
+            reading = Task { await read(entryId, link: link, evicted: result.evicted) }
         }
-        return .saved(entryId: entryId, again: !result.created)
+        return Kept(outcome: .saved(entryId: entryId, again: !result.created), link: link, reading: reading)
     }
 
     /// Reads the links still waiting (the Inbox was shown), each at most once a [rereadInterval].
@@ -70,19 +84,22 @@ final class ShareToInbox {
         }
     }
 
-    /// Reads [link] and fills row [entryId] in; matches a song or an album. Unreadable: the row stays as it is.
-    func read(_ entryId: String, link: OpenInLink, evicted: [InboxEntry]) async {
+    /// Reads [link] and fills row [entryId] in; matches a song or an album. Unreadable: the row stays as it is (nil).
+    /// The row's id once filled in: another entry's when the link joined something already kept.
+    @discardableResult
+    func read(_ entryId: String, link: OpenInLink, evicted: [InboxEntry]) async -> String? {
         lastRead[entryId] = now()
         let resolved = link.needsRedirectResolution ? await lookup.resolve(link) : link
         guard let resolved, let meta = await lookup.metadata(resolved), !meta.isEmpty,
               let kind = Self.kind(meta.kind) ?? Self.kind(resolved.kind),
-              coordinator.store.entry(entryId) != nil else { return }
+              coordinator.store.entry(entryId) != nil else { return nil }
         let id = coordinator.store.fillLink(entryId, kind: kind, title: meta.title ?? "", artist: meta.artist ?? "",
                                             album: kind == .song ? meta.album : nil,
                                             artworkUrl: meta.artworkUrl?.absoluteString, isrc: meta.isrc,
                                             durationSec: meta.durationSec, evicted: evicted)
         lastRead[entryId] = nil
         coordinator.matchMissing(id)
+        return id
     }
 
     nonisolated static func kind(_ kind: OpenInLink.Kind) -> InboxKind? {
