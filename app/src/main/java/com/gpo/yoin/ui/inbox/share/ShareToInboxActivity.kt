@@ -30,17 +30,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.inbox.ShareToInbox
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.inbox.openKeptElsewhere
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +60,7 @@ import kotlinx.coroutines.launch
  *
  * Its own task, out of Recents, see-through (`Theme.Yoin.ShareSheet`: the sheet draws its scrim and rises on its
  * own spring), finished with the sheet. 在 Yoin 中打开 / Open in Yoin is the old share target's way: the link
- * opened (or searched) in Yoin now. Back surface: a modal sheet over another app; back closes it.
+ * opened in Yoin now ([open]: a song or album also searched; a playlist or artist never by its name). Back surface: a modal sheet over another app; back closes it.
  */
 class ShareToInboxActivity : ComponentActivity() {
     private val model: ShareToInboxViewModel by viewModels { ShareToInboxViewModel.Factory }
@@ -98,11 +101,28 @@ class ShareToInboxActivity : ComponentActivity() {
         }
     }
 
+    private var opening = false
+
+    /**
+     * 在 Yoin 中打开: a kept link through Open in Yoin's routing for kept links ([Dependencies.openKept]). What opens
+     * in Yoin brings Yoin forward; a NetEase / QQ Music playlist no account opens shows the Inbox's page of its
+     * songs; a playlist or artist nothing in Yoin opens goes to its own app (or the browser), Yoin left where it is.
+     */
     @VisibleForTesting
     internal fun open(state: ShareToInboxState) {
+        if (opening) return
         val hooks = dependencies()
         when (state) {
-            is ShareToInboxState.Kept -> hooks.openLink(state.link, state.metadata)
+            is ShareToInboxState.Kept -> {
+                opening = true
+                lifecycleScope.launch {
+                    val way = hooks.openKept(state.link, state.metadata)
+                    if (way !is OpenInWay.External) MainActivity.bringForward(this@ShareToInboxActivity)
+                    openKeptElsewhere(way, state.entryId)
+                    finish()
+                }
+                return
+            }
             is ShareToInboxState.NoLink -> hooks.openText(state.text)
             ShareToInboxState.Saving -> return
         }
@@ -124,14 +144,14 @@ class ShareToInboxActivity : ComponentActivity() {
     /** What the sheet reaches: the app's share-to-Inbox and Open in Yoin; tests put fakes in. */
     internal class Dependencies(
         val share: (String) -> StateFlow<ShareToInboxState>,
-        val openLink: (YoinMusicLink, MusicLinkMetadata?) -> Unit,
+        val openKept: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay,
         val openText: (String) -> Unit,
     )
 
     private fun dependencies(): Dependencies = testDependencies ?: (application as YoinApplication).container.let { container ->
         Dependencies(
             share = container.shareToInbox::share,
-            openLink = container.openInCoordinator::open,
+            openKept = container.openInCoordinator::openKept,
             openText = container.openInCoordinator::openShared,
         )
     }

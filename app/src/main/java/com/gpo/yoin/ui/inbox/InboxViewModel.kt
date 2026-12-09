@@ -13,6 +13,9 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
@@ -20,6 +23,7 @@ import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.recognition.RecognitionError
 import com.gpo.yoin.data.recognition.RecognitionState
@@ -69,8 +73,11 @@ class InboxViewModel internal constructor(
     private val notices: AppNotices,
     private val archiveNoteSeen: () -> Boolean = { true },
     private val markArchiveNoteSeen: () -> Unit = {},
-    /** Opens a shared entry's link in Yoin (Open in Yoin's routing, no card). */
-    private val openLink: (String) -> Unit = {},
+    /**
+     * Opens a shared entry's link (Open in Yoin's routing for kept links, no card): what Yoin opens itself it does;
+     * what is left to the page comes back ([elsewhere]). Null for a link Yoin doesn't read.
+     */
+    private val openLink: suspend (String) -> OpenInWay? = { null },
     /** Reads the shared links not read yet ([com.gpo.yoin.data.inbox.ShareToInbox.enrichPending]). */
     private val readPendingLinks: () -> Unit = {},
     /** 听歌识曲, or null in a build without a recognizer (no ShazamKit AAR): never offered then. */
@@ -78,10 +85,20 @@ class InboxViewModel internal constructor(
     private val matcher: InboxMatcher = InboxMatcher(),
     /** Share to Yoin's pipeline ([com.gpo.yoin.data.inbox.ShareToInbox.share]): a pasted link goes in as a shared one. */
     private val shareLink: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) },
-    /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing, as the share sheet's). */
-    private val openSharedLink: (YoinMusicLink, MusicLinkMetadata?) -> Unit = { _, _ -> },
+    /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing for kept links, as the share sheet's). */
+    private val openSharedLink: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay? = { _, _ -> null },
     /** The services turned off in Magic links (by name): left out of the sheet's "links from …" line. */
     disabledLinkServices: Flow<Set<String>> = flowOf(emptySet()),
+    /** Live progress of any shared Inbox playlist currently auto-matching. */
+    activePlaylistMatch: StateFlow<InboxPlaylistMatchProgress?> = MutableStateFlow(null),
+    /** Shared Inbox playlist entry ids currently queued or running in the auto-matcher. */
+    pendingPlaylistIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    /** Enqueues a shared playlist for background per-account auto-matching. */
+    private val enqueuePlaylistMatch: (entryId: String) -> Unit = {},
+    /** Plays all matched tracks of a shared playlist on [profileId] in playlist order. */
+    private val playMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
+    /** Creates a same-named playlist on [profileId] holding all matched tracks of [entryId]. */
+    private val saveMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -93,37 +110,87 @@ class InboxViewModel internal constructor(
         notices = container.appNotices,
         archiveNoteSeen = container.inboxEntitlement::archiveNoteSeen,
         markArchiveNoteSeen = container.inboxEntitlement::markArchiveNoteSeen,
-        openLink = container.openInCoordinator::openUrl,
+        openLink = container.openInCoordinator::openKeptUrl,
         readPendingLinks = { container.shareToInbox.enrichPending() },
         recognition = container.songRecognition,
         shareLink = container.shareToInbox::share,
-        openSharedLink = container.openInCoordinator::open,
+        openSharedLink = container.openInCoordinator::openKept,
         disabledLinkServices = container.openInSettingsStore.disabledServices,
+        activePlaylistMatch = container.inboxPlaylistMatcher.active,
+        pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
+        enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
+        playMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.play(container, entryId, profileId) },
+        saveMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId) },
     )
 
     private val archiveNote = MutableStateFlow(false)
 
     private val listedKeys = MutableStateFlow<Set<String>>(emptySet())
 
+    private val savingPlaylists = MutableStateFlow<Set<InboxSearchKey>>(emptySet())
+
+    private val playlistAutoMatched = HashSet<String>()
+
+    private data class PlaylistOverlay(
+        val matches: Map<String, Map<String, com.gpo.yoin.data.inbox.InboxPlaylistMatch>>,
+        val active: InboxPlaylistMatchProgress?,
+        val pending: Set<String>,
+        val saving: Set<InboxSearchKey>,
+    )
+
+    private val playlistOverlay: Flow<PlaylistOverlay> = combine(
+        coordinator.repository.listedPlaylistMatches,
+        activePlaylistMatch,
+        pendingPlaylistIds,
+        savingPlaylists,
+    ) { matches, active, pending, saving ->
+        PlaylistOverlay(matches, active, pending, saving)
+    }
+
     private val listed: Flow<InboxUiState> = combine(
-        coordinator.items,
-        profiles,
-        activeProfileId,
-        coordinator.searching,
-        activeSource,
-    ) { items, accounts, active, searching, source ->
+        combine(coordinator.items, profiles, activeProfileId, coordinator.searching, activeSource) { a, b, c, d, e ->
+            Quintuple(a, b, c, d, e)
+        },
+        playlistOverlay,
+    ) { (items, accounts, active, searching, source), overlay ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
             coordinator.matchMissing(items)
         }
+        // Shared NetEase / QQ Music playlists missing matches on any account auto-match in background.
+        if (accounts.isNotEmpty()) {
+            items.forEach { item ->
+                if (item.entry.kind == InboxKind.Playlist &&
+                    !item.entry.pending &&
+                    InboxPlaylist.readsSongs(item.entry.linkUrl)
+                ) {
+                    val known = overlay.matches[item.entry.id].orEmpty()
+                    val needsMatch = accounts.any { it.id !in known }
+                    if (needsMatch && item.entry.id !in overlay.pending && playlistAutoMatched.add(item.entry.id)) {
+                        enqueuePlaylistMatch(item.entry.id)
+                    }
+                }
+            }
+        }
         // Links shared in while they couldn't be read (offline): read now, at most once a minute each.
         if (items.any { it.entry.pending }) readPendingLinks()
         InboxUiState(
-            rows = inboxRows(items, accounts, active, searching) { coverUrl(it, active, source) },
+            rows = inboxRows(
+                items = items,
+                profiles = accounts,
+                activeProfileId = active,
+                searching = searching,
+                playlistMatches = overlay.matches,
+                activePlaylistMatch = overlay.active,
+                pendingPlaylistIds = overlay.pending,
+                savingPlaylistKeys = overlay.saving,
+            ) { coverUrl(it, active, source) },
             loaded = true,
         )
     }
+
+    private data class Quintuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
     val state: StateFlow<InboxUiState> = combine(
         listed,
@@ -169,15 +236,17 @@ class InboxViewModel internal constructor(
     }
 
     /**
-     * Opens a shared entry from its link: on its service's account in use, else searched there. An artist put in
-     * from Yoin's menus with no link (a Navidrome artist) opens as Yoin's own artist page ([artistPages]) — in the
-     * account it came from; with another account in use a notice says so.
+     * Opens a shared entry from its link ([com.gpo.yoin.data.openin.OpenInRouting.way]): a song or album on
+     * its service's account in use, else searched there; a playlist or artist on an account on its own service,
+     * else a NetEase / QQ Music playlist's page of its songs or the link outside Yoin ([elsewhere]), never searched
+     * by its name. An artist put in from Yoin's menus with no link (a Navidrome artist) opens as Yoin's own artist
+     * page ([artistPages]) — in the account it came from; with another account in use a notice says so.
      */
     fun open(id: String) {
         viewModelScope.launch {
             val entry = coordinator.repository.entry(id) ?: return@launch
-            entry.linkUrl?.let {
-                openLink(it)
+            entry.linkUrl?.let { url ->
+                openLink(url)?.let { leftOver(id, it) }
                 return@launch
             }
             val artist = ownArtistId(entry) ?: return@launch
@@ -192,12 +261,39 @@ class InboxViewModel internal constructor(
         }
     }
 
+    /** What Open in Yoin left to the page: a shared playlist's songs, a link opened outside Yoin. */
+    val elsewhere: SharedFlow<InboxElsewhere> get() = _elsewhere
+    private val _elsewhere = MutableSharedFlow<InboxElsewhere>(extraBufferCapacity = 1)
+
+    private fun leftOver(entryId: String, way: OpenInWay) {
+        if (way is OpenInWay.SharedPlaylist || way is OpenInWay.External) _elsewhere.tryEmit(InboxElsewhere(entryId, way))
+    }
+
     /** Artist pages to open in Yoin (Library's navigation takes them). */
     val artistPages: SharedFlow<String> get() = _artistPages
     private val _artistPages = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
     fun research(id: String, profileId: String) {
         coordinator.research(id, profileId)
+    }
+
+    /** Plays the matched songs of shared playlist [entryId] on [profileId] in playlist order. */
+    fun playPlaylist(entryId: String, profileId: String) {
+        viewModelScope.launch { playMatchedPlaylist(entryId, profileId) }
+    }
+
+    /** Creates a same-named playlist on [profileId] with the matched songs of [entryId]. */
+    fun savePlaylist(entryId: String, profileId: String) {
+        val key = InboxSearchKey(entryId, profileId)
+        if (key in savingPlaylists.value) return
+        savingPlaylists.update { it + key }
+        viewModelScope.launch {
+            try {
+                saveMatchedPlaylist(entryId, profileId)
+            } finally {
+                savingPlaylists.update { it - key }
+            }
+        }
     }
 
     /**
@@ -289,11 +385,11 @@ class InboxViewModel internal constructor(
         if (_sheet.value.pasteProblem != null) _sheet.update { it.copy(pasteProblem = null) }
     }
 
-    /** The kept link's 在 Yoin 中打开: opened (or searched) in Yoin, the sheet gone. */
+    /** The kept link's 在 Yoin 中打开: opened as its row's would be ([open]), the sheet gone. */
     fun openShared() {
         val kept = _sheet.value.shared as? ShareToInboxState.Kept ?: return
-        openSharedLink(kept.link, kept.metadata)
         closeSheet()
+        viewModelScope.launch { openSharedLink(kept.link, kept.metadata)?.let { leftOver(kept.entryId, it) } }
     }
 
     /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */

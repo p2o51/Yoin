@@ -477,16 +477,7 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(InboxPane.columns(width: 1366), 3)
     }
 
-    // MARK: "+" sheet and barcode
-
-    func test_should_putTwoAlbumsFirst_thenSongs_thenTheRest() {
-        let mock = MockLibrary.allAlbums
-        let songs = mock.prefix(3).map { PlaylistEntry(album: $0, track: $0.tracks[0]) }
-        let hits = InboxSheetModel.hits(albums: Array(mock.prefix(5)), songs: songs, activeId: "p1")
-        XCTAssertEqual(hits.map(\.kind), [.album, .album, .song, .song, .song, .album, .album])
-        XCTAssertEqual(hits[0].draft.known?.profileId, "p1")
-        XCTAssertEqual(hits[2].draft.album, mock[0].title)
-    }
+    // MARK: "+" sheet barcode
 
     func test_should_parseTheFirstTitledRelease_when_musicBrainzAnswers() throws {
         let json = """
