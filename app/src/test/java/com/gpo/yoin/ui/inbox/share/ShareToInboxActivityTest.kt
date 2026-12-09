@@ -229,10 +229,11 @@ class ShareToInboxActivityTest {
         val read = ShareToInboxState.Kept("e7", netEase, InboxKind.Playlist, title = "飙升榜", resolving = false)
         val (activity, _) = openFromSheet(read, OpenInWay.SharedPlaylist)
 
-        assertEquals(MainActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
+        // Robolectric pops started activities LIFO: PlaylistBackupActivity sits on top of MainActivity.
         val page = shadowOf(activity).nextStartedActivity
         assertEquals(PlaylistBackupActivity::class.java.name, page?.component?.className)
         assertEquals("e7", page?.getStringExtra("inbox_entry_id"))
+        assertEquals(MainActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
         assertTrue(activity.isFinishing)
     }
 

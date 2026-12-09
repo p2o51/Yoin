@@ -43,6 +43,8 @@ enum OpenInRequest: Equatable, Sendable {
     case searchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata? = nil, unresolvedLink: OpenInLink? = nil)
     /// Shared text that holds no music link: Library search with it.
     case searchLibrary(String)
+    /// A playlist or artist nothing in Yoin opens (`OpenInWay.external`): open its URL in its app or browser.
+    case openExternal(URL)
 }
 
 /// "Open in Yoin" (the share extension) and the clipboard card, behind one router (Android OpenInCoordinator):
@@ -184,21 +186,34 @@ final class OpenInCoordinator {
         prompt = card
     }
 
-    /// Opens [link] through the card's routing without showing the card (an Inbox entry kept from a share, Android
-    /// #493 "open without the card"): its service's account when there is one, else a search in the account in use.
-    func open(_ link: OpenInLink) {
-        guard offer(link, fromShare: true) else { return }
-        accept()
+    /// Opens [link] through the card's routing without showing or replacing any card on screen (an Inbox entry or
+    /// paste receipt): playlists/artists open on their own service or externally, songs/albums route normally.
+    func open(_ link: OpenInLink, metadata: MusicLinkMetadata? = nil) {
+        let accounts = profiles()
+        let target = OpenInRouting.route(link, profiles: accounts, activeId: activeId())
+            ?? .found(profileId: "", profileName: "", service: .subsonic)
+        serial += 1
+        let card = OpenInPrompt(
+            serial: serial,
+            link: link,
+            target: target,
+            metadata: metadata,
+            resolved: !link.needsRedirectResolution,
+            fromShare: true
+        )
+        executePrompt(card: card, expectedProfileId: nil, fromCard: false)
     }
 
     /// The card's primary button: execute on the prompt's default account. The card goes either way.
     func accept() {
-        executePrompt(expectedProfileId: nil)
+        guard let card = prompt else { return }
+        executePrompt(card: card, expectedProfileId: nil, fromCard: true)
     }
 
     /// Execute the prompt against one explicit [profileId] from the Split Button menu.
     func acceptProfile(_ profileId: String) {
-        executePrompt(expectedProfileId: profileId)
+        guard let card = prompt else { return }
+        executePrompt(card: card, expectedProfileId: profileId, fromCard: true)
     }
 
     private func cancelFill() {
@@ -225,13 +240,15 @@ final class OpenInCoordinator {
         }
     }
 
-    private func executePrompt(expectedProfileId: String?) {
-        guard let card = prompt, let first = card.link else { return }
-        prompt = nil
-        let session = activeFill?.serial == card.serial ? activeFill : nil
-        activeFill = nil
-        let pendingFill = fillTask
-        fillTask = nil
+    private func executePrompt(card: OpenInPrompt, expectedProfileId: String?, fromCard: Bool) {
+        guard let first = card.link else { return }
+        let session = fromCard && activeFill?.serial == card.serial ? activeFill : nil
+        let pendingFill = fromCard ? fillTask : nil
+        if fromCard {
+            prompt = nil
+            activeFill = nil
+            fillTask = nil
+        }
         Task { [weak self] in
             guard let self else { return }
             let resolvedLink: OpenInLink?
@@ -268,6 +285,30 @@ final class OpenInCoordinator {
                 return
             }
             let available = profiles()
+            // Open (no explicit account chosen): playlists and artists open on their own service's account or
+            // externally by their URL, never by searching their name (Android OpenInRouting.way).
+            if expectedProfileId == nil {
+                switch OpenInRouting.way(link, profiles: available, activeId: activeId()) {
+                case .routed:
+                    break
+                case .hit(let hitTarget):
+                    session?.resolve.cancel()
+                    session?.metadata.cancel()
+                    pendingFill?.cancel()
+                    send(.openHit(link, profileId: hitTarget.profileId, metadata: card.metadata))
+                    return
+                case .external(let urlString):
+                    session?.resolve.cancel()
+                    session?.metadata.cancel()
+                    pendingFill?.cancel()
+                    if let url = URL(string: urlString),
+                       let scheme = url.scheme?.lowercased(),
+                       scheme == "http" || scheme == "https" {
+                        send(.openExternal(url))
+                    }
+                    return
+                }
+            }
             let target: OpenInTarget? = if let expectedProfileId {
                 available.first { $0.id == expectedProfileId }.map { OpenInRouting.routeToProfile(link, profile: $0) }
             } else {
