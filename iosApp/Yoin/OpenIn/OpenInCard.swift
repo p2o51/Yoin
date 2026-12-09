@@ -92,6 +92,9 @@ struct OpenInCard: View {
     /// The Inbox's 加入收件箱 beside the Split Button, and the receipt the card turns into (Android #472).
     var inbox: InboxAction? = nil
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     struct InboxAction {
         /// "title · artist" once kept: the card reads 已在收件箱 with an Undo.
         var added: String?
@@ -158,47 +161,70 @@ struct OpenInCard: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
+                    // Option A eyebrow: source platform logo + "来自剪贴板 / 来自分享" + close.
+                    HStack(spacing: 7) {
+                        if let service = prompt.link?.service {
+                            ServiceLogo(
+                                service: service,
+                                size: 15,
+                                ink: ServiceLogos.ink(service, onSurface: app.onSurface, dark: colorScheme == .dark)
+                            )
+                        }
+                        Text(prompt.fromShare ? String(localized: "Shared link") : String(localized: "From clipboard"))
+                            .yoinRole(Tokens.type.labelMedium)
+                            .foregroundStyle(app.onSurfaceVariant)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        dismissButton
+                    }
+                    // Unified 54pt artwork with smooth spring-fade reveal + high-contrast title/artist.
                     HStack(spacing: 12) {
-                        if hit { cover } else { linkMark }
+                        cover
                         lines
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentTransition(.opacity)
-                        dismissButton
                     }
-                    HStack(spacing: 10) {
-                        HStack(spacing: 6) {
-                            YoinIcon(currentChoice.service.glyph, size: 15)
-                                .foregroundStyle(app.onSurfaceVariant)
-                                .accessibilityHidden(true)
-                            let accountName = currentChoice.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let label = accountName.isEmpty ? currentChoice.service.name : accountName
-                            let hint = hit ? String(localized: "Open") : String(localized: "Search")
-                            Text("\(label) · \(hint)")
-                                .yoinRole(Tokens.type.labelMedium)
-                                .foregroundStyle(app.onSurfaceVariant)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Option A dedicated bottom row: full-width Split Button + explicit tonal "加入收件箱".
+                    HStack(spacing: 8) {
+                        splitAcceptButton
+                            .frame(maxWidth: .infinity)
                         if let inbox {
                             Button(action: inbox.onAdd) {
-                                YoinIcon("watch_later", size: 20)
-                                    .foregroundStyle(app.primary)
-                                    .frame(width: 40, height: 40)
-                                    .background(app.surfaceContainerHighest, in: .circle)
-                                    .contentShape(.circle)
+                                HStack(spacing: 6) {
+                                    YoinIcon("watch_later", size: 17)
+                                    Text(InboxCopy.cardAdd)
+                                        .yoinRole(Tokens.type.labelLarge, weight: .semibold)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .foregroundStyle(app.onSurface)
+                                .padding(.horizontal, 12)
+                                .frame(height: 40)
+                                .background(app.surfaceContainerHighest, in: .capsule)
+                                .contentShape(.capsule)
                             }
                             .buttonStyle(PressScale())
                             .accessibilityLabel(InboxCopy.cardAdd)
                             .sensoryFeedback(.success, trigger: inbox.added != nil)
                         }
-                        splitAcceptButton
                     }
                 }
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .padding(.vertical, 12)
+        .padding(.trailing, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 13)
+        .background {
+            if inbox?.added == nil && !prompt.noLink {
+                OpenInCausticVeil(
+                    pulseKey: prompt.serial,
+                    loading: !prompt.paste && prompt.metadata == nil,
+                    app: app
+                )
+            }
+        }
+        .clipShape(.rect(cornerRadius: 28, style: .continuous))
         // Tinted nearly opaque: the card holds words over whatever the shell scrolls under it.
         .yGlassEffect(.regular.tint(app.surfaceContainerHigh.opacity(0.9)), in: .rect(cornerRadius: 28, style: .continuous),
                       solid: app.surfaceContainerHigh)
@@ -208,9 +234,9 @@ struct OpenInCard: View {
 
     private var dismissButton: some View {
         Button(action: onDismiss) {
-            YoinIcon("close", size: 20)
+            YoinIcon("close", size: 18)
                 .foregroundStyle(app.onSurfaceVariant)
-                .frame(width: 40, height: 40)
+                .frame(width: 32, height: 32)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain).pointerHighlight()
@@ -231,48 +257,47 @@ struct OpenInCard: View {
 
     @ViewBuilder
     private var lines: some View {
-        if hit {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(serviceName)
-                    .yoinRole(Tokens.type.labelMedium)
-                    .foregroundStyle(app.primary)
-                    .lineLimit(1)
-                Text(title ?? fallback)
-                    .yoinRole(Tokens.type.titleMedium)
-                    .foregroundStyle(app.onSurface)
-                    .lineLimit(1)
-                if title != nil, let artist {
-                    Text(artist)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.onSurfaceVariant)
-                        .lineLimit(1)
-                }
-            }
-        } else {
-            // Found: text only, "title · artist".
-            Text(title.map { t in artist.map { "\(t) · \($0)" } ?? t } ?? fallback)
-                .yoinRole(Tokens.type.bodyLarge)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title ?? fallback)
+                .yoinRole(Tokens.type.titleMedium)
                 .foregroundStyle(app.onSurface)
-                .lineLimit(2)
+                .lineLimit(1)
+            if title != nil, let artist {
+                Text(artist)
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(app.onSurfaceVariant)
+                    .lineLimit(1)
+            }
         }
     }
 
-    /// A hit's cover (the item on the user's own service); an artist's is round.
+    /// Unified 54pt artwork with smooth spring-scale + opacity reveal when loaded (never hard-cuts in).
     private var cover: some View {
         let round = prompt.link?.kind == .artist
         let shape = round ? AnyShape(.circle) : AnyShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
+        let artworkURL = prompt.metadata?.artworkUrl
+        let loaded = artworkURL.flatMap { CoverArtwork.shared.image(CoverRef(url: $0)) }
+        let hasArt = demoCover != nil || loaded != nil
         return ZStack {
             shape.fill(app.surfaceContainerHighest)
-            YoinIcon(glyph, size: 24).foregroundStyle(app.onSurfaceVariant)
+            YoinIcon(glyph, size: 22)
+                .foregroundStyle(app.onSurfaceVariant)
+                .opacity(hasArt ? 0 : 1)
             if let demoCover {
                 CoverArt(palette: demoCover.palette, cornerRadius: 0, seed: demoCover.seed)
-            } else if let url = prompt.metadata?.artworkUrl {
-                RemoteCover(ref: CoverRef(url: url), placeholder: .clear)
-                    .transition(.opacity)
+            } else if let loaded {
+                Image(uiImage: loaded)
+                    .resizable()
+                    .scaledToFill()
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.90)))
             }
         }
-        .frame(width: 56, height: 56)
+        .frame(width: 54, height: 54)
         .clipShape(shape)
+        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.78), value: hasArt)
+        .task(id: artworkURL) {
+            if let artworkURL { await CoverArtwork.shared.load(CoverRef(url: artworkURL)) }
+        }
         .accessibilityHidden(true)
     }
 
@@ -310,14 +335,18 @@ struct OpenInCard: View {
         )
         return HStack(spacing: 2) {
             Button(action: onAccept) {
-                Text(hit ? String(localized: "Open") : String(localized: "Search"))
-                    .yoinRole(Tokens.type.labelLarge, weight: .semibold)
-                    .foregroundStyle(app.onPrimary)
-                    .padding(.horizontal, 16)
-                    .frame(height: 40)
-                    .background(app.primary, in: primaryShape)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
+                HStack(spacing: 6) {
+                    YoinIcon("launch", size: 17)
+                    Text(hit ? String(localized: "Open") : String(localized: "Search"))
+                        .yoinRole(Tokens.type.labelLarge, weight: .semibold)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(app.onPrimary)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+                .background(app.primary, in: primaryShape)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
             .buttonStyle(.plain).pointerHighlight()
             .accessibilityLabel(hit ? Text(String(localized: "Open")) : Text(String(localized: "Search on \(currentService)")))
@@ -327,9 +356,9 @@ struct OpenInCard: View {
                 YoinIcon("chevron_down", size: 18)
                     .rotationEffect(.degrees(menuOpen ? 180 : 0))
                     .foregroundStyle(app.onPrimary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 34, height: 40)
                     .background(app.primary, in: trailingShape)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 38, minHeight: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain).pointerHighlight()
