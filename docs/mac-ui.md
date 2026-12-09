@@ -522,6 +522,13 @@ longer rows (`AppleMusicMapper.song`).
   whole paragraph, the questions asked on the phone and where it came from), the newest question as the card when
   there's no paragraph, or the dashed ✦ circle (its tooltip says to generate it again on the phone) when the AI knew
   nothing. Dark themes with a bright tertiary container get a deep card with light ink (Android `albumAboutRoles`).
+- **Apple Music's own album notes** (YOI-34): an Apple Music album's `editorialNotes` (a library album's through its
+  `catalog` relationship, `include=tracks,catalog`; `standard`, else `short`, as plain text by :shared
+  `YoinAlbumAbout.editorialNotes`) are the card's paragraph before the phone's AI one, as on Android: no ✦, "Apple
+  Music" after About, "Apple Music's own notes on the album." when opened; the label falls back to the catalog's too.
+  The Mac still writes no AI About or Ask itself: there is no AI provider (Gemini key, on-device model) on the Mac, so
+  generating, regenerating and asking stay on the phone. `AppleMusicEditorialNotesTest`,
+  `PlaybackAboutUiTest.scrapbookAboutFromApplesNotes` (PNGs light and dark).
 - **Checked**: `MacPlayerRobustnessTest` (stream URLs per quality and format; skip, three in a row, a song ahead;
   reconnect with back-off, pause while reconnecting, a stall; gapless mode changes), `MacScrobblerTest`,
   `MacCloudSyncTest.should_showThePhonesAlbumAbout_readOnly_andRelayItUnchanged` (Android-format records from a seeded
@@ -532,7 +539,7 @@ longer rows (`AppleMusicMapper.song`).
   rewrote the queue in place (`YOIN_AV_DEBUG`: "replace from 1", no reload); `scrobble` submission=false at the
   start and submission=true at 95 s of the 190 s song in the record; the 404 song was skipped to the next.
 - **Not verified**: a real network drop or sleep / wake (the reconnect path ran in tests only); a real Navidrome's
-  transcodes and seeking inside one; Apple Music's editorial notes on the Mac's card (not read yet).
+  transcodes and seeking inside one; Apple Music's editorial notes against the real API (read from a fake only).
 
 ## Mac basics: menu bar, About, licenses, window (Mac 0.8 WP7, 2026-12-05)
 
