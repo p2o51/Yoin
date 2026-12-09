@@ -17,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What the share sheet shows ([com.gpo.yoin.ui.inbox.share.ShareToInboxActivity]). */
@@ -83,6 +84,8 @@ class ShareToInbox(
     private val serviceEnabled: (YoinMusicLinkService) -> Boolean = { true },
     /** Books the background read ([ShareToInboxWork]) for links still not read; never throws. */
     private val scheduleRetry: () -> Unit = {},
+    /** Called after a shared playlist's songs are persisted, to trigger background per-account auto-matching. */
+    private val onPlaylistSaved: (entryId: String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val reads = ConcurrentHashMap<String, Deferred<InboxLinkRead?>>()
@@ -94,6 +97,13 @@ class ShareToInbox(
         scope.launch { run(text, state) }
         return state.asStateFlow()
     }
+
+    /**
+     * Keeps [link] as sharing it does ([share]: the read goes on in the app's scope) and gives its entry's id once
+     * kept; null when its service is turned off. The clipboard card's Open on a playlist whose page is the Inbox's.
+     */
+    suspend fun keep(link: YoinMusicLink): String? =
+        (share(link.canonicalUrl).first { it != ShareToInboxState.Saving } as? ShareToInboxState.Kept)?.entryId
 
     internal suspend fun run(text: String, state: MutableStateFlow<ShareToInboxState>) {
         val link = linkIn(text)?.takeIf { serviceEnabled(it.service) }
@@ -190,7 +200,10 @@ class ShareToInbox(
             ?: return InboxLinkRead(id, followed, null, merged, alreadyListed)
         val filled = repository.fillLink(id, draftOf(metadata, kindOf(followed) ?: entry.kind, url = followed.canonicalUrl))
             ?: return null
-        songs?.let { repository.savePlaylist(filled.entryId, it) }
+        songs?.let {
+            repository.savePlaylist(filled.entryId, it)
+            onPlaylistSaved(filled.entryId)
+        }
         coordinator.matchMissing(filled.entryId)
         return InboxLinkRead(
             entryId = filled.entryId,
@@ -224,6 +237,7 @@ class ShareToInbox(
         val link = YoinMusicLinkParser.parse(url)?.takeUnless { it.needsRedirectResolution } ?: return null
         val songs = readSongs(link) ?: return null
         repository.savePlaylist(entryId, songs)
+        onPlaylistSaved(entryId)
         return repository.playlist(entryId)
     }
 

@@ -66,6 +66,15 @@ sealed interface OpenInRequest {
 
     /** Shared text that holds no music link: Search with it. */
     data class SearchLibrary(val query: String) : OpenInRequest
+
+    /**
+     * The card's NetEase / QQ Music playlist (or NetEase radio program) no account opens ([OpenInWay.SharedPlaylist]):
+     * kept in the Inbox, then its page of songs there (Copy to an account).
+     */
+    data class OpenSharedPlaylist(val link: YoinMusicLink) : OpenInRequest
+
+    /** The card's playlist or artist nothing in Yoin opens ([OpenInWay.External]): [url] in its app or the browser. */
+    data class OpenExternal(val url: String) : OpenInRequest
 }
 
 /**
@@ -233,6 +242,28 @@ class OpenInCoordinator(
                 return@launch
             }
             val available = profiles()
+            // Open (no account picked): a playlist or artist on its own service's account, else its songs' page or
+            // its link outside Yoin; never searched by its name ([OpenInRouting.way]). A song or album: below.
+            if (expectedProfileId == null) {
+                when (val way = OpenInRouting.way(link, available, activeProfileId(), SharedPlaylistReader.readsSongs(link))) {
+                    OpenInWay.Routed -> Unit
+                    is OpenInWay.Hit -> {
+                        pending?.cancel()
+                        requestChannel.send(OpenInRequest.OpenHit(link, way.target))
+                        return@launch
+                    }
+                    OpenInWay.SharedPlaylist -> {
+                        pending?.cancel()
+                        requestChannel.send(OpenInRequest.OpenSharedPlaylist(link))
+                        return@launch
+                    }
+                    is OpenInWay.External -> {
+                        pending?.cancel()
+                        requestChannel.send(OpenInRequest.OpenExternal(way.url))
+                        return@launch
+                    }
+                }
+            }
             val target = if (expectedProfileId != null) {
                 val chosen = available.firstOrNull { it.id == expectedProfileId } ?: run {
                     pending?.cancel()
@@ -285,8 +316,8 @@ class OpenInCoordinator(
 
     /**
      * Opens [link] at once, with no card (a card on screen stays): on the account in use when it is on the
-     * link's service, else searched there, as the card's Open in Yoin would. The share sheet's 在 Yoin 中打开 and
-     * an Inbox entry kept from a link. [metadata], when already read, spares the wait for it.
+     * link's service, else searched there, as the card's Open in Yoin would. [metadata], when already read, spares
+     * the wait for it. A link kept in the Inbox goes through [openKept] instead.
      */
     fun open(link: YoinMusicLink, metadata: MusicLinkMetadata? = null) {
         scope.launch {
@@ -303,10 +334,37 @@ class OpenInCoordinator(
         }
     }
 
-    /** [open] for a link kept as its URL (an Inbox entry); nothing for a URL Yoin doesn't read. */
-    fun openUrl(url: String) {
-        val link = YoinMusicLinkParser.parse(url) ?: YoinMusicLinkParser.findFirst(url) ?: return
-        open(link)
+    /**
+     * Open in Yoin for a link kept in the Inbox, with no card: the share sheet's and the "+" sheet's receipts, an
+     * Inbox row ([OpenInRouting.way]). A short link is followed first. What opens in Yoin is asked of the
+     * shell here (a playlist or artist on its own service's account; a song or album as [open] takes it); a
+     * [OpenInWay.SharedPlaylist] or [OpenInWay.External] is returned for the caller to open: they need an
+     * Activity. [metadata], when already read, spares the wait for it.
+     */
+    suspend fun openKept(link: YoinMusicLink, metadata: MusicLinkMetadata? = null): OpenInWay {
+        val followed = if (link.needsRedirectResolution) {
+            withTimeoutOrNull(TAP_RESOLVE_WAIT_MS) { lookup.resolve(link) } ?: link
+        } else {
+            link
+        }
+        val way = OpenInRouting.way(
+            link = followed,
+            profiles = profiles(),
+            activeProfileId = activeProfileId(),
+            readsSongs = SharedPlaylistReader.readsSongs(followed),
+        )
+        when (way) {
+            is OpenInWay.Hit -> requestChannel.send(OpenInRequest.OpenHit(followed, way.target))
+            OpenInWay.Routed -> open(followed, metadata)
+            OpenInWay.SharedPlaylist, is OpenInWay.External -> Unit
+        }
+        return way
+    }
+
+    /** [openKept] for a link kept as its URL (an Inbox entry); null for a URL Yoin doesn't read. */
+    suspend fun openKeptUrl(url: String): OpenInWay? {
+        val link = YoinMusicLinkParser.parse(url) ?: YoinMusicLinkParser.findFirst(url) ?: return null
+        return openKept(link)
     }
 
     /**

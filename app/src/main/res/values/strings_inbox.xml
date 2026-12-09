@@ -120,4 +120,30 @@
     <string name="inbox_quick_add_moved">Already in your Inbox, moved to the top</string>
     <string name="inbox_source_added">Added in Yoin</string>
     <string name="inbox_artist_other_account">This artist is in another account. Switch to it to open the page.</string>
+
+    <!-- Inbox shared playlist auto-match, context playback, and missing-track actions -->
+    <string name="inbox_playlist_live_matching">Matching playlist on %1$s</string>
+    <string name="inbox_playlist_live_done">Playlist matched on %1$s</string>
+    <string name="inbox_playlist_live_done_body">%1$s: Found %2$d/%3$d</string>
+    <string name="inbox_playlist_progress">%1$d/%2$d</string>
+    <string name="inbox_playlist_found_count">Found %1$d/%2$d</string>
+    <string name="inbox_playlist_matching_count">Matching %1$d/%2$d…</string>
+    <string name="inbox_playlist_queued">Waiting to match…</string>
+    <string name="inbox_playlist_none_found">No playable songs found</string>
+    <string name="inbox_playlist_play">Play</string>
+    <string name="inbox_playlist_play_all">Play all</string>
+    <string name="inbox_playlist_save">Save playlist</string>
+    <string name="inbox_playlist_view">View playlist</string>
+    <string name="inbox_playlist_saved">Saved \"%2$s\" on %1$s (%3$d songs)</string>
+    <string name="inbox_playlist_save_failed">Couldn\'t create playlist</string>
+    <string name="inbox_playlist_play_failed">Couldn\'t start playback on this account</string>
+    <string name="inbox_playlist_continue_match">Match remaining %1$d songs</string>
+    <string name="inbox_playlist_matched_section">Matched (%1$d)</string>
+    <string name="inbox_playlist_unmatched_section">Not found (%1$d)</string>
+    <string name="inbox_playlist_replace">Replace</string>
+    <string name="inbox_playlist_remove">Remove</string>
+    <string name="inbox_playlist_search_title">Replace song</string>
+    <string name="inbox_playlist_search_hint">Search songs or artists</string>
+    <string name="inbox_playlist_search_empty">No matching songs</string>
+    <string name="inbox_playlist_picked_tag">Replaced</string>
 </resources>

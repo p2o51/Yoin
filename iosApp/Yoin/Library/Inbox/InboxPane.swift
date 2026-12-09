@@ -63,7 +63,7 @@ struct InboxPane: View {
         }
         // The FAB's room (Android FabReserve).
         .padding(.bottom, 72)
-        .animation(Yoin.spatial, value: rows.map(\.id))
+        .animation(.spring(response: 0.36, dampingFraction: 0.72).speed(LaunchConfig.animationSpeed), value: rows.map(\.id))
         .animation(Yoin.effects, value: rows)
         .onAppear { if InboxDemo.expandFirst, expanded == nil { expanded = rows.first?.id } }
         .task {
@@ -95,7 +95,12 @@ struct InboxPane: View {
                                      onResearch: { coordinator.research(row.id, profileId: $0) },
                                      onArchive: { archive(row.id) },
                                      onOpen: { openInYoin(row.entry) })
-                            .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                            .transition(.asymmetric(
+                                insertion: .scale(scale: 0.88, anchor: .topLeading)
+                                    .combined(with: .offset(y: -14))
+                                    .combined(with: .opacity),
+                                removal: .opacity
+                            ))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
@@ -165,6 +170,8 @@ struct InboxPane: View {
     /// A shared entry opened through Open in Yoin's routing (its own service's account, else a search), with no
     /// card (Android #493: the row's end button and 在 Yoin 中打开).
     private func openInYoin(_ entry: InboxEntry) {
+        // An artist put in from a menu with no public link: Yoin's own page, in the account it came from.
+        if entry.opensArtistPage { return InboxQuickAdd.shared.openArtist(entry, model: model) }
         guard let url = entry.linkUrl, let link = OpenInLink.findFirst(url) else { return }
         model.openIn.open(link)
     }
@@ -298,6 +305,7 @@ struct InboxRowView: View {
     @State private var offset: CGFloat = 0
     @State private var rowWidth: CGFloat = 1
     @State private var committed = 0
+    @State private var landingPop = false
 
     static let cover: CGFloat = 64
     static let commitFraction: CGFloat = 0.38
@@ -321,17 +329,31 @@ struct InboxRowView: View {
                                 onAdd: { account in account.isActive ? commit(add: true) : onAddToLibrary(account.profileId) },
                                 onResearch: { onResearch($0.profileId) },
                                 onArchive: { commit(add: false) },
-                                onOpen: row.entry.linkUrl != nil ? onOpen : nil)
+                                onOpen: row.entry.opensInYoin ? onOpen : nil)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .clipped()
+        .scaleEffect(landingPop ? 0.88 : 1, anchor: .leading)
+        .offset(y: landingPop ? 26 : 0)
+        .opacity(landingPop ? 0 : 1)
+        .onAppear {
+            guard !reduceMotion, InboxRecognizeModel.recentLandingId == row.id else { return }
+            InboxRecognizeModel.recentLandingId = nil
+            landingPop = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(190))
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.66).speed(LaunchConfig.animationSpeed)) {
+                    landingPop = false
+                }
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = max(1, $0) }
         .sensoryFeedback(.impact(weight: .light), trigger: armedAdd || armedArchive)
         .accessibilityElement(children: .contain)
         .accessibilityActions {
             if row.canAddHere { Button(InboxCopy.addToLibrary) { commit(add: true) } }
-            if row.entry.linkUrl != nil { Button(InboxCopy.openInYoin, action: onOpen) }
+            if row.entry.opensInYoin { Button(InboxCopy.openInYoin, action: onOpen) }
             Button(InboxCopy.archive) { commit(add: false) }
         }
     }
@@ -366,7 +388,7 @@ struct InboxRowView: View {
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(InboxCopy.addToLibrary)
-            } else if row.entry.opensFromLink {
+            } else if row.entry.opensInYoin {
                 // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
                 Button(action: onOpen) {
                     YoinIcon("launch", size: 22)

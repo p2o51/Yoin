@@ -34,8 +34,10 @@ import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.isActive
 
@@ -50,7 +52,7 @@ internal class InboxLandingTarget {
 
 /**
  * 加入收件箱: the found song (circle + cover, the row's own WidgetBackdropArtwork) flies from [start] to the row's cover
- * ([target], which may still be moving as the rows make room) on the recognition settle spring, critically damped.
+ * ([target], which may still be moving as the rows make room) on the snappy recognition settle spring.
  * The sheet is its own window and sinks underneath, so this flies in a popup above it. [onLanded] once it is there
  * (or, if the row never shows up, after [GiveUpSeconds]).
  */
@@ -61,15 +63,17 @@ internal fun RecognizeFlight(coverUrl: String?, title: String, kind: InboxKind, 
     var origin by remember { mutableStateOf<Offset?>(null) }
     var rect by remember { mutableStateOf(start) }
     LaunchedEffect(Unit) {
-        val k = YoinTokens.Motion.recognitionSettle.stiffness.toFloat()
-        val x = CriticalFollower(start.left, k)
-        val y = CriticalFollower(start.top, k)
-        val s = CriticalFollower(start.width, k)
+        val spec = YoinTokens.Motion.recognitionSettle
+        val k = spec.stiffness.toFloat()
+        val zeta = spec.damping.toFloat()
+        val x = SpringFollower(start.left, k, zeta)
+        val y = SpringFollower(start.top, k, zeta)
+        val s = SpringFollower(start.width, k, zeta)
         var last = withFrameNanos { it }
         var elapsed = 0f
         // The row's place can still change after it first appears (a two-column grid reflows as the new entry
-        // takes the first cell): the flight follows the target continuously, never jumping, and lands only once
-        // that place has held still for a moment.
+        // takes the first cell): the flight follows the target continuously, never jumping, and lands once
+        // that place has held still briefly.
         var settled: Rect? = null
         var stillFor = 0f
         while (isActive) {
@@ -86,7 +90,7 @@ internal fun RecognizeFlight(coverUrl: String?, title: String, kind: InboxKind, 
                 stillFor = if (held != null && abs(held.left - to.left) < 1f && abs(held.top - to.top) < 1f) stillFor + dt else 0f
                 settled = to
             }
-            rect = Rect(Offset(x.value, y.value), Size(s.value, s.value))
+            rect = Rect(Offset(x.value, y.value), Size(s.value.coerceAtLeast(1f), s.value.coerceAtLeast(1f)))
             val there = to != null && stillFor >= TargetStillSeconds && x.near(to.left) && y.near(to.top) && s.near(to.width)
             if (there || elapsed > GiveUpSeconds) {
                 landed()
@@ -117,10 +121,10 @@ internal fun RecognizeFlight(coverUrl: String?, title: String, kind: InboxKind, 
 }
 
 /** The flight needs a few frames' grace when the row is slow to appear; past this it simply lands. */
-private const val GiveUpSeconds = 2.5f
+private const val GiveUpSeconds = 1.4f
 
 /** How long the row's place must hold before the song is counted as landed. */
-private const val TargetStillSeconds = .2f
+private const val TargetStillSeconds = .06f
 
 /** The popup sits at its window's origin, whatever its anchor (the sheet) does underneath. */
 private object WindowOrigin : PopupPositionProvider {
@@ -128,19 +132,29 @@ private object WindowOrigin : PopupPositionProvider {
         IntOffset.Zero
 }
 
-/** A value following a (possibly moving) target on a critically damped spring of stiffness [k]. */
-private class CriticalFollower(var value: Float, k: Float) {
+/** A value following a (possibly moving) target on an analytical spring of stiffness [k] and damping ratio [zeta]. */
+private class SpringFollower(var value: Float, k: Float, private val zeta: Float) {
     private val omega = sqrt(k)
     private var velocity = 0f
 
     fun step(target: Float, dt: Float) {
-        // The exact critically damped solution over dt, so a long frame can't overshoot.
         val x0 = value - target
-        val decay = exp(-omega * dt)
-        val next = (x0 + (velocity + omega * x0) * dt) * decay
-        velocity = (velocity - omega * (velocity + omega * x0) * dt) * decay
-        value = target + next
+        if (zeta < .999f) {
+            val wd = omega * sqrt(1f - zeta * zeta)
+            val a = x0
+            val b = (velocity + zeta * omega * x0) / wd
+            val decay = exp(-zeta * omega * dt)
+            val c = cos(wd * dt)
+            val s = sin(wd * dt)
+            value = target + (a * c + b * s) * decay
+            velocity = ((b * wd - a * zeta * omega) * c - (a * wd + b * zeta * omega) * s) * decay
+        } else {
+            val decay = exp(-omega * dt)
+            val next = (x0 + (velocity + omega * x0) * dt) * decay
+            velocity = (velocity - omega * (velocity + omega * x0) * dt) * decay
+            value = target + next
+        }
     }
 
-    fun near(target: Float): Boolean = abs(value - target) < .5f && abs(velocity) < 4f
+    fun near(target: Float): Boolean = abs(value - target) < 1.5f && abs(velocity) < 18f
 }

@@ -97,6 +97,7 @@ enum WidgetStore {
     /// Widget kinds (WidgetCenter reloads them by kind).
     static let playKind = "com.gpo.yoin.widget.play"
     static let memoryKind = "com.gpo.yoin.widget.memory"
+    static let inboxKind = "com.gpo.yoin.widget.inbox"
 
     static var folder: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
@@ -135,7 +136,18 @@ enum WidgetLink: Equatable, Sendable {
     case open(entity: WidgetSnapshot.Play.Entity, provider: String, id: String)
     case play(entity: WidgetSnapshot.Play.Entity, provider: String, id: String)
     case memory(provider: String, albumId: String)
+    /// The Inbox widget's keys (Android #530): Library › Inbox, then the "+" sheet's way in.
+    case inbox(InboxWay)
     case app
+
+    /// A way into the Inbox from its widget: the "+" sheet (`add`, the Lock Screen's), or straight to one of its
+    /// ways in.
+    enum InboxWay: String, Sendable, CaseIterable {
+        case add, paste, identify, scan
+
+        /// The widget's keys, in order (Android InboxWidget): Paste link, Identify song, Scan barcode.
+        static let keys: [InboxWay] = [.paste, .identify, .scan]
+    }
 
     var url: URL {
         var c = URLComponents()
@@ -149,6 +161,8 @@ enum WidgetLink: Equatable, Sendable {
         case .memory(let p, let id):
             c.path = "/memory"
             c.queryItems = [.init(name: "provider", value: p), .init(name: "id", value: id)]
+        case .inbox(let way):
+            c.path = "/inbox/\(way.rawValue)"
         case .app:
             c.path = "/app"
         }
@@ -171,6 +185,9 @@ enum WidgetLink: Equatable, Sendable {
             self = .memory(provider: p, albumId: id)
         case "/app":
             self = .app
+        case let path where path.hasPrefix("/inbox/"):
+            guard let way = InboxWay(rawValue: String(path.dropFirst("/inbox/".count))) else { return nil }
+            self = .inbox(way)
         default:
             return nil
         }

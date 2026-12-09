@@ -99,8 +99,7 @@ class SharedPlaylistReader(
     private var qqPreferred = 0
 
     /** Whether [link] is one [read] reads. */
-    fun reads(link: YoinMusicLink): Boolean = link.kind == YoinMusicLinkKind.Playlist &&
-        (link.service == YoinMusicLinkService.NetEaseMusic || link.service == YoinMusicLinkService.QQMusic)
+    fun reads(link: YoinMusicLink): Boolean = readsSongs(link)
 
     /**
      * The playlist [link] names, its songs too when [withTracks] (the Inbox keeps them; the clipboard card needs
@@ -269,6 +268,10 @@ class SharedPlaylistReader(
         .header("Accept", "application/json")
 
     companion object {
+        /** Whether [link] is one [read] reads: a NetEase / QQ Music playlist or a NetEase radio program. */
+        fun readsSongs(link: YoinMusicLink): Boolean = link.kind == YoinMusicLinkKind.Playlist &&
+            (link.service == YoinMusicLinkService.NetEaseMusic || link.service == YoinMusicLinkService.QQMusic)
+
         /** The most songs kept of one playlist: enough for nearly any shared one, bounded for the device. */
         const val MAX_TRACKS = 1000
         const val TIMEOUT_MS = 20_000L
