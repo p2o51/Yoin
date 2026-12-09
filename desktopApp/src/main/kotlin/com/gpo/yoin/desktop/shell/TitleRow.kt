@@ -75,6 +75,8 @@ import com.gpo.yoin.desktop.res.settings_add_account
 import com.gpo.yoin.desktop.res.shortcuts
 import com.gpo.yoin.symbols.YoinSymbols
 import java.time.LocalTime
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyTarget
 
@@ -221,8 +223,8 @@ private fun SearchBox(app: YoinApp, m: ShellLayout.Metrics) {
  */
 @Composable
 private fun AccountAvatar(app: YoinApp) {
-    val data by app.store.data.collectAsState()
-    val account = data.activeAccount
+    val account by remember(app) { app.store.data.map { it.activeAccount }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.activeAccount)
     val addAccount = stringResource(Res.string.settings_add_account)
     val editHome = stringResource(Res.string.edit_home)
     val settings = stringResource(Res.string.settings)

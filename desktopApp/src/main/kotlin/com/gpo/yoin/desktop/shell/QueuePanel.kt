@@ -81,6 +81,8 @@ import com.gpo.yoin.desktop.res.queue_remove
 import com.gpo.yoin.desktop.res.queue_title
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
 
 /** Test tags of the queue card. */
@@ -122,12 +124,27 @@ private val QueueRowHeight = 56.dp
  * its part to move it (not while shuffled: the hint says so, as on Android); right-click for Play / Remove; Delete
  * removes the song under the pointer ([handleShortcut]).
  */
+private data class QueuePlaybackSlice(
+    val queue: List<DesktopTrack>,
+    val index: Int,
+    val entryIds: List<Long>,
+    val queued: Set<Long>,
+    val playMode: com.gpo.yoin.desktop.player.PlayMode,
+    val queueEditable: Boolean,
+    val isPlaying: Boolean,
+)
+
+private fun DesktopPlaybackState.queueSlice() = QueuePlaybackSlice(queue, index, entryIds, queued, playMode, queueEditable, isPlaying)
+
 @Composable
 fun QueueCard(app: YoinApp) {
-    val s by app.playback.collectAsState()
-    val sections = remember(s.queue, s.index, s.entryIds, s.queued) { QueueSections.of(s) }
+    val slice by remember(app) { app.playback.map { it.queueSlice() }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.queueSlice())
+    val sections = remember(slice.queue, slice.index, slice.entryIds, slice.queued) {
+        QueueSections.of(app.playback.value)
+    }
     // Spotify plays its own queue: rows can be played, not removed, moved or cleared (Android: read only).
-    val canMove = !s.playMode.shuffle && s.queueEditable
+    val canMove = !slice.playMode.shuffle && slice.queueEditable
     val labels = menuLabels()
     run {
         // The list runs to the popover's rounded bottom (rows fade out under its edge instead of being cut flat).
@@ -137,13 +154,13 @@ fun QueueCard(app: YoinApp) {
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
-            AnimatedVisibility(s.queueEditable && !canMove && (sections.queued.size + sections.next.size) > 1, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
+            AnimatedVisibility(slice.queueEditable && !canMove && (sections.queued.size + sections.next.size) > 1, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
                 Text(
                     stringResource(Res.string.queue_hint_shuffle), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 18.dp),
                 )
             }
-            if (s.queue.isEmpty()) {
+            if (slice.queue.isEmpty()) {
                 Text(stringResource(Res.string.queue_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(18.dp))
             }
             val reorderQueued = rememberReorderState(sections.queued)
@@ -163,22 +180,22 @@ fun QueueCard(app: YoinApp) {
                 sections.now?.let { now ->
                     item(key = "now-label") { SectionLabel(nowLabel) }
                     item(key = "now:${now.entryId}") {
-                        QueueTrackRow(app, now, labels, current = true, playing = s.isPlaying, canRemove = false, handle = null, lifted = false)
+                        QueueTrackRow(app, now, labels, current = true, playing = slice.isPlaying, canRemove = false, handle = null, lifted = false)
                     }
                 }
                 if (sections.queued.isNotEmpty()) {
                     item(key = "queued-label") {
                         SectionLabel(queuedLabel) {
-                            if (s.queueEditable) TextButton(onClick = { app.player.clearQueued() }, modifier = Modifier.testTag(QueueTags.CLEAR).pointerHoverIcon(PointerIcon.Hand)) {
+                            if (slice.queueEditable) TextButton(onClick = { app.player.clearQueued() }, modifier = Modifier.testTag(QueueTags.CLEAR).pointerHoverIcon(PointerIcon.Hand)) {
                                 Text(clearLabel, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
-                    queueSection(app, sections.queued, reorderQueued, canMove, labels, s.queueEditable)
+                    queueSection(app, sections.queued, reorderQueued, canMove, labels, slice.queueEditable)
                 }
                 if (sections.next.isNotEmpty()) {
                     item(key = "next-label") { SectionLabel(nextLabel) }
-                    queueSection(app, sections.next, reorderNext, canMove, labels, s.queueEditable)
+                    queueSection(app, sections.next, reorderNext, canMove, labels, slice.queueEditable)
                 }
             }
             val density = androidx.compose.ui.platform.LocalDensity.current
