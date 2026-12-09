@@ -326,6 +326,8 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
             // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
             onOpen = viewModel::open,
+            onPlayPlaylist = viewModel::playPlaylist,
+            onSavePlaylist = viewModel::savePlaylist,
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,

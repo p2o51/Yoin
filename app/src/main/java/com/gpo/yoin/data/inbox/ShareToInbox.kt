@@ -84,6 +84,8 @@ class ShareToInbox(
     private val serviceEnabled: (YoinMusicLinkService) -> Boolean = { true },
     /** Books the background read ([ShareToInboxWork]) for links still not read; never throws. */
     private val scheduleRetry: () -> Unit = {},
+    /** Called after a shared playlist's songs are persisted, to trigger background per-account auto-matching. */
+    private val onPlaylistSaved: (entryId: String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val reads = ConcurrentHashMap<String, Deferred<InboxLinkRead?>>()
@@ -198,7 +200,10 @@ class ShareToInbox(
             ?: return InboxLinkRead(id, followed, null, merged, alreadyListed)
         val filled = repository.fillLink(id, draftOf(metadata, kindOf(followed) ?: entry.kind, url = followed.canonicalUrl))
             ?: return null
-        songs?.let { repository.savePlaylist(filled.entryId, it) }
+        songs?.let {
+            repository.savePlaylist(filled.entryId, it)
+            onPlaylistSaved(filled.entryId)
+        }
         coordinator.matchMissing(filled.entryId)
         return InboxLinkRead(
             entryId = filled.entryId,
@@ -232,6 +237,7 @@ class ShareToInbox(
         val link = YoinMusicLinkParser.parse(url)?.takeUnless { it.needsRedirectResolution } ?: return null
         val songs = readSongs(link) ?: return null
         repository.savePlaylist(entryId, songs)
+        onPlaylistSaved(entryId)
         return repository.playlist(entryId)
     }
 
