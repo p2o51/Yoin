@@ -292,3 +292,81 @@ static float2 recognizeChannel(float2 pos, float2 disp, float waveShift, float2 
     outRgb = clamp(mix(bg, outRgb, vis), 0.0, 1.0);
     return half4(half3(outRgb), 1.0h);
 }
+
+// -----------------------------------------------------------------------------
+// Smart Link Card (OpenInCard Option A) prismatic caustic micro-dot veil.
+// 21°-rotated hexagonal micro-dot lattice sweeping across the card on arrival /
+// link resolution and settling into a calm top-right corner veil clear of text.
+// -----------------------------------------------------------------------------
+
+static float smartCardEnergy(float2 p, float2 size, float t, float activeEnergy, float cA, float winA,
+                             float boost, float loading) {
+    float2 n = p / max(size, float2(1.0));
+    float corner = max(0.0, 1.0 - length(float2((n.x - 0.94) * 1.35, (n.y - 0.08) * 1.75)));
+    float mask = max(corner * 0.95, max(boost * 0.85, loading * 0.70));
+    if (mask <= 0.02) return 0.0;
+    float halfMax = max(max(size.x, size.y) * 0.5, 1.0);
+    float2 u = (p - size * 0.5) / halfMax;
+    float along = u.x * 0.67 + u.y * 0.74;
+    float across = u.x * 0.74 - u.y * 0.67;
+    float bend = 0.14 * sin(along * 2.8 - t * 1.2) + 0.05 * sin(along * 4.8 + t * 0.75);
+    float d = across - cA + bend;
+    float band = exp(-(d * d) / (0.36 * 0.36)) * winA;
+    return clamp((0.24 + band * 0.95) * mask * (0.55 + 0.55 * activeEnergy), 0.0, 1.0);
+}
+
+static float2 smartCardDot(float2 pos, float2 size, float pitch, float2 offset, float t,
+                           float activeEnergy, float cA, float winA, float boost, float loading) {
+    const float cos21 = 0.9335804;
+    const float sin21 = 0.35836795;
+    float2 rel = (pos + offset) - size * 0.5;
+    float2 rot = float2(rel.x * cos21 + rel.y * sin21, -rel.x * sin21 + rel.y * cos21);
+    float rowStep = pitch * 0.8660254;
+    float j0 = floor(rot.y / rowStep);
+    float best = 1e6;
+    float2 bestRot = float2(0.0);
+    for (int k = 0; k < 2; k++) {
+        float j = j0 + float(k);
+        float rowOff = fmod(abs(j), 2.0) > 0.5 ? pitch * 0.5 : 0.0;
+        float i = round((rot.x - rowOff) / pitch);
+        float2 c = float2(i * pitch + rowOff, j * rowStep);
+        float dd = length(rot - c);
+        if (dd < best) { best = dd; bestRot = c; }
+    }
+    float2 dotPos = size * 0.5 + float2(bestRot.x * cos21 - bestRot.y * sin21, bestRot.x * sin21 + bestRot.y * cos21);
+    float energy = smartCardEnergy(dotPos, size, t, activeEnergy, cA, winA, boost, loading);
+    if (energy <= 0.05) return float2(0.0);
+    float r = pitch * (0.10 + 0.18 * energy);
+    float cov = 1.0 - smoothstep(r - 0.5, r + 0.5, best);
+    return float2(cov, energy);
+}
+
+[[ stitchable ]] half4 yoinSmartCardVeil(float2 position, half4 color, float2 size,
+                                         float time, float boost, float loading, float dark,
+                                         half4 primaryColor, half4 tertiaryColor) {
+    float activeEnergy = loading > 0.5 ? 0.92 : max(0.28, boost);
+    float pA = fract(time / 5.4);
+    float uA = clamp(pA / 0.72, 0.0, 1.0);
+    float winA = pow(max(sin(M_PI_F * uA), 0.0), 0.75);
+    float cA = mix(-1.3, 1.3, smoothstep(0.0, 1.0, uA));
+    const float pitch = 5.8;
+    float shift = pitch * 0.14 * (0.7 + 0.7 * activeEnergy);
+
+    float2 cMid = smartCardDot(position, size, pitch, float2(0.0), time, activeEnergy, cA, winA, boost, loading);
+    float2 cL = smartCardDot(position, size, pitch, float2(shift, shift * 0.25), time, activeEnergy, cA, winA, boost, loading);
+    float2 cR = smartCardDot(position, size, pitch, float2(-shift, -shift * 0.25), time, activeEnergy, cA, winA, boost, loading);
+
+    float3 prim = float3(primaryColor.rgb);
+    float3 tert = float3(tertiaryColor.rgb);
+    if (dark > 0.5) {
+        float3 rgb = float3(0.51, 0.88, 1.0) * (cL.x * cL.y * 0.26)
+                   + tert * (cR.x * cR.y * 0.25)
+                   + float3(0.94, 0.96, 1.0) * (cMid.x * cMid.y * 0.42);
+        float a = clamp(max(max(cL.x * cL.y * 0.28, cR.x * cR.y * 0.26), cMid.x * cMid.y * 0.44), 0.0, 1.0);
+        return half4(half3(rgb), half(a));
+    } else {
+        float3 rgb = prim * (cL.x * cL.y * 0.26) + tert * (cR.x * cR.y * 0.18);
+        float a = clamp(max(cL.x * cL.y * 0.28, cR.x * cR.y * 0.20), 0.0, 1.0);
+        return half4(half3(rgb), half(a));
+    }
+}

@@ -20791,6 +20791,38 @@
           }
         }
       }
+    },
+    "From clipboard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自剪贴板"
+          }
+        }
+      }
+    },
+    "Shared link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自分享"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
