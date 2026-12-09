@@ -959,7 +959,9 @@ private fun InboxMatchPanel(
                 InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
             }
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // A shared entry opens from its link (on its service's account, else searched in the one in use).
+                // A shared entry opens from its link (InboxViewModel.open): a song or album on its service's account, else
+                // searched in the one in use; a playlist or artist on its service's account, else its songs' page (a
+                // NetEase / QQ Music playlist) or the link outside Yoin, never searched by its name.
                 if (onOpen != null) {
                     TextButton(onClick = onOpen, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
