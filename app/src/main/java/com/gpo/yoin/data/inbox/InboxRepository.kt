@@ -253,6 +253,12 @@ class InboxRepository(
             if (dao.playlist(other.id) == null) dao.upsertPlaylist(songs.copy(entryId = other.id))
             dao.deletePlaylist(pending.id)
         }
+        dao.playlistMatches(pending.id).forEach { match ->
+            if (dao.playlistMatch(other.id, match.profileId) == null) {
+                dao.upsertPlaylistMatch(match.copy(entryId = other.id))
+            }
+        }
+        dao.deletePlaylistMatches(pending.id)
         dao.delete(pending.id)
         val listed = pending.state == InboxEntryRow.STATE_INBOX
         dao.upsert(
@@ -302,6 +308,84 @@ class InboxRepository(
     /** The listed entries that have songs kept with them. */
     val playlistIds: Flow<Set<String>> = dao.observeListedPlaylistIds().map { it.toSet() }.distinctUntilChanged()
 
+    /** Per-entry, per-profile auto-match snapshots for listed shared playlists. */
+    val listedPlaylistMatches: Flow<Map<String, Map<String, InboxPlaylistMatch>>> =
+        dao.observeListedPlaylistMatches()
+            .map { rows ->
+                rows.mapNotNull(InboxPlaylistMatchCodec::fromRow)
+                    .groupBy { it.entryId }
+                    .mapValues { (_, list) -> list.associateBy { it.profileId } }
+            }
+            .distinctUntilChanged()
+
+    fun observePlaylistMatches(entryId: String): Flow<Map<String, InboxPlaylistMatch>> =
+        dao.observePlaylistMatches(entryId)
+            .map { rows -> rows.mapNotNull(InboxPlaylistMatchCodec::fromRow).associateBy { it.profileId } }
+            .distinctUntilChanged()
+
+    suspend fun playlistMatch(entryId: String, profileId: String): InboxPlaylistMatch? =
+        dao.playlistMatch(entryId, profileId)?.let(InboxPlaylistMatchCodec::fromRow)
+
+    suspend fun savePlaylistMatch(match: InboxPlaylistMatch) {
+        if (dao.byId(match.entryId) == null) return
+        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(match))
+    }
+
+    /** Replaces the song at [position] for [profileId] with a manually searched [track]. */
+    suspend fun replacePlaylistTrack(
+        entryId: String,
+        profileId: String,
+        provider: String,
+        position: Int,
+        track: com.gpo.yoin.data.model.Track,
+    ) = database.withTransaction {
+        val playlist = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow) ?: return@withTransaction
+        val existing = dao.playlistMatch(entryId, profileId)?.let(InboxPlaylistMatchCodec::fromRow)
+        val map = linkedMapOf<Int, InboxPlaylistTrackMatch>()
+        existing?.tracks?.forEach { map[it.position] = it }
+        map[position] = InboxPlaylistTrackMatch.fromTrack(position, track, InboxPlaylistTrackMatch.STATUS_PICKED)
+        val total = existing?.totalTracks ?: playlist.tracks.size
+        val checked = maxOf(existing?.checkedCount ?: 0, position + 1).coerceAtMost(total)
+        val next = InboxPlaylistMatch(
+            entryId = entryId,
+            profileId = profileId,
+            provider = existing?.provider ?: provider,
+            checkedCount = checked,
+            totalTracks = total,
+            tracks = map.values.sortedBy { it.position },
+            completed = existing?.completed ?: (checked >= total),
+            updatedAt = clock(),
+        )
+        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(next))
+    }
+
+    /** Marks the song at [position] removed for [profileId] (e.g. an unmatched track dropped by the user). */
+    suspend fun removePlaylistTrack(
+        entryId: String,
+        profileId: String,
+        provider: String,
+        position: Int,
+    ) = database.withTransaction {
+        val playlist = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow) ?: return@withTransaction
+        val existing = dao.playlistMatch(entryId, profileId)?.let(InboxPlaylistMatchCodec::fromRow)
+        val map = linkedMapOf<Int, InboxPlaylistTrackMatch>()
+        existing?.tracks?.forEach { map[it.position] = it }
+        map[position] = InboxPlaylistTrackMatch(position = position, status = InboxPlaylistTrackMatch.STATUS_REMOVED)
+        val total = existing?.totalTracks ?: playlist.tracks.size
+        val checked = maxOf(existing?.checkedCount ?: 0, position + 1).coerceAtMost(total)
+        val next = InboxPlaylistMatch(
+            entryId = entryId,
+            profileId = profileId,
+            provider = existing?.provider ?: provider,
+            checkedCount = checked,
+            totalTracks = total,
+            tracks = map.values.sortedBy { it.position },
+            completed = existing?.completed ?: (checked >= total),
+            updatedAt = clock(),
+        )
+        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(next))
+    }
+
     /** Listed entries kept from a link whose title isn't read yet, oldest first. */
     suspend fun pendingLinks(): List<InboxEntry> = dao.listedPendingLinks().map { it.toEntry() }
 
@@ -326,6 +410,7 @@ class InboxRepository(
         if (result.created) {
             dao.deleteMatches(result.entryId)
             dao.deletePlaylist(result.entryId)
+            dao.deletePlaylistMatches(result.entryId)
             dao.delete(result.entryId)
         } else {
             result.previous?.let { dao.upsert(it) }
@@ -356,7 +441,10 @@ class InboxRepository(
     }
 
     /** Drops what accounts since removed had matched. */
-    suspend fun forgetProfilesExcept(profileIds: List<String>) = dao.deleteMatchesOfOtherProfiles(profileIds)
+    suspend fun forgetProfilesExcept(profileIds: List<String>) {
+        dao.deleteMatchesOfOtherProfiles(profileIds)
+        dao.deletePlaylistMatchesOfOtherProfiles(profileIds)
+    }
 
     /**
      * Entries first found on [date]'s month-day in an earlier year, in [zone] (Feb 29 finds show on a common

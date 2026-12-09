@@ -196,6 +196,32 @@ interface InboxDao {
     @Query("DELETE FROM inbox_playlists WHERE entryId = :entryId")
     suspend fun deletePlaylist(entryId: String)
 
+    @Query(
+        "SELECT pm.* FROM inbox_playlist_matches pm JOIN inbox_entries e ON e.id = pm.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedPlaylistMatches(): Flow<List<InboxPlaylistMatchRow>>
+
+    @Query("SELECT * FROM inbox_playlist_matches WHERE entryId = :entryId")
+    fun observePlaylistMatches(entryId: String): Flow<List<InboxPlaylistMatchRow>>
+
+    @Query("SELECT * FROM inbox_playlist_matches WHERE entryId = :entryId")
+    suspend fun playlistMatches(entryId: String): List<InboxPlaylistMatchRow>
+
+    @Query("SELECT * FROM inbox_playlist_matches WHERE entryId = :entryId AND profileId = :profileId")
+    suspend fun playlistMatch(entryId: String, profileId: String): InboxPlaylistMatchRow?
+
+    @Upsert
+    suspend fun upsertPlaylistMatch(row: InboxPlaylistMatchRow)
+
+    @Query("DELETE FROM inbox_playlist_matches WHERE entryId = :entryId")
+    suspend fun deletePlaylistMatches(entryId: String)
+
+    @Query("DELETE FROM inbox_playlist_matches WHERE profileId = :profileId")
+    suspend fun deletePlaylistMatchesOfProfile(profileId: String)
+
+    @Query("DELETE FROM inbox_playlist_matches WHERE profileId NOT IN (:profileIds)")
+    suspend fun deletePlaylistMatchesOfOtherProfiles(profileIds: List<String>)
+
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")
     fun changes(): Flow<Long>

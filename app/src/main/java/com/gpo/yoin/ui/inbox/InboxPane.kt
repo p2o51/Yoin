@@ -36,7 +36,10 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -265,6 +268,8 @@ internal fun InboxPane(
     onUnarchive: (rowId: String) -> Unit = {},
     onArchiveNoteDismiss: () -> Unit = {},
     onOpen: (rowId: String) -> Unit = {},
+    onPlayPlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    onSavePlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
     now: Long = rememberInboxNow(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
@@ -331,6 +336,8 @@ internal fun InboxPane(
                     onUnarchive = onUnarchive,
                     onArchiveNoteDismiss = onArchiveNoteDismiss,
                     onOpen = onOpen,
+                    onPlayPlaylist = onPlayPlaylist,
+                    onSavePlaylist = onSavePlaylist,
                     archiveOpen = archiveOpen,
                     onArchiveOpenChange = { archiveOpen = it },
                     landing = landing,
@@ -405,6 +412,8 @@ private fun InboxList(
     onUnarchive: (String) -> Unit,
     onArchiveNoteDismiss: () -> Unit,
     onOpen: (String) -> Unit,
+    onPlayPlaylist: (String, String) -> Unit,
+    onSavePlaylist: (String, String) -> Unit,
     archiveOpen: Boolean,
     onArchiveOpenChange: (Boolean) -> Unit,
     landing: InboxLanding?,
@@ -454,6 +463,8 @@ private fun InboxList(
                 onResearch = { profileId -> onResearch(row.id, profileId) },
                 onArchive = { onArchive(row.id) },
                 onOpen = { onOpen(row.id) },
+                onPlayPlaylist = { profileId -> onPlayPlaylist(row.id, profileId) },
+                onSavePlaylist = { profileId -> onSavePlaylist(row.id, profileId) },
                 // The landing row itself doesn't slide or fade in: the flight brings its cover to wherever the grid
                 // puts it, so its reported place is always its real one.
                 modifier = Modifier
@@ -672,6 +683,8 @@ internal fun InboxRow(
     modifier: Modifier = Modifier,
     onArchive: () -> Unit = {},
     onOpen: () -> Unit = {},
+    onPlayPlaylist: (profileId: String) -> Unit = {},
+    onSavePlaylist: (profileId: String) -> Unit = {},
     landing: InboxLanding? = null,
     landingTarget: InboxLandingTarget? = null,
     onLandingShown: () -> Unit = {},
@@ -815,7 +828,13 @@ internal fun InboxRow(
                     InboxMarkLine(row, now)
                 }
                 Spacer(Modifier.width(8.dp))
-                if (canAdd) {
+                val playlistProgress = row.playlistProgress
+                if (playlistProgress != null) {
+                    InboxPlaylistWavyProgress(
+                        progress = playlistProgress,
+                        onClick = onOpen,
+                    )
+                } else if (canAdd) {
                     FilledTonalIconButton(onClick = commit, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.LibraryAdd, contentDescription = stringResource(R.string.inbox_add_to_library))
                     }
@@ -843,8 +862,11 @@ internal fun InboxRow(
             ) {
                 InboxMatchPanel(
                     accounts = row.accounts,
+                    playlistAccounts = row.playlistAccounts,
                     onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
                     onResearch = { account -> onResearch(account.profileId) },
+                    onPlayPlaylist = onPlayPlaylist,
+                    onSavePlaylist = onSavePlaylist,
                     onArchive = archive,
                     onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null },
                 )
@@ -925,27 +947,87 @@ private fun InboxMarkLine(row: InboxRowUi, now: Long) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        row.accounts.forEach { account ->
-            val found = account.state is InboxAccountState.Found
-            Icon(
-                imageVector = providerGlyph(account.provider),
-                contentDescription = null,
-                tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(start = 3.dp).size(12.dp),
+        if (row.playlistAccounts.isNotEmpty()) {
+            row.playlistAccounts.forEach { account ->
+                val found = account.foundCount > 0
+                Icon(
+                    imageVector = providerGlyph(account.provider),
+                    contentDescription = null,
+                    tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
+                )
+            }
+        } else {
+            row.accounts.forEach { account ->
+                val found = account.state is InboxAccountState.Found
+                Icon(
+                    imageVector = providerGlyph(account.provider),
+                    contentDescription = null,
+                    tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** M3E wavy circular progress ring + tabular "32/64" counter while a shared playlist auto-matches. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun InboxPlaylistWavyProgress(
+    progress: InboxPlaylistProgressUi,
+    onClick: () -> Unit,
+) {
+    val fraction by animateFloatAsState(
+        targetValue = if (progress.total > 0) (progress.done.toFloat() / progress.total).coerceIn(0f, 1f) else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "inboxPlaylistProgress",
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(YoinShapeTokens.Medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .handPointer()
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        if (progress.done <= 0 || progress.total <= 0) {
+            CircularWavyProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        } else {
+            CircularWavyProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.size(28.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
         }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(R.string.inbox_playlist_progress, progress.done, progress.total),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
     }
 }
 
 /**
  * Where it is, account by account: found (as that account has it, with its own Add), already in that
- * library, not found (tap: search again), or searching.
+ * library, not found (tap: search again), or searching. For shared NetEase/QQ playlists, shows each
+ * account's matched track count with direct Play and Save playlist actions.
  */
 @Composable
 private fun InboxMatchPanel(
     accounts: List<InboxAccountUi>,
+    playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
     onAdd: (InboxAccountUi) -> Unit,
     onResearch: (InboxAccountUi) -> Unit,
+    onPlayPlaylist: (profileId: String) -> Unit = {},
+    onSavePlaylist: (profileId: String) -> Unit = {},
     onArchive: () -> Unit,
     onOpen: (() -> Unit)? = null,
 ) {
@@ -955,7 +1037,7 @@ private fun InboxMatchPanel(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp + RowCover + 14.dp, end = 16.dp, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
-            if (accounts.isNotEmpty()) {
+            if (accounts.isNotEmpty() || playlistAccounts.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.inbox_matches_header),
                     style = MaterialTheme.typography.labelMedium,
@@ -966,15 +1048,30 @@ private fun InboxMatchPanel(
             accounts.forEach { account ->
                 InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
             }
+            playlistAccounts.forEach { account ->
+                InboxPlaylistAccountRow(
+                    account = account,
+                    onPlay = { onPlayPlaylist(account.profileId) },
+                    onSave = { onSavePlaylist(account.profileId) },
+                )
+            }
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // A shared entry opens from its link (InboxViewModel.open): a song or album on its service's account, else
                 // searched in the one in use; a playlist or artist on its service's account, else its songs' page (a
                 // NetEase / QQ Music playlist) or the link outside Yoin, never searched by its name.
                 if (onOpen != null) {
                     TextButton(onClick = onOpen, modifier = Modifier.handPointer()) {
-                        Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            if (playlistAccounts.isNotEmpty()) YoinSymbols.Playlist else YoinSymbols.Launch,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.inbox_open_in_yoin))
+                        Text(
+                            stringResource(
+                                if (playlistAccounts.isNotEmpty()) R.string.inbox_playlist_view else R.string.inbox_open_in_yoin,
+                            ),
+                        )
                     }
                 }
                 // 归档 as a button too, for those who don't pull.
@@ -982,6 +1079,89 @@ private fun InboxMatchPanel(
                     Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.inbox_archive))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxPlaylistAccountRow(
+    account: InboxPlaylistAccountUi,
+    onPlay: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val haptics = rememberYoinHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = providerGlyph(account.provider),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = account.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtext = when {
+                account.isMatching -> stringResource(
+                    R.string.inbox_playlist_matching_count,
+                    account.checkedCount,
+                    account.totalCount,
+                )
+                account.isQueued -> stringResource(R.string.inbox_playlist_queued)
+                account.foundCount > 0 -> stringResource(
+                    R.string.inbox_playlist_found_count,
+                    account.foundCount,
+                    account.totalCount,
+                )
+                account.checkedCount > 0 -> stringResource(R.string.inbox_playlist_none_found)
+                else -> stringResource(R.string.inbox_playlist_queued)
+            }
+            Text(
+                text = subtext,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (account.foundCount > 0) {
+            FilledTonalButton(
+                onClick = {
+                    haptics.performConfirm()
+                    onPlay()
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(34.dp).handPointer(),
+            ) {
+                Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.inbox_playlist_play), style = MaterialTheme.typography.labelMedium)
+            }
+            if (account.canSavePlaylist) {
+                Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = {
+                        haptics.performConfirm()
+                        onSave()
+                    },
+                    enabled = !account.savingPlaylist,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp).handPointer(),
+                ) {
+                    Text(stringResource(R.string.inbox_playlist_save), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

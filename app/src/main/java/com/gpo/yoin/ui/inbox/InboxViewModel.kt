@@ -13,6 +13,9 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
@@ -86,6 +89,16 @@ class InboxViewModel internal constructor(
     private val openSharedLink: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay? = { _, _ -> null },
     /** The services turned off in Magic links (by name): left out of the sheet's "links from …" line. */
     disabledLinkServices: Flow<Set<String>> = flowOf(emptySet()),
+    /** Live progress of any shared Inbox playlist currently auto-matching. */
+    activePlaylistMatch: StateFlow<InboxPlaylistMatchProgress?> = MutableStateFlow(null),
+    /** Shared Inbox playlist entry ids currently queued or running in the auto-matcher. */
+    pendingPlaylistIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    /** Enqueues a shared playlist for background per-account auto-matching. */
+    private val enqueuePlaylistMatch: (entryId: String) -> Unit = {},
+    /** Plays all matched tracks of a shared playlist on [profileId] in playlist order. */
+    private val playMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
+    /** Creates a same-named playlist on [profileId] holding all matched tracks of [entryId]. */
+    private val saveMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -103,31 +116,81 @@ class InboxViewModel internal constructor(
         shareLink = container.shareToInbox::share,
         openSharedLink = container.openInCoordinator::openKept,
         disabledLinkServices = container.openInSettingsStore.disabledServices,
+        activePlaylistMatch = container.inboxPlaylistMatcher.active,
+        pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
+        enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
+        playMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.play(container, entryId, profileId) },
+        saveMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId) },
     )
 
     private val archiveNote = MutableStateFlow(false)
 
     private val listedKeys = MutableStateFlow<Set<String>>(emptySet())
 
+    private val savingPlaylists = MutableStateFlow<Set<InboxSearchKey>>(emptySet())
+
+    private val playlistAutoMatched = HashSet<String>()
+
+    private data class PlaylistOverlay(
+        val matches: Map<String, Map<String, com.gpo.yoin.data.inbox.InboxPlaylistMatch>>,
+        val active: InboxPlaylistMatchProgress?,
+        val pending: Set<String>,
+        val saving: Set<InboxSearchKey>,
+    )
+
+    private val playlistOverlay: Flow<PlaylistOverlay> = combine(
+        coordinator.repository.listedPlaylistMatches,
+        activePlaylistMatch,
+        pendingPlaylistIds,
+        savingPlaylists,
+    ) { matches, active, pending, saving ->
+        PlaylistOverlay(matches, active, pending, saving)
+    }
+
     private val listed: Flow<InboxUiState> = combine(
-        coordinator.items,
-        profiles,
-        activeProfileId,
-        coordinator.searching,
-        activeSource,
-    ) { items, accounts, active, searching, source ->
+        combine(coordinator.items, profiles, activeProfileId, coordinator.searching, activeSource) { a, b, c, d, e ->
+            Quintuple(a, b, c, d, e)
+        },
+        playlistOverlay,
+    ) { (items, accounts, active, searching, source), overlay ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
             coordinator.matchMissing(items)
         }
+        // Shared NetEase / QQ Music playlists missing matches on any account auto-match in background.
+        if (accounts.isNotEmpty()) {
+            items.forEach { item ->
+                if (item.entry.kind == InboxKind.Playlist &&
+                    !item.entry.pending &&
+                    InboxPlaylist.readsSongs(item.entry.linkUrl)
+                ) {
+                    val known = overlay.matches[item.entry.id].orEmpty()
+                    val needsMatch = accounts.any { it.id !in known }
+                    if (needsMatch && item.entry.id !in overlay.pending && playlistAutoMatched.add(item.entry.id)) {
+                        enqueuePlaylistMatch(item.entry.id)
+                    }
+                }
+            }
+        }
         // Links shared in while they couldn't be read (offline): read now, at most once a minute each.
         if (items.any { it.entry.pending }) readPendingLinks()
         InboxUiState(
-            rows = inboxRows(items, accounts, active, searching) { coverUrl(it, active, source) },
+            rows = inboxRows(
+                items = items,
+                profiles = accounts,
+                activeProfileId = active,
+                searching = searching,
+                playlistMatches = overlay.matches,
+                activePlaylistMatch = overlay.active,
+                pendingPlaylistIds = overlay.pending,
+                savingPlaylistKeys = overlay.saving,
+            ) { coverUrl(it, active, source) },
             loaded = true,
         )
     }
+
+    private data class Quintuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
     val state: StateFlow<InboxUiState> = combine(
         listed,
@@ -212,6 +275,25 @@ class InboxViewModel internal constructor(
 
     fun research(id: String, profileId: String) {
         coordinator.research(id, profileId)
+    }
+
+    /** Plays the matched songs of shared playlist [entryId] on [profileId] in playlist order. */
+    fun playPlaylist(entryId: String, profileId: String) {
+        viewModelScope.launch { playMatchedPlaylist(entryId, profileId) }
+    }
+
+    /** Creates a same-named playlist on [profileId] with the matched songs of [entryId]. */
+    fun savePlaylist(entryId: String, profileId: String) {
+        val key = InboxSearchKey(entryId, profileId)
+        if (key in savingPlaylists.value) return
+        savingPlaylists.update { it + key }
+        viewModelScope.launch {
+            try {
+                saveMatchedPlaylist(entryId, profileId)
+            } finally {
+                savingPlaylists.update { it - key }
+            }
+        }
     }
 
     /**
