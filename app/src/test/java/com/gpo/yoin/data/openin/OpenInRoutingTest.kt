@@ -106,4 +106,67 @@ class OpenInRoutingTest {
             assertNull(OpenInRouting.hitAction(link))
         }
     }
+
+    // ── Open in Yoin's way (owner 2026-12-08): kind × an account on the link's service × songs Yoin reads ─────
+
+    private val spotifyPlaylist = YoinMusicLinkParser.parse("https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d")!!
+    private val spotifyArtist = YoinMusicLinkParser.parse("https://open.spotify.com/artist/1Xyo4u8uXC1ZmMpatF05PJ")!!
+    private val spotifyAlbum = YoinMusicLinkParser.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")!!
+    private val netEasePlaylist = YoinMusicLinkParser.parse("https://music.163.com/playlist?id=19723756")!!
+    private val netEaseProgram = YoinMusicLinkParser.parse("https://music.163.com/program?id=2061034798")!!
+    private val qqPlaylist = YoinMusicLinkParser.parse("https://y.qq.com/n/ryqq/playlist/7256912512")!!
+    private val netEaseArtist = YoinMusicLinkParser.parse("https://music.163.com/#/artist?id=6452")!!
+    private val shortLink = YoinMusicLinkParser.parse("https://spotify.link/ZbMi8QkTZDb")!!
+
+    private fun way(link: com.gpo.yoin.shared.openin.YoinMusicLink, profiles: List<Profile>, active: String?) =
+        OpenInRouting.way(link, profiles, active, SharedPlaylistReader.readsSongs(link))
+
+    @Test
+    fun should_openAPlaylistOrArtistOnItsServicesAccount_when_thereIsOne() {
+        val nav = profile("nav", MediaId.PROVIDER_SUBSONIC)
+        val sp = profile("sp", MediaId.PROVIDER_SPOTIFY, createdAt = 2)
+        val sp2 = profile("sp2", MediaId.PROVIDER_SPOTIFY, createdAt = 1)
+        val hit = OpenInWay.Hit(OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY))
+
+        // The account in use when it is on the service; else one that is (the oldest), switched to.
+        assertEquals(hit, way(spotifyPlaylist, listOf(nav, sp), active = "sp"))
+        assertEquals(hit, way(spotifyPlaylist, listOf(nav, sp), active = "nav"))
+        assertEquals(hit, way(spotifyArtist, listOf(nav, sp), active = "nav"))
+        assertEquals(hit, way(spotifyPlaylist, listOf(nav, sp, sp2), active = "sp"))
+        assertEquals(
+            OpenInWay.Hit(OpenInTarget.Hit("sp2", "spotify sp2", MediaId.PROVIDER_SPOTIFY)),
+            way(spotifyPlaylist, listOf(nav, sp, sp2), active = "nav"),
+        )
+    }
+
+    @Test
+    fun should_openThePlaylistsSongsPage_when_noAccountOpensItButYoinReadsIt() {
+        val accounts = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+        for (link in listOf(netEasePlaylist, netEaseProgram, qqPlaylist)) {
+            assertEquals(OpenInWay.SharedPlaylist, way(link, accounts, active = "sp"))
+            assertEquals(OpenInWay.SharedPlaylist, way(link, emptyList(), active = null))
+        }
+    }
+
+    @Test
+    fun should_openTheLinkOutsideYoin_when_noAccountOpensThePlaylistOrArtist_andYoinCantReadIt() {
+        val nav = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC))
+        assertEquals(OpenInWay.External("https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d"), way(spotifyPlaylist, nav, "nav"))
+        assertEquals(OpenInWay.External(spotifyArtist.canonicalUrl), way(spotifyArtist, nav, "nav"))
+        // An artist on a service Yoin reads playlists of is still no playlist: its link.
+        assertEquals(OpenInWay.External(netEaseArtist.canonicalUrl), way(netEaseArtist, nav, "nav"))
+        // A playlist Yoin could read, if it were told it can't: its link, never a search.
+        assertEquals(OpenInWay.External(netEasePlaylist.canonicalUrl), OpenInRouting.way(netEasePlaylist, nav, "nav", readsSongs = false))
+    }
+
+    @Test
+    fun should_routeSongsAndAlbumsAsBefore_whateverTheAccounts() {
+        val nav = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC))
+        val sp = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY))
+        for (link in listOf(spotifyTrack, spotifyAlbum, appleSong, appleAlbum, shortLink)) {
+            assertEquals(OpenInWay.Routed, way(link, nav, "nav"))
+            assertEquals(OpenInWay.Routed, way(link, sp, "sp"))
+            assertEquals(OpenInWay.Routed, way(link, emptyList(), null))
+        }
+    }
 }
