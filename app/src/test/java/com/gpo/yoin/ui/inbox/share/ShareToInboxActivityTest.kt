@@ -11,9 +11,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.openin.OpenInTarget
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -74,7 +78,7 @@ class ShareToInboxActivityTest {
         val state = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
         ShareToInboxActivity.testDependencies = ShareToInboxActivity.Dependencies(
             share = { text -> shared += text; state },
-            openLink = { _, _ -> },
+            openKept = { _, _ -> OpenInWay.Routed },
             openText = {},
         )
         val activity = Robolectric.buildActivity(ShareToInboxActivity::class.java, send("我正在 Spotoolfy 听：${link.url}")).setup().get()
@@ -91,7 +95,7 @@ class ShareToInboxActivityTest {
     fun should_finishAtOnce_when_nothingWasShared() {
         ShareToInboxActivity.testDependencies = ShareToInboxActivity.Dependencies(
             share = { error("nothing to share") },
-            openLink = { _, _ -> },
+            openKept = { _, _ -> OpenInWay.Routed },
             openText = {},
         )
         val activity = Robolectric.buildActivity(ShareToInboxActivity::class.java, send()).setup().get()
@@ -195,19 +199,61 @@ class ShareToInboxActivityTest {
     @Config(sdk = [26])
     @Test
     fun should_handTheLinkToYoin_and_bringItForward_when_openInYoinIsTapped() {
-        val opened = mutableListOf<Pair<YoinMusicLink, MusicLinkMetadata?>>()
         val read = ShareToInboxState.Kept("e1", link, InboxKind.Playlist, title = "City Pop Essentials", resolving = false)
-        ShareToInboxActivity.testDependencies = ShareToInboxActivity.Dependencies(
-            share = { MutableStateFlow(read) },
-            openLink = { l, m -> opened += l to m },
-            openText = {},
-        )
-        val controller = Robolectric.buildActivity(ShareToInboxActivity::class.java, send(link.url)).setup()
-        val activity = controller.get()
-        activity.open(read)
+        val (activity, opened) = openFromSheet(read, OpenInWay.Hit(OpenInTarget.Hit("sp", "Spotify", MediaId.PROVIDER_SPOTIFY)))
 
         assertEquals(listOf(link to null), opened)
         assertEquals(MainActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
         assertTrue(activity.isFinishing)
+    }
+
+    // A playlist no account opens and Yoin can't read: its own app (or the browser), not a search, Yoin left behind.
+    @Config(sdk = [26])
+    @Test
+    fun should_openTheLinkOutsideYoin_when_nothingInYoinOpensThePlaylist() {
+        val read = ShareToInboxState.Kept("e1", link, InboxKind.Playlist, title = "City Pop Essentials", resolving = false)
+        val (activity, _) = openFromSheet(read, OpenInWay.External(link.canonicalUrl))
+
+        val started = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, started?.action)
+        assertEquals(link.canonicalUrl, started?.dataString)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertTrue(activity.isFinishing)
+    }
+
+    // A NetEase playlist no account opens: Yoin forward, on the Inbox's page of its songs (Copy to an account).
+    @Config(sdk = [26])
+    @Test
+    fun should_openTheInboxPlaylistPage_when_yoinReadsThePlaylistsSongs() {
+        val netEase = YoinMusicLinkParser.findFirst("https://music.163.com/playlist?id=19723756")!!
+        val read = ShareToInboxState.Kept("e7", netEase, InboxKind.Playlist, title = "飙升榜", resolving = false)
+        val (activity, _) = openFromSheet(read, OpenInWay.SharedPlaylist)
+
+        // Robolectric pops started activities LIFO: PlaylistBackupActivity sits on top of MainActivity.
+        val page = shadowOf(activity).nextStartedActivity
+        assertEquals(PlaylistBackupActivity::class.java.name, page?.component?.className)
+        assertEquals("e7", page?.getStringExtra("inbox_entry_id"))
+        assertEquals(MainActivity::class.java.name, shadowOf(activity).nextStartedActivity?.component?.className)
+        assertTrue(activity.isFinishing)
+    }
+
+    private fun openFromSheet(
+        read: ShareToInboxState.Kept,
+        way: OpenInWay,
+    ): Pair<ShareToInboxActivity, List<Pair<YoinMusicLink, MusicLinkMetadata?>>> {
+        val opened = mutableListOf<Pair<YoinMusicLink, MusicLinkMetadata?>>()
+        ShareToInboxActivity.testDependencies = ShareToInboxActivity.Dependencies(
+            share = { MutableStateFlow(read) },
+            openKept = { l, m ->
+                opened += l to m
+                way
+            },
+            openText = {},
+        )
+        val controller = Robolectric.buildActivity(ShareToInboxActivity::class.java, send(read.link.url)).setup()
+        val activity = controller.get()
+        activity.open(read)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        return activity to opened
     }
 }

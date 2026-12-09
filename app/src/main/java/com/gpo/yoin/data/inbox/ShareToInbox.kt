@@ -17,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What the share sheet shows ([com.gpo.yoin.ui.inbox.share.ShareToInboxActivity]). */
@@ -94,6 +95,13 @@ class ShareToInbox(
         scope.launch { run(text, state) }
         return state.asStateFlow()
     }
+
+    /**
+     * Keeps [link] as sharing it does ([share]: the read goes on in the app's scope) and gives its entry's id once
+     * kept; null when its service is turned off. The clipboard card's Open on a playlist whose page is the Inbox's.
+     */
+    suspend fun keep(link: YoinMusicLink): String? =
+        (share(link.canonicalUrl).first { it != ShareToInboxState.Saving } as? ShareToInboxState.Kept)?.entryId
 
     internal suspend fun run(text: String, state: MutableStateFlow<ShareToInboxState>) {
         val link = linkIn(text)?.takeIf { serviceEnabled(it.service) }
