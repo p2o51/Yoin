@@ -36,6 +36,28 @@ class GeminiResponseParsersTest {
     }
 
     @Test
+    fun should_stopAtNextField_when_aClosingTagIsMissingOrMisspelt() {
+        val raw = """
+            [CREATION_TIME]
+            2026
+            [CREATION_LOCATION]台北[/CREATION_LOCATION]
+            [LYRICIST]徐佳莹、葛大为[/LYRICIST_]
+            [COMPOSER]徐佳莹[/COMPOSER]
+            [PRODUCER]N/A[/PRODUCER]
+            [REVIEW]一首关于留白的歌。[/REVIEW]
+        """.trimIndent()
+
+        val parsed = GeminiResponseParsers.parseTaggedResponse(raw).associate { it.entryKey to it.answer }
+
+        assertEquals("2026", parsed[SongAboutEntry.CANON_CREATION_TIME])
+        assertEquals("台北", parsed[SongAboutEntry.CANON_CREATION_LOCATION])
+        assertEquals("徐佳莹、葛大为", parsed[SongAboutEntry.CANON_LYRICIST])
+        assertEquals("徐佳莹", parsed[SongAboutEntry.CANON_COMPOSER])
+        assertNull(parsed[SongAboutEntry.CANON_PRODUCER])
+        assertEquals("一首关于留白的歌。", parsed[SongAboutEntry.CANON_REVIEW])
+    }
+
+    @Test
     fun should_extractTagContentToEnd_when_closingTagIsTruncated() {
         val raw = "[TITLE]Opening riff[/TITLE]\n[ANSWER]Recorded in one live take"
 
