@@ -84,6 +84,10 @@ final class FocusInkHost {
     @ObservationIgnored var stirRequest: CGPoint?
     /// YOI-47: a double tap on the cover liked the song here (global): the heart and the ring, next frame.
     @ObservationIgnored var likeRequest: CGPoint?
+    /// YOI-70: a hold-and-drag on the lyrics in progress (the tap layer's; nil when none). Observed: the × draws it.
+    var scrub: FocusScrub?
+    /// YOI-70: a scrub was let go on line `FocusScrub.targetLine` (not on the ×): the stage jumps its clock there.
+    @ObservationIgnored var scrubReleased: FocusScrub?
     /// The transport (its keys, the progress bar and the times), global, or nil: while it shows, a tap there and
     /// within a margin round it is the controls', never the lyrics' (YOI-47, controls first).
     @ObservationIgnored var controlsRect: CGRect?

@@ -189,6 +189,13 @@ final class FocusInkEngine {
     private var seekTarget = Double.nan
     private var seekHoldUntil = 0.0
     private var motionSec = Double.nan
+    // YOI-70: the scrub's preview over the live lines: how much it shows (0…1), the frame it shows, the line a
+    // release holds still until the live lyrics get there, and the song they belong to
+    private var scrubShown: Float = 0
+    private var scrubLines: [FocusLineState] = []
+    private var scrubHold = -1
+    private var scrubLine = -1
+    private var scrubKey: String?
     // YOI-47: the like's heart and ring (stage points, its clock in s; NaN = none)
     private var likeX: Float = 0, likeY: Float = 0
     private var likeT = Double.nan
@@ -393,6 +400,72 @@ final class FocusInkEngine {
             if motionSec < cap { motionSec = min(cap, motionSec + dt) }
         }
         return motionSec
+    }
+
+    /// YOI-70: the scrub's preview over `live`. While a hold-and-drag is on, the still frame of the line the finger
+    /// has moved to (fading in over a moment from the live one); let go on a line, the song's clock jumps there and
+    /// that still frame holds until the live lyrics reach it (then they are the same); let go on the ×, the preview
+    /// of where it began fades back into the live lines (Android FocusInkStage.scrubOver).
+    private func scrubOver(_ live: [FocusLineState], lyr: FocusInkTrackLyrics, frame: FocusLyricFrame, songAt: Double,
+                           dt: Double, now: Double, stepDp: Float) -> [FocusLineState] {
+        let n = lyr.lineCount
+        if scrubKey != lyr.key {
+            // another song's lines: nothing of the last one's preview carries over
+            scrubKey = lyr.key
+            scrubShown = 0
+            scrubLines = []
+            scrubHold = -1
+        }
+        func still(_ i: Int) -> [FocusLineState] {
+            focusLineStates(lyr, lyr.metrics, frame, lyr.startSec(i) + 1e-3, reducedMotion: true)
+        }
+        if let r = host.scrubReleased {
+            host.scrubReleased = nil
+            let t = r.targetLine
+            if t >= 0, t < n {
+                let sec = lyr.startSec(t)
+                // the clock jumps at once; the player's stale reports are ignored until it gets there (songClock)
+                seekTarget = sec
+                seekHoldUntil = now + 2
+                songSec = sec
+                motionSec = sec
+                scrubHold = t
+                scrubLines = still(t)
+            }
+        }
+        let target: Float
+        scrubLine = -1
+        if let scrub = host.scrub {
+            if scrub.anchorLine < 0 { scrub.anchorLine = min(max(lyr.lineAt(songAt), 0), n - 1) }
+            let pos = scrub.cancel ? Float(scrub.anchorLine)
+                : focusScrubPosition(anchor: scrub.anchorLine, dyDp: Float(scrub.dy), lineCount: n, stepDp: stepDp)
+            let line = min(max(Int(pos.rounded()), 0), n - 1)
+            scrub.targetLine = line
+            scrub.targetSec = lyr.startSec(line)
+            scrubLines = focusScrubLines(pos, lineCount: n, stillAt: still)
+            scrubHold = -1
+            scrubLine = line
+            target = 1
+        } else if scrubHold >= 0 {
+            let next = scrubHold + 1 < n ? lyr.startSec(scrubHold + 1) : nil
+            if focusScrubHandedOver(songSec: songAt, targetStartSec: lyr.startSec(scrubHold), nextStartSec: next) {
+                scrubHold = -1
+                target = 0
+            } else {
+                scrubLine = scrubHold
+                target = 1
+            }
+        } else {
+            target = 0
+        }
+        // in over 0.18 s, back out (a cancel, a hand-back) over 0.3 s
+        let step = Float(dt)
+        scrubShown = target > scrubShown ? min(target, scrubShown + step / 0.18) : max(target, scrubShown - step / 0.3)
+        if scrubShown <= 0 {
+            scrubLines = []
+            return live
+        }
+        return focusJoinLines(live, scrubLines, scrubShown)
     }
 
     /// Frames that keep missing their vsync step the ladder down (2 s windows, ≥ 8 % missed).
@@ -748,6 +821,9 @@ final class FocusInkEngine {
         if let lyr, lyr.lineCount > 0 {
             ownLines = focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reducedMotion: reduced),
                                                       en, cover, inkFront: fronts[1], dir: frame.dir), ix.seek)
+            // YOI-70: a hold-and-drag's preview (and a release's still frame) over the live lines
+            ownLines = scrubOver(ownLines, lyr: lyr, frame: frame, songAt: songAt, dt: dt, now: now,
+                                 stepDp: restRow + Float(FocusInkParams.gap))
             if ix.reducedFade < 1 { ownLines = ownLines.map { var l = $0; l.entryOp *= ix.reducedFade; return l } }
             if swapIn {
                 // a new song's lines rise in from a quarter below (YOI-47, Now Playing's lyric track change)
@@ -778,6 +854,14 @@ final class FocusInkEngine {
                 return l
             }
         }
+        if lyr == nil || lyr!.lineCount == 0 {
+            // no lines to scrub: a release with nowhere to land is dropped
+            host.scrubReleased = nil
+            scrubShown = 0
+            scrubLines = []
+            scrubHold = -1
+            scrubLine = -1
+        }
         let lines = leavingLines.isEmpty ? ownLines : focusSwapLines(ownLines, leavingLines, max: focusInkMaxLines)
         lastLines = ownLines
         perf.mark("E")
@@ -788,7 +872,8 @@ final class FocusInkEngine {
             : nil
         if let lyr, !ownLines.isEmpty, let win0 = focusAtlasWindow(ownLines, lyr.lineCount) {
             let win = win0.lowerBound...min(lyr.lineCount - 1, win0.upperBound + 1)
-            let boldWin = focusBoldWindow(max(0, lyr.lineAt(songAt)), lyr.lineCount)
+            // the bold glyphs follow the line shown current (a scrub's preview, or the song's)
+            let boldWin = focusBoldWindow(scrubLine >= 0 ? scrubLine : max(0, lyr.lineAt(songAt)), lyr.lineCount)
             let have = atlasLyrics === lyr ? atlas : nil
             if have == nil || !have!.holds(regular: win, bold: boldWin) {
                 // build well ahead, so a rebuild is rare and lands before its lines are needed (Android round 6)
@@ -832,7 +917,7 @@ final class FocusInkEngine {
         // ---- pace: ≤ 60 Hz while something glides, the rung's quiet rate while only the pool moves ----
         let moving = change.on || (e > 1e-5 && e < 0.999) || poolIn < 1 || ix.active || ix.seek != nil
             || ix.reducedFade < 1 || abs(controlsK - cTarget) > 0.001
-            || !likeT.isNaN || swap.leaving || swapIn
+            || !likeT.isNaN || swap.leaving || swapIn || host.scrub != nil || scrubShown > 0
             || lines.contains { $0.entry > 0 || ($0.rel == 0 && $0.cur < 0.999) || ($0.rel == -2 && $0.soak < 0.5) }
         // a compositor that hands drawables back slowly (measured below) gets a frame every other vsync, so the
         // main thread never waits on it
@@ -862,6 +947,10 @@ final class FocusInkEngine {
         hasher.combine(level)
         hasher.combine(controlsK)
         hasher.combine(likeT)
+        // YOI-70: the preview moves with the finger (the song's clock may stand still)
+        hasher.combine(scrubShown)
+        hasher.combine(host.scrub?.dy ?? .nan)
+        hasher.combine(host.scrub?.cancel ?? false)
         let sig = hasher.finalize()
         if sig == lastSig && !poolDue { return StepOut(prepared: preparedNow) }
 

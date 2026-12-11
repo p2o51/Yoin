@@ -92,6 +92,11 @@ final class FocusInkMockClock {
 /// the song (the single tap then waits out the double-tap interval); with the controls away any other tap brings them
 /// back and parts the ink; a tap on the lyrics no longer seeks — it stirs the ink a little where it landed. Everywhere
 /// else touches go through (the view isn't hit), so the transport, drags and the page's dismiss are untouched.
+///
+/// YOI-70: a hold on the lyric column (still for the long-press time, within UIKit's slop: a drag before it is the
+/// pull-down's) starts a scrub (FocusLyricScrub): the stage previews the line the finger has moved to, letting go seeks
+/// there, letting go on the × above the hold changes nothing. Once the hold has begun UIKit's exclusivity fails the tap
+/// and the page's pull-down for that touch; `onScrubbing` also tells the page, so its pull-down ignores the moves.
 struct FocusInkTapLayer: UIViewRepresentable {
     var host: FocusInkHost
     var active: Bool
@@ -99,16 +104,24 @@ struct FocusInkTapLayer: UIViewRepresentable {
     /// The cover's double tap (global point), or nil where this song can't be liked (a single tap then exits at once).
     var onLike: ((CGPoint) -> Void)?
     var onSummon: () -> Void
+    /// YOI-70: a scrub began (true) or ended (false).
+    var onScrubbing: (Bool) -> Void = { _ in }
+    /// YOI-70: a scrub was let go on a line: seek the song there (s).
+    var onScrubSeek: (Double) -> Void = { _ in }
 
     /// How long a single tap on the cover waits for a second one (Android's double-tap timeout).
     static let doubleTapSec = 0.3
 
-    final class TapView: UIView {
+    final class TapView: UIView, UIGestureRecognizerDelegate {
         weak var host: FocusInkHost?
         var active = false
         var onCover: () -> Void = {}
         var onLike: ((CGPoint) -> Void)?
         var onSummon: () -> Void = {}
+        var onScrubbing: (Bool) -> Void = { _ in }
+        var onScrubSeek: (Double) -> Void = { _ in }
+        /// YOI-70: the lyrics' hold (a scrub while it lasts).
+        private var hold: UILongPressGestureRecognizer!
         /// The controls were away when the finger came down (the touch itself wakes them).
         private var wasHidden = false
         /// A single tap on the cover waiting to see whether a second one follows.
@@ -120,6 +133,57 @@ struct FocusInkTapLayer: UIViewRepresentable {
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
             tap.cancelsTouchesInView = true
             addGestureRecognizer(tap)
+            hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+            hold.minimumPressDuration = FocusScrubParams.holdSec
+            hold.allowableMovement = FocusScrubParams.slop
+            hold.delegate = self
+            addGestureRecognizer(hold)
+        }
+
+        /// YOI-70: only a touch on the lyric column (not the controls, not the cover) may become a scrub, and only
+        /// while the stage draws the lines, settled in.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard g === hold else { return true }
+            return MainActor.assumeIsolated {
+                guard active, let host, host.ownsLyrics, host.stageProgress >= 0.999 else { return false }
+                let p = touch.location(in: nil)
+                return !host.onControls(p) && !host.stageCover.contains(p) && host.onLyrics(p)
+            }
+        }
+
+        @objc private func held(_ r: UILongPressGestureRecognizer) {
+            MainActor.assumeIsolated {
+                guard let host else { return }
+                let p = r.location(in: nil)
+                switch r.state {
+                case .began:
+                    let scrub = FocusScrub(startX: p.x, startY: p.y)
+                    host.scrub = scrub
+                    host.wake()
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    onScrubbing(true)
+                case .changed:
+                    guard let scrub = host.scrub else { return }
+                    scrub.dy = p.y - scrub.startY
+                    let on = focusScrubOnCancel(p.x, p.y, startX: scrub.startX, startY: scrub.startY)
+                    if on != scrub.cancel {
+                        scrub.cancel = on
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
+                case .ended, .cancelled, .failed:
+                    guard let scrub = host.scrub else { return }
+                    host.scrub = nil
+                    onScrubbing(false)
+                    // let go on a line other than the one it began on (on the ×, or the touch taken away: nothing)
+                    if r.state == .ended, !scrub.cancel, scrub.targetLine >= 0, scrub.targetLine != scrub.anchorLine {
+                        host.scrubReleased = scrub
+                        onScrubSeek(scrub.targetSec)
+                    }
+                    host.wake()
+                default:
+                    break
+                }
+            }
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -189,6 +253,8 @@ struct FocusInkTapLayer: UIViewRepresentable {
         v.onCover = onCover
         v.onLike = onLike
         v.onSummon = onSummon
+        v.onScrubbing = onScrubbing
+        v.onScrubSeek = onScrubSeek
     }
 }
 

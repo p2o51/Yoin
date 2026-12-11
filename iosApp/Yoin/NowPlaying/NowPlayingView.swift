@@ -960,7 +960,13 @@ struct NowPlayingView: View, Equatable {
                 FocusInkTapLayer(host: focusInk, active: inkFocus,
                                  onCover: { coverTapped(focusOffered: true) },
                                  onLike: focusLikeOffered ? { focusLike(at: $0) } : nil,
-                                 onSummon: { wakeLyricTools() })
+                                 onSummon: { wakeLyricTools() },
+                                 // YOI-70: while a hold-and-drag scrubs the lyrics, the pull-down leaves the moves
+                                 onScrubbing: { npMorph?.focusScrubbing = $0 },
+                                 onScrubSeek: { focusScrubSeek($0) })
+                    .ignoresSafeArea()
+                // YOI-70: the scrub's × above the hold
+                FocusScrubCancelMark(host: focusInk, scheme: scheme)
                     .ignoresSafeArea()
             }
         }
@@ -1040,6 +1046,15 @@ struct NowPlayingView: View, Equatable {
         let away = inkFocus && focusIdle
         focusInk.controlsAway = away
         focusInk.controlsShown = away && !wide ? 0 : 1
+    }
+
+    /// YOI-70: a Focus scrub let go on a line: the song goes there (the stage has already jumped its clock).
+    private func focusScrubSeek(_ sec: Double) {
+        if engineTrack != nil {
+            model.player.seek(to: sec)
+        } else {
+            focusMockClock?.seek(sec)
+        }
     }
 
     /// The cover's double tap in Focus likes the song (Android rememberFocusLike): only where the song can be liked.
@@ -2322,6 +2337,11 @@ struct NowPlayingView: View, Equatable {
                     wakeLyricTools()
                 },
                 onTap: { i in lyricLineTapped(i, times: times, synced: synced) },
+                // YOI-70: a hold-and-drag let go on its ×: back to the line being sung
+                onRecenter: {
+                    lyricsFollow = true
+                    lyricsRecenterTick += 1
+                },
                 // Two-column focus prints the lyrics through the halftone (Android WidePlayingContent).
                 halftone: wide && stage == .focus,
                 // Two columns (option A): larger lines at a reading measure.
@@ -4106,11 +4126,15 @@ struct NowPlayingView: View, Equatable {
         // moving page's own space feeds its motion back into itself (tracking and release velocity).
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { v in
+                // YOI-70: a hold on Focus's lyrics took this touch (its moves scrub the lyrics)
+                guard focusInk.scrub == nil else { return }
                 // 1:1 down, rubber-band up.
                 let t = v.translation.height
                 dragY = t > 0 ? t : -pow(-t, 0.7)
             }
             .onEnded { v in
+                // a touch the scrub had never moved the page
+                guard dragY != 0 else { return }
                 if v.translation.height > 140 || v.predictedEndTranslation.height > 380 {
                     // The page folds into the pill from where the finger
                     // left it: the offset springs home with the morph.
