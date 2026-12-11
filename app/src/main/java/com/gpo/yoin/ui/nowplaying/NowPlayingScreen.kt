@@ -671,8 +671,8 @@ fun NowPlayingScreen(
                 .focusInkScrub(focusInkHost, focusScrubHaptics, onSeek = seekToMsSettled) { transportSignal.focusCoverRoot }
                 .focusScrubCancelMark(
                     focusInkHost,
-                    surface = scheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                    ink = scheme.onSurface,
+                    surface = scheme.inverseSurface.copy(alpha = 0.9f),
+                    ink = scheme.inverseOnSurface,
                     hot = scheme.error,
                     onHot = scheme.onError,
                 ),
