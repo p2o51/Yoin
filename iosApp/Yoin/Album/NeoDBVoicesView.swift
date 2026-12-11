@@ -102,10 +102,9 @@ struct NeoDBVoicesView: View {
                 Text("What others say on NeoDB")
                     .yoinRole(Tokens.type.labelMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
-                Text(model.albumName)
-                    .yoinRole(Tokens.type.titleMedium, weight: .semibold)
-                    .foregroundStyle(scheme.onSurface)
-                    .lineLimit(1)
+                // The album scrolls rather than ending in "…" (YOI-71).
+                MarqueeText.card(model.albumName, role: Tokens.type.titleMedium, weight: .semibold,
+                                 color: scheme.onSurface)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)

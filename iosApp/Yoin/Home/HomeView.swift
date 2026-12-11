@@ -1478,7 +1478,12 @@ private struct StripCard: View {
         ) {
             HStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    Text(album.title).homeType(Tokens.type.bodyMedium, .semibold).foregroundStyle(s.onSurface)
+                    // Android ActivityStripCard: the title scrolls rather than ending in "…" (YOI-71).
+                    HomeCardTitle(text: album.title, size: Tokens.type.bodyMedium.size.cg,
+                                  lineHeight: Tokens.type.bodyMedium.lineHeight.cg,
+                                  font: .gsf(Tokens.type.bodyMedium.size.cg, .semibold),
+                                  tracking: Tokens.type.bodyMedium.letterSpacing.cg, color: s.onSurface)
+                        .layoutPriority(1)
                     Text(entry.kindLine).homeType(Tokens.type.bodyMedium).foregroundStyle(s.onSurface.opacity(0.6))
                 }
                 Spacer(minLength: 0)
@@ -1587,7 +1592,7 @@ private struct JBICell: View {
                 },
                 onPrimaryTap: { jbiTap { model.open(album, tile: tile) } }
             ) {
-                AlbumItem(album: album, size: size, subtitle: album.kindLine) {
+                AlbumItem(album: album, size: size, subtitle: album.kindLine, marquee: true) {
                     // albumMemoryMarkInk: palette base, accent in dark mode.
                     if let mark { MemoryMarkView(mark: mark, ink: cardInk(album.palette, dark: colorScheme == .dark), bg: s.background) }
                 }
@@ -1635,10 +1640,8 @@ private struct JBICell: View {
         return VStack(alignment: .leading, spacing: 5) {
             EntityBackdrop(entity: entity, palette: palette, seed: seed, size: size, stroke: s.primary)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(YoinFont.font(size: 16, YoinFont.Axes(weight: 600, round: 100)))
-                    .homeLine(16, 22)
-                    .foregroundStyle(s.onSurface)
+                // Scrolls rather than ending in "…" (YOI-71, Android WidgetCoverCaption).
+                HomeCardTitle(text: title, size: 16, lineHeight: 22, color: s.onSurface)
                 Text(subtitle)
                     .homeType(Tokens.type.bodySmall)
                     .foregroundStyle(s.onSurfaceVariant)
@@ -1686,7 +1689,7 @@ struct AlbumItem<Mark: View>: View {
     var gap: CGFloat = 5
     /// Under the title: the artist, or a mixed list's "Album · Artist".
     var subtitle: String? = nil
-    /// A shelf card's title scrolls when it doesn't fit ([HomeCardTitle]); Jump Back In's stays cut.
+    /// A shelf card's or Jump Back In's title scrolls when it doesn't fit ([HomeCardTitle], YOI-71: no "…").
     var marquee = false
     @ViewBuilder var mark: () -> Mark
 
@@ -1775,10 +1778,8 @@ private struct SignalCard: View {
             EntityBackdrop(entity: .album, palette: album.palette, seed: album.seed, size: cover,
                            stroke: s.primary)
             VStack(alignment: .leading, spacing: 0) {
-                Text(signal.title)
-                    .font(YoinFont.font(size: 16, YoinFont.Axes(weight: 600, round: 100)))
-                    .homeLine(16, 22)
-                    .foregroundStyle(s.onSurface)
+                // Scrolls rather than ending in "…" (YOI-71, Android WidgetCoverCaption).
+                HomeCardTitle(text: signal.title, size: 16, lineHeight: 22, color: s.onSurface)
                 Text(signal.kind == .ratedAlbum ? album.kindLine : signal.subtitle)
                     .homeType(Tokens.type.bodySmall).foregroundStyle(s.onSurfaceVariant)
             }

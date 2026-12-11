@@ -65,12 +65,15 @@ import com.gpo.yoin.data.shareelsewhere.ShareSubject
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.openin.serviceNameRes
 import com.gpo.yoin.ui.brand.ServiceLogo
@@ -379,12 +382,12 @@ internal fun SourceReference(
                     onSearch(it)
                 })
             } else {
-                Text(
+                // The song being shared scrolls rather than ending in "…" (YOI-71).
+                MarqueeText(
                     text = subject.title,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 )
                 val groups = buildList {
                     subject.artist?.takeIf { subject.kind != ShareKind.Artist && it.isNotBlank() }

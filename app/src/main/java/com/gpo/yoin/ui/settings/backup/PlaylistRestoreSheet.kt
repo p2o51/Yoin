@@ -2,6 +2,8 @@
 
 package com.gpo.yoin.ui.settings.backup
 
+import androidx.compose.material3.LocalContentColor
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -101,6 +103,8 @@ import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsRowIcon
 import com.gpo.yoin.ui.settings.settingsSegmentShape
@@ -249,12 +253,12 @@ private fun TargetList(
         SheetTitle(
             stringResource(if (backup.isSharedPlaylist) R.string.inbox_playlist_copy_title else R.string.playlist_restore_title),
         )
-        Text(
+        // The playlist scrolls rather than ending in "…" (YOI-71).
+        MarqueeText(
             text = backup.name,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = if (versionSince == null) 16.dp else 2.dp),
         )
         // An earlier version: which one.
@@ -411,11 +415,12 @@ private fun Review(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsRowIcon(service.glyph, tone = service.hue.tone())
-            Text(
+            // The account scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = state.target.displayName,
                 style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = LocalContentColor.current,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },

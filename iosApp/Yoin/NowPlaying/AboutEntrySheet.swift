@@ -132,10 +132,8 @@ struct AboutEntrySheet: View {
     /// bodyMedium onSurfaceVariant (two lines), 8 in from the rows.
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(target.label)
-                .yoinRole(Tokens.type.titleMedium)
-                .foregroundStyle(scheme.primary)
-                .lineLimit(1)
+            // The sheet's title scrolls rather than ending in "…" (YOI-71, Android AboutEntrySheet).
+            MarqueeText.card(target.label, role: Tokens.type.titleMedium, color: scheme.primary)
             Text(NowPlayingAboutView.markdown(target.entry.answerText))
                 .yoinRole(Tokens.type.bodyMedium)
                 .foregroundStyle(scheme.onSurfaceVariant)

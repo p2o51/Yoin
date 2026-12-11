@@ -170,9 +170,8 @@ struct ArtistDetailView: View {
             .accessibilityLabel("Back")
             Spacer().frame(width: Tokens.detail.HEADER_TITLE_GAP.cg)
             VStack(alignment: .leading, spacing: 0) {
-                Text(artist).lineLimit(1)
-                    .yoinRole(Tokens.type.headlineSmall)
-                    .foregroundStyle(s.primary)
+                // A long name scrolls rather than ending in "…" (YOI-71, Android ArtistTopHeader's MarqueeText).
+                MarqueeText.card(artist, role: Tokens.type.headlineSmall, color: s.primary)
                 if let yearSpan {
                     Text(yearSpan).lineLimit(1)
                         .yoinRole(Tokens.type.bodyMedium)

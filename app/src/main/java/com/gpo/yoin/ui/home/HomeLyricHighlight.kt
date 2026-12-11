@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -78,6 +80,8 @@ import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.shared.home.homeGridContentDp
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
@@ -623,12 +627,12 @@ private fun LyricHighlightCard(
                     modifier = Modifier.size(LyricCardArtSize),
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    // The song scrolls rather than ending in "…" (YOI-71); still in Home edit.
+                    MarqueeText(
                         text = card.title,
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                     )
                     if (card.artist.isNotBlank()) {
                         Text(
@@ -957,14 +961,15 @@ internal fun LyricBackdropCard(
 /** The song at the card's foot: its title over its artist, or (1 unit) the two on one line. */
 @Composable
 private fun LyricBackdropSong(card: HomeLyricHighlight, colors: ActivityCardColors, oneLine: Boolean) {
+    val running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
     val title: @Composable (Modifier) -> Unit = { m ->
-        Text(
+        // The song scrolls rather than ending in "…" (YOI-71), hugging its text so the artist follows it.
+        MarqueeText(
             text = card.title,
             style = MaterialTheme.typography.labelLarge,
             color = colors.content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = m,
+            running = running,
+            modifier = m.width(IntrinsicSize.Max),
         )
     }
     val artist: @Composable (Modifier) -> Unit = { m ->
