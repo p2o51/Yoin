@@ -868,7 +868,8 @@ internal fun InboxRow(
                     onPlayPlaylist = onPlayPlaylist,
                     onSavePlaylist = onSavePlaylist,
                     onArchive = archive,
-                    onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null },
+                    // (a list split from text has no link: it opens as its songs' page)
+                    onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null || row.playlistAccounts.isNotEmpty() },
                 )
             }
         }
@@ -1391,6 +1392,7 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
     InboxOrigin.Shared -> stringResource(R.string.inbox_source_shared, service.orEmpty())
     InboxOrigin.Link -> stringResource(R.string.inbox_source_link, service.orEmpty())
     InboxOrigin.Added -> stringResource(R.string.inbox_source_added)
+    InboxOrigin.Text -> stringResource(R.string.inbox_source_text)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1400,6 +1402,7 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Shared -> YoinSymbols.Share
     InboxOrigin.Link -> YoinSymbols.Link
     InboxOrigin.Added -> YoinSymbols.Add
+    InboxOrigin.Text -> YoinSymbols.Article
 }
 
 @Composable

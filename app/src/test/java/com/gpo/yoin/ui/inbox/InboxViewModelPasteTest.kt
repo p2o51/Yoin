@@ -7,6 +7,7 @@ import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatcher
+import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.local.Profile
@@ -22,6 +23,7 @@ import com.gpo.yoin.ui.common.AppNotices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -189,5 +191,49 @@ class InboxViewModelPasteTest {
         disabled.value = setOf(YoinMusicLinkService.Qobuz.name)
         advanceUntilIdle()
         assertEquals(YoinMusicLinkService.entries - YoinMusicLinkService.Qobuz, vm.sheet.value.linkServices)
+    }
+
+    // ── text split into a song list (#yoin:#120) ──────────────────────────────────────────────────────────
+
+    @Test
+    fun should_showTheConfirmPage_when_thePastedTextIsASongList() = runTest {
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.pasteLink("周末循环\n晴天 - 周杰伦\n后来 - 刘若英\n红豆 - 王菲")
+        advanceUntilIdle()
+
+        val sheet = vm.sheet.value
+        assertEquals(InboxSheetMode.TextList, sheet.mode)
+        assertNull(sheet.pasteProblem)
+        val draft = sheet.textList!!
+        assertEquals("周末循环", draft.name)
+        assertEquals(listOf("晴天", "后来", "红豆"), draft.songs.map { it.title })
+        assertEquals(3, draft.picked)
+    }
+
+    @Test
+    fun should_keepThePickedSongsAsOnePlaylist_when_theListIsSaved() = runTest {
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+        vm.pasteLink("周杰伦 - 晴天\n刘若英 - 后来\n王菲 - 红豆")
+        advanceUntilIdle()
+
+        vm.swapAllTextSongs()
+        vm.toggleTextSong(2)
+        vm.saveTextList("周末循环", "周杰伦、刘若英")
+        advanceUntilIdle()
+
+        val repository = InboxRepository(database)
+        val entry = repository.items.first().single().entry
+        assertEquals(InboxKind.Playlist, entry.kind)
+        assertEquals(InboxOrigin.Text, entry.origin)
+        assertEquals("周末循环", entry.title)
+        assertTrue(entry.keepsSongs)
+        val songs = repository.playlist(entry.id)!!.tracks
+        assertEquals(listOf("晴天" to listOf("周杰伦"), "后来" to listOf("刘若英")), songs.map { it.title to it.artists })
+        assertEquals(false, vm.sheet.value.open)
     }
 }

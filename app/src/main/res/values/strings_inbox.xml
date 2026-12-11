@@ -146,4 +146,19 @@
     <string name="inbox_playlist_search_hint">Search songs or artists</string>
     <string name="inbox_playlist_search_empty">No matching songs</string>
     <string name="inbox_playlist_picked_tag">Replaced</string>
+    <!-- Inbox phase 1: a song list split from pasted or shared text (#yoin:#120) -->
+    <string name="inbox_text_list_title">Make a playlist from text</string>
+    <string name="inbox_text_list_name">Playlist name</string>
+    <string name="inbox_text_list_default_name">Pasted list (%1$s)</string>
+    <string name="inbox_text_list_picked">%1$d of %2$d songs</string>
+    <string name="inbox_text_list_swap_all">Swap all titles and artists</string>
+    <string name="inbox_text_list_swap">Swap title and artist</string>
+    <string name="inbox_text_list_no_artist">No artist</string>
+    <string name="inbox_text_list_artists_two">%1$s and %2$s</string>
+    <string name="inbox_text_list_artists_more">%1$s, %2$s and others</string>
+    <plurals name="inbox_text_list_save">
+        <item quantity="one">Keep %1$d song in Inbox</item>
+        <item quantity="other">Keep %1$d songs in Inbox</item>
+    </plurals>
+    <string name="inbox_source_text">From text</string>
 </resources>

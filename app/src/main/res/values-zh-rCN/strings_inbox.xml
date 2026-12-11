@@ -137,4 +137,18 @@
     <string name="inbox_playlist_search_hint">搜索歌曲名或艺人</string>
     <string name="inbox_playlist_search_empty">没有找到匹配的歌曲</string>
     <string name="inbox_playlist_picked_tag">手动替换</string>
+    <!-- 收件箱第一期：粘贴或分享进来的文字拆成歌单（#yoin:#120） -->
+    <string name="inbox_text_list_title">拆成歌单</string>
+    <string name="inbox_text_list_name">歌单名</string>
+    <string name="inbox_text_list_default_name">文本歌单（%1$s）</string>
+    <string name="inbox_text_list_picked">已选 %1$d / %2$d 首</string>
+    <string name="inbox_text_list_swap_all">全部互换歌名和歌手</string>
+    <string name="inbox_text_list_swap">互换歌名和歌手</string>
+    <string name="inbox_text_list_no_artist">没写歌手</string>
+    <string name="inbox_text_list_artists_two">%1$s、%2$s</string>
+    <string name="inbox_text_list_artists_more">%1$s、%2$s 等</string>
+    <plurals name="inbox_text_list_save">
+        <item quantity="other">存入收件箱（%1$d 首）</item>
+    </plurals>
+    <string name="inbox_source_text">来自文本</string>
 </resources>

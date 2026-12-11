@@ -299,6 +299,46 @@ class InboxRepository(
         dao.upsertPlaylist(InboxPlaylistCodec.toRow(entryId, playlist, clock()))
     }
 
+    /**
+     * A song list split from text (#yoin:#120): a new playlist entry named [name] on top, its songs kept with it,
+     * never merged into another entry (two lists can share a name: [dedupeKey] is the entry's own). [artistLine] is
+     * the row's second line (the first artists of the list). The cap applies as for any add.
+     */
+    suspend fun keepTextPlaylist(
+        name: String,
+        artistLine: String,
+        tracks: List<InboxPlaylistTrack>,
+    ): InboxLinkKept = database.withTransaction {
+        val now = clock()
+        val id = newId()
+        val row = InboxEntryRow(
+            id = id,
+            kind = InboxKind.Playlist.token,
+            title = name.trim(),
+            artist = artistLine.trim(),
+            album = null,
+            artworkUrl = null,
+            coverKey = null,
+            coverProfileId = null,
+            isrc = null,
+            upc = null,
+            durationSec = null,
+            origin = InboxOrigin.Text.token,
+            originService = null,
+            originProvider = null,
+            originId = null,
+            dedupeKey = "text|$id",
+            state = InboxEntryRow.STATE_INBOX,
+            addedAt = now,
+            listedAt = now,
+            updatedAt = now,
+            linkUrl = null,
+        )
+        dao.upsert(row)
+        dao.upsertPlaylist(InboxPlaylistCodec.textRow(id, tracks, now))
+        InboxLinkKept(entry = row.toEntry(), created = true, wasListed = false, evicted = evictOverflow(now))
+    }
+
     /** The songs kept with [entryId]; null when none are (not a NetEase / QQ Music playlist, or not read yet). */
     suspend fun playlist(entryId: String): InboxPlaylist? = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow)
 

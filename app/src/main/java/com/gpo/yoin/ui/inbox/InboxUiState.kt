@@ -143,7 +143,26 @@ data class InboxUiState(
  * Where the "+" sheet is: its ways in ([Pick]), a scanned barcode's album, 听歌识曲, or a pasted link kept in the
  * Inbox ([Link]: the share sheet's receipt, YOI-63).
  */
-enum class InboxSheetMode { Pick, Barcode, Recognize, Link }
+enum class InboxSheetMode { Pick, Barcode, Recognize, Link, TextList }
+
+/**
+ * A song list split from pasted or shared text (#yoin:#120, Inbox phase 1), on the confirm page before it is kept:
+ * [name] the heading the text had (null: the page offers 文本歌单 · date), every song ticked to begin with.
+ */
+@Immutable
+data class InboxTextListDraft(
+    val name: String?,
+    val songs: List<InboxTextSongUi>,
+) {
+    val picked: Int get() = songs.count { it.picked }
+}
+
+@Immutable
+data class InboxTextSongUi(
+    val title: String,
+    val artist: String?,
+    val picked: Boolean = true,
+)
 
 /** Why the paste field opened, or what was wrong with what was pasted into it. */
 enum class InboxPasteProblem {
@@ -219,6 +238,8 @@ data class InboxSheetState(
     val recognize: InboxRecognizeState = InboxRecognizeState.Idle,
     /** Listening and the level has stayed near silence a while: 听不太清，靠近声音来源试试. */
     val quietHint: Boolean = false,
+    /** What [InboxSheetMode.TextList] confirms: pasted text that reads as a song list. */
+    val textList: InboxTextListDraft? = null,
 )
 
 /** The moments 听歌识曲 marks with a haptic. */
@@ -274,7 +295,7 @@ internal fun inboxRows(
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
     return items.map { item ->
-        val isSharedPlaylist = item.entry.kind == InboxKind.Playlist && InboxPlaylist.readsSongs(item.entry.linkUrl)
+        val isSharedPlaylist = item.entry.keepsSongs
         val entryPlaylistMatches = playlistMatches[item.entry.id].orEmpty()
         val live = activePlaylistMatch?.takeIf { it.entryId == item.entry.id }
         val progressUi = live?.let { InboxPlaylistProgressUi(it.done, it.total, it.profileName) }
