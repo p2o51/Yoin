@@ -251,6 +251,7 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
+import com.gpo.yoin.ui.tips.LocalDemoTargets
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -6035,7 +6036,8 @@ private fun PlayingFromLabel(
     val columnModifier = modifier.then(interactionModifier)
 
     // The album / playlist / artist name scrolls rather than ending in "…" (YOI-71), hugging its text.
-    val nameMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+    // (held still in a Tips demo: a running marquee keeps its scripted frames from settling, and its taps land early)
+    val nameMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced && LocalDemoTargets.current == null
     if (nameOnly && kindLabel != null) {
         MarqueeText(
             text = nameLabel,
