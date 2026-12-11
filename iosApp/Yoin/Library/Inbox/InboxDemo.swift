@@ -5,7 +5,9 @@ import YoinShared
 /// library and two made-up accounts, so the list, its per-account lines, the full mark and the footnote show
 /// signed out. `-inboxSheetDemo pick|barcode|identify` opens the "+" sheet (`paste`: a Spotify playlist link pasted, the
 /// receipt; `pastefield`: an empty clipboard, the field; `pastebad`: text with no link in the field), `-inboxExpand YES`
-/// opens the first row's account lines, `-inboxCapacityDemo YES` the capacity page. Release builds never read them.
+/// opens the first row's account lines, `-inboxCapacityDemo YES` the capacity page; `-inboxSheetDemo pastelist` pastes a
+/// song list (the text list's confirm page), `-inboxSeedTextList YES` keeps one in the device's Inbox (once), matched in
+/// the real accounts, `-inboxSongsPageDemo YES` opens the first kept playlist's songs page. Release builds never read them.
 @MainActor
 enum InboxDemo {
     static var mode: String? {
@@ -30,8 +32,30 @@ enum InboxDemo {
         case "paste": ("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=demo", false)
         case "pastefield": (nil, false)
         case "pastebad": ("see you at the show tonight", true)
+        case "pastelist": (demoList, false)
         default: nil
         }
+    }
+
+    /// A list as a friend might send it (Inbox phase 1's demo).
+    static let demoList = """
+        周末循环歌单：
+        1. 晴天 - 周杰伦
+        2. 红豆 - 王菲
+        3. Creep - Radiohead
+        4. 夜航星 - 不才
+        5. Bohemian Rhapsody - Queen
+        """
+
+    /// `-inboxSeedTextList YES`: the demo list kept as a text playlist, once (screenshots of the row and its page).
+    static func seedTextList() {
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "inboxSeedTextList"),
+              !InboxStore.shared.items.contains(where: { $0.entry.origin == .text }),
+              let draft = InboxTextListDraft.parse(demoList) else { return }
+        InboxCoordinator.shared.keepTextPlaylist(name: draft.name ?? InboxTextListDraft.fallbackName(),
+                                                 artistLine: draft.artistLine, tracks: draft.tracks)
+        #endif
     }
 
     static var expandFirst: Bool {

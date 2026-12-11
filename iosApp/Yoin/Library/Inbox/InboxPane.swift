@@ -15,16 +15,20 @@ struct InboxPane: View {
     @State private var archiveOpen = false
     @State private var archiveNote = false
     @State private var now = Date()
+    /// A kept playlist's songs page (YOI-63).
+    @State private var songsPage: InboxPlaylistPageRequest?
 
     private var store: InboxStore { .shared }
     private var coordinator: InboxCoordinator { .shared }
+    private var matcher: InboxPlaylistMatcher { .shared }
 
     /// Android WideRowMin: each column at least 340 wide; a phone has one.
     static func columns(width: CGFloat) -> Int { max(1, Int((width - 16 + 8) / (340 + 8))) }
 
     private var rows: [InboxRowUI] {
         InboxRowUI.rows(store.items, accounts: coordinator.accounts(), activeId: coordinator.activeId(),
-                        searching: coordinator.searching)
+                        searching: coordinator.searching, playlistMatches: store.book.playlistMatches,
+                        active: matcher.active, pending: matcher.pending, saving: matcher.saving)
     }
 
     var body: some View {
@@ -72,7 +76,24 @@ struct InboxPane: View {
             coordinator.matchMissing()
             // Shared links not read yet are read again (at most once a minute each).
             ShareToInbox.shared.rereadPending()
+            // Kept playlists' songs missing answers from an account are looked for (YOI-63).
+            matcher.matchMissing()
+            #if DEBUG
+            InboxDemo.seedTextList()
+            // `-inboxSongsPageDemo YES`: the first kept playlist's songs page (screenshots).
+            if UserDefaults.standard.bool(forKey: "inboxSongsPageDemo"),
+               let first = store.items.first(where: { $0.entry.keepsSongs }) {
+                try? await Task.sleep(for: .milliseconds(800))
+                songsPage = InboxPlaylistPageRequest(entryId: first.id)
+            }
+            #endif
         }
+        // An account added or signed in since (Android: the profiles flow): what it has no answers for is looked for.
+        .onChange(of: coordinator.accounts().map(\.id)) {
+            coordinator.matchMissing()
+            matcher.matchMissing()
+        }
+        .sheet(item: $songsPage) { InboxPlaylistPage(entryId: $0.entryId) }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
@@ -94,7 +115,11 @@ struct InboxPane: View {
                                      onAddToLibrary: { addToLibrary(row.id, profileId: $0) },
                                      onResearch: { coordinator.research(row.id, profileId: $0) },
                                      onArchive: { archive(row.id) },
-                                     onOpen: { openInYoin(row.entry) })
+                                     onOpen: { openInYoin(row.entry) },
+                                     onPlayPlaylist: { profileId in
+                                         Task { await InboxPlaylistActions.play(row.id, profileId: profileId, model: model) }
+                                     },
+                                     onSavePlaylist: { matcher.savePlaylist(row.id, profileId: $0) })
                             .transition(.asymmetric(
                                 insertion: .scale(scale: 0.88, anchor: .topLeading)
                                     .combined(with: .offset(y: -14))
@@ -170,6 +195,11 @@ struct InboxPane: View {
     /// A shared entry opened through Open in Yoin's routing (its own service's account, else a search), with no
     /// card (Android #493: the row's end button and 在 Yoin 中打开).
     private func openInYoin(_ entry: InboxEntry) {
+        // A playlist whose songs are kept (a NetEase / QQ Music playlist, a list split from text): its songs' page.
+        if entry.keepsSongs {
+            songsPage = InboxPlaylistPageRequest(entryId: entry.id)
+            return
+        }
         // An artist put in from a menu with no public link: Yoin's own page, in the account it came from.
         if entry.opensArtistPage { return InboxQuickAdd.shared.openArtist(entry, model: model) }
         guard let url = entry.linkUrl, let link = OpenInLink.findFirst(url) else { return }
@@ -296,8 +326,12 @@ struct InboxRowView: View {
     var onAddToLibrary: (_ profileId: String?) -> Void
     var onResearch: (_ profileId: String) -> Void
     var onArchive: () -> Void
-    /// Open in Yoin (a shared playlist, artist or link not read yet; and any entry kept from a link).
+    /// Open in Yoin (a shared playlist, artist or link not read yet; and any entry kept from a link); a playlist whose
+    /// songs are kept opens its songs' page.
     var onOpen: () -> Void = {}
+    /// A kept playlist's Play and Save playlist in one account.
+    var onPlayPlaylist: (_ profileId: String) -> Void = { _ in }
+    var onSavePlaylist: (_ profileId: String) -> Void = { _ in }
 
     @Environment(AppModel.self) private var model
     @Environment(\.layoutDirection) private var direction
@@ -325,11 +359,15 @@ struct InboxRowView: View {
                 .gesture(InboxRowPan(changed: dragged, ended: released))
             if expanded {
                 InboxMatchPanel(accounts: row.entry.kind.matchable && !row.entry.pending ? row.accounts : [],
+                                playlistAccounts: row.playlistAccounts,
                                 scheme: scheme,
                                 onAdd: { account in account.isActive ? commit(add: true) : onAddToLibrary(account.profileId) },
                                 onResearch: { onResearch($0.profileId) },
+                                onPlayPlaylist: onPlayPlaylist,
+                                onSavePlaylist: onSavePlaylist,
                                 onArchive: { commit(add: false) },
-                                onOpen: row.entry.opensInYoin ? onOpen : nil)
+                                onOpen: row.entry.opensInYoin || row.entry.keepsSongs ? onOpen : nil,
+                                opensSongs: row.entry.keepsSongs)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -353,7 +391,11 @@ struct InboxRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityActions {
             if row.canAddHere { Button(InboxCopy.addToLibrary) { commit(add: true) } }
-            if row.entry.opensInYoin { Button(InboxCopy.openInYoin, action: onOpen) }
+            if row.entry.keepsSongs {
+                Button(InboxPlaylistCopy.view, action: onOpen)
+            } else if row.entry.opensInYoin {
+                Button(InboxCopy.openInYoin, action: onOpen)
+            }
             Button(InboxCopy.archive) { commit(add: false) }
         }
     }
@@ -377,7 +419,10 @@ struct InboxRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer().frame(width: 8)
-            if row.canAddHere {
+            if let progress = row.progress {
+                // Its songs being matched: Android's wavy ring and "32/64" (a plain ring here); a tap opens the page.
+                InboxPlaylistRing(progress: progress, scheme: scheme, action: onOpen)
+            } else if row.canAddHere {
                 Button { commit(add: true) } label: {
                     YoinIcon("library_add", size: 24)
                         .foregroundStyle(scheme.onSecondaryContainer)
@@ -388,6 +433,18 @@ struct InboxRowView: View {
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(InboxCopy.addToLibrary)
+            } else if row.entry.keepsSongs {
+                // A playlist whose songs are kept: its songs' page.
+                Button(action: onOpen) {
+                    YoinIcon("playlist", size: 22)
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .frame(width: 40, height: 40)
+                        .background(scheme.secondaryContainer, in: .circle)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(InboxPlaylistCopy.view)
             } else if row.entry.opensInYoin {
                 // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
                 Button(action: onOpen) {
@@ -443,10 +500,17 @@ struct InboxRowView: View {
                 .foregroundStyle(muted)
                 .lineLimit(1)
             Spacer().frame(width: 8)
-            // A playlist, an artist or a link not read yet isn't matched: no account glyphs.
+            // A playlist, an artist or a link not read yet isn't matched: no account glyphs. A playlist whose songs are
+            // kept: one per account, bright where any song was found.
             ForEach(row.entry.kind.matchable && !row.entry.pending ? row.accounts : []) { account in
                 YoinIcon(InboxCovers.glyph(account.provider), size: 12)
                     .foregroundStyle(account.isFound ? muted : scheme.outlineVariant.opacity(0.7))
+                    .padding(.leading, 3)
+                    .accessibilityHidden(true)
+            }
+            ForEach(row.playlistAccounts) { account in
+                YoinIcon(InboxCovers.glyph(account.provider), size: 12)
+                    .foregroundStyle(account.foundCount > 0 ? muted : scheme.outlineVariant.opacity(0.7))
                     .padding(.leading, 3)
                     .accessibilityHidden(true)
             }
@@ -531,16 +595,21 @@ struct InboxRowView: View {
 /// already in that library, not found (tap: search again), or searching; then 归档 for those who don't pull.
 struct InboxMatchPanel: View {
     var accounts: [InboxAccountUI]
+    /// A playlist whose songs are kept: each account's count, Play and Save playlist (YOI-63).
+    var playlistAccounts: [InboxPlaylistAccountUI] = []
     var scheme: CoverScheme
     var onAdd: (InboxAccountUI) -> Void
     var onResearch: (InboxAccountUI) -> Void
+    var onPlayPlaylist: (_ profileId: String) -> Void = { _ in }
+    var onSavePlaylist: (_ profileId: String) -> Void = { _ in }
     var onArchive: () -> Void
-    /// 在 Yoin 中打开, for an entry kept from a link.
+    /// 在 Yoin 中打开, for an entry kept from a link; 查看歌单 for a playlist whose songs are kept ([opensSongs]).
     var onOpen: (() -> Void)? = nil
+    var opensSongs = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !accounts.isEmpty {
+            if !accounts.isEmpty || !playlistAccounts.isEmpty {
                 Text(InboxCopy.matchesHeader)
                     .yoinRole(Tokens.type.labelMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
@@ -549,11 +618,12 @@ struct InboxMatchPanel: View {
                     .padding(.bottom, 2)
             }
             ForEach(accounts) { account in matchRow(account) }
+            ForEach(playlistAccounts) { account in playlistRow(account) }
             if let onOpen {
                 Button(action: onOpen) {
                     HStack(spacing: 8) {
-                        YoinIcon("launch", size: 18)
-                        Text(InboxCopy.openInYoin).yoinRole(Tokens.type.labelLarge)
+                        YoinIcon(opensSongs ? "playlist" : "launch", size: 18)
+                        Text(opensSongs ? InboxPlaylistCopy.view : InboxCopy.openInYoin).yoinRole(Tokens.type.labelLarge)
                     }
                     .foregroundStyle(scheme.primary)
                     .padding(.horizontal, 12)
@@ -637,6 +707,52 @@ struct InboxMatchPanel: View {
         .onTapGesture { if account.state == .notFound { onResearch(account) } }
     }
 
+    /// One account's line under a kept playlist (Android InboxPlaylistAccountRow): its count, Play and Save playlist
+    /// once a song is found there.
+    private func playlistRow(_ account: InboxPlaylistAccountUI) -> some View {
+        HStack(spacing: 12) {
+            YoinIcon(InboxCovers.glyph(account.provider), size: 18).foregroundStyle(scheme.onSurfaceVariant)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(account.name).yoinRole(Tokens.type.labelLarge).foregroundStyle(scheme.onSurface).lineLimit(1)
+                Text(account.line)
+                    .yoinRole(Tokens.type.bodySmall)
+                    .monospacedDigit()
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if account.foundCount > 0 {
+                Button { onPlayPlaylist(account.profileId) } label: {
+                    HStack(spacing: 4) {
+                        YoinIcon("play_filled", size: 16)
+                        Text(InboxPlaylistCopy.play).yoinRole(Tokens.type.labelLarge)
+                    }
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 12)
+                    .frame(height: 34)
+                    .background(scheme.secondaryContainer, in: .capsule)
+                }
+                .buttonStyle(PressScale())
+                Button { onSavePlaylist(account.profileId) } label: {
+                    Text(InboxPlaylistCopy.save)
+                        .yoinRole(Tokens.type.labelLarge)
+                        .foregroundStyle(scheme.primary)
+                        .padding(.horizontal, 8)
+                        .frame(height: 34)
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(PressScale())
+                .disabled(account.saving)
+                .opacity(account.saving ? 0.38 : 1)
+            }
+        }
+        .frame(minHeight: 56)
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+    }
+
     private func line(_ state: InboxAccountState) -> String {
         switch state {
         case let .found(title, detail, year, count, _):
@@ -678,5 +794,42 @@ private struct InboxRowPan: UIGestureRecognizerRepresentable {
         case .ended, .cancelled, .failed: ended(pan.velocity(in: pan.view).x)
         default: break
         }
+    }
+}
+
+/// A kept playlist's songs being matched (Android InboxPlaylistWavyProgress): a ring filling as they are looked for,
+/// and "32/64" under it; a tap opens its songs' page.
+struct InboxPlaylistRing: View {
+    var progress: InboxPlaylistProgress
+    var scheme: CoverScheme
+    var action: () -> Void
+
+    var body: some View {
+        let fraction = progress.total > 0 ? min(1, max(0, Double(progress.done) / Double(progress.total))) : 0
+        Button(action: action) {
+            VStack(spacing: 2) {
+                ZStack {
+                    Circle().stroke(scheme.surfaceContainerHighest, lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: progress.done > 0 ? fraction : 0.18)
+                        .stroke(scheme.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(Yoin.effects, value: fraction)
+                }
+                .frame(width: 26, height: 26)
+                Text(InboxPlaylistCopy.progress(progress.done, progress.total))
+                    .font(.gsf(11, .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(scheme.primary)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(minWidth: 48, minHeight: 48)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(InboxPlaylistCopy.matchingCount(progress.done, progress.total))
     }
 }

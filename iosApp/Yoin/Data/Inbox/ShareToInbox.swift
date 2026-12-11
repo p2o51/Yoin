@@ -20,6 +20,10 @@ final class ShareToInbox {
 
     let coordinator: InboxCoordinator
     var lookup: MusicLinkLookup = MusicLinkResolver()
+    /// Reads a NetEase / QQ Music playlist's songs (YOI-63): kept beside its entry and matched song by song.
+    var playlists: SharedPlaylistReading = SharedPlaylistReader.shared
+    /// A playlist's songs were kept: they are looked for in every account (`InboxPlaylistMatcher`).
+    var onPlaylistSaved: @MainActor (String) -> Void = { InboxPlaylistMatcher.shared.enqueue($0) }
     var serviceEnabled: @MainActor (OpenInLink.Service) -> Bool = { OpenInSettings.shared.isServiceEnabled($0) }
     var now: () -> Date = Date.init
 
@@ -85,21 +89,53 @@ final class ShareToInbox {
     }
 
     /// Reads [link] and fills row [entryId] in; matches a song or an album. Unreadable: the row stays as it is (nil).
-    /// The row's id once filled in: another entry's when the link joined something already kept.
+    /// The row's id once filled in: another entry's when the link joined something already kept. A NetEase / QQ
+    /// Music playlist is read whole (YOI-63): its songs are kept with the entry and looked for in every account.
     @discardableResult
     func read(_ entryId: String, link: OpenInLink, evicted: [InboxEntry]) async -> String? {
         lastRead[entryId] = now()
         let resolved = link.needsRedirectResolution ? await lookup.resolve(link) : link
-        guard let resolved, let meta = await lookup.metadata(resolved), !meta.isEmpty,
-              let kind = Self.kind(meta.kind) ?? Self.kind(resolved.kind),
+        guard let resolved else { return nil }
+        let songs = await readSongs(resolved)
+        let meta: MusicLinkMetadata
+        if let songs {
+            meta = MusicLinkMetadata(kind: .playlist, title: songs.title, artist: songs.owner,
+                                     artworkUrl: songs.artworkUrl.flatMap(URL.init(string:)))
+        } else {
+            guard let read = await lookup.metadata(resolved), !read.isEmpty else { return nil }
+            meta = read
+        }
+        guard let kind = Self.kind(meta.kind) ?? Self.kind(resolved.kind),
               coordinator.store.entry(entryId) != nil else { return nil }
         let id = coordinator.store.fillLink(entryId, kind: kind, title: meta.title ?? "", artist: meta.artist ?? "",
                                             album: kind == .song ? meta.album : nil,
                                             artworkUrl: meta.artworkUrl?.absoluteString, isrc: meta.isrc,
                                             durationSec: meta.durationSec, evicted: evicted)
         lastRead[entryId] = nil
+        if let songs, coordinator.store.entry(id) != nil {
+            coordinator.store.savePlaylist(id, InboxPlaylist.shared(songs, now: coordinator.store.clock()))
+            onPlaylistSaved(id)
+        }
         coordinator.matchMissing(id)
         return id
+    }
+
+    private func readSongs(_ link: OpenInLink) async -> SharedPlaylist? {
+        guard SharedPlaylistReader.readsSongs(link) else { return nil }
+        return await playlists.read(link)
+    }
+
+    /// The songs kept with [entryId], read from its link now when they weren't (kept before this build, or the
+    /// share's read had its title but not its songs): what opening a shared NetEase / QQ Music playlist shows
+    /// (Android `playlistOf`). nil when its link names no playlist Yoin reads whole, or it can't be read now.
+    func playlistOf(_ entryId: String) async -> InboxPlaylist? {
+        let store = coordinator.store
+        if let kept = store.playlist(entryId) { return kept }
+        guard let entry = store.entry(entryId), entry.kind == .playlist, let url = entry.linkUrl,
+              let link = OpenInLink.parse(url) ?? OpenInLink.findFirst(url), !link.needsRedirectResolution,
+              let songs = await readSongs(link), store.entry(entryId) != nil else { return nil }
+        store.savePlaylist(entryId, InboxPlaylist.shared(songs, now: store.clock()))
+        return store.playlist(entryId)
     }
 
     nonisolated static func kind(_ kind: OpenInLink.Kind) -> InboxKind? {

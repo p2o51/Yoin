@@ -9,8 +9,9 @@ import Foundation
 
 enum InboxKind: String, Codable, Sendable, CaseIterable {
     case song, album
-    /// A shared playlist or artist link (Android #493, YOI-46): kept as one entry, never matched per account (it
-    /// lives on one service), opened in Yoin from its row.
+    /// A shared playlist or artist link (Android #493, YOI-46): kept as one entry, never matched per account as a
+    /// whole (it lives on one service), opened in Yoin from its row. A NetEase / QQ Music playlist's songs, and a list
+    /// split from text, are kept beside it and matched song by song (`InboxEntry.keepsSongs`, YOI-63).
     case playlist, artist
 
     /// Matched in every account and taken into a library (a song or an album).
@@ -32,6 +33,10 @@ enum InboxOrigin: String, Codable, Sendable, CaseIterable {
     /// Put in from one of Yoin's own menus (a song's, an album's or an artist's 加入收件箱, YOI-63 / Android #531):
     /// "Added in Yoin".
     case added
+    /// A song list pasted or shared in as plain text and split into songs on the phone (Inbox phase 1, #yoin:#120):
+    /// kept as a playlist entry with its songs, matched like a shared NetEase / QQ Music playlist. "From text". A
+    /// build before it reads the token as Searched.
+    case text
 
     /// A token this build doesn't know (one a later build wrote) reads as Searched, as Android's `fromToken` does,
     /// so one new way in never makes the whole Inbox unreadable.
@@ -177,6 +182,12 @@ struct InboxEntry: Codable, Hashable, Sendable, Identifiable {
     var opensArtistPage: Bool { kind == .artist && linkUrl == nil && originId != nil }
     /// The row's end button and 在 Yoin 中打开 open it in Yoin (a link, or an artist's own page).
     var opensInYoin: Bool { opensFromLink || opensArtistPage }
+    /// A playlist whose songs Yoin keeps beside it (`InboxPlaylist`) and looks for in each account (Android
+    /// `keepsSongs`): a NetEase / QQ Music playlist read from its link, or a list split from text. It opens as its
+    /// songs' page, not the service's.
+    var keepsSongs: Bool {
+        kind == .playlist && !pending && (origin == .text || InboxPlaylist.readsSongs(linkUrl))
+    }
 }
 
 /// A listed entry with its matches by profile id.
