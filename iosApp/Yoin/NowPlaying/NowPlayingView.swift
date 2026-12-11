@@ -3420,7 +3420,12 @@ struct NowPlayingView: View, Equatable {
         .background {
             Color.clear
                 .npGlass("ratingTrack", scheme: scheme, auto: scheme.surfaceVariant, held: true,
-                         in: ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 4, trailing: 10))
+                         in: labelsBeside
+                            ? ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 4, trailing: 10)
+                            // under the bar the times line up with the wave's ends: the same glass on both sides
+                            // (10 pt: the same 4 pt of air to Previous as the beside layout keeps)
+                            : ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 10, trailing: 10,
+                                                 stackedTimeLine: Self.timeLabelLine))
                 // Keyed on the lift itself: it can turn on without
                 // `interacting` changing (scrub during another control's
                 // one-second hold), and must still grow / fold on the spring.
@@ -3494,7 +3499,11 @@ struct NowPlayingView: View, Equatable {
     /// The scrubber's glass: any control touched (iOS 26 Music), or (World,
     /// R1) only the progress bar itself while it is scrubbed.
     private var scrubberLifted: Bool {
-        lab.extra("liftInFlow") > 0.5 ? interacting && scrubbing : interacting
+        #if DEBUG
+        // Screenshots of the held scrubber (`-npHoldScrubber YES`): no touch injection on the simulator.
+        if UserDefaults.standard.bool(forKey: "npHoldScrubber") { return true }
+        #endif
+        return lab.extra("liftInFlow") > 0.5 ? interacting && scrubbing : interacting
     }
 
     /// [touchKey]: the name the press reports under (`touching`), when it isn't [label]: a label
@@ -4460,13 +4469,20 @@ private struct HeartSurface: ViewModifier {
 }
 
 /// The progress row's glass: at 0 an empty sliver on the bar's line, at 1
-/// a 42 pt capsule across the row, centered on the times and the bar
-/// (they sit 9 pt below the 56 pt row's middle).
+/// a capsule across the row, centered on what it holds. Times beside the
+/// bar: 42 pt tall, 9 pt below the 56 pt row's middle (where the times and
+/// the wave sit). Times under the bar (the phone's single column, YOI-70:
+/// "the glass should wrap its content, centred"): [stackedTimeLine] is the
+/// times' line height, and the capsule wraps the wave (its line 17 pt above
+/// the times' row, ±4 pt) and the digits (±5 pt about their row's middle)
+/// with 10 pt of glass above and below.
 struct ScrubberGlassShape: Shape {
     var grow: CGFloat
     /// How far the grown capsule reaches past the row's ends.
     var leading: CGFloat = 0
     var trailing: CGFloat = 0
+    /// The times' line height when they sit under the bar; nil = beside it.
+    var stackedTimeLine: CGFloat? = nil
 
     var animatableData: CGFloat {
         get { grow }
@@ -4476,9 +4492,18 @@ struct ScrubberGlassShape: Shape {
     func path(in rect: CGRect) -> Path {
         let g = max(0, grow)
         let inset = (1 - min(g, 1)) * 50
-        let h = 42 * g
+        let full: CGFloat, centerY: CGFloat
+        if let line = stackedTimeLine {
+            let top = rect.maxY - line - 17 - 4, bottom = rect.maxY - line / 2 + 5
+            full = bottom - top + 20
+            centerY = (top + bottom) / 2
+        } else {
+            full = 42
+            centerY = rect.midY + 9
+        }
+        let h = full * g
         let lead = leading * min(g, 1), trail = trailing * min(g, 1)
-        let r = CGRect(x: rect.minX - lead + inset, y: rect.midY + 9 - h / 2,
+        let r = CGRect(x: rect.minX - lead + inset, y: centerY - h / 2,
                        width: max(0, rect.width + lead + trail - inset * 2), height: h)
         return Capsule().path(in: r)
     }
