@@ -246,15 +246,7 @@ struct QueueSheet: View {
             }
             .frame(width: 48, height: 48)
             .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .yoinRole(Tokens.type.bodyLarge, weight: current ? .semibold : .medium)
-                    .foregroundStyle(current ? scheme.primary : scheme.onSurface)
-                Text(artist)
-                    .yoinRole(Tokens.type.bodyMedium)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-            }
-            .lineLimit(1)
+            titleAndArtist(title: title, artist: artist, current: current)
             Spacer(minLength: 0)
             if current {
                 YoinIcon("equalizer", size: 22)
@@ -299,10 +291,8 @@ struct QueueSheet: View {
                 Text("Playing from")
                     .yoinRole(Tokens.type.labelMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
-                Text(source)
-                    .yoinRole(Tokens.type.titleLarge)
-                    .foregroundStyle(scheme.onSurface)
-                    .lineLimit(1)
+                // The album / playlist scrolls rather than ending in "…" (YOI-71, Android QueueHeader).
+                MarqueeText.card(source, role: Tokens.type.titleLarge, color: scheme.onSurface)
             } else {
                 Text("Queue")
                     .yoinRole(Tokens.type.titleLarge)
@@ -366,6 +356,25 @@ struct QueueSheet: View {
         }
     }
 
+    /// A row's title over its artist. Only the current song scrolls (YOI-71, Android QueueTrackRow); the rest of
+    /// the list keeps its "…".
+    @ViewBuilder private func titleAndArtist(title: String, artist: String, current: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if current {
+                MarqueeText.card(title, role: Tokens.type.bodyLarge, weight: .semibold, color: scheme.primary)
+                MarqueeText.card(artist, role: Tokens.type.bodyMedium, color: scheme.onSurfaceVariant)
+            } else {
+                Text(title)
+                    .yoinRole(Tokens.type.bodyLarge, weight: .medium)
+                    .foregroundStyle(scheme.onSurface)
+                Text(artist)
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+            }
+        }
+        .lineLimit(1)
+    }
+
     /// Android QueueTrackRow: 48 cover, 14 apart, title (bodyLarge Medium,
     /// SemiBold primary when current) over the artist (bodyMedium), the
     /// equalizer at the end of the current song.
@@ -381,15 +390,7 @@ struct QueueSheet: View {
                 CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
                     .frame(width: 48, height: 48)
                     .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(item.track.title)
-                        .yoinRole(Tokens.type.bodyLarge, weight: current ? .semibold : .medium)
-                        .foregroundStyle(current ? scheme.primary : scheme.onSurface)
-                    Text(item.track.artist)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(scheme.onSurfaceVariant)
-                }
-                .lineLimit(1)
+                titleAndArtist(title: item.track.title, artist: item.track.artist, current: current)
                 Spacer(minLength: 0)
                 if current {
                     YoinIcon("equalizer", size: 22)

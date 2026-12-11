@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,10 +66,13 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberExpandSymbolPainter
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.inbox.InboxAddedCard
 import com.gpo.yoin.ui.inbox.InboxCardAction
@@ -510,18 +514,30 @@ private fun Lines(fromShare: Boolean, metadata: MusicLinkMetadata?, serviceName:
     val title = metadata?.title?.takeIf(String::isNotBlank)
     val artist = metadata?.artist?.takeIf(String::isNotBlank)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title ?: fallback,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (title != null && artist != null) {
+        if (title != null) {
+            // The song and its artist scroll rather than ending in "…" (YOI-71), each hugging its text.
+            val running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+            MarqueeText(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                running = running,
+                modifier = Modifier.width(IntrinsicSize.Max),
+            )
+            if (artist != null) {
+                MarqueeText(
+                    text = artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    running = running,
+                    modifier = Modifier.width(IntrinsicSize.Max),
+                )
+            }
+        } else {
             Text(
-                text = artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = fallback,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -110,6 +110,7 @@ import com.gpo.yoin.ui.component.BarExtraAction
 import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.StagedReveal
@@ -745,12 +746,13 @@ private fun PlaylistTopHeader(
         // Air between the button's touch halo and the title cluster (Album parity).
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f).albumBarTitleSettle(lift, rtl)) {
-            Text(
+            // A long name scrolls rather than ending in "…" (YOI-71); the white twin resizes with
+            // the header, so the two scroll in step.
+            MarqueeText(
                 text = playlistName,
                 style = MaterialTheme.typography.headlineSmall,
                 color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             )
             DetailMetaLine(
                 groups = buildList {

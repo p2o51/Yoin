@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -89,7 +90,9 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.experience.topBars
+import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.tips.LocalTipReadStore
 import com.gpo.yoin.ui.tips.SharedPrefsTipReadStore
 import com.gpo.yoin.ui.tips.TipActivity
@@ -1651,13 +1654,13 @@ private fun BubbleMemoryLine(
                     size = BubbleCoverSize,
                     modifier = Modifier.layoutId(BubbleText.Cover),
                 )
-                Text(
+                // Scrolls rather than ending in "…" (YOI-71); hugs its text, so the bubble still fits a short name.
+                MarqueeText(
                     text = latest.albumName,
                     style = headline,
                     color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.layoutId(BubbleText.Album),
+                    running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                    modifier = Modifier.layoutId(BubbleText.Album).width(IntrinsicSize.Max),
                 )
                 // A wider bubble says more, when it fits whole: when it was
                 // written, and the Memory's own title over the album.

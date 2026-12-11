@@ -1579,9 +1579,8 @@ struct NowPlayingView: View, Equatable {
                             .yoinRole(Tokens.type.labelSmall)
                             .foregroundStyle(scheme.onSurfaceVariant.opacity(0.55))
                     }
-                    Text(from.name)
-                        .yoinRole(Tokens.type.labelMedium)
-                        .foregroundStyle(scheme.onSurface)
+                    // The album / playlist / artist scrolls rather than ending in "…" (YOI-71).
+                    MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface)
                 }
             }
             .lineLimit(1)
@@ -3587,14 +3586,19 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// The artist, with the release's EP / Single and version tags after it scrolling with it as one marquee unit
-    /// (owner 2026-11-26, iOS option B: the title keeps only the E); the artist alone without tags.
+    /// (owner 2026-11-26, iOS option B: the title keeps only the E); the artist alone without tags, scrolling too
+    /// rather than ending in "…" (YOI-71, Android's artist lines).
     @ViewBuilder
     private func artistLine(_ p: PlaybackSnapshot, font: Font, role: YoinTokens.TypographyStyle? = nil) -> some View {
         let tags = ReleaseTags.tags(p.album)
         if tags.isEmpty, let role {
-            Text(p.album.artist).yoinRole(role).foregroundStyle(scheme.onSurfaceVariant)
+            MarqueeText(text: p.album.artist, font: .gsf(role.size.cg, Font.Weight(gsf: role.weight)),
+                        color: scheme.onSurfaceVariant, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
+                .tracking(role.letterSpacing.cg)
+                .frame(minHeight: role.lineHeight.cg)
         } else if tags.isEmpty {
-            Text(p.album.artist).font(font).foregroundStyle(scheme.onSurfaceVariant)
+            MarqueeText(text: p.album.artist, font: font, color: scheme.onSurfaceVariant,
+                        initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
         } else {
             MarqueeText(text: p.album.artist, font: font, color: scheme.onSurfaceVariant,
                         initialDelay: 1.5, repeatDelay: 2, edgeFade: 28, tags: tags, tagScheme: scheme)
@@ -5098,19 +5102,16 @@ extension NowPlayingView {
                                 .foregroundStyle(scheme.onSurfaceVariant.opacity(0.55))
                                 .fixedSize()
                         }
-                        Text(from.name)
-                            .yoinRole(Tokens.type.labelMedium)
-                            .foregroundStyle(scheme.onSurface)
+                        // The album / playlist / artist scrolls rather than ending in "…" (YOI-71).
+                        MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface)
                     }
                     .lineLimit(1)
                     .padding(.vertical, 2)
                     .padding(.horizontal, 4)
                 }
                 if titleInBar {
-                    Text("\(p.track.title) - \(p.album.artist)")
-                        .yoinRole(Tokens.type.labelMedium)
-                        .foregroundStyle(scheme.onSurface)
-                        .lineLimit(1)
+                    MarqueeText.card("\(p.track.title) - \(p.album.artist)", role: Tokens.type.labelMedium,
+                                     color: scheme.onSurface)
                         .padding(.leading, 4)
                 }
             }

@@ -180,9 +180,8 @@ struct ScrapTrackSheet: View {
             Text(String(format: "%02d", track.number))
                 .font(.gsf(14, .medium)).monospacedDigit()
                 .foregroundStyle(scheme.onSurfaceVariant)
-            Text(track.title)
-                .font(.gsf(22, .semibold)).lineLimit(1)
-                .foregroundStyle(scheme.onSurface)
+            // The sheet's song scrolls rather than ending in "…" (YOI-71).
+            MarqueeText.card(track.title, font: .gsf(22, .semibold), color: scheme.onSurface)
         }
         .padding(.horizontal, 8)
     }

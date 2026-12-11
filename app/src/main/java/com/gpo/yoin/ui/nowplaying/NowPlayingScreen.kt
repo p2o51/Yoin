@@ -211,6 +211,7 @@ import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
 import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.component.LyricsDisplay
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
 import com.gpo.yoin.ui.component.NoteSortMode
@@ -4280,13 +4281,13 @@ private fun WideTitleBlock(
 ) {
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            // A long artist scrolls rather than ending in "…" (YOI-71); hugs its text so the tags follow it.
+            MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute),
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
             )
             NowPlayingFormatTags(state)
         }
@@ -4348,15 +4349,15 @@ private fun DenseTitleBlock(
                 .routeTap(albumRoute),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .routeTap(artistRoute),
+                    .routeTap(artistRoute)
+                    .width(IntrinsicSize.Max),
             )
             NowPlayingFormatTags(state)
         }
@@ -4384,13 +4385,13 @@ private fun HingeTitleBlock(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            // A long artist scrolls rather than ending in "…" (YOI-71); hugs its text so the tags follow it.
+            MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute),
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
             )
             NowPlayingFormatTags(state)
         }
@@ -4591,14 +4592,12 @@ private fun WideTopBar(
             // label — fading IN on the same 0..1 curve the left block fades OUT.
             val zoom = subline()
             if (zoom > 0f) {
-                Text(
+                MarqueeText(
                     text = "${state.songTitle} - ${state.artist}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                     modifier = Modifier
-                        .fillMaxWidth()
                         .padding(start = 4.dp)
                         .graphicsLayer { alpha = zoom.coerceIn(0f, 1f) },
                 )
@@ -4745,26 +4744,26 @@ internal fun StageTopBar(
                         .pointerInput(Unit) { detectTapGestures { } },
                     verticalArrangement = Arrangement.Center,
                 ) {
+                    val stageMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
                     ExplicitTitle(
                         text = state.songTitle,
                         explicit = state.isExplicit,
                         style = MaterialTheme.typography.titleSmall,
+                        fillsWidth = true,
                     ) { titleModifier ->
-                        Text(
+                        MarqueeText(
                             text = state.songTitle,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            running = stageMarquee,
                             modifier = titleModifier,
                         )
                     }
-                    Text(
+                    MarqueeText(
                         text = state.artist,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = stageMarquee,
                     )
                 }
             }
@@ -5626,17 +5625,21 @@ internal fun CompactBottomHero(
             )
             val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
             val titleColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false)
+            val artistMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
             val artistText: @Composable (Modifier) -> Unit = { textModifier ->
-                Text(
+                // A long artist scrolls rather than ending in "…" (YOI-71); it hugs its text, so the
+                // one-line row still gives the title what a short artist leaves.
+                MarqueeText(
                     text = state.artist,
                     style = artistStyle,
                     color = artistColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = textModifier.graphicsLayer {
-                        scaleX = artistStretchScale
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                    },
+                    running = artistMarquee,
+                    modifier = textModifier
+                        .width(IntrinsicSize.Max)
+                        .graphicsLayer {
+                            scaleX = artistStretchScale
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        },
                 )
             }
             val titlePlayingStretchScale = if (LocalMotionProfile.current == MotionProfile.AdaptiveReduced) {
@@ -6031,14 +6034,15 @@ private fun PlayingFromLabel(
         .padding(vertical = 2.dp, horizontal = 4.dp)
     val columnModifier = modifier.then(interactionModifier)
 
+    // The album / playlist / artist name scrolls rather than ending in "…" (YOI-71), hugging its text.
+    val nameMarquee = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
     if (nameOnly && kindLabel != null) {
-        Text(
+        MarqueeText(
             text = nameLabel,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = columnModifier,
+            running = nameMarquee,
+            modifier = columnModifier.width(IntrinsicSize.Max),
         )
     } else if (singleLine && kindLabel != null) {
         // Wide: kind + name on ONE horizontal line using the full bar width, so
@@ -6055,13 +6059,12 @@ private fun PlayingFromLabel(
                 overflow = TextOverflow.Clip,
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
+            MarqueeText(
                 text = nameLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                running = nameMarquee,
+                modifier = Modifier.weight(1f, fill = false).width(IntrinsicSize.Max),
             )
         }
     } else {
@@ -6074,12 +6077,12 @@ private fun PlayingFromLabel(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                MarqueeText(
                     text = nameLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = nameMarquee,
+                    modifier = Modifier.width(IntrinsicSize.Max),
                 )
             } else {
                 Text(

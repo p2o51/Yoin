@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.home
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.albumDisplayName
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -981,18 +982,19 @@ private fun WidgetCoverCaption(card: HomeWidgetCard) {
             lineHeight = 22.sp,
         )
         // The version tag and the "E" sit on the cover's backdrop band (CoverBandBadges); the title is clean.
+        // The title scrolls rather than ending in "…" (YOI-71), as Home's shelf cards; still in Home edit.
         AlbumVersionTitle(
             name = albumNameWithoutVersion(card.shownTitle, card.version),
             version = null,
             titleStyle = titleStyle,
             modifier = Modifier.seamFade(),
+            nameEllipsizes = false,
         ) { text, titleModifier ->
-            Text(
+            MarqueeText(
                 text = text,
                 style = titleStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = titleModifier,
             )
         }
