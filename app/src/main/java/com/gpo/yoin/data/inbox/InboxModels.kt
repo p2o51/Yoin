@@ -57,6 +57,13 @@ enum class InboxOrigin(val token: String) {
      * A build before it reads the token as [Searched].
      */
     Added("added"),
+
+    /**
+     * A song list pasted or shared in as plain text and split into songs on the phone (#yoin:#120, Inbox phase 1):
+     * kept as a playlist entry with its songs, matched like a shared NetEase / QQ Music playlist. A build before it
+     * reads the token as [Searched].
+     */
+    Text("text"),
     ;
 
     companion object {
@@ -162,6 +169,13 @@ data class InboxEntry(
 
     /** Looked for in each account: a song or album whose title is known. */
     val matchable: Boolean get() = kind.matchable && !pending
+
+    /**
+     * A playlist whose songs Yoin keeps beside it ([InboxPlaylist]) and looks for in each account: a NetEase / QQ
+     * Music playlist read from its link, or a list split from text ([InboxOrigin.Text]).
+     */
+    val keepsSongs: Boolean
+        get() = kind == InboxKind.Playlist && !pending && (origin == InboxOrigin.Text || InboxPlaylist.readsSongs(linkUrl))
 }
 
 /** Where an entry is in one account. */

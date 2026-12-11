@@ -15,6 +15,28 @@ struct InboxBook: Codable, Hashable, Sendable {
     var entries: [String: InboxEntry] = [:]
     /// entry id → profile id → match.
     var matches: [String: [String: InboxMatch]] = [:]
+    /// A kept playlist's songs (YOI-63: a NetEase / QQ Music playlist; a list split from text), by entry id.
+    var playlists: [String: InboxPlaylist] = [:]
+    /// entry id → profile id → where that playlist's songs are in that account.
+    var playlistMatches: [String: [String: InboxPlaylistMatch]] = [:]
+
+    init(entries: [String: InboxEntry] = [:], matches: [String: [String: InboxMatch]] = [:],
+         playlists: [String: InboxPlaylist] = [:], playlistMatches: [String: [String: InboxPlaylistMatch]] = [:]) {
+        self.entries = entries
+        self.matches = matches
+        self.playlists = playlists
+        self.playlistMatches = playlistMatches
+    }
+
+    /// A file an older build wrote has no playlists: read as none (every key may be missing).
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try c.decodeIfPresent([String: InboxEntry].self, forKey: .entries) ?? [:]
+        matches = try c.decodeIfPresent([String: [String: InboxMatch]].self, forKey: .matches) ?? [:]
+        playlists = (try? c.decodeIfPresent([String: InboxPlaylist].self, forKey: .playlists)) ?? [:]
+        playlistMatches = (try? c.decodeIfPresent([String: [String: InboxPlaylistMatch]].self,
+                                                  forKey: .playlistMatches)) ?? [:]
+    }
 
     // MARK: Reads
 
@@ -128,6 +150,10 @@ struct InboxBook: Codable, Hashable, Sendable {
             entries[other.id] = other
             entries[id] = nil
             matches[id] = nil
+            // Songs read with it go with the entry it joined (unless that one has its own).
+            if playlists[other.id] == nil, let songs = playlists[id] { playlists[other.id] = songs }
+            playlists[id] = nil
+            playlistMatches[id] = nil
             // The room the kept row took goes back to what it pushed off.
             for e in evicted where entries[e.id]?.state == .evicted { entries[e.id] = e }
             return other.id
@@ -170,6 +196,8 @@ struct InboxBook: Codable, Hashable, Sendable {
     mutating func undo(_ result: InboxAddResult) {
         if result.created {
             matches[result.entryId] = nil
+            playlists[result.entryId] = nil
+            playlistMatches[result.entryId] = nil
             entries[result.entryId] = nil
         } else if let previous = result.previous {
             entries[previous.id] = previous
@@ -233,6 +261,59 @@ struct InboxBook: Codable, Hashable, Sendable {
             let kept = byProfile.filter { ids.contains($0.key) }
             matches[entry] = kept.isEmpty ? nil : kept
         }
+        for (entry, byProfile) in playlistMatches {
+            let kept = byProfile.filter { ids.contains($0.key) }
+            playlistMatches[entry] = kept.isEmpty ? nil : kept
+        }
+    }
+
+    // MARK: Kept playlists' songs (YOI-63; Inbox phase 1, #yoin:#120)
+
+    /// A song list split from text (Android `keepTextPlaylist`): a new playlist entry named [name] on top, its songs
+    /// kept with it, never merged into another entry (two lists can share a name: its dedupe key is its own id).
+    /// [artistLine] is the row's second line (the list's first artists). The cap applies as for any add.
+    mutating func keepTextPlaylist(name: String, artistLine: String, tracks: [InboxPlaylistTrack], limit: Int?,
+                                   now: Int64, newId: () -> String) -> InboxAddResult {
+        let id = newId()
+        entries[id] = InboxEntry(
+            id: id, kind: .playlist, title: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            artist: artistLine.trimmingCharacters(in: .whitespacesAndNewlines), album: nil, artworkUrl: nil,
+            coverKey: nil, coverProfileId: nil, isrc: nil, upc: nil, durationSec: nil, origin: .text,
+            originService: nil, originProvider: nil, originId: nil, linkUrl: nil, dedupeKey: "text|\(id)",
+            state: .inbox, addedAt: now, listedAt: now, updatedAt: now)
+        playlists[id] = InboxPlaylist.text(tracks, now: now)
+        return InboxAddResult(entryId: id, created: true, previous: nil, evicted: evictOverflow(limit: limit, now: now))
+    }
+
+    /// Keeps [playlist]'s songs with entry [entryId] (replacing what was kept); nothing when there's no such entry.
+    mutating func savePlaylist(_ entryId: String, _ playlist: InboxPlaylist) {
+        guard entries[entryId] != nil else { return }
+        playlists[entryId] = playlist
+    }
+
+    /// One account's answers for [entryId]'s songs; nothing when the entry is gone.
+    mutating func savePlaylistMatch(_ entryId: String, _ match: InboxPlaylistMatch) {
+        guard entries[entryId] != nil else { return }
+        playlistMatches[entryId, default: [:]][match.profileId] = match
+    }
+
+    /// The song at [position] for [profileId], as the listener picked it ([track], status picked) or dropped it
+    /// (nil: removed). Counts as looked at (Android replacePlaylistTrack / removePlaylistTrack).
+    mutating func setPlaylistTrack(_ entryId: String, profileId: String, provider: String, position: Int,
+                                   _ track: InboxPlaylistTrackMatch?, now: Int64) {
+        guard let playlist = playlists[entryId], entries[entryId] != nil else { return }
+        let existing = playlistMatches[entryId]?[profileId]
+        var byPosition = existing?.byPosition ?? [:]
+        var picked = track ?? InboxPlaylistTrackMatch(position: position, status: .removed)
+        picked.position = position
+        if track != nil { picked.status = .picked }
+        byPosition[position] = picked
+        let total = existing?.totalTracks ?? playlist.tracks.count
+        let checked = min(total, max(existing?.checkedCount ?? 0, position + 1))
+        playlistMatches[entryId, default: [:]][profileId] = InboxPlaylistMatch(
+            profileId: profileId, provider: existing?.provider ?? provider, checkedCount: checked, totalTracks: total,
+            tracks: byPosition.values.sorted { $0.position < $1.position },
+            completed: existing?.completed ?? (checked >= total), updatedAt: now)
     }
 
     /// Entries first found on [date]'s month-day in an earlier year (Feb 29 finds show on a common year's Feb 28),
@@ -411,6 +492,35 @@ final class InboxStore {
     func fillArtwork(_ entryId: String, _ url: String) { change { $0.fillArtwork(entryId, url) } }
 
     func forgetProfiles(except ids: Set<String>) { change { $0.forgetProfiles(except: ids) } }
+
+    // MARK: Kept playlists' songs
+
+    func playlist(_ entryId: String) -> InboxPlaylist? { book.playlists[entryId] }
+    func playlistMatches(_ entryId: String) -> [String: InboxPlaylistMatch] { book.playlistMatches[entryId] ?? [:] }
+    func playlistMatch(_ entryId: String, profileId: String) -> InboxPlaylistMatch? {
+        book.playlistMatches[entryId]?[profileId]
+    }
+
+    @discardableResult
+    func keepTextPlaylist(name: String, artistLine: String, tracks: [InboxPlaylistTrack]) -> InboxAddResult {
+        let (limit, now) = (limit, clock())
+        return change {
+            $0.keepTextPlaylist(name: name, artistLine: artistLine, tracks: tracks, limit: limit, now: now, newId: newId)
+        }
+    }
+
+    func savePlaylist(_ entryId: String, _ playlist: InboxPlaylist) { change { $0.savePlaylist(entryId, playlist) } }
+
+    func savePlaylistMatch(_ entryId: String, _ match: InboxPlaylistMatch) {
+        change { $0.savePlaylistMatch(entryId, match) }
+    }
+
+    /// The listener's pick for a song not found ([track]), or nil: the song dropped.
+    func setPlaylistTrack(_ entryId: String, profileId: String, provider: String, position: Int,
+                          _ track: InboxPlaylistTrackMatch?) {
+        let now = clock()
+        change { $0.setPlaylistTrack(entryId, profileId: profileId, provider: provider, position: position, track, now: now) }
+    }
 
     func setDebugUnlimited(_ on: Bool) {
         entitlement.setDebugUnlimited(on)
