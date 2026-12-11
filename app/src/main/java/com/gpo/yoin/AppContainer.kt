@@ -265,6 +265,7 @@ class AppContainer(private val context: Context) {
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill get() = featureGraph.libraryAlbumDateBackfill
     val echoesRepository: EchoesRepository get() = featureGraph.echoesRepository
     val inboxCoordinator: com.gpo.yoin.data.inbox.InboxCoordinator get() = featureGraph.inboxCoordinator
+    val inboxPlaylistMatcher: com.gpo.yoin.data.inbox.InboxPlaylistMatcher get() = featureGraph.inboxPlaylistMatcher
     val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore get() = featureGraph.inboxEntitlement
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox get() = featureGraph.openInInbox
 

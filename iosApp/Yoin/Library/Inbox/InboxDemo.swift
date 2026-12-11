@@ -3,7 +3,8 @@ import YoinShared
 
 /// Debug: `-inboxDemo YES|few|empty|unlimited` (with `-screen library-inbox`) fills a memory-only Inbox from the mock
 /// library and two made-up accounts, so the list, its per-account lines, the full mark and the footnote show
-/// signed out. `-inboxSheetDemo search|barcode` opens the "+" sheet (search: the query "Night"), `-inboxExpand YES`
+/// signed out. `-inboxSheetDemo pick|barcode|identify` opens the "+" sheet (`paste`: a Spotify playlist link pasted, the
+/// receipt; `pastefield`: an empty clipboard, the field; `pastebad`: text with no link in the field), `-inboxExpand YES`
 /// opens the first row's account lines, `-inboxCapacityDemo YES` the capacity page. Release builds never read them.
 @MainActor
 enum InboxDemo {
@@ -21,6 +22,16 @@ enum InboxDemo {
         #else
         nil
         #endif
+    }
+
+    /// The paste `-inboxSheetDemo` makes on opening the sheet, as if off the clipboard (or typed into the field).
+    static var paste: (text: String?, fromField: Bool)? {
+        switch sheet {
+        case "paste": ("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=demo", false)
+        case "pastefield": (nil, false)
+        case "pastebad": ("see you at the show tonight", true)
+        default: nil
+        }
     }
 
     static var expandFirst: Bool {
@@ -77,7 +88,7 @@ enum InboxDemo {
         let albums = MockLibrary.allAlbums
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let origins: [(InboxOrigin, String?)] = [(.searched, nil), (.link, "Spotify"), (.scanned, nil), (.shared, "QQ 音乐"),
-                                                 (.searched, nil), (.link, "Apple Music")]
+                                                 (.added, nil), (.link, "Apple Music")]
         let count = mode == "few" ? 3 : InboxCapacity.freeLimit
         var book = InboxBook()
         let ages: [Int64] = [3, 47, 180, 1_500, 2_900, 5_000, 9_000, 12_000, 20_000, 30_000]

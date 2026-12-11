@@ -148,6 +148,7 @@ object LatencyProbe {
                 when {
                     parts.contains("nav") -> navAutopilot(app)
                     parts.contains("feel3") -> feel3Autopilot(app)
+                    parts.contains("perf4") -> perf4Autopilot(app)
                     else -> autopilot(app)
                 }
             }
@@ -401,6 +402,69 @@ object LatencyProbe {
             rate("toast", countOf("toast") - c0, 2_000)
             app.toasts.toList().forEach { app.dismissToast(it.id) }
             delay(800)
+            System.err.println("yoin.dev.latency: round ${round + 1} done")
+        }
+        System.err.println("yoin.dev.latency: autopilot done")
+        if (parts.contains("quit")) {
+            delay(500)
+            app.shutdown()
+            kotlin.system.exitProcess(0)
+        }
+    }
+
+    /**
+     * `auto,perf4` (YOI-61 phase 4): measures idle-playback BottomBar / root / rail recompositions/s, click-frame
+     * recompositions on `libraryOpens`, and 0 ms local Search latency on keystroke.
+     */
+    private suspend fun perf4Autopilot(app: YoinApp) {
+        val parts = setting.orEmpty().split(",")
+        val rounds = parts.firstOrNull { it.startsWith("rounds=") }?.removePrefix("rounds=")?.toIntOrNull() ?: 4
+        delay(2_000)
+        window?.let { w -> System.err.println("yoin.dev.latency: window ${w.x},${w.y},${w.width},${w.height}") }
+        delay(parts.firstOrNull { it.startsWith("wait=") }?.removePrefix("wait=")?.toLongOrNull() ?: 4_000)
+        System.err.println("yoin.dev.latency: perf4 autopilot, $rounds rounds")
+        fun phase(name: String) = System.err.println("yoin.dev.latency: phase $name")
+        fun rate(name: String, n: Int, ms: Long) = System.err.println("yoin.dev.latency: rate $name ${"%.1f".format(n * 1000.0 / ms)}")
+        val queries = listOf("Harbor", "Glass", "Kiri", "Lights")
+        repeat(rounds) { round ->
+            inputNanos = 0L
+            app.nav.root(Route.Home)
+            delay(1_200)
+            // 1. BottomBar, window root & rail recompositions while playing (2 s window).
+            if (!app.playback.value.isPlaying) app.togglePlay()
+            delay(600)
+            val bar0 = countOf("bar")
+            val root0 = countOf("shell.root")
+            val rail0 = countOf("rail")
+            delay(2_000)
+            rate("bar playing", countOf("bar") - bar0, 2_000)
+            rate("root playing", countOf("shell.root") - root0, 2_000)
+            rate("rail playing", countOf("rail") - rail0, 2_000)
+            // 2. Click an album card (writes libraryOpens): check root & bar recompositions on click.
+            val card = targets.keys.filter { it.startsWith("item:") && ":album:" in it && (targets[it]?.top ?: -1f) > 0f }
+                .sortedWith(compareBy({ targets[it]?.top ?: 0f }, { targets[it]?.left ?: 0f }))
+                .firstOrNull()
+            val rootClick0 = countOf("shell.root")
+            val barClick0 = countOf("bar")
+            val railClick0 = countOf("rail")
+            phase("click.open")
+            if (card != null) click(card, hoverMs = 0)
+            delay(1_000)
+            System.err.println("yoin.dev.latency: click.recomp root=${countOf("shell.root") - rootClick0} bar=${countOf("bar") - barClick0} rail=${countOf("rail") - railClick0}")
+            phase("click.back")
+            click(first("back"))
+            delay(1_000)
+            // 3. Instant local Search: stamp input and set query as typing does.
+            val q = queries[round % queries.size]
+            phase("search.instant")
+            SwingUtilities.invokeLater {
+                input("search", System.currentTimeMillis())
+                app.search(q)
+            }
+            delay(800)
+            app.searchQuery = ""
+            app.nav.root(Route.Home)
+            delay(600)
             System.err.println("yoin.dev.latency: round ${round + 1} done")
         }
         System.err.println("yoin.dev.latency: autopilot done")

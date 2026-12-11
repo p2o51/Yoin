@@ -29,6 +29,16 @@ enum InboxOrigin: String, Codable, Sendable, CaseIterable {
     case link
     /// Heard around the listener (song recognition, ShazamKit).
     case recognized
+    /// Put in from one of Yoin's own menus (a song's, an album's or an artist's 加入收件箱, YOI-63 / Android #531):
+    /// "Added in Yoin".
+    case added
+
+    /// A token this build doesn't know (one a later build wrote) reads as Searched, as Android's `fromToken` does,
+    /// so one new way in never makes the whole Inbox unreadable.
+    init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = InboxOrigin(rawValue: raw) ?? .searched
+    }
 }
 
 /// How the Inbox ships while there is no purchase (Android InboxReleaseMode, #473): the one switch,
@@ -162,6 +172,11 @@ struct InboxEntry: Codable, Hashable, Sendable, Identifiable {
     var pending: Bool { linkUrl != nil && title.isEmpty }
     /// Opens in Yoin from its row instead of going to a library: a playlist, an artist, a link not read yet.
     var opensFromLink: Bool { linkUrl != nil && (pending || !kind.matchable) }
+    /// An artist put in from a menu with no public link (a Navidrome artist, YOI-63): its row opens Yoin's own
+    /// artist page in the account it was added from.
+    var opensArtistPage: Bool { kind == .artist && linkUrl == nil && originId != nil }
+    /// The row's end button and 在 Yoin 中打开 open it in Yoin (a link, or an artist's own page).
+    var opensInYoin: Bool { opensFromLink || opensArtistPage }
 }
 
 /// A listed entry with its matches by profile id.
@@ -178,6 +193,9 @@ struct InboxAddResult: Hashable, Sendable {
     var previous: InboxEntry?
     var evicted: [InboxEntry]
     var evictedIds: [String] { evicted.map(\.id) }
+    /// It was in the list already (not archived, not gone to a library): the add only moved it to the top
+    /// (Android `wasListed`).
+    var wasListed: Bool { previous?.state == .inbox }
 }
 
 /// What an archive did, for its Undo: the row as it was, and whether it is kept (unlimited) or gone (free).

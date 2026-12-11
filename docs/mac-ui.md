@@ -1102,6 +1102,27 @@ medians; "before" = phase 2 with the probe only):
 | Hover → menu row lit | 5.6 ms | **2.4 ms** |
 | A toast counting down: recompositions / s | 60.5 | **0** |
 
+### Phase 4: zero-waste ticks, instant covers & 0 ms local search (2026-12-09)
+
+| Piece | Where | Rule |
+|---|---|---|
+| Playback & store slicing | `Main.kt`, `shell/BottomBar.kt`, `shell/FocusMode.kt`, `shell/RightPanel.kt`, `shell/QueuePanel.kt`, `shell/LibraryRail.kt`, `shell/TitleRow.kt`, `pages/HomePage.kt`, `pages/AlbumPage.kt`, `pages/LibraryPage.kt` | the window root collects only `(current?.coverUrl, settings.themeMode)`; `BottomBar`, `FocusMode`, `LyricsTab`, `QueueCard` and `LibraryRail` exclude the player's 4 Hz `positionMs` samples from their state slices (`rememberPositionState(app.playback)` collects inside `produceState` so only `TransportProgressRow`, `NoteComposerRow` and lyric line changes recompose); Home / Library / TitleRow ignore `libraryOpens` and unrelated settings; `MenuLabels` is provided once via `LocalMenuLabels` in `YoinShell` (removing 26 `stringResource` calls per card/cell) |
+| Cover image engine | `image/CoverImages.kt`, `app/YoinApp.kt` | 4 decode buckets (`128 / 256 / 512 / 1024`) with an O(1) cross-bucket fallback (`cachedOrBest`) so opening an album header paints the already-decoded cover on frame 0 with zero placeholder flash and upgrades quietly; in-flight deduplication for bytes, Skia decode and palette seeds on an independent cache scope; explicit `.use {}` Skia native disposal (`SkImage`, `Surface`, `Paint`, snapshot); `diskName` cached with a thread-local SHA-256; disk mtime touched at most once per session off the read path; synchronous frame-0 `rememberCoverSeed`; hover prefetch and current-track observer pre-warm the hovered item's and next queued song's cover & seed |
+| Home lazy rows & caches | `pages/HomePage.kt`, `data/LibraryCache.kt`, `data/LocalStore.kt`, `app/LibraryFeed.kt` | `HomeContent` composes rows lazily in a `LazyColumn` and caches computed Echoes & Memory Ledger across Back/Forward (`keptHomeEchoes`, `keptMemoryLedger`); `LibraryCache.keptAlbums` caches disk reads in memory and `LibraryFeed.attach` exposes in-memory libraries synchronously; `LocalStore.update` skips full `.migrated()` scans on routine hot updates once no migration is pending |
+| Instant 0 ms local search & parallel reads | `pages/ArtistSearchPages.kt`, `data/SubsonicLibrary.kt`, `shell/LibraryRail.kt` | `SearchPage` runs `localSearch` over in-memory `LibraryContents` and `store.notes` synchronously at 0 ms on every keystroke (prefix matches before substring) and merges debounced server hits seamlessly (`mergeSearchHits`); `SubsonicLibrary.search` runs `search3` + `playlists()` in parallel (2× faster remote search); `LibraryRail.loadShelf` runs its 4 cold shelf fetches in parallel |
+
+Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar`, window root and `LibraryRail` recompositions/s while playing, recompositions on album-card clicks (`libraryOpens`), and instant local Search keystroke → first rendered result latency (`search.results`). Measured 2026-12-09 on this Mac (gradle run, fake player, `mock_subsonic_desktop.py --delay 150`, 1440×900, medians):
+
+| Measure | before (phase 3) | after (phase 4) |
+|---|---|---|
+| `BottomBar` while playing: recompositions / s | 4.0–5.0 | **0.0** |
+| Window root / `LibraryRail` while playing: recompositions / s | 4.0 | **0.0** |
+| Album click (`libraryOpens` write): root / bar / rail recompositions | ≥ 1 each | **0 / 0 / 0** |
+| Search keystroke → first rendered results (150 ms server) | ~420 ms | **15.7–23.8 ms** (~20× faster) |
+| Back to Home (scrolled / all Back, `auto,nav`) | 39.1 / 41.1 ms | **25.7 / 33.0 ms** (1.52× / 1.25×) |
+| ⌘] Forward to album (`auto,nav`) | 26.3 ms | **19.1 ms** (1.38×) |
+| Open hovered card (`auto,nav`) | 32.2 ms | **25.5 ms** (1.26×) |
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");

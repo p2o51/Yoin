@@ -31,6 +31,9 @@ struct LibraryView: View {
     @State private var albumKind: ReleaseMarks.Filter = .all
     /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
     @State private var inboxAdding = false
+    /// The way the Inbox widget asked for (nil: the "+" button's sheet), and which launch it was.
+    @State private var inboxWay: WidgetLink.InboxWay?
+    @State private var inboxSheetSerial = 0
     @State private var inboxCapacity = false
 
     /// Filter, sorts and positions outlive the page (Android keeps them in
@@ -280,13 +283,26 @@ struct LibraryView: View {
                 newPlaylistButton.transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
-        .sheet(isPresented: $inboxAdding) {
-            InboxAddSheet(initialMode: InboxDemo.sheet == "barcode" ? .barcode : InboxDemo.sheet == "identify" ? .identify : .pick,
-                          demoQuery: InboxDemo.sheet == "search" ? "Night" : nil)
+        .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
+            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet == "barcode" ? .barcode
+                              : InboxDemo.sheet == "identify" ? .identify : .pick),
+                          pasteOnOpen: inboxWay == .paste,
+                          demoPaste: InboxDemo.paste)
+                // A new launch from the widget while the sheet is up opens it afresh in that way.
+                .id(inboxSheetSerial)
+        }
+        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the sheet in
+        // that way, once.
+        .onChange(of: memory.inboxLaunch, initial: true) { _, launch in
+            guard launch != nil, let taken = memory.takeInboxLaunch() else { return }
+            inboxCapacity = false
+            inboxWay = taken.way
+            inboxSheetSerial = taken.serial
+            inboxAdding = true
         }
         .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
-            // Screenshots (DEBUG): `-inboxSheetDemo search|barcode`, `-inboxCapacityDemo YES`.
+            // Screenshots (DEBUG): `-inboxSheetDemo pick|paste|pastefield|pastebad|barcode|identify`, `-inboxCapacityDemo YES`.
             guard memory.inbox else { return }
             try? await Task.sleep(for: .milliseconds(600))
             if InboxDemo.sheet != nil { inboxAdding = true } else if InboxDemo.capacity { inboxCapacity = true }
@@ -620,7 +636,7 @@ struct LibraryView: View {
         case .album: .album
         case .playlist: .playlist
         }
-        return SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) },
+        return SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) }, holdOpensMenu: true,
                                      onPrimaryTap: { open(item) }) {
             LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth,
                              centered: item.kind == .artist) {
@@ -1499,6 +1515,28 @@ final class LibraryMemory {
     /// Each view's chosen order, kept per account across launches (Android LibrarySortStore).
     /// The Inbox chip (Library's first, Android #472): on, the collection gives way to the Inbox.
     var inbox = LaunchConfig.screen == "library-inbox"
+    /// A way into the Inbox asked for from its widget (Android `InboxLaunches`), taken once by LibraryView; the
+    /// newest wins.
+    private(set) var inboxLaunch: InboxLaunch?
+    private var inboxLaunches = 0
+
+    struct InboxLaunch: Equatable {
+        var way: WidgetLink.InboxWay
+        var serial: Int
+    }
+
+    /// The Inbox chip on, and [way] left for Library's Inbox to take.
+    func openInbox(_ way: WidgetLink.InboxWay) {
+        inbox = true
+        inboxLaunches += 1
+        inboxLaunch = InboxLaunch(way: way, serial: inboxLaunches)
+    }
+
+    /// The launch waiting, once.
+    func takeInboxLaunch() -> InboxLaunch? {
+        defer { inboxLaunch = nil }
+        return inboxLaunch
+    }
     var sorts: [Tab: LibrarySortOrder] = [:] {
         didSet { if sorts != oldValue { Self.save(sorts, scope: scope, defaults: defaults) } }
     }
@@ -2269,22 +2307,52 @@ enum SecondaryMenuTarget {
 
 /// Button wrapper that consumes secondary clicks inside its label (matching `SecondaryClick.swift`)
 /// and opens a context popover anchored to the item without triggering the primary tap action.
+///
+/// [holdOpensMenu] (YOI-63, Android #531's album and artist long-press): on an iPhone a hold on an album or an
+/// artist opens the same menu (its 加入收件箱 among the rest); a tap still opens the page. Off where rows drag
+/// (`YoinDrag.available`: an iPad, the iPad app on a Mac), whose hold lifts the cell, and where a hold already means
+/// something else (Home's edit).
 struct SecondaryEntityButton<Label: View>: View {
     var target: SecondaryMenuTarget
     var onOpen: () -> Void
     var onSecondaryIntercept: (() -> Bool)? = nil
+    var holdOpensMenu = false
     var onPrimaryTap: () -> Void
     @ViewBuilder var label: () -> Label
 
     @State private var menuOpen = false
+    /// The hold opened the menu: the release that follows isn't a tap.
+    @State private var held = false
+    @State private var holds = 0
+
+    private var holdsMenu: Bool {
+        guard holdOpensMenu, !YoinDrag.available else { return false }
+        switch target {
+        case .album, .artist: return true
+        case .playlist: return false
+        }
+    }
 
     var body: some View {
-        Button(action: onPrimaryTap) {
+        Button {
+            if held { held = false; return }
+            onPrimaryTap()
+        } label: {
             label()
                 .onSecondaryClick {
                     if onSecondaryIntercept?() == true { return }
                     menuOpen = true
                 }
+        }
+        .simultaneousGesture(LongPressGesture(minimumDuration: HoldReleaseRecognizer.hold).onEnded { _ in
+            held = true
+            holds += 1
+            menuOpen = true
+        }, isEnabled: holdsMenu)
+        .sensoryFeedback(.impact(weight: .medium), trigger: holds)
+        .onChange(of: menuOpen) { _, open in
+            // The menu went without the hold's release reaching the button (the popover took the touch).
+            if !open { held = false }
         }
         .popover(isPresented: $menuOpen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             SecondaryEntityMenuContent(target: target, open: $menuOpen, onOpen: onOpen)
@@ -2322,6 +2390,8 @@ private struct SecondaryEntityMenuContent: View {
                         await MainActor.run { model.enqueue(entries, next: false) }
                     }
                 }
+                // YOI-63 (Android #531's album long-press): into the Inbox, a toast with Undo.
+                menuRow(icon: "watch_later", title: InboxCopy.menuAdd) { InboxQuickAdd.shared.album(album) }
                 menuRow(icon: "album", title: String(localized: "Go to album"), action: onOpen)
             case .playlist(let item):
                 menuRow(icon: "play_filled", title: String(localized: "Play")) {
@@ -2343,6 +2413,9 @@ private struct SecondaryEntityMenuContent: View {
                 }
                 menuRow(icon: "shuffle", title: String(localized: "Shuffle")) {
                     model.play(loading: { await artistEntries(name: name, id: id) }, shuffle: true)
+                }
+                menuRow(icon: "watch_later", title: InboxCopy.menuAdd) {
+                    InboxQuickAdd.shared.artist(ArtistRef(name, id: id), model: model)
                 }
                 menuRow(icon: "artist", title: String(localized: "Go to artist"), action: onOpen)
             }

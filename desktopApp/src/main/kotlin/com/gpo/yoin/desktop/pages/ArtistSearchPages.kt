@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.ItemKind
+import com.gpo.yoin.desktop.data.LibraryContents
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.data.TrackItem
@@ -330,23 +331,101 @@ fun searchNotes(q: String, notes: Map<String, List<com.gpo.yoin.desktop.data.Not
     return notes.flatMap { (k, list) -> list.filter { it.text.contains(s, true) }.map { NoteHit(k, titleOf(k) ?: k, it.atMs, it.text) } }
 }
 
-/** How long Search waits after a keystroke before it asks (YOI-61: 250 → 120 ms). */
+/** How long Search waits after a keystroke before it asks the server (YOI-61: 250 → 120 ms; local hits render at 0 ms). */
 const val SEARCH_DEBOUNCE_MS = 120L
+
+/**
+ * Instant 0 ms local search over the in-memory [LibraryContents] (YOI-61 phase 4): prefix matches rank ahead of
+ * substring matches so typing paints results on the very next frame while the server query runs in the background.
+ */
+fun localSearch(query: String, contents: LibraryContents?): SearchHits {
+    val s = query.trim()
+    if (s.isEmpty() || contents == null) return SearchHits()
+    fun rankItems(items: List<LibraryItem>, limit: Int): List<LibraryItem> {
+        if (items.isEmpty()) return emptyList()
+        val prefix = ArrayList<LibraryItem>()
+        val contains = ArrayList<LibraryItem>()
+        for (it in items) {
+            when {
+                it.title.startsWith(s, ignoreCase = true) -> prefix += it
+                it.title.contains(s, ignoreCase = true) || it.subtitle?.contains(s, ignoreCase = true) == true -> contains += it
+            }
+            if (prefix.size >= limit) break
+        }
+        return if (prefix.size >= limit) prefix.take(limit) else (prefix + contains).take(limit)
+    }
+    fun rankSongs(songs: List<TrackItem>, limit: Int): List<TrackItem> {
+        if (songs.isEmpty()) return emptyList()
+        val prefix = ArrayList<TrackItem>()
+        val contains = ArrayList<TrackItem>()
+        for (t in songs) {
+            val tr = t.track
+            when {
+                tr.title.startsWith(s, ignoreCase = true) -> prefix += t
+                tr.title.contains(s, ignoreCase = true) ||
+                    tr.artist.contains(s, ignoreCase = true) ||
+                    tr.album?.contains(s, ignoreCase = true) == true -> contains += t
+            }
+            if (prefix.size >= limit) break
+        }
+        return if (prefix.size >= limit) prefix.take(limit) else (prefix + contains).take(limit)
+    }
+    return SearchHits(
+        songs = rankSongs(contents.songs, 20),
+        albums = rankItems(contents.albums, 20),
+        artists = rankItems(contents.artists, 8),
+        playlists = rankItems(contents.playlists, 12),
+    )
+}
+
+/** Merges instant [local] hits with server [remote] hits without duplicates (remote ranking first when present). */
+fun mergeSearchHits(local: SearchHits, remote: SearchHits): SearchHits {
+    if (remote.isEmpty) return local
+    if (local.isEmpty) return remote
+    return SearchHits(
+        songs = (remote.songs + local.songs).distinctBy { it.key },
+        albums = (remote.albums + local.albums).distinctBy { it.key },
+        artists = (remote.artists + local.artists).distinctBy { it.key },
+        playlists = (remote.playlists + local.playlists).distinctBy { it.key },
+    )
+}
 
 /**
  * Search (prototype dkSearch): the top row's field drives it (or this page's own field when the row only
  * has the round search key); best match, songs, your notes, albums, artists, playlists.
+ *
+ * YOI-61 phase 4: matches the in-memory [LibraryContents] and notes synchronously at 0 ms on every keystroke, then
+ * seamlessly merges server results once the debounced remote search returns.
  */
 @Composable
 fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val q = app.searchQuery
-    var debounced by remember { mutableStateOf(q) }
-    // YOI-61: a short debounce, and the last results stay up while the next ones load (no spinner page per pause).
-    LaunchedEffect(q) {
-        delay(SEARCH_DEBOUNCE_MS)
-        debounced = q
+    val trimmed = q.trim()
+    var debounced by remember { mutableStateOf(trimmed) }
+    // Keep the in-memory library warm so local search answers on frame 0 even before opening Library.
+    LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
+    LaunchedEffect(trimmed) {
+        if (trimmed.isEmpty()) {
+            debounced = ""
+        } else {
+            delay(SEARCH_DEBOUNCE_MS)
+            debounced = trimmed
+        }
     }
+    val feed by app.libraryFeed.state.collectAsState()
     val store by app.store.data.collectAsState()
+    val localHits = remember(trimmed, feed.contents) { localSearch(trimmed, feed.contents) }
+    val playTitleByKey = remember(store.plays) {
+        buildMap(store.plays.size) {
+            store.plays.forEach { p ->
+                val k = "${p.track.source.name.lowercase()}:${p.track.id}"
+                putIfAbsent(k, p.track.title)
+            }
+        }
+    }
+    val noteHits = remember(trimmed, store.notes, playTitleByKey) {
+        searchNotes(trimmed, store.notes) { k -> playTitleByKey[k] }
+    }
     Column(Modifier.fillMaxSize()) {
         if (m.search == ShellLayout.Search.ICON) {
             val focus = remember { FocusRequester() }
@@ -368,29 +447,41 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         }
-        if (debounced.isBlank()) {
+        if (trimmed.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(stringResource(Res.string.search_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column
         }
-        val (load, retry) = rememberStaleLoad(app.libraryEpoch, debounced) { app.library.value?.search(debounced) ?: SearchHits() }
-        val noteHits = remember(debounced, store.notes) {
-            searchNotes(debounced, store.notes) { k -> store.plays.firstOrNull { "${it.track.source.name.lowercase()}:${it.track.id}" == k }?.track?.title }
+        val (remoteLoad, retry) = rememberStaleLoad(app.libraryEpoch, debounced) {
+            if (debounced.isEmpty()) Pair("", SearchHits()) else Pair(debounced, app.library.value?.search(debounced) ?: SearchHits())
         }
-        when (load) {
-            Load.Loading -> LoadingState()
-            is Load.Failed -> FailedState(load.error, retry)
-            is Load.Ready -> {
-                val r = load.value
-                if (r.isEmpty && noteHits.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(stringResource(Res.string.search_no_results, debounced), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    return@Column
+        val remoteReady = (remoteLoad as? Load.Ready)?.value
+        val remoteForCurrent = remoteReady?.takeIf { it.first == trimmed }?.second
+        val remoteSettled = remoteReady != null && remoteReady.first == trimmed
+        // Use instant local hits immediately on keystroke; when remote settles for this exact query, merge both.
+        val r = remember(localHits, remoteForCurrent, remoteReady) {
+            when {
+                remoteForCurrent != null -> mergeSearchHits(localHits, remoteForCurrent)
+                !localHits.isEmpty -> localHits
+                remoteReady != null -> remoteReady.second
+                else -> SearchHits()
+            }
+        }
+        val hasAny = !r.isEmpty || noteHits.isNotEmpty()
+        when {
+            !hasAny && remoteLoad is Load.Failed -> FailedState(remoteLoad.error, retry)
+            !hasAny && !remoteSettled -> LoadingState()
+            !hasAny -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(Res.string.search_no_results, trimmed), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                return@Column
+            }
+            else -> {
                 val scroll = rememberScrollState()
-                Box(Modifier.fillMaxSize()) {
+                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + noteHits.size
+                Box(Modifier.fillMaxSize().latencyMark("search.results", "$trimmed:$hitCount")) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -417,7 +508,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                         if (r.songs.isNotEmpty()) {
                             Column(Modifier.weight(1f)) {
                                 SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
-                                SongRows(app, r.songs.take(6), debounced)
+                                SongRows(app, r.songs.take(6), trimmed)
                             }
                         }
                     }
@@ -429,7 +520,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                                     Text(n.atMs?.let { formatTrackDuration(it) } ?: "—", style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.width(48.dp))
                                     Column {
                                         Text(n.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Text(highlight(n.text, debounced), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text(highlight(n.text, trimmed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                     }
                                 }
                             }

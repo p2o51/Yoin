@@ -34,10 +34,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,8 +125,9 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 fun RightPanel(app: YoinApp, width: Float, modifier: Modifier = Modifier) {
-    val s by app.playback.collectAsState()
-    val item = s.current?.let(app::itemFor)
+    val current by remember(app) { app.playback.map { it.current }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.current)
+    val item = remember(current) { current?.let(app::itemFor) }
     Column(
         modifier.fillMaxHeight().width(width.dp).clip(YoinShapeTokens.ExtraLarge)
             .background(MaterialTheme.colorScheme.surfaceContainerLow),
@@ -193,16 +197,18 @@ private fun TabLabel(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     val ly by app.lyrics.collectAsState()
-    val s by app.playback.collectAsState()
-    val pos = rememberPositionMs(s)
+    // YOI-61 phase 4: drive position directly from the StateFlow inside produceState and read via derivedStateOf so
+    // LyricsTab recomposes 0 times on 4 Hz player ticks and only recomposes when the active lyric line changes.
+    val pos = rememberPositionState(app.playback)
     val mine: TrackLyrics? = ly?.takeIf { it.first == item.key }?.second
     val lines = mine?.lyrics?.lines.orEmpty()
+    val currentLine by remember(mine) { derivedStateOf { mine?.lyrics?.lineIndexAt(pos.value) ?: -1 } }
     when {
         ly?.first == item.key && mine == null -> Hint(stringResource(Res.string.lyrics_loading), modifier)
         lines.isEmpty() -> Hint(stringResource(Res.string.lyrics_none), modifier)
         else -> LyricsList(
             lines = lines,
-            currentIndex = mine?.lyrics?.lineIndexAt(pos) ?: -1,
+            currentIndex = currentLine,
             onSeek = { app.player.seekTo(it) },
             modifier = modifier.fillMaxSize(),
             // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
@@ -301,11 +307,47 @@ fun AboutTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
 
 @Composable
 fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
-    val store by app.store.data.collectAsState()
+    val trackNotes by remember(app, item.key) { app.store.data.map { it.notes[item.key].orEmpty() }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.notes[item.key].orEmpty())
+    val playingId by remember(app) { app.playback.map { it.current?.id }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.current?.id)
+    val notes = remember(trackNotes) { trackNotes.sortedBy { it.atMs ?: -1 } }
+    val menuLabels = noteMenuLabels()
+    val playingHere = playingId == item.track.id
+    Column(modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (notes.isEmpty()) {
+                item { Text(stringResource(Res.string.note_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(notes, key = { it.id }) { n ->
+                val ref = NoteRef(item.key, n.id)
+                if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
+                    NoteEditCard(
+                        initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
+                        onDelete = { app.deleteNote(ref) },
+                        onDone = { text -> if (text.trim() != n.text.trim()) app.editNote(ref, text); app.editingNote = null },
+                        onCancel = { app.editingNote = null },
+                        nowMs = if (playingHere) app::positionNow else null,
+                        onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { n.text }, atMs); app.editingNote = null },
+                        onTyping = { app.typing = it },
+                        modifier = itemPlacement(),
+                    )
+                } else {
+                    NoteLine(
+                        app, ref, n, menuLabels, playingHere = playingHere, modifier = itemPlacement(),
+                    ) { n.atMs?.let { app.player.seekTo(it) } }
+                }
+            }
+        }
+        // YOI-61 phase 4: isolate the 5 Hz position tick inside the composer pill so the notes list recomposes 0 times/s.
+        NoteComposerRow(app, item)
+    }
+}
+
+@Composable
+private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
     val s by app.playback.collectAsState()
     val pos = rememberPositionMs(s)
-    val notes = store.notes[item.key].orEmpty().sortedBy { it.atMs ?: -1 }
-    val menuLabels = noteMenuLabels()
     var text by remember(item.key) { mutableStateOf("") }
     var pinnedAt by remember(item.key) { mutableStateOf<Long?>(null) }
     val focus = remember { FocusRequester() }
@@ -317,84 +359,56 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
         }
     }
     val at = pinnedAt ?: pos
-    Column(modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (notes.isEmpty()) {
-                item { Text(stringResource(Res.string.note_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            items(notes, key = { it.id }) { n ->
-                val ref = NoteRef(item.key, n.id)
-                if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
-                    val playingHere = s.current?.id == item.track.id
-                    NoteEditCard(
-                        initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
-                        onDelete = { app.deleteNote(ref) },
-                        onDone = { text -> if (text.trim() != n.text.trim()) app.editNote(ref, text); app.editingNote = null },
-                        onCancel = { app.editingNote = null },
-                        nowMs = if (playingHere) app::positionNow else null,
-                        onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { n.text }, atMs); app.editingNote = null },
-                        onTyping = { app.typing = it },
-                        modifier = Modifier.animateItem(),
-                    )
-                } else {
-                    NoteLine(
-                        app, ref, n, menuLabels, playingHere = s.current?.id == item.track.id, modifier = Modifier.animateItem(),
-                    ) { n.atMs?.let { app.player.seekTo(it) } }
-                }
-            }
-        }
-        // The writing field: a pill with the second it will stick to.
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(start = 6.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Row(
+        Modifier.fillMaxWidth().padding(12.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(start = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
+            Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
+        }
+        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) {
+                Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            fun save() {
+                app.addNote(item, at, text)
+                text = ""
+                pinnedAt = null
+            }
+            BasicTextField(
+                text, { text = it; if (pinnedAt == null) pinnedAt = pos },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                    .onFocusChanged { app.typing = it.isFocused }
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isMetaPressed) {
+                            save(); true
+                        } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                            text = ""; pinnedAt = null; false
+                        } else {
+                            false
+                        }
+                    },
+            )
+        }
+        Tip(stringResource(Res.string.note_save), RETURN_KEY, above = true) {
             Box(
-                Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
-            }
-            Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) {
-                    Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                fun save() {
-                    app.addNote(item, at, text)
-                    text = ""
-                    pinnedAt = null
-                }
-                BasicTextField(
-                    text, { text = it; if (pinnedAt == null) pinnedAt = pos },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { save() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                        .onFocusChanged { app.typing = it.isFocused }
-                        .onPreviewKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isMetaPressed) {
-                                save(); true
-                            } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
-                                text = ""; pinnedAt = null; false
-                            } else {
-                                false
-                            }
-                        },
-                )
-            }
-            Tip(stringResource(Res.string.note_save), RETURN_KEY, above = true) {
-                Box(
-                    Modifier.size(36.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.primary)
-                        .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = text.isNotBlank()) {
-                            app.addNote(item, at, text)
-                            text = ""
-                            pinnedAt = null
-                        },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(YoinSymbols.Send, stringResource(Res.string.note_save), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
-            }
+                Modifier.size(36.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.primary)
+                    .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = text.isNotBlank()) {
+                        app.addNote(item, at, text)
+                        text = ""
+                        pinnedAt = null
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Icon(YoinSymbols.Send, stringResource(Res.string.note_save), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
         }
     }
 }

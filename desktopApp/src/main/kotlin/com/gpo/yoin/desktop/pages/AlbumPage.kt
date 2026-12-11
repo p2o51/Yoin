@@ -48,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,6 +162,7 @@ import com.gpo.yoin.desktop.app.latencyMark
 import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
+import com.gpo.yoin.desktop.shell.itemPlacement
 
 @Composable
 fun AlbumPage(app: YoinApp, route: Route.Album) {
@@ -246,7 +249,9 @@ private fun CollectionPage(
     onRetry: () -> Unit = {},
 ) {
     val store by app.store.data.collectAsState()
-    val playing by app.playback.collectAsState()
+    // YOI-61 phase 4: observe only the playing track id so volume drags, position samples and play/pause don't recompose the page.
+    val playingId by remember(app) { app.playback.map { it.current?.id }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.current?.id)
     val head = c.head
     val isAlbum = head.kind == ItemKind.ALBUM
     // [waiting]: the head only, from the item the page was opened from (YOI-61 phase 2) — the songs are being read.
@@ -255,10 +260,16 @@ private fun CollectionPage(
     var scrapOpen by remember(head.key) { mutableStateOf((focusTrackId != null || openScrapbook) && isAlbum) }
     // The songs' average (kept for Home and the rail) and, for an album, your own score and review (Mac 0.8 WP14):
     // the page shows Android's albumScore() — yours, else the average with "N/M rated", else none.
-    val average = albumScore(c.tracks, store.ratings)
-    val ratedCount = c.tracks.count { store.ratings[it.key] != null }
+    val average = remember(c.tracks, store.ratings) { albumScore(c.tracks, store.ratings) }
+    val ratedCount = remember(c.tracks, store.ratings) { c.tracks.count { store.ratings[it.key] != null } }
+    val trackIds = remember(c.tracks) { c.tracks.mapTo(HashSet(c.tracks.size * 2)) { it.track.id } }
+    val lastPlay = remember(store.plays, trackIds) {
+        if (trackIds.isEmpty()) null else store.plays.firstOrNull { it.track.id in trackIds }?.playedAt
+    }
     LaunchedEffect(average, head.key, pending) { if (isAlbum && !pending) app.store.setAlbumScore(head.key, average) }
-    val own = if (isAlbum) store.albumRatingOf(head.source, head.id) else null
+    val own = remember(isAlbum, head.source, head.id, store.albumRatings, store.activeAccountId, store.accounts) {
+        if (isAlbum) store.albumRatingOf(head.source, head.id) else null
+    }
     val score = com.gpo.yoin.desktop.shell.albumScoreOf(own, average, ratedCount)
     val rate = { anchor: String -> app.requestRateAlbum(head, average, ratedCount, c.tracks.size, anchor) }
     val mainW = LocalMainWidth.current
@@ -281,14 +292,14 @@ private fun CollectionPage(
         onDismiss = { app.store.settings { it.copy(albumTipShown = true) } },
     )
     LaunchedEffect(c.tracks.isNotEmpty()) {
-        if (!store.settings.albumTipShown && c.tracks.isNotEmpty()) {
+        if (!app.store.data.value.settings.albumTipShown && c.tracks.isNotEmpty()) {
             kotlinx.coroutines.delay(600)
             if (app.tip == null) app.tip = tip
         }
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) app.tip = null } }
     Column(Modifier.fillMaxSize()) {
-        Header(app, c, score, own, ratedCount, average, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
+        Header(app, c, score, own, ratedCount, average, lastPlay, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
         Row(Modifier.weight(1f).fillMaxWidth()) {
             val listVisible = !(scrapOpen && !side)
             if (waiting != null) {
@@ -298,7 +309,7 @@ private fun CollectionPage(
                 }
             } else if (listVisible) {
                 TrackList(
-                    app, c, store, playing.current?.id, selected,
+                    app, c, store, playingId, selected,
                     onSelect = { t -> selected = t.key; if (isAlbum) scrapOpen = true },
                     labels = labels,
                     onViewScrapbook = { t -> selected = t.key; scrapOpen = true },
@@ -312,7 +323,7 @@ private fun CollectionPage(
                 enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
                 exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
             ) {
-                Scrapbook(app, c, store, playing.current?.id, selected, score, own, onRate = rate) { scrapOpen = false }
+                Scrapbook(app, c, store, playingId, selected, score, own, onRate = rate) { scrapOpen = false }
             }
         }
     }
@@ -326,6 +337,7 @@ private fun Header(
     own: AlbumRatingRecord?,
     ratedCount: Int,
     average: Float?,
+    lastPlay: Long?,
     scrapOpen: Boolean,
     onToggleScrap: () -> Unit,
     onRate: (String) -> Unit,
@@ -336,8 +348,6 @@ private fun Header(
     val minutes = if (pending) (head.durationSec ?: 0) / 60L else c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
     val songCount = if (pending) head.songCount else c.tracks.size
     val playScope = androidx.compose.runtime.rememberCoroutineScope()
-    val store by app.store.data.collectAsState()
-    val lastPlay = store.plays.firstOrNull { p -> c.tracks.any { it.track.id == p.track.id } }?.playedAt
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
@@ -713,7 +723,7 @@ private fun Scrapbook(
                 val notes = store.notes[t.key].orEmpty().sortedBy { it.atMs ?: -1 }
                 val mirror = (i % 2 == 1) xor ScrapbookTilt.startsMirrored(seed)
                 Column(
-                    Modifier.fillMaxWidth().animateItem(),
+                    Modifier.fillMaxWidth().then(itemPlacement()),
                     horizontalAlignment = if (mirror) Alignment.End else Alignment.Start,
                 ) {
                     val plays = t.playCount

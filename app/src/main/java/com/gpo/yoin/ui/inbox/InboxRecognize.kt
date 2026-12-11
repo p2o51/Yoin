@@ -4,6 +4,9 @@
 package com.gpo.yoin.ui.inbox
 
 import android.graphics.Paint as AndroidPaint
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
@@ -107,11 +110,14 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
@@ -145,9 +151,6 @@ internal val RecognizeCoverSize = 150.dp
 internal val RecognizeArtBox = 208.dp
 private val MarkRadius = 52.dp
 private val StageHeight = 268.dp
-private val FootBand = 92.dp
-private val HeadBand = 64.dp
-private val RingWidth = 26.dp
 private const val BreathSeconds = 2.8f
 
 /** One cell of the found cover, on the bottom field's lattice: where it sits in the cover (0..1), its colour. */
@@ -182,7 +185,8 @@ internal class RecognizeVisuals {
     fun artBoundsOnScreen(): Rect? = artCoords?.takeIf { it.isAttached }?.let { Rect(it.positionOnScreen(), it.size.toSize()) }
 
     internal val buckets = HashMap<Int, PointBucket>()
-    internal val drift = RecognizeDrift()
+    internal var fieldShader: Any? = null
+    internal val shaderPaint = AndroidPaint()
     internal val paint = AndroidPaint().apply {
         isAntiAlias = true
         strokeCap = AndroidPaint.Cap.ROUND
@@ -226,6 +230,7 @@ internal fun DriveRecognizeVisuals(
         state is InboxRecognizeState.Adding
     val stateKey = state::class
     val slow = YoinMotion.slowEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    val crisp = YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Standard)
     LaunchedEffect(stateKey, reduced) {
         suspend fun Animatable<Float, *>.go(target: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) {
             if (reduced) snapTo(target) else animateTo(target, spec)
@@ -237,7 +242,7 @@ internal fun DriveRecognizeVisuals(
             when (state) {
                 is InboxRecognizeState.Found, is InboxRecognizeState.Adding -> {
                     // The mark shrinks away while the dots already gather: one move, not two.
-                    launch { visuals.mark.go(0f, YoinMotion.recognitionSettleSpring()) }
+                    launch { visuals.mark.go(0f, crisp) }
                     launch { visuals.gather.go(1f, YoinMotion.recognitionGatherSpring()) }
                     launch {
                         if (!reduced) delay(EmergeLeadMs)
@@ -249,7 +254,7 @@ internal fun DriveRecognizeVisuals(
                 -> {
                     // From a found song (重试): the cover breaks back into the sheet first, then the mark returns.
                     val back = visuals.gather.value > .02f
-                    launch { visuals.emerge.go(0f, YoinMotion.recognitionSettleSpring()) }
+                    launch { visuals.emerge.go(0f, crisp) }
                     launch { visuals.gather.go(0f, YoinMotion.recognitionUngatherSpring()) }
                     launch {
                         if (back && !reduced) delay(RetryMarkDelayMs)
@@ -264,11 +269,18 @@ internal fun DriveRecognizeVisuals(
             }
         }
     }
-    // The breath's clock: only while listening, and never under reduced motion.
-    LaunchedEffect(listening, reduced) {
-        if (!listening || reduced) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (isActive) withFrameNanos { visuals.time = (it - start) / 1e9f }
+    // The wave clock: keeps gliding seamlessly from listening into convergence so ribbons never snap-freeze.
+    val clockActive = listening || state == InboxRecognizeState.Matching || state is InboxRecognizeState.Found
+    LaunchedEffect(clockActive, reduced) {
+        if (!clockActive || reduced) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (isActive) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
+            last = now
+            val g = visuals.gather.value
+            if (g < .995f) visuals.time += dt * (1f - .55f * g)
+        }
     }
     // The level: the halo on a short critically damped spring (no jitter), the bars on a quicker one.
     LaunchedEffect(level, reduced) {
@@ -330,11 +342,11 @@ private fun smooth(x: Float): Float {
 
 /**
  * The sheet's whole background while recognizing — all of it, the handle's band and the strip under the navigation
- * bar included: the bottom field's halftone (its 6dp lattice, its print and 退色), but sparse and loose rather than a
- * solid screen (owner 2026-12-08, YOI-65: 「太浓、太死板」). Two slow, crossing swells decide which sites print and how
- * big, so the dots gather in soft drifts with open paper between them; the foot opens up toward the bottom edge as the
- * app's bottom field does, and the handle's band carries a lighter edge of it. A faint ring crosses it once a breath,
- * and — while a cover gathers — its cells fly in from wherever they were.
+ * bar included (YOI-67): two alternating diagonal silk/caustic light ribbons sweep across a 21°-rotated fine
+ * hexagonal micro-dot lattice with generous calm negative space, a soft diffuse caustic mist underneath, and
+ * restrained optical chromatic dispersion (RGB in dark mode, subtractive optical ink in light mode). On API 33+
+ * hardware canvases this runs in one AGSL fragment pass; older APIs and software renders draw the same wave field
+ * on Canvas. While a cover gathers, the wave fades back while its cells fly in from the field.
  */
 internal fun Modifier.recognizeField(visuals: RecognizeVisuals, colors: () -> RecognizeColors): Modifier = this
     .onGloballyPositioned { visuals.fieldCoords = it }
@@ -343,165 +355,432 @@ internal fun Modifier.recognizeField(visuals: RecognizeVisuals, colors: () -> Re
 private fun DrawScope.drawRecognizeField(visuals: RecognizeVisuals, colors: RecognizeColors) {
     val field = visuals.field.value
     if (field <= .01f) return
-    val gather = visuals.gather.value
-    val lattice = SeamHalftone.lattice(size.width, SeamDissolveTokens.Pitch.toPx())
-    val cell = lattice.cellWidth
-    val rows = (size.height / lattice.rowHeight).toInt() + 1
-    val k0 = SeamHalftone.radiusForCoverage(SeamDissolveTokens.FieldCoverage)
-    val foot = FootBand.toPx()
-    val head = HeadBand.toPx()
-    val ringW = RingWidth.toPx()
-    val mark = markCentre(visuals)
-    val breath = visuals.breath.value
-    val phase = (visuals.time / BreathSeconds) % 1f
-    val ring = phase * max(size.width, size.height) * .55f
-    val swell = breath * (.1f + .1f * visuals.haloLevel.value)
-    val thin = smooth((gather - .05f) / .55f)
-    val dark = colors.page.luminance() < .4f
-    val drift = drift(visuals, lattice.columns, rows, cell, lattice.rowHeight)
-    visuals.buckets.values.forEach { it.count = 0 }
-    for (r in 0 until rows) {
-        val y = (r + .5f) * lattice.rowHeight
-        val depth = smooth((y - (size.height - foot)) / foot)
-        val crown = 1f - smooth(y / head)
-        val edge = max(depth, CrownWeight * crown)
-        val odd = r % 2
-        val rowSin = drift.rowSin[r]
-        val rowCos = drift.rowCos[r]
-        val warpSin = drift.warpSin[r]
-        val warpCos = drift.warpCos[r]
-        for (q in -1 until lattice.columns + 1) {
-            val h = 2 * (q + 1) + odd
-            // Two swells, each bent by the other axis: sin(a(x) + w(y)) and sin(b(y) + w(x)), by the angle sum.
-            val a = drift.colSin[h] * warpCos + drift.colCos[h] * warpSin
-            val b = rowSin * drift.colWarpCos[h] + rowCos * drift.colWarpSin[h]
-            val n = .5f + .25f * (a + b) + (siteHash(q, r) - .5f) * SiteJitter
-            // Which sites print, and how big: open paper where the swells are low, the edges fuller.
-            val printed = smooth((n + EdgeLift * edge - PrintFloor) / PrintSoftness)
-            // Toward the foot the dots open up along the field's approach, short of touching (no solid strip).
-            var k = (k0 + (SeamDissolveTokens.FieldApproachRadius * FootReach - k0) * depth) * printed
-            val x = (q + .5f + if (odd == 1) .5f else 0f) * cell
-            if (swell > 0f && mark != null) {
-                val d = hypot(x - mark.x, y - mark.y)
-                k += swell * exp(-((d - ring) / ringW).let { it * it })
-            }
-            // The sites a cover is made of leave the field as it gathers; the foot keeps a little of it.
-            k *= 1f - thin * (1f - .55f * depth)
-            if (k <= .03f) continue
-            val fade = SeamDissolveTokens.FieldFadeAtBar + (SeamDissolveTokens.FieldFadeAtEdge - SeamDissolveTokens.FieldFadeAtBar) * depth
-            val strength = (if (dark) .34f + .26f * edge else .16f + .3f * edge) * (1f - fade)
-            val tone = (strength.coerceIn(0f, 1f) * ToneSteps).roundToInt()
-            val radiusStep = (k * RadiusSteps).roundToInt()
-            val key = tone * 1000 + radiusStep
-            val bucket = visuals.buckets.getOrPut(key) { PointBucket() }
-            bucket.color = lerp(colors.page, colors.ink, tone / ToneSteps.toFloat()).toArgb()
-            bucket.radius = radiusStep / RadiusSteps.toFloat() * cell
-            bucket.add(x, y)
+    val gather = visuals.gather.value.coerceIn(0f, 1f)
+    val fieldFade = 1f - smooth((gather - .68f) / .30f)
+    val vis = field * fieldFade
+    if (vis > .004f) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+            drawRecognizeFieldAgsl(visuals, colors, field, vis, gather)
+        } else {
+            drawRecognizeFieldCanvas(visuals, colors, vis, gather)
         }
     }
+    val lattice = SeamHalftone.lattice(size.width, SeamDissolveTokens.Pitch.toPx())
+    val rows = (size.height / lattice.rowHeight).toInt() + 1
+    val k0 = SeamHalftone.radiusForCoverage(SeamDissolveTokens.FieldCoverage)
+    drawFlyingCells(visuals, colors, lattice.columns, rows, lattice.rowHeight, lattice.cellWidth, k0)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun DrawScope.drawRecognizeFieldAgsl(
+    visuals: RecognizeVisuals,
+    colors: RecognizeColors,
+    fieldAlpha: Float,
+    vis: Float,
+    gather: Float,
+) {
+    val shader = visuals.fieldShader as? RuntimeShader
+        ?: RuntimeShader(RecognizeFieldWave.AGSL).also { visuals.fieldShader = it }
+    val focus = (if (gather > .001f) coverRectInField(visuals)?.center else null) ?: markCentre(visuals)
+    val dark = colors.page.luminance() < .4f
+    shader.setFloatUniform("uSize", size.width, size.height)
+    shader.setFloatUniform("uDensity", density)
+    shader.setFloatUniform("uTime", visuals.time)
+    shader.setFloatUniform("uField", fieldAlpha)
+    shader.setFloatUniform("uVis", vis)
+    shader.setFloatUniform("uGather", gather)
+    shader.setFloatUniform("uBreath", visuals.breath.value)
+    shader.setFloatUniform("uLevel", visuals.haloLevel.value)
+    shader.setFloatUniform("uMark", focus?.x ?: -1f, focus?.y ?: -1f)
+    shader.setFloatUniform("uDark", if (dark) 1f else 0f)
+    shader.setColorUniform("uPage", colors.page.toArgb())
+    shader.setColorUniform("uInk", colors.ink.toArgb())
+    drawIntoCanvas { canvas ->
+        val paint = visuals.shaderPaint
+        paint.shader = shader
+        canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
+    }
+}
+
+/** Pre-API 33 and software-canvas (Robolectric) fallback: the same 21°-rotated hex lattice and caustic ribbons. */
+private fun DrawScope.drawRecognizeFieldCanvas(
+    visuals: RecognizeVisuals,
+    colors: RecognizeColors,
+    vis: Float,
+    gather: Float,
+) {
+    val wDp = size.width / density
+    val hDp = size.height / density
+    val pitch = RecognizeFieldWave.PitchDp
+    val rowStep = pitch * .8660254f
+    val ca = RecognizeFieldWave.Cos21
+    val sa = RecognizeFieldWave.Sin21
+    val t = visuals.time
+    val level = visuals.haloLevel.value
+    val breath = visuals.breath.value
+    val focus = (if (gather > .001f) coverRectInField(visuals)?.center else null) ?: markCentre(visuals)
+    val focusXDp = focus?.let { it.x / density } ?: (wDp * .5f)
+    val focusYDp = focus?.let { it.y / density } ?: (hDp * .5f)
+    val markXDp = focus?.let { it.x / density } ?: -1f
+    val markYDp = focus?.let { it.y / density } ?: -1f
+    val pull = smooth(gather / .88f)
+    val maxR = max(hypot(wDp * .55f, hDp * .55f), 1f)
+    val dark = colors.page.luminance() < .4f
+    val baseTint = if (dark) lerp(colors.ink, Color(0xFFF2F2FC), .42f) else colors.ink
+    val warmTint = lerp(baseTint, Color(0xFFE86A7A), if (dark) .28f else .22f)
+    val coolTint = lerp(baseTint, Color(0xFF56B8E6), if (dark) .28f else .22f)
+    val diagDp = hypot(wDp, hDp)
+    val halfSpan = diagDp * .55f
+    val cxDp = wDp * .5f
+    val cyDp = hDp * .5f
+    val jMin = floor((-halfSpan) / rowStep).toInt()
+    val jMax = floor(halfSpan / rowStep).toInt()
+    val iMin = floor((-halfSpan) / pitch).toInt()
+    val iMax = floor(halfSpan / pitch).toInt()
+
+    visuals.buckets.values.forEach { it.count = 0 }
+    for (j in jMin..jMax) {
+        val off = if (abs(j) % 2 == 1) pitch * .5f else 0f
+        val ry = j * rowStep
+        for (i in iMin..iMax) {
+            val rx = i * pitch + off
+            val sx = cxDp + rx * ca - ry * sa
+            val sy = cyDp + rx * sa + ry * ca
+            if (sx < -pitch || sx > wDp + pitch || sy < -pitch || sy > hDp + pitch) continue
+            var dx = sx
+            var dy = sy
+            if (pull > .001f) {
+                val vx = sx - focusXDp
+                val vy = sy - focusYDp
+                val d = hypot(vx, vy)
+                val radNorm = d / maxR
+                val swirl = .20f * pull * (1f - smooth(radNorm / 1.15f))
+                val cs = cos(swirl)
+                val sn = sin(swirl)
+                val rvx = vx * cs - vy * sn
+                val rvy = vx * sn + vy * cs
+                val shrink = 1f / (1f + pull * .56f + 112f * pull * pull / (d + 26f + 112f * pull * pull))
+                dx = focusXDp + rvx * shrink
+                dy = focusYDp + rvy * shrink
+            }
+            val w = RecognizeFieldWave.waveAt(
+                xDp = dx,
+                yDp = dy,
+                widthDp = wDp,
+                heightDp = hDp,
+                time = t,
+                level = level,
+                breath = breath,
+                markXDp = markXDp,
+                markYDp = markYDp,
+                gather = gather,
+            )
+            if (w <= .04f) continue
+            val rDp = pitch * .34f * w.pow(.72f) * (.92f + .18f * level) * (1f + .16f * pull)
+            if (rDp <= .18f) continue
+            val strength = ((.30f + .70f * w) * (if (dark) .46f else .38f) * vis).coerceIn(0f, 1f)
+            val tone = (strength * ToneSteps).roundToInt()
+            val radiusStep = (rDp / pitch * RadiusSteps).roundToInt()
+            val key = tone * 1000 + radiusStep
+            val bucket = visuals.buckets.getOrPut(key) { PointBucket() }
+            bucket.color = lerp(colors.page, baseTint, tone / ToneSteps.toFloat()).toArgb()
+            bucket.radius = radiusStep / RadiusSteps.toFloat() * pitch * density
+            bucket.add(dx * density, dy * density)
+        }
+    }
+    val dispX = .82f * density
+    val dispY = .28f * density
     drawIntoCanvas { canvas ->
         val paint = visuals.paint
-        paint.alpha = 255
         for (bucket in visuals.buckets.values) {
             if (bucket.count == 0) continue
-            paint.color = bucket.color
-            paint.alpha = (255 * field * android.graphics.Color.alpha(bucket.color) / 255f).toInt()
             paint.strokeWidth = bucket.radius * 2f
+            // Subtle warm / cool chromatic edge passes beneath the clean core dot.
+            paint.color = warmTint.toArgb()
+            paint.alpha = (android.graphics.Color.alpha(bucket.color) * (if (dark) .26f else .18f) * vis).toInt()
+            canvas.nativeCanvas.save()
+            canvas.nativeCanvas.translate(dispX, dispY)
+            canvas.nativeCanvas.drawPoints(bucket.points, 0, bucket.count, paint)
+            canvas.nativeCanvas.restore()
+
+            paint.color = coolTint.toArgb()
+            paint.alpha = (android.graphics.Color.alpha(bucket.color) * (if (dark) .26f else .18f) * vis).toInt()
+            canvas.nativeCanvas.save()
+            canvas.nativeCanvas.translate(-dispX, -dispY)
+            canvas.nativeCanvas.drawPoints(bucket.points, 0, bucket.count, paint)
+            canvas.nativeCanvas.restore()
+
+            paint.color = bucket.color
+            paint.alpha = 255
             canvas.nativeCanvas.drawPoints(bucket.points, 0, bucket.count, paint)
         }
     }
-    drawFlyingCells(visuals, colors, lattice.columns, rows, lattice.rowHeight, cell, k0)
 }
 
-/**
- * The swells' terms for this frame, per column (half-cell steps, for the staggered rows) and per row, so a site costs
- * a few multiplies, not a sine. They drift on the breath's clock while listening and hold still otherwise.
- */
-private fun DrawScope.drift(visuals: RecognizeVisuals, columns: Int, rows: Int, cell: Float, rowHeight: Float): RecognizeDrift {
-    val d = visuals.drift
-    d.ensure(2 * (columns + 3), rows)
-    val t = visuals.time
-    val px = 1f / density
-    for (h in 0 until 2 * (columns + 3)) {
-        val x = ((h - 2) * .5f + .5f) * cell * px
-        val a = x * TwoPi / SwellAWavelength + t * TwoPi / SwellASeconds
-        d.colSin[h] = sin(a)
-        d.colCos[h] = cos(a)
-        val w = WarpB * sin(x * TwoPi / WarpBWavelength - t * TwoPi / WarpSeconds)
-        d.colWarpSin[h] = sin(w)
-        d.colWarpCos[h] = cos(w)
-    }
-    for (r in 0 until rows) {
-        val y = (r + .5f) * rowHeight * px
-        val b = y * TwoPi / SwellBWavelength - t * TwoPi / SwellBSeconds
-        d.rowSin[r] = sin(b)
-        d.rowCos[r] = cos(b)
-        val w = WarpA * sin(y * TwoPi / WarpAWavelength + t * TwoPi / WarpSeconds)
-        d.warpSin[r] = sin(w)
-        d.warpCos[r] = cos(w)
-    }
-    return d
-}
+/** Pure-Kotlin wave math and AGSL shader source for the YOI-67 prismatic caustic dot field. */
+internal object RecognizeFieldWave {
+    const val PitchDp = 5.4f
+    const val CycleSeconds = 6.2f
+    const val ActiveFraction = .62f
+    const val StartPhaseSeconds = 1.45f
+    const val Cos21 = .9335804f
+    const val Sin21 = .3583679f
 
-/** The swells' per-column and per-row terms, kept between frames (sized to the sheet). */
-internal class RecognizeDrift {
-    var colSin = FloatArray(0)
-    var colCos = FloatArray(0)
-    var colWarpSin = FloatArray(0)
-    var colWarpCos = FloatArray(0)
-    var rowSin = FloatArray(0)
-    var rowCos = FloatArray(0)
-    var warpSin = FloatArray(0)
-    var warpCos = FloatArray(0)
+    private fun fract(x: Float): Float = x - floor(x)
 
-    fun ensure(columns: Int, rows: Int) {
-        if (colSin.size < columns) {
-            colSin = FloatArray(columns)
-            colCos = FloatArray(columns)
-            colWarpSin = FloatArray(columns)
-            colWarpCos = FloatArray(columns)
+    fun waveRaw(
+        xDp: Float,
+        yDp: Float,
+        widthDp: Float,
+        heightDp: Float,
+        time: Float,
+        level: Float = 0f,
+        breath: Float = 0f,
+        markXDp: Float = -1f,
+        markYDp: Float = -1f,
+    ): Float {
+        val halfMax = max(max(widthDp, heightDp) * .5f, 1f)
+        val ux = (xDp - widthDp * .5f) / halfMax
+        val uy = (yDp - heightDp * .5f) / halfMax
+        val t = time + StartPhaseSeconds
+
+        val pA = fract(t / CycleSeconds)
+        val uA = (pA / ActiveFraction).coerceIn(0f, 1f)
+        val winA = max(sin(PI.toFloat() * uA), 0f).pow(.75f)
+        val cA = -1.22f + 2.44f * smooth(uA)
+        val alongA = ux * .67f + uy * .74f
+        val acrossA = ux * .74f - uy * .67f
+        val bendA = .13f * sin(alongA * 2.8f - t * 1.25f) + .055f * sin(alongA * 4.9f + t * .8f)
+        val wA = .33f + .055f * sin(alongA * 2.1f + t * .95f) + .06f * level
+        val dA = acrossA - cA + bendA
+        val bandA = exp(-(dA * dA) / (wA * wA)) * winA
+
+        val pB = fract(t / CycleSeconds + .5f)
+        val uB = (pB / ActiveFraction).coerceIn(0f, 1f)
+        val winB = max(sin(PI.toFloat() * uB), 0f).pow(.75f)
+        val cB = -1.22f + 2.44f * smooth(uB)
+        val alongB = ux * .78f - uy * .62f
+        val acrossB = ux * .62f + uy * .78f
+        val bendB = .13f * sin(alongB * 2.6f + t * 1.15f + 1.1f) + .055f * sin(alongB * 4.7f - t * .75f)
+        val wB = .32f + .055f * cos(alongB * 2.0f - t * .9f) + .06f * level
+        val dB = acrossB - cB + bendB
+        val bandB = exp(-(dB * dB) / (wB * wB)) * winB
+
+        var v = (bandA + bandB - .38f * bandA * bandB).coerceIn(0f, 1f)
+        if (breath > .01f && markXDp >= 0f && markYDp >= 0f) {
+            val ringPhase = fract(time / BreathSeconds)
+            val ringR = ringPhase * max(widthDp, heightDp) * .58f
+            val distM = hypot(xDp - markXDp, yDp - markYDp)
+            val rz = (distM - ringR) / 34f
+            val pulse = exp(-rz * rz) * sin(PI.toFloat() * ringPhase)
+            v = (v + breath * (.07f + .14f * level) * pulse).coerceIn(0f, 1f)
         }
-        if (rowSin.size < rows) {
-            rowSin = FloatArray(rows)
-            rowCos = FloatArray(rows)
-            warpSin = FloatArray(rows)
-            warpCos = FloatArray(rows)
-        }
+        return v
     }
-}
 
-/** A site's own small offset to the swells (0..1), fixed: no two neighbours print quite alike. */
-private fun siteHash(q: Int, r: Int): Float {
-    var h = q * 374_761_393 + r * 668_265_263
-    h = (h xor (h ushr 13)) * 1_274_126_177
-    h = h xor (h ushr 16)
-    return (h and 0xFFFF) / 65_535f
+    fun waveAt(
+        xDp: Float,
+        yDp: Float,
+        widthDp: Float,
+        heightDp: Float,
+        time: Float,
+        level: Float = 0f,
+        breath: Float = 0f,
+        markXDp: Float = -1f,
+        markYDp: Float = -1f,
+        gather: Float = 0f,
+    ): Float {
+        var raw = waveRaw(xDp, yDp, widthDp, heightDp, time, level, breath, markXDp, markYDp)
+        if (gather > .001f) {
+            val cx = if (markXDp >= 0f) markXDp else widthDp * .5f
+            val cy = if (markYDp >= 0f) markYDp else heightDp * .5f
+            val distC = hypot(xDp - cx, yDp - cy)
+            val maxR = max(hypot(widthDp * .55f, heightDp * .55f), 1f)
+            val radNorm = distC / maxR
+            val pull = smooth(gather / .88f)
+            val horizon = 1.38f + (.22f - 1.38f) * smooth((gather - .04f) / .86f)
+            val inwardWindow = 1f - smooth((radNorm - (horizon - .36f)) / .50f)
+            val frontDist = (radNorm - (horizon - .10f)) / .26f
+            val convergeFront = exp(-frontDist * frontDist) * smooth(gather / .24f) * (1f - smooth((gather - .68f) / .28f))
+            val coreDist = max(distC - 72f * (1f - .25f * pull), 0f) / 86f
+            val corePool = exp(-coreDist * coreDist) * smooth(gather / .28f) * (1f - smooth((gather - .70f) / .28f))
+            raw = (raw * inwardWindow + .48f * convergeFront + .42f * corePool).coerceIn(0f, 1f)
+        }
+        val ex = min(xDp, widthDp - xDp)
+        val ey = min(yDp, heightDp - yDp)
+        val feather = .35f + .65f * smooth(ex / 22f) * smooth(ey / 22f)
+        return raw * feather
+    }
+
+    const val AGSL = """
+        uniform float2 uSize;
+        uniform float uDensity;
+        uniform float uTime;
+        uniform float uField;
+        uniform float uVis;
+        uniform float uGather;
+        uniform float uBreath;
+        uniform float uLevel;
+        uniform float2 uMark;
+        uniform float uDark;
+        layout(color) uniform half4 uPage;
+        layout(color) uniform half4 uInk;
+
+        const float PI = 3.14159265;
+
+        float waveRaw(float2 p, float2 size, float t, float level, float breath, float2 mark) {
+            float halfMax = max(max(size.x, size.y) * 0.5, 1.0);
+            float2 u = (p - size * 0.5) / halfMax;
+            const float cycle = 6.2;
+            const float activeFrac = 0.62;
+
+            float pA = fract(t / cycle);
+            float uA = clamp(pA / activeFrac, 0.0, 1.0);
+            float winA = pow(max(sin(PI * uA), 0.0), 0.75);
+            float cA = mix(-1.22, 1.22, smoothstep(0.0, 1.0, uA));
+            float alongA = u.x * 0.67 + u.y * 0.74;
+            float acrossA = u.x * 0.74 - u.y * 0.67;
+            float bendA = 0.13 * sin(alongA * 2.8 - t * 1.25) + 0.055 * sin(alongA * 4.9 + t * 0.8);
+            float wA = 0.33 + 0.055 * sin(alongA * 2.1 + t * 0.95) + 0.06 * level;
+            float dA = acrossA - cA + bendA;
+            float bandA = exp(-(dA * dA) / (wA * wA)) * winA;
+
+            float pB = fract(t / cycle + 0.5);
+            float uB = clamp(pB / activeFrac, 0.0, 1.0);
+            float winB = pow(max(sin(PI * uB), 0.0), 0.75);
+            float cB = mix(-1.22, 1.22, smoothstep(0.0, 1.0, uB));
+            float alongB = u.x * 0.78 - u.y * 0.62;
+            float acrossB = u.x * 0.62 + u.y * 0.78;
+            float bendB = 0.13 * sin(alongB * 2.6 + t * 1.15 + 1.1) + 0.055 * sin(alongB * 4.7 - t * 0.75);
+            float wB = 0.32 + 0.055 * cos(alongB * 2.0 - t * 0.9) + 0.06 * level;
+            float dB = acrossB - cB + bendB;
+            float bandB = exp(-(dB * dB) / (wB * wB)) * winB;
+
+            float val = clamp(bandA + bandB - 0.38 * bandA * bandB, 0.0, 1.0);
+            if (breath > 0.01 && mark.x >= 0.0 && mark.y >= 0.0) {
+                float ringPhase = fract((t - 1.45) / 2.8);
+                float ringR = ringPhase * max(size.x, size.y) * 0.58;
+                float distM = length(p - mark);
+                float rz = (distM - ringR) / 34.0;
+                float pulse = exp(-rz * rz) * sin(PI * ringPhase);
+                val = clamp(val + breath * (0.07 + 0.14 * level) * pulse, 0.0, 1.0);
+            }
+            return val;
+        }
+
+        float convergeEnvelope(float wBase, float2 pScreen, float2 size, float2 center, float gather) {
+            if (gather <= 0.001) return wBase;
+            float distC = length(pScreen - center);
+            float maxR = max(length(size * 0.55), 1.0);
+            float radNorm = distC / maxR;
+            float pull = smoothstep(0.0, 0.88, gather);
+            float horizon = mix(1.38, 0.22, smoothstep(0.04, 0.90, gather));
+            float inwardWindow = 1.0 - smoothstep(horizon - 0.36, horizon + 0.14, radNorm);
+            float frontDist = (radNorm - (horizon - 0.10)) / 0.26;
+            float convergeFront = exp(-frontDist * frontDist) * smoothstep(0.0, 0.24, gather) * (1.0 - smoothstep(0.68, 0.96, gather));
+            float coreDist = max(distC - 72.0 * (1.0 - 0.25 * pull), 0.0) / 86.0;
+            float corePool = exp(-coreDist * coreDist) * smoothstep(0.0, 0.28, gather) * (1.0 - smoothstep(0.70, 0.98, gather));
+            return clamp(wBase * inwardWindow + 0.48 * convergeFront + 0.42 * corePool, 0.0, 1.0);
+        }
+
+        float2 warpForGather(float2 p, float2 size, float2 center, float gather) {
+            if (gather <= 0.001) return p;
+            float pull = smoothstep(0.0, 0.88, gather);
+            float2 vec = p - center;
+            float distC = length(vec);
+            float maxR = max(length(size * 0.55), 1.0);
+            float radNorm = distC / maxR;
+            float softR = distC / (distC + 26.0);
+            float radialShift = pull * (distC * 0.56 + 112.0 * pull * softR);
+            float swirl = 0.20 * pull * (1.0 - smoothstep(0.0, 1.15, radNorm));
+            float cs = cos(swirl);
+            float sn = sin(swirl);
+            float2 rotVec = float2(vec.x * cs + vec.y * sn, -vec.x * sn + vec.y * cs);
+            float scaleR = distC > 0.001 ? (distC + radialShift) / distC : 1.0;
+            return center + rotVec * scaleR;
+        }
+
+        float2 sampleChannel(float2 pos, float2 disp, float waveShift, float2 size,
+                             float t, float level, float breath, float2 mark, float2 center, float gather, float feather) {
+            const float pitch = 5.4;
+            const float rowStep = pitch * 0.8660254;
+            const float ca = 0.9335804;
+            const float sa = 0.3583679;
+
+            float pull = smoothstep(0.0, 0.88, gather);
+            float2 pScreen = pos + disp;
+            float2 p = warpForGather(pScreen, size, center, gather);
+            float2 rot = float2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+            float j0 = floor(rot.y / rowStep);
+            float bestD2 = 1e9;
+            float2 bestC = float2(0.0);
+            for (int dk = 0; dk < 2; dk++) {
+                float j = j0 + float(dk);
+                float odd = mod(abs(j), 2.0) > 0.5 ? 1.0 : 0.0;
+                float off = odd * pitch * 0.5;
+                float i = floor((rot.x - off) / pitch + 0.5);
+                float2 c = float2(i * pitch + off, j * rowStep);
+                float2 diff = rot - c;
+                float d2 = dot(diff, diff);
+                if (d2 < bestD2) {
+                    bestD2 = d2;
+                    bestC = c;
+                }
+            }
+            float2 sc = float2(bestC.x * ca - bestC.y * sa, bestC.x * sa + bestC.y * ca);
+            float wBase = waveRaw(sc + float2(waveShift * 5.0, waveShift * 2.5), size, t, level, breath, mark);
+            float w = convergeEnvelope(wBase, pScreen, size, center, gather) * feather;
+            float r = pitch * 0.34 * pow(max(w, 0.0), 0.72) * (0.92 + 0.18 * level) * (1.0 + 0.24 * pull);
+            float dist = sqrt(bestD2);
+            float aa = 0.62 * (1.0 + 0.35 * pull);
+            float dotMask = (1.0 - smoothstep(r - aa, r + aa, dist)) * smoothstep(0.03, 0.16, w);
+            float dotVal = dotMask * (0.30 + 0.70 * w);
+            float mistBase = waveRaw(p + float2(waveShift * 6.0, waveShift * 3.0), size, t, level, breath, mark);
+            float mistW = convergeEnvelope(mistBase, pScreen, size, center, gather) * feather;
+            float mistVal = pow(max(mistW, 0.0), 1.55);
+            return float2(dotVal, mistVal);
+        }
+
+        half4 main(float2 fragCoord) {
+            float invD = 1.0 / max(uDensity, 0.5);
+            float2 pos = fragCoord * invD;
+            float2 sizeDp = uSize * invD;
+            float2 markDp = uMark.x >= 0.0 ? uMark * invD : float2(-1.0);
+            float2 centerDp = markDp.x >= 0.0 ? markDp : sizeDp * 0.5;
+            float ex = min(pos.x, sizeDp.x - pos.x);
+            float ey = min(pos.y, sizeDp.y - pos.y);
+            float feather = 0.35 + 0.65 * smoothstep(0.0, 22.0, ex) * smoothstep(0.0, 22.0, ey);
+
+            float t = uTime + 1.45;
+            float2 disp = float2(0.82, 0.28);
+            float2 chR = sampleChannel(pos,  disp,  1.0, sizeDp, t, uLevel, uBreath, markDp, centerDp, uGather, feather);
+            float2 chG = sampleChannel(pos, float2(0.0), 0.0, sizeDp, t, uLevel, uBreath, markDp, centerDp, uGather, feather);
+            float2 chB = sampleChannel(pos, -disp, -1.0, sizeDp, t, uLevel, uBreath, markDp, centerDp, uGather, feather);
+
+            float chroma = uDark > 0.5 ? 0.42 : 0.34;
+            float dMono = (chR.x + chG.x + chB.x) / 3.0;
+            float mMono = (chR.y + chG.y + chB.y) / 3.0;
+            float3 dVec = mix(float3(dMono), float3(chR.x, chG.x, chB.x), chroma);
+            float3 mVec = mix(float3(mMono), float3(chR.y, chG.y, chB.y), chroma * 0.7);
+
+            float3 bg = float3(uPage.rgb);
+            float3 ink = float3(uInk.rgb);
+            float3 outRgb;
+            if (uDark > 0.5) {
+                float3 tint = mix(ink, float3(0.95, 0.95, 0.99), 0.42);
+                outRgb = bg + mVec * tint * 0.10 + dVec * tint * 0.46 * (1.0 - bg);
+            } else {
+                float3 comp = 1.0 - ink;
+                outRgb = bg - mVec * (0.075 * comp + 0.015) - dVec * (0.34 * comp + 0.06);
+            }
+            outRgb = clamp(mix(bg, outRgb, uVis), 0.0, 1.0);
+            return half4(half3(outRgb) * half(uField), half(uField));
+        }
+    """
 }
 
 private const val ToneSteps = 12
 private const val RadiusSteps = 50
-private const val FootReach = .78f
-private const val TwoPi = 6.2831855f
-
-/** The swells (dp, s): long and slow, crossing, each bent by the other axis. */
-private const val SwellAWavelength = 170f
-private const val SwellBWavelength = 130f
-private const val SwellASeconds = BreathSeconds * 5f
-private const val SwellBSeconds = BreathSeconds * 4f
-private const val WarpA = 1.4f
-private const val WarpB = 1.1f
-private const val WarpAWavelength = 240f
-private const val WarpBWavelength = 290f
-private const val WarpSeconds = BreathSeconds * 7f
-
-/** A site prints once the swells (plus its edge lift) pass the floor, fully over the next [PrintSoftness]. */
-private const val PrintFloor = .56f
-private const val PrintSoftness = .38f
-private const val EdgeLift = .55f
-private const val SiteJitter = .22f
-
-/** The handle's band carries a lighter edge of the field than the foot (its share of the foot's lift). */
-private const val CrownWeight = .6f
 
 /** The stage's centre in the field (the mark's place), or null before both are laid out. */
 private fun markCentre(visuals: RecognizeVisuals): Offset? {
@@ -510,7 +789,7 @@ private fun markCentre(visuals: RecognizeVisuals): Offset? {
     return field.localPositionOf(stage, Offset(stage.size.width / 2f, stage.size.height / 2f))
 }
 
-/** The cover's cells still on their way (drawn small, in the sheet's ink turning to their own colour). */
+/** The cover's cells still on their way (arcing inward with the converging field, turning from sheet ink to cover colour). */
 private fun DrawScope.drawFlyingCells(
     visuals: RecognizeVisuals,
     colors: RecognizeColors,
@@ -525,23 +804,31 @@ private fun DrawScope.drawFlyingCells(
     val cover = coverRectInField(visuals) ?: return
     val cell = cover.width / (RecognizeCoverSize.value / SeamDissolveTokens.Pitch.value)
     val p = gather * GatherReach
-    val start = lerp(colors.page, colors.ink, .3f)
+    val dark = colors.page.luminance() < .4f
+    val start = if (dark) lerp(colors.ink, Color(0xFFF2F2FC), .42f) else colors.ink
+    val maxDim = max(size.width, size.height).coerceAtLeast(1f)
     for (c in visuals.cells) {
         val local = cellLocal(c, p, cover, columns, rows, rowHeight, pitch, size)
         if (local <= 0f || cellGrowth(local) > 0f) continue
         val (sx, sy) = cellStart(c, columns, rows, rowHeight, pitch)
         val tx = cover.left + c.u * cover.width
         val ty = cover.top + c.v * cover.height
+        val dx = tx - sx
+        val dy = ty - sy
+        val far = (hypot(dx, dy) / maxDim).coerceIn(0f, 1f)
+        val arc = sin(PI.toFloat() * local) * .14f * (1f - .35f * far)
+        val px = sx + dx * local - dy * arc
+        val py = sy + dy * local + dx * arc
         drawCircle(
-            color = lerp(start, c.color, (local * 1.2f).coerceAtMost(1f)),
-            radius = k0 * cell,
-            center = Offset(sx + (tx - sx) * local, sy + (ty - sy) * local),
-            alpha = smooth(local / .12f),
+            color = lerp(start, c.color, (local * 1.15f).coerceAtMost(1f)),
+            radius = (k0 * (1.08f + .18f * (1f - local))) * cell,
+            center = Offset(px, py),
+            alpha = smooth(local / .14f),
         )
     }
 }
 
-private const val GatherReach = 1.35f
+private const val GatherReach = 1.24f
 
 /** Where a cell starts: a site of the field's own lattice, anywhere on the sheet. */
 private fun cellStart(c: CoverCell, columns: Int, rows: Int, rowHeight: Float, pitch: Float): Pair<Float, Float> {
@@ -554,7 +841,7 @@ private fun cellStart(c: CoverCell, columns: Int, rows: Int, rowHeight: Float, p
 private fun cellLocal(c: CoverCell, p: Float, cover: Rect, columns: Int, rows: Int, rowHeight: Float, pitch: Float, field: Size): Float {
     val (sx, sy) = cellStart(c, columns, rows, rowHeight, pitch)
     val far = hypot(sx - (cover.left + c.u * cover.width), sy - (cover.top + c.v * cover.height)) / max(field.width, field.height)
-    return smooth((p - (.05f + .55f * far + .2f * cellHash((c.seed * 7_919).toInt()))) / .5f)
+    return smooth((p - (.02f + .48f * far + .16f * cellHash((c.seed * 7_919).toInt()))) / .50f)
 }
 
 /** Once home, a cell grows from the field's print to whole print. */
@@ -590,7 +877,7 @@ internal fun InboxRecognizeContent(
     val haptics = rememberYoinHaptics()
     val permission = state is InboxRecognizeState.Rationale || state is InboxRecognizeState.Denied
     Column(modifier.fillMaxWidth()) {
-        SheetTitle(stringResource(R.string.inbox_sheet_identify))
+        Spacer(Modifier.height(if (permission) 20.dp else 8.dp))
         if (!permission) {
             RecognizeStage(state, visuals, colors)
             // The song's words and buttons wait for its cover to be mostly there.

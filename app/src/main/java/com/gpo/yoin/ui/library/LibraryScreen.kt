@@ -117,6 +117,7 @@ import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxViewModel
 import com.gpo.yoin.ui.inbox.TakeInboxLaunch
+import com.gpo.yoin.ui.inbox.openKeptElsewhere
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -289,6 +290,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
     LaunchedEffect(viewModel) {
         viewModel.artistPages.collect { currentOpenArtist(it) }
     }
+    LaunchedEffect(viewModel, context) {
+        viewModel.elsewhere.collect { context.openKeptElsewhere(it.way, it.entryId) }
+    }
     LaunchedEffect(viewModel) {
         viewModel.recognizeEvents.collect { event ->
             when (event) {
@@ -319,17 +323,11 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
-            onOpen = { id ->
-                // A NetEase / QQ Music playlist (YOI-63): its songs, to copy to an account; anything else, its link.
-                val url = (state.rows + state.archived).firstOrNull { it.id == id }?.linkUrl
-                if (com.gpo.yoin.data.inbox.InboxPlaylist.readsSongs(url)) {
-                    context.startActivity(
-                        com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity.inboxPlaylistIntent(context, id),
-                    )
-                } else {
-                    viewModel.open(id)
-                }
-            },
+            // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
+            // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
+            onOpen = viewModel::open,
+            onPlayPlaylist = viewModel::playPlaylist,
+            onSavePlaylist = viewModel::savePlaylist,
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,

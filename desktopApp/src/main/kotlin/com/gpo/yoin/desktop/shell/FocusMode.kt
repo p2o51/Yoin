@@ -27,6 +27,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,8 +73,12 @@ private const val FocusMetaHeight = 92f
 fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
     // Counted always (an atomic increment): the latency probe and the tests read how often this recomposes.
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("focus") }
-    val s by app.playback.collectAsState()
-    val item = s.current?.let(app::itemFor)
+    // YOI-61 phase 4: slice playback to (current, isPlaying) and read position directly from the StateFlow inside
+    // produceState so 4 Hz player position updates recompose FocusMode 0 times/s too.
+    val playingPair by remember(app) { app.playback.map { it.current to it.isPlaying }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.current to app.playback.value.isPlaying)
+    val item = remember(playingPair.first) { playingPair.first?.let(app::itemFor) }
+    val isPlaying = playingPair.second
     // YOI-61 phase 3: the pointer moving only nudges a channel (no state write), so moving the mouse over Focus
     // recomposes nothing; `idle` changes only when the controls actually fade out or come back.
     val activity = remember { Channel<Unit>(Channel.CONFLATED) }
@@ -89,13 +95,13 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
     val chrome = animateFloatAsState(if (idle) 0f else 1f, YoinMotion.slowEffectsSpec())
     val barShown by remember { derivedStateOf { chrome.value > 0.01f } }
     val ly by app.lyrics.collectAsState()
-    val pos = rememberPositionState(s)
+    val pos = rememberPositionState(app.playback)
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .onPointerEvent(PointerEventType.Move) { activity.trySend(Unit) }
             .onPointerEvent(PointerEventType.Press) { activity.trySend(Unit) },
     ) {
-        FocusBackdrop(s.isPlaying)
+        FocusBackdrop(isPlaying)
         val w = maxWidth.value
         val h = maxHeight.value
         val mine = ly?.takeIf { it.first == item?.key }?.second
