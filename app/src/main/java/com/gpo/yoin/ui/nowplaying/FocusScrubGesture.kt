@@ -34,7 +34,8 @@ internal fun Modifier.focusInkScrub(
 ): Modifier = pointerInput(host) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (!host.poolActive || host.stageProgress < 0.999f || host.lyricsOwned < 0.99f) return@awaitEachGesture
+        // (the stage's lyrics, fully in; not the ink pool's state: a device on the lighter route has no pool)
+        if (host.stageProgress < 0.999f || host.lyricsOwned < 0.99f) return@awaitEachGesture
         val p = down.position
         if (host.onControls(p.x, p.y, 16.dp.toPx()) || coverRoot()?.contains(p) == true || !host.onLyrics(p.x, p.y)) {
             return@awaitEachGesture
