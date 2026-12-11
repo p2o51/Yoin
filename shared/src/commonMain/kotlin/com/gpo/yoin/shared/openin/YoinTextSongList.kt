@@ -120,9 +120,15 @@ object YoinTextSongListParser {
     private val quoteRe = Regex("""^[《「『“"](.+?)[》」』”"]\s*(.*)$""")
     private val quoteAfterRe = Regex("""^(.+?)\s*[《「『“"](.+?)[》」』”"]\s*$""")
     private val byRe = Regex("""(?i)^(.+?)\s+by\s+(.+)$""")
+    /*
+     * Kotlin/Native's regex (iOS) splits an alternation's multi-element branch when a one-character branch comes
+     * before it (`(?:：|:\s)` matched as `(?:：|:|\s)`), so the one-character branches go last here: the same rules on
+     * the JVM, and the same on iOS (iosSimulatorArm64Test runs this module's tests).
+     */
+
     /** "歌手：歌名" — a full-width colon, or ": " with a space ("Re:Zero" is a title). */
-    private val colonRe = Regex("""^([^:：]{1,40})(?:：|:\s)\s*(.+)$""")
-    private val sepRe = Regex("""^(.+?)\s*(?:\s[-–—]\s|\s/\s|／|｜|\s\|\s|\s·\s|\s-|-\s|——|--)\s*(.+)$""")
+    private val colonRe = Regex("""^([^:：]{1,40})(?::\s|：)\s*(.+)$""")
+    private val sepRe = Regex("""^(.+?)\s*(?:\s[-–—]\s|\s/\s|\s\|\s|\s·\s|\s-|-\s|——|--|／|｜)\s*(.+)$""")
     /** "晴天-周杰伦": an unspaced dash only between CJK text ("Spider-Man" stays one title). */
     private val tightDashRe = Regex("""^([^-]*[\u3040-\u30ff\u3400-\u9fff][^-]*)-([^-]*[\u3040-\u30ff\u3400-\u9fff][^-]*)$""")
 

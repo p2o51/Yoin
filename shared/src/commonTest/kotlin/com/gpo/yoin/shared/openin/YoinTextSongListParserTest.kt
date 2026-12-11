@@ -57,6 +57,13 @@ class YoinTextSongListParserTest {
     }
 
     @Test
+    fun should_splitFullWidthSlashesAndBars_andNotSpaces_onEveryPlatform() {
+        // Kotlin/Native's regex once read `(?:：|:\s)` as `(?:：|:|\s)` (iOS split "Re:Zero" and plain spaces).
+        assertEquals(listOf("晴天" to "周杰伦", "后来" to "刘若英"), pairs("晴天／周杰伦\n后来｜刘若英"))
+        assertEquals(listOf("Re:Zero" to null, "hey listen" to null), pairs("Re:Zero\nhey listen"))
+    }
+
+    @Test
     fun should_splitAnUnspacedDash_when_bothSidesAreChinese() {
         assertEquals(listOf("晴天" to "周杰伦", "后来" to "刘若英"), pairs("晴天-周杰伦\n后来-刘若英"))
     }
