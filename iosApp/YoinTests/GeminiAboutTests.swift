@@ -113,6 +113,25 @@ final class GeminiClientTests: XCTestCase {
         ])
     }
 
+    func test_should_stopAtNextField_when_aClosingTagIsMissingOrMisspelt() {
+        let raw = """
+        [CREATION_TIME]
+        2026
+        [CREATION_LOCATION]台北[/CREATION_LOCATION]
+        [LYRICIST]徐佳莹、葛大为[/LYRICIST_]
+        [COMPOSER]徐佳莹[/COMPOSER]
+        [PRODUCER]N/A[/PRODUCER]
+        [REVIEW]一首关于留白的歌。[/REVIEW]
+        """
+        XCTAssertEqual(GeminiClient.parseTagged(raw), [
+            .init(key: "creation_time", answer: "2026"),
+            .init(key: "creation_location", answer: "台北"),
+            .init(key: "lyricist", answer: "徐佳莹、葛大为"),
+            .init(key: "composer", answer: "徐佳莹"),
+            .init(key: "review", answer: "一首关于留白的歌。"),
+        ])
+    }
+
     func test_should_dropPlaceholders_when_fieldUnknown() {
         let raw = "[LYRICIST]null[/LYRICIST][COMPOSER]无法获取[/COMPOSER][PRODUCER]n/a[/PRODUCER][REVIEW]  [/REVIEW]"
         XCTAssertEqual(GeminiClient.parseTagged(raw), [])

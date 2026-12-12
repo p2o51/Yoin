@@ -1360,13 +1360,19 @@ struct GeminiClient: Sendable {
         }
     }
 
+    /// A field whose closing tag is missing or misspelt ends where the next field opens, so it never takes in
+    /// the fields after it (About credits showing other fields' text; Android extractTagContent).
     static func tagContent(_ text: String, _ tag: String) -> String? {
         let t = NSRegularExpression.escapedPattern(for: tag)
         guard let open = text.range(of: #"\[\s*\#(t)\s*\]"#, options: [.regularExpression, .caseInsensitive])
         else { return nil }
         let rest = text[open.upperBound...]
         let close = rest.range(of: #"\[\s*/\s*\#(t)\s*\]"#, options: [.regularExpression, .caseInsensitive])
-        let content = String(rest[..<(close?.lowerBound ?? rest.endIndex)])
+        // Only without its own closing tag: a closed field keeps any bracketed text inside it.
+        let end = close?.lowerBound
+            ?? rest.range(of: #"\[\s*[A-Z][A-Z0-9_]+\s*\]"#, options: [.regularExpression, .caseInsensitive])?.lowerBound
+            ?? rest.endIndex
+        let content = String(rest[..<end])
         let stripped = stripTags(content)
         return stripped.isEmpty ? nil : stripped
     }

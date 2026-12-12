@@ -17,9 +17,17 @@ internal object GeminiResponseParsers {
         pattern = """^(?:[-*•]\s*)?(?:(?:[\[【(]\s*\d+\s*[]】)])(?:[.)：:、])?|\d+[.)：:、])\s*""",
     )
 
+    /** An opening `[TAG]` (not `[/TAG]`): where the next field starts. */
+    private val OPEN_TAG_REGEX = Regex(
+        pattern = """\[\s*[A-Z][A-Z0-9_]+\s*\]""",
+        option = RegexOption.IGNORE_CASE,
+    )
+
     /**
      * Extracts content between `[tag]` and `[/tag]`, tolerating case/whitespace variants and
      * missing closing tags on truncated responses. Returns null when open tag is absent or empty.
+     * A field whose closing tag is missing or misspelt ends where the next field opens, so it
+     * never takes in the fields after it (About credits showing other fields' text).
      */
     internal fun extractTagContent(text: String, tag: String): String? {
         val escaped = Regex.escape(tag)
@@ -27,8 +35,10 @@ internal object GeminiResponseParsers {
         val closeRegex = Regex("""\[\s*/\s*$escaped\s*\]""", RegexOption.IGNORE_CASE)
         val openMatch = openRegex.find(text) ?: return null
         val contentStart = openMatch.range.last + 1
-        val closeMatch = closeRegex.find(text, contentStart)
-        val contentEnd = closeMatch?.range?.first ?: text.length
+        // Only without its own closing tag: a closed field keeps any bracketed text inside it.
+        val contentEnd = closeRegex.find(text, contentStart)?.range?.first
+            ?: OPEN_TAG_REGEX.find(text, contentStart)?.range?.first
+            ?: text.length
         return text.substring(contentStart, contentEnd)
             .let(::stripTagMarkers)
             .takeIf { it.isNotEmpty() }
