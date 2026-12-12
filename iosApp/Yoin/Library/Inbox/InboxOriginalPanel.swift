@@ -106,10 +106,8 @@ struct InboxOriginalPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // Wraps on a narrow column: 播原件, 歌曲 and 下载到手机文件 side by side don't always fit.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) { capsuleButtons }
-                VStack(alignment: .leading, spacing: 4) { capsuleButtons }
-            }
+            SyncMetaFlow(spacing: 4, lineSpacing: 2) { capsuleButtons }
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(scheme.onSecondaryContainer)
         .padding(.leading, 14)

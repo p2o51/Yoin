@@ -665,6 +665,16 @@ struct NowPlayingView: View, Equatable {
         .sheet(item: $keepRequest) { request in
             TemporaryKeepSheet(entryId: request.entryId, scheme: scheme).reportsSheetRise()
         }
+        #if DEBUG
+        .task {
+            // `-inboxDemoKeep YES`: the keep sheet, once the Inbox entry's own audio plays.
+            guard InboxOriginalsDemo.opensKeep, demo == nil else { return }
+            for _ in 0..<40 where keepRequest == nil {
+                if let temporary { keepRequest = temporary; break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        #endif
         // About's long-press sheet and a note's edit card ask for the share sheet here.
         .onChange(of: ShareSheetHost.shared.serial) { _, _ in
             guard let request = ShareSheetHost.shared.take() else { return }

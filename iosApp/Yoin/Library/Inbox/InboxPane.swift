@@ -87,7 +87,10 @@ struct InboxPane: View {
         .padding(.bottom, 72)
         .animation(.spring(response: 0.36, dampingFraction: 0.72).speed(LaunchConfig.animationSpeed), value: rows.map(\.id))
         .animation(Yoin.effects, value: rows)
-        .onAppear { if InboxDemo.expandFirst, expanded == nil { expanded = rows.first?.id } }
+        .onAppear {
+            if InboxDemo.expandFirst, expanded == nil { expanded = rows.first?.id }
+            if let id = InboxOriginalsDemo.expandId, expanded == nil { expanded = id }
+        }
         .task {
             // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
             coordinator.pruneProfiles()
@@ -601,6 +604,7 @@ struct InboxRowView: View {
                     .yoinRole(Tokens.type.labelSmall)
                     .foregroundStyle(muted)
                     .lineLimit(1)
+                    .layoutPriority(1)
                 Spacer().frame(width: 6)
                 Text(original.stateLabel)
                     .yoinRole(Tokens.type.labelSmall)
@@ -608,17 +612,11 @@ struct InboxRowView: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer().frame(width: 8)
+                // Android: the age ends the line (no account glyphs: the opened row lists where it can go).
                 Text(InboxCopy.age(minutes: minutes))
                     .yoinRole(Tokens.type.labelSmall)
                     .foregroundStyle(muted.opacity(0.72))
                     .lineLimit(1)
-                Spacer().frame(width: 8)
-                ForEach(row.entry.kind.matchable && !row.entry.pending ? row.accounts : []) { account in
-                    YoinIcon(InboxCovers.glyph(account.provider), size: 12)
-                        .foregroundStyle(account.isFound ? muted : scheme.outlineVariant.opacity(0.7))
-                        .padding(.leading, 3)
-                        .accessibilityHidden(true)
-                }
             })
         }
         return AnyView(HStack(spacing: 0) {

@@ -432,7 +432,7 @@ final class AppModel {
         player.onScrobble = { track, submission, listenedSec in
             // A podcast episode Spotify plays is no song: no play row. An Inbox entry's own audio (a temporary track,
             // Inbox phase 2) is never listening: no scrobble, no history, stats, recents or taste.
-            guard !SpotifyEpisodes.isEpisode(track), !track.isTemporary else { return }
+            guard AppModel.countsAsListening(track, episode: SpotifyEpisodes.isEpisode(track)) else { return }
             store.scrobble(track, submission: submission)
             // Local play history (Data/History): a row when the song starts, marked once it counts with
             // the time really listened (a seek skips, it isn't listening).
@@ -443,6 +443,8 @@ final class AppModel {
         runProfilesScript()
         runSpotifyIssueDemo()
         OpenInDemo.launch(self)
+        // `-inboxDemoPlay <entry id>`: an Inbox entry's own audio plays at launch (Inbox phase 2 screenshots).
+        if InboxOriginalsDemo.playId != nil { Task { await InboxOriginalsDemo.playIfAsked(model: self) } }
         ShareElsewhereDemo.launch(self)
         // `-landingReset YES`: forget that the landing was seen (QA of the first-run gate).
         if UserDefaults.standard.bool(forKey: "landingReset") { DefaultsLandingStore().reset() }
@@ -894,6 +896,12 @@ final class AppModel {
         if shuffle { player.setShuffle(true) }
         player.play(queue: tracks, startAt: shuffle ? Int.random(in: 0..<tracks.count) : min(startAt, tracks.count - 1),
                     startSec: startSec, paused: paused)
+    }
+
+    /// Whether a song the engine plays is listening (a scrobble, a play row): not a podcast episode, not an Inbox
+    /// entry's own audio (a temporary track, Inbox phase 2: never history, stats, recents or taste).
+    nonisolated static func countsAsListening(_ track: PlayableTrack, episode: Bool) -> Bool {
+        !episode && !track.isTemporary
     }
 
     /// Plays an Inbox entry's own audio (Inbox phase 2, `InboxPlayback`): temporary tracks, from [startAt]. Not from
