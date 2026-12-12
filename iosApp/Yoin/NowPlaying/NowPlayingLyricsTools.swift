@@ -140,13 +140,16 @@ private struct LyricKeyPress: ButtonStyle {
 /// from 4×/sec full-list rebuilds.
 private struct ActiveLyricLineWatcher: View {
     @Environment(AppModel.self) private var model
+    /// YOI-70: a progress-bar drag's time, while one runs.
+    @Environment(NowPlayingScrubPreview.self) private var scrubPreview: NowPlayingScrubPreview?
     var loaded: NowPlayingData.LoadedLyrics
     @Binding var active: Int
 
     var body: some View {
-        let sec = model.player.currentTrack != nil
+        let live = model.player.currentTrack != nil
             ? model.player.progress.positionSec
             : Double(model.mockPlayback.positionSec)
+        let sec = scrubPreview?.shownSec(live) ?? live
         let index = loaded.activeIndex(positionSec: sec)
         Color.clear
             .allowsHitTesting(false)

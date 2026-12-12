@@ -172,6 +172,9 @@ struct NowPlayingView: View, Equatable {
     /// Focus v15 (FocusInk/): the ink pool stage behind the page; the layouts report into it and it hands back
     /// which of the cover, the lyric list and the room it draws (docs/FOCUS-V15.md, "iOS").
     @State private var focusInk = FocusInkHost()
+    /// YOI-70: a progress-bar drag's time, which every lyric view, the times and Focus's stage show while it runs
+    /// (and while its seek lands). Read through `PlaybackPosition` and `focusInk.position`.
+    @State private var scrubPreview = NowPlayingScrubPreview()
     /// The mock snapshot's playhead for the stage (screenshots, the simulator without an account).
     @State private var focusMockClock: FocusInkMockClock?
     /// YOI-47: a double tap on the Focus cover only ever likes (FocusLikeGate).
@@ -267,6 +270,7 @@ struct NowPlayingView: View, Equatable {
             .onChange(of: engineTrack.map(NowPlayingData.key)) {
                 // Android: another song, the Ask bar starts over.
                 about.resetAsk()
+                scrubPreview.reset()
                 ratingTargetReplaced()
             }
             .onChange(of: draft) { old, new in draftChanged(from: old, to: new) }
@@ -314,6 +318,7 @@ struct NowPlayingView: View, Equatable {
                     if model.npStageBack[slot]?.token == backToken { model.npStageBack[slot] = nil }
                     if model.npKeyCommands[slot]?.token == backToken { model.npKeyCommands[slot] = nil }
                     glow.stopAll()
+                    scrubPreview.reset()
                     var t = Transaction()
                     t.disablesAnimations = true
                     withTransaction(t) {
@@ -347,6 +352,7 @@ struct NowPlayingView: View, Equatable {
                                  onSongChange: glowSongChanged,
                                  lyricsArea: { glow.frame(.lyrics) }))
             .onAppear { glowIndex = model.player.currentIndex }
+            .environment(scrubPreview)
     }
 
     // MARK: Lights (NowPlayingGlow.swift)
@@ -1016,7 +1022,10 @@ struct NowPlayingView: View, Equatable {
                                                coverKey: p.album.palette.cover?.key ?? p.album.id.rawId,
                                                lines: lines, synced: synced, loading: loading)
             let player = model.player
-            focusInk.position = { player.progress.positionSec }
+            let scrub = scrubPreview
+            // YOI-70: the stage's clock follows a progress-bar drag too
+            focusInk.position = { scrub.shownSec(player.progress.positionSec) }
+            focusInk.positionEpoch = { scrub.epoch }
             focusInk.playing = { player.isPlaying }
             focusMockClock = nil
         } else {
@@ -1026,6 +1035,7 @@ struct NowPlayingView: View, Equatable {
             focusInk.song = FocusInkSongs.mockSong(id: "mock|\(p.album.id.rawId)|\(p.track.id.rawId)",
                                                    coverKey: p.album.id.rawId, lines: p.lyrics)
             focusInk.position = { clock.position }
+            focusInk.positionEpoch = { 0 }
             focusInk.playing = { clock.playing }
         }
         focusInk.wake()
@@ -3368,11 +3378,21 @@ struct NowPlayingView: View, Equatable {
                             noteInk: scheme.onPrimary,
                             live: transportLive && (npMorph?.mounted != false),
                             actedScrub: demo?.scrub,
+                            cancelMark: canScrub ? ScrubCancelColors(surface: scheme.inverseSurface.opacity(0.9),
+                                                                     ink: scheme.inverseOnSurface,
+                                                                     hot: scheme.error, onHot: scheme.onError) : nil,
                             onScrubbing: { if canScrub { touch("progress", $0) } },
-                            onScrubMove: { if canScrub { glowScrub($0) } }) { fraction in
+                            onScrubMove: {
+                                guard canScrub else { return }
+                                glowScrub($0)
+                                // YOI-70: the lyrics and the times follow the finger (nil: lifted, or on the ×)
+                                scrubPreview.preview($0.map { $0 * duration })
+                            }) { fraction in
                 // A length not known yet (a Spotify song before its first state) is the bar's 1 s stand-in:
                 // the seek would land at 0-1 s (audit 11-15 #61).
                 guard canScrub else { return }
+                // YOI-70: the lyrics hold the seek's time until the player gets there
+                scrubPreview.released(fraction * duration)
                 model.player.seek(to: fraction * duration)
                 glowSeekReleased(fraction)
             }
@@ -3420,7 +3440,12 @@ struct NowPlayingView: View, Equatable {
         .background {
             Color.clear
                 .npGlass("ratingTrack", scheme: scheme, auto: scheme.surfaceVariant, held: true,
-                         in: ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 4, trailing: 10))
+                         in: labelsBeside
+                            ? ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 4, trailing: 10)
+                            // under the bar the times line up with the wave's ends: the same glass on both sides
+                            // (10 pt: the same 4 pt of air to Previous as the beside layout keeps)
+                            : ScrubberGlassShape(grow: scrubberLifted ? 1 : 0, leading: 10, trailing: 10,
+                                                 stackedTimeLine: Self.timeLabelLine))
                 // Keyed on the lift itself: it can turn on without
                 // `interacting` changing (scrub during another control's
                 // one-second hold), and must still grow / fold on the spring.
@@ -3494,7 +3519,11 @@ struct NowPlayingView: View, Equatable {
     /// The scrubber's glass: any control touched (iOS 26 Music), or (World,
     /// R1) only the progress bar itself while it is scrubbed.
     private var scrubberLifted: Bool {
-        lab.extra("liftInFlow") > 0.5 ? interacting && scrubbing : interacting
+        #if DEBUG
+        // Screenshots of the held scrubber (`-npHoldScrubber YES`): no touch injection on the simulator.
+        if UserDefaults.standard.bool(forKey: "npHoldScrubber") { return true }
+        #endif
+        return lab.extra("liftInFlow") > 0.5 ? interacting && scrubbing : interacting
     }
 
     /// [touchKey]: the name the press reports under (`touching`), when it isn't [label]: a label
@@ -4460,13 +4489,20 @@ private struct HeartSurface: ViewModifier {
 }
 
 /// The progress row's glass: at 0 an empty sliver on the bar's line, at 1
-/// a 42 pt capsule across the row, centered on the times and the bar
-/// (they sit 9 pt below the 56 pt row's middle).
+/// a capsule across the row, centered on what it holds. Times beside the
+/// bar: 42 pt tall, 9 pt below the 56 pt row's middle (where the times and
+/// the wave sit). Times under the bar (the phone's single column, YOI-70:
+/// "the glass should wrap its content, centred"): [stackedTimeLine] is the
+/// times' line height, and the capsule wraps the wave (its line 17 pt above
+/// the times' row, ±4 pt) and the digits (±5 pt about their row's middle)
+/// with 10 pt of glass above and below.
 struct ScrubberGlassShape: Shape {
     var grow: CGFloat
     /// How far the grown capsule reaches past the row's ends.
     var leading: CGFloat = 0
     var trailing: CGFloat = 0
+    /// The times' line height when they sit under the bar; nil = beside it.
+    var stackedTimeLine: CGFloat? = nil
 
     var animatableData: CGFloat {
         get { grow }
@@ -4476,9 +4512,18 @@ struct ScrubberGlassShape: Shape {
     func path(in rect: CGRect) -> Path {
         let g = max(0, grow)
         let inset = (1 - min(g, 1)) * 50
-        let h = 42 * g
+        let full: CGFloat, centerY: CGFloat
+        if let line = stackedTimeLine {
+            let top = rect.maxY - line - 17 - 4, bottom = rect.maxY - line / 2 + 5
+            full = bottom - top + 20
+            centerY = (top + bottom) / 2
+        } else {
+            full = 42
+            centerY = rect.midY + 9
+        }
+        let h = full * g
         let lead = leading * min(g, 1), trail = trailing * min(g, 1)
-        let r = CGRect(x: rect.minX - lead + inset, y: rect.midY + 9 - h / 2,
+        let r = CGRect(x: rect.minX - lead + inset, y: centerY - h / 2,
                        width: max(0, rect.width + lead + trail - inset * 2), height: h)
         return Capsule().path(in: r)
     }

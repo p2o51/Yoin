@@ -227,6 +227,10 @@ public struct WavyProgressBar: View {
     /// A scrub acted out from outside (the tip page's demo phone, whose script drags no real finger): the
     /// bar shows it as a finger's, magnetized, with its bubble. Nil in the app.
     public var actedScrub: Double?
+    /// YOI-70 (51): while the bar is dragged, an oval × rides above the finger (these colours; nil: none). Slide up
+    /// onto it and let go, and the drag is called off: no seek, and while the finger is on it the bar shows the
+    /// song's own time and `onScrubMove` reports nil (Android WaveProgressBar's cancelMark).
+    var cancelMark: ScrubCancelColors?
 
     @State private var shown: Double
     @State private var amplitude: CGFloat
@@ -242,6 +246,11 @@ public struct WavyProgressBar: View {
     /// A pointer over the bar (iPad, the iPad app on a Mac): the unplayed track deepens by the M3
     /// hovered state layer. A finger never sets it.
     @State private var hovered = false
+    /// YOI-70: the dragging finger is on the ×, and where it is along the bar (for the × to ride above it).
+    @State private var cancelHover = false
+    @State private var fingerX: CGFloat = 0
+    @State private var hoverTicks = 0
+    @State private var cancelTicks = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
@@ -258,11 +267,13 @@ public struct WavyProgressBar: View {
         noteInk: Color = .white,
         live: Bool = true,
         actedScrub: Double? = nil,
+        cancelMark: ScrubCancelColors? = nil,
         onScrubbing: @escaping (Bool) -> Void = { _ in },
         onScrubMove: @escaping (Double?) -> Void = { _ in },
         onSeek: @escaping (Double) -> Void
     ) {
         self.onScrubMove = onScrubMove
+        self.cancelMark = cancelMark
         self.live = live
         self.actedScrub = actedScrub.map { min(max($0, 0), 1) }
         self.noteAnchors = noteAnchors.isEmpty ? [] : noteAnchors.map { min(max($0, 0), 1) }
@@ -285,7 +296,8 @@ public struct WavyProgressBar: View {
     /// The scrub on show: the finger's, else the acted one.
     private var shownScrub: Double? { scrub ?? actedScrub.map(magnetized) }
 
-    private var displayed: Double { shownScrub ?? shown }
+    /// On the ×, the bar shows the song's own time (the drag is about to be called off).
+    private var displayed: Double { scrub != nil && cancelHover ? progress : (shownScrub ?? shown) }
 
     private var wantsWave: Bool {
         isPlaying && !(flattensWhileScrubbing && shownScrub != nil)
@@ -305,12 +317,21 @@ public struct WavyProgressBar: View {
                 .frame(width: width, height: metrics.height)
                 .frame(maxHeight: .infinity, alignment: .bottom)
 
-                if let s = shownScrub {
+                if let s = shownScrub, !cancelHover {
                     bubble(for: s)
                         .alignmentGuide(.leading) { d in
                             -min(max(s * width - d.width / 2, 0), max(width - d.width, 0))
                         }
                         .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+                }
+
+                if scrub != nil, let colors = cancelMark {
+                    // drawn past the bar's top (nothing above clips it); never takes a touch
+                    ScrubCancelMarkView(colors: colors, hot: cancelHover)
+                        .position(x: ScrubCancelMark.centerX(fingerX: fingerX, barWidth: width), y: -ScrubCancelMark.lift)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .contentShape(Rectangle())
@@ -321,6 +342,8 @@ public struct WavyProgressBar: View {
         .sensoryFeedback(.selection, trigger: seekCount)
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: captureTicks)
         .sensoryFeedback(.impact(weight: .medium), trigger: crossTicks)
+        .sensoryFeedback(.selection, trigger: hoverTicks)
+        .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: cancelTicks)
         .onAppear { if waveMoves { phaseStart = .now } }
         .onChange(of: waveMoves) { _, moves in
             if moves {
@@ -468,26 +491,38 @@ public struct WavyProgressBar: View {
                 tickAnchors(from: rawScrub, to: raw)
                 rawScrub = raw
                 let f = magnetized(raw)
-                if scrub == nil {
+                fingerX = min(max(value.location.x, 0), width)
+                let first = scrub == nil
+                if first {
                     onScrubbing(true)
                     withAnimation(.spring(duration: 0.35, bounce: 0.3)) { scrub = f }
                 } else {
                     scrub = f
                 }
-                onScrubMove(f)
+                let onMark = cancelMark != nil && !first && ScrubCancelMark.isOn(fingerY: value.location.y)
+                if onMark != cancelHover {
+                    withAnimation(.spring(duration: 0.25, bounce: 0)) { cancelHover = onMark }
+                    hoverTicks += 1
+                }
+                onScrubMove(onMark ? nil : f)
             }
             .onEnded { value in
                 let f = magnetized(min(max(value.location.x / max(width, 1), 0), 1))
+                let cancelled = cancelMark != nil && (cancelHover || ScrubCancelMark.isOn(fingerY: value.location.y))
                 rawScrub = nil
                 snapped = nil
                 var t = Transaction()
                 t.disablesAnimations = true
-                withTransaction(t) { shown = f }
-                withAnimation(.spring(duration: 0.3, bounce: 0)) { scrub = nil }
-                seekCount += 1
+                // let go on the ×: nothing changes, the bar goes back to the song's own time
+                withTransaction(t) { shown = cancelled ? progress : f }
+                withAnimation(.spring(duration: 0.3, bounce: 0)) {
+                    scrub = nil
+                    cancelHover = false
+                }
+                if cancelled { cancelTicks += 1 } else { seekCount += 1 }
                 onScrubMove(nil)
                 onScrubbing(false)
-                onSeek(f)
+                if !cancelled { onSeek(f) }
             }
     }
 
@@ -502,6 +537,29 @@ public struct WavyProgressBar: View {
     private func timeText(_ fraction: Double) -> String {
         let total = Int((fraction * duration).rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// YOI-70: the oval × over a dragging finger: the inverse surface, the error colour while the finger is on it.
+private struct ScrubCancelMarkView: View {
+    var colors: ScrubCancelColors
+    var hot: Bool
+
+    var body: some View {
+        Capsule()
+            .fill(hot ? colors.hot : colors.surface)
+            .frame(width: ScrubCancelMark.width, height: ScrubCancelMark.height)
+            .overlay {
+                Path { p in
+                    p.move(to: .zero)
+                    p.addLine(to: CGPoint(x: 14, y: 14))
+                    p.move(to: CGPoint(x: 0, y: 14))
+                    p.addLine(to: CGPoint(x: 14, y: 0))
+                }
+                .stroke(hot ? colors.onHot : colors.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .frame(width: 14, height: 14)
+            }
+            .scaleEffect(hot ? 1.08 : 1)
     }
 }
 

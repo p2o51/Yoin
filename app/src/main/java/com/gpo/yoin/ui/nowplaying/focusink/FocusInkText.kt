@@ -6,6 +6,20 @@ package com.gpo.yoin.ui.nowplaying.focusink
  * Pure Kotlin, JVM-tested.
  */
 
+/**
+ * The current line's size (dp, before the font scale) for a lyric column [columnWidthDp]: [FocusInkParams.FsActive]
+ * on a tablet's column; on a phone's (< 420 dp) × 0.875 (22.4 / 19.6), as iOS has it. YOI-70 (51): at 25.6 the
+ * current line often wrapped to two rows on a phone while the next fit on one, and the lyrics jumped between them.
+ */
+fun focusActiveSize(columnWidthDp: Float): Double =
+    FocusInkParams.FsActive * if (columnWidthDp < FocusPhoneColumnDp) FocusPhoneTypeScale else 1.0
+
+/** Narrower lyric columns than this (dp) are a phone's. */
+const val FocusPhoneColumnDp = 420f
+
+/** A phone column's type scale (iOS `FocusInkAtlasBuilder.activeSize`). */
+const val FocusPhoneTypeScale = 0.875
+
 /** Width of [text] in dp at the current line's size and weight. */
 fun interface FocusTextMeasure {
     fun widthDp(text: String): Float
