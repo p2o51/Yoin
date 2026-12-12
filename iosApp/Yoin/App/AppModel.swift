@@ -212,7 +212,8 @@ final class AppModel {
     static func album(for t: PlayableTrack, library: any MusicLibrary) -> Album {
         // A Spotify song with no album id (one Spotify plays on its own, an episode) is a song alone: its album's
         // title is no id, and Go to album / Scrapbook mustn't open an album made of it.
-        let key = t.albumId ?? (t.provider == SpotifyMapping.provider ? "song:\(t.id)" : t.album)
+        // An Inbox entry's own audio (a temporary track) is a song alone too: no album page of its own.
+        let key = t.albumId ?? (t.provider == SpotifyMapping.provider || t.isTemporary ? "song:\(t.id)" : t.album)
         let palette: CoverPalette
         if let url = t.coverURL {
             let ref = CoverRef(url: url)
@@ -429,8 +430,9 @@ final class AppModel {
         SpotifyListeningBackfill.shared.start(model: self)
         Task { await profiles.fillSpotifyAvatars() }
         player.onScrobble = { track, submission, listenedSec in
-            // A podcast episode Spotify plays is no song: no play row.
-            guard !SpotifyEpisodes.isEpisode(track) else { return }
+            // A podcast episode Spotify plays is no song: no play row. An Inbox entry's own audio (a temporary track,
+            // Inbox phase 2) is never listening: no scrobble, no history, stats, recents or taste.
+            guard AppModel.countsAsListening(track, episode: SpotifyEpisodes.isEpisode(track)) else { return }
             store.scrobble(track, submission: submission)
             // Local play history (Data/History): a row when the song starts, marked once it counts with
             // the time really listened (a seek skips, it isn't listening).
@@ -441,6 +443,8 @@ final class AppModel {
         runProfilesScript()
         runSpotifyIssueDemo()
         OpenInDemo.launch(self)
+        // `-inboxDemoPlay <entry id>`: an Inbox entry's own audio plays at launch (Inbox phase 2 screenshots).
+        if InboxOriginalsDemo.playId != nil { Task { await InboxOriginalsDemo.playIfAsked(model: self) } }
         ShareElsewhereDemo.launch(self)
         // `-landingReset YES`: forget that the landing was seen (QA of the first-run gate).
         if UserDefaults.standard.bool(forKey: "landingReset") { DefaultsLandingStore().reset() }
@@ -892,6 +896,22 @@ final class AppModel {
         if shuffle { player.setShuffle(true) }
         player.play(queue: tracks, startAt: shuffle ? Int.random(in: 0..<tracks.count) : min(startAt, tracks.count - 1),
                     startSec: startSec, paused: paused)
+    }
+
+    /// Whether a song the engine plays is listening (a scrobble, a play row): not a podcast episode, not an Inbox
+    /// entry's own audio (a temporary track, Inbox phase 2: never history, stats, recents or taste).
+    nonisolated static func countsAsListening(_ track: PlayableTrack, episode: Bool) -> Bool {
+        !episode && !track.isTemporary
+    }
+
+    /// Plays an Inbox entry's own audio (Inbox phase 2, `InboxPlayback`): temporary tracks, from [startAt]. Not from
+    /// any page (Now Playing shows the Inbox badge instead); never recorded as listening (`PlayableTrack.isTemporary`).
+    func playTemporary(_ tracks: [PlayableTrack], startAt: Int = 0) {
+        guard !tracks.isEmpty else { return }
+        startGeneration += 1
+        playingFrom = nil
+        playbackSystem.spotifyOutput?.contextPlan = nil
+        player.play(queue: tracks, startAt: min(max(0, startAt), tracks.count - 1))
     }
 
     /// The album or playlist page a Spotify queue starts from, as Spotify's own context (C-F1): this

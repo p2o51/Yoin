@@ -2264,9 +2264,19 @@ final class LibraryStore {
         return albumDetails[album.id.rawId] ?? album
     }
 
+    /// A Subsonic song is scrobbled to its server; a temporary track (an Inbox entry's own audio) never is.
+    nonisolated static func scrobbles(_ track: PlayableTrack) -> Bool {
+        track.provider == MediaRef.companion.PROVIDER_SUBSONIC && !track.isTemporary
+    }
+
+    /// The account in use's songs are play rows; a temporary track (an Inbox entry's own audio) never is.
+    nonisolated static func recordsHistory(_ track: PlayableTrack, provider: String) -> Bool {
+        track.provider == provider && !track.isTemporary
+    }
+
     func scrobble(_ track: PlayableTrack, submission: Bool) {
         // Apple Music counts its own plays (ApplicationMusicPlayer reports them).
-        guard let client, track.provider == MediaRef.companion.PROVIDER_SUBSONIC else { return }
+        guard let client, Self.scrobbles(track) else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         guard submission else {
             scrobbleStarts[track.id] = nowMs
@@ -2346,7 +2356,8 @@ final class LibraryStore {
     /// The engine's scrobble hook: a song that starts (`submission == false`)
     /// is a play row; one heard long enough marks it completed.
     func recordHistory(_ t: PlayableTrack, submission: Bool, positionSec: Double) {
-        guard isReal, t.provider == provider else { return }
+        // A temporary track (an Inbox entry's own audio, Inbox phase 2) is never a play row.
+        guard isReal, Self.recordsHistory(t, provider: provider) else { return }
         let key = "\(t.provider):\(t.id)"
         if submission {
             if let id = openPlayId, lastRecordedSong == key {

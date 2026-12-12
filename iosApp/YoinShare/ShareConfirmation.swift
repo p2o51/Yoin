@@ -9,8 +9,25 @@ import UIKit
 struct ShareConfirmation: View {
     enum Outcome: Equatable {
         case saved(OpenInInbox.Glance)
+        /// An audio file kept for the Inbox (Inbox phase 2): its format ("FLAC").
+        case savedFile(String)
         /// Text with no music link: nothing kept.
         case noLink
+        /// A link or file kept back, and why (Inbox phase 2, Android share_inbox_* refusals).
+        case refused(Refusal)
+    }
+
+    /// Why a link or a file isn't kept (Android ShareToInboxState.Refused.Reason; [unsupportedFormat] is iOS's own).
+    enum Refusal: Equatable {
+        case ownServer, needsPublicShare, notAudio, unsupportedFormat, fileUnreadable
+    }
+
+    /// Nothing was kept: the grey mark, no success haptic.
+    private var keptNothing: Bool {
+        switch outcome {
+        case .noLink, .refused: true
+        case .saved, .savedFile: false
+        }
     }
 
     var outcome: Outcome = .saved(OpenInInbox.Glance(service: "Spotify", kind: .album))
@@ -51,12 +68,33 @@ struct ShareConfirmation: View {
                              comment: "Share extension: where the shared link is (Android share_inbox_where).")
                             .font(.body)
                             .foregroundStyle(.secondary)
+                    case .savedFile(let format):
+                        Text("Saved to Inbox", tableName: "Share")
+                            .font(.title3.weight(.semibold))
+                        // Where it came from and its format, two words told apart by a gap (Android's row line).
+                        HStack(spacing: 6) {
+                            Text("Audio file", tableName: "Share",
+                                 comment: "Share extension: an audio file shared in (Android inbox_original_file).")
+                                .fontWeight(.medium)
+                            Text(verbatim: format)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        Text("Find it in Library › Inbox", tableName: "Share")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
                     case .noLink:
                         Text("No music link found", tableName: "Share",
                              comment: "Share extension: nothing Yoin can keep (Android share_inbox_no_link).")
                             .font(.title3.weight(.semibold))
                         Text("Only links from music apps can be saved to the Inbox.", tableName: "Share",
                              comment: "Share extension (Android share_inbox_no_link_body).")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    case .refused(let why):
+                        Text(Self.refusalTitle(why), tableName: "Share")
+                            .font(.title3.weight(.semibold))
+                        Text(Self.refusalBody(why), tableName: "Share")
                             .font(.body)
                             .foregroundStyle(.secondary)
                     }
@@ -81,7 +119,7 @@ struct ShareConfirmation: View {
         }
         // Yoin violet (Theme.swift `Yoin.violet` light), white on it in both modes.
         .tint(Color(red: 0x6B / 255, green: 0x4F / 255, blue: 0xD8 / 255))
-        .sensoryFeedback(.success, trigger: checked) { _, now in now && outcome != .noLink }
+        .sensoryFeedback(.success, trigger: checked) { _, now in now && !keptNothing }
         .onAppear {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { shown = true }
             // The receipt's check pops in once the card has landed (Android's expressive spring).
@@ -96,11 +134,11 @@ struct ShareConfirmation: View {
     }
 
     private var mark: some View {
-        Image(systemName: outcome == .noLink ? "questionmark.circle.fill" : "tray.and.arrow.down.fill")
+        Image(systemName: keptNothing ? "questionmark.circle.fill" : "tray.and.arrow.down.fill")
             .font(.system(size: 34, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 64, height: 64)
-            .background(outcome == .noLink ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint), in: .circle)
+            .background(keptNothing ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint), in: .circle)
             .scaleEffect(checked ? 1 : 0.4)
             .opacity(checked ? 1 : 0)
             .accessibilityHidden(true)
@@ -113,6 +151,26 @@ struct ShareConfirmation: View {
         Task {
             try? await Task.sleep(for: .milliseconds(200))
             done()
+        }
+    }
+
+    /// Android share_inbox_own_server / needs_public / not_audio / file_failed, and iOS's unsupported format.
+    static func refusalTitle(_ why: Refusal) -> LocalizedStringKey {
+        switch why {
+        case .ownServer: "Already in your library"
+        case .needsPublicShare: "Needs a public share link"
+        case .notAudio: "Not a song file"
+        case .unsupportedFormat: "iOS can't play this format yet"
+        case .fileUnreadable: "Couldn't read the file"
+        }
+    }
+
+    static func refusalBody(_ why: Refusal) -> LocalizedStringKey {
+        switch why {
+        case .ownServer: "This link is from your own server."
+        case .needsPublicShare: "This link needs a login. A share link plays for anyone."
+        case .notAudio, .unsupportedFormat: "MP3, M4A, FLAC and WAV files can be kept."
+        case .fileUnreadable: "Try sharing it again."
         }
     }
 

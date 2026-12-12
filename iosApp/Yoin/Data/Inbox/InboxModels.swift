@@ -33,6 +33,10 @@ enum InboxOrigin: String, Codable, Sendable, CaseIterable {
     /// Put in from one of Yoin's own menus (a song's, an album's or an artist's 加入收件箱, YOI-63 / Android #531):
     /// "Added in Yoin".
     case added
+    /// An audio file shared in from another app or Files (Inbox phase 2, Android `file`): copied into the app's Inbox
+    /// folder and playable at once, its title and artist from the file's tags (else its name). A build before it
+    /// reads the token as Searched.
+    case file
     /// A song list pasted or shared in as plain text and split into songs on the phone (Inbox phase 1, #yoin:#120):
     /// kept as a playlist entry with its songs, matched like a shared NetEase / QQ Music playlist. "From text". A
     /// build before it reads the token as Searched.
@@ -186,7 +190,7 @@ struct InboxEntry: Codable, Hashable, Sendable, Identifiable {
     /// `keepsSongs`): a NetEase / QQ Music playlist read from its link, or a list split from text. It opens as its
     /// songs' page, not the service's.
     var keepsSongs: Bool {
-        kind == .playlist && !pending && (origin == .text || InboxPlaylist.readsSongs(linkUrl))
+        kind == .playlist && !pending && (origin == .text || InboxPlaylist.readsSongs(linkUrl) || fromNavidromeShare)
     }
 }
 

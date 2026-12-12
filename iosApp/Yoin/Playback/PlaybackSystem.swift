@@ -546,6 +546,8 @@ struct RemoteCommandState: Equatable {
 
     /// Subsonic only: Apple Music and Spotify songs play outside this
     /// session (their own card and commands), so the commands aren't ours.
+    /// A temporary track (an Inbox entry's own audio, provider `inbox`) has no heart: it is kept from the Inbox or Now
+    /// Playing's 收进资料库 (Android SessionQuickActions.isSavable).
     static func canLike(provider: String) -> Bool { provider == MediaRef.companion.PROVIDER_SUBSONIC }
 
     static func shuffle(_ type: MPShuffleType) -> Bool { type != .off }

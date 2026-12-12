@@ -1,0 +1,261 @@
+import AVFoundation
+import Foundation
+import UniformTypeIdentifiers
+
+/// What a shared file's tags say; each nil when the file doesn't say (Android InboxAudioTags).
+struct InboxAudioTags: Hashable, Sendable {
+    var title: String? = nil
+    var artist: String? = nil
+    var album: String? = nil
+    var durationSec: Int? = nil
+    var picture: Data? = nil
+
+    /// The platform's reader (AVFoundation: ID3, MP4, FLAC's Vorbis comments, WAV's INFO), never throwing: a file
+    /// it can't read has no tags.
+    static func read(_ url: URL) async -> InboxAudioTags {
+        let asset = AVURLAsset(url: url)
+        var tags = InboxAudioTags()
+        if let common = try? await asset.load(.commonMetadata) {
+            func text(_ id: AVMetadataIdentifier) async -> String? {
+                guard let item = AVMetadataItem.metadataItems(from: common, filteredByIdentifier: id).first,
+                      let value = try? await item.load(.stringValue) else { return nil }
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+            tags.title = await text(.commonIdentifierTitle)
+            tags.artist = await text(.commonIdentifierArtist)
+            tags.album = await text(.commonIdentifierAlbumName)
+            if let art = AVMetadataItem.metadataItems(from: common, filteredByIdentifier: .commonIdentifierArtwork).first,
+               let data = try? await art.load(.dataValue), !data.isEmpty {
+                tags.picture = data
+            }
+        }
+        if let duration = try? await asset.load(.duration), duration.isNumeric {
+            let sec = Int(duration.seconds.rounded())
+            tags.durationSec = sec > 0 ? sec : nil
+        }
+        return tags
+    }
+}
+
+/// Audio files shared into the Inbox from another app or Files (Inbox phase 2; Android InboxAudioFiles): each is
+/// copied into the app's own Inbox folder ([directory]: private, never backed up), its tags read (title, artist,
+/// album, cover; else its name), and kept as a song entry that plays from the copy at once (`InboxOriginal.Kind.file`),
+/// then looked for in each account like any other.
+///
+/// The copy lives only as long as the entry is listed (owner's decision): archived (once the archive's Undo has had its
+/// time, [grace]), added to a library, rolled off, or deleted, it goes ([sweep]).
+@MainActor
+final class InboxAudioFiles {
+    static let shared = InboxAudioFiles(store: .shared, matchMissing: { InboxCoordinator.shared.matchMissing($0) })
+
+    enum Imported: Equatable, Sendable {
+        case kept(entryId: String, wasListed: Bool, title: String, artist: String, format: String)
+        /// Not an audio file Yoin keeps (by its name and type).
+        case notAudio
+        /// Audio iOS can't play (Ogg Vorbis, Opus; Android keeps them): "iOS 暂不支持这种格式".
+        case unsupportedFormat
+        /// Larger than [maxBytes].
+        case tooLarge
+        /// It couldn't be read (the app took it back, the disk is full).
+        case failed
+    }
+
+    let store: InboxStore
+    var matchMissing: @MainActor (String) -> Void
+    var tags: @Sendable (URL) async -> InboxAudioTags = { await InboxAudioTags.read($0) }
+    var clock: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+    var newStem: () -> String = { UUID().uuidString.lowercased() }
+    /// Where the copies live; [Self.directory] in the app.
+    let directory: URL
+
+    init(store: InboxStore, directory: URL = InboxAudioFiles.directory,
+         matchMissing: @escaping @MainActor (String) -> Void = { _ in }) {
+        self.store = store
+        self.directory = directory
+        self.matchMissing = matchMissing
+    }
+
+    /// How long a copy outlives its entry leaving the list: the archive's Undo has had its time (Android GRACE_MS).
+    nonisolated static let graceMs: Int64 = 30_000
+    /// The largest file kept (a long lossless live set fits).
+    nonisolated static let maxBytes: Int64 = OpenInInbox.maxAudioBytes
+    /// What a cover or a copy is kept as in an entry or an original: a name in [directory], not a path (the app's
+    /// container moves between installs).
+    nonisolated static let refScheme = "inbox-file:"
+
+    /// The formats Yoin keeps and iOS plays, by extension (Android's set without Ogg and Opus).
+    nonisolated static let formats: Set<String> = OpenInInbox.audioFormats
+    /// Audio Android keeps that iOS can't play: refused with a word of why.
+    nonisolated static let unsupported: Set<String> = OpenInInbox.unsupportedAudioFormats
+
+    /// The app's Inbox audio folder: Application Support/Inbox/audio.
+    nonisolated static var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Inbox", isDirectory: true).appendingPathComponent("audio", isDirectory: true)
+    }
+
+    nonisolated static func url(ofName name: String) -> URL? {
+        guard !name.isEmpty, !name.contains("/") else { return nil }
+        return directory.appendingPathComponent(name)
+    }
+
+    /// [name] as an entry's or an original's cover reference.
+    nonisolated static func ref(_ name: String) -> String { refScheme + name }
+
+    /// A cover reference as a URL: a kept file's where it is now; any other URL as it is.
+    nonisolated static func resolve(_ ref: String?) -> URL? {
+        guard let ref, !ref.isEmpty else { return nil }
+        if ref.hasPrefix(refScheme) { return url(ofName: String(ref.dropFirst(refScheme.count))) }
+        return URL(string: ref)
+    }
+
+    /// The file's format by its name, else its type; nil when it isn't audio at all. An unsupported format (Ogg, Opus)
+    /// comes back as itself (see [unsupported]).
+    nonisolated static func format(name: String?, type: UTType? = nil) -> String? {
+        if let ext = name.map({ ($0 as NSString).pathExtension.lowercased() }), !ext.isEmpty,
+           formats.contains(ext) || unsupported.contains(ext) {
+            return ext
+        }
+        guard let type else { return nil }
+        if type.conforms(to: .mp3) { return "mp3" }
+        if type.conforms(to: .mpeg4Audio) || type.conforms(to: .appleProtectedMPEG4Audio) { return "m4a" }
+        if type.conforms(to: .wav) { return "wav" }
+        if type.conforms(to: .aiff) { return "aiff" }
+        if type.identifier == "org.xiph.flac" || type.preferredFilenameExtension == "flac" { return "flac" }
+        if let ext = type.preferredFilenameExtension?.lowercased(), formats.contains(ext) || unsupported.contains(ext) {
+            return ext
+        }
+        return nil
+    }
+
+    /// A file's name without its extension, as a title ("02 晴天.flac" → "02 晴天").
+    nonisolated static func title(fromName name: String?) -> String? {
+        guard let name else { return nil }
+        let last = (name as NSString).lastPathComponent
+        let stem = last.contains(".") ? (last as NSString).deletingPathExtension : last
+        let title = stem.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : title
+    }
+
+    /// Copies [source] in (moving it when [move]: a copy the share extension made) and keeps it; [name] is the file's
+    /// name as the sharing app gave it, [appName] the app it came from as it names itself (iOS doesn't say: nil).
+    func importFile(_ source: URL, name: String? = nil, appName: String? = nil, move: Bool = false) async -> Imported {
+        let shownName = name ?? source.lastPathComponent
+        let type = UTType(filenameExtension: source.pathExtension)
+        guard let format = Self.format(name: shownName, type: type) ?? Self.format(name: source.lastPathComponent, type: type)
+        else { return .notAudio }
+        if Self.unsupported.contains(format) {
+            if move { try? FileManager.default.removeItem(at: source) }
+            return .unsupportedFormat
+        }
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+        if let size, size > Self.maxBytes {
+            if move { try? FileManager.default.removeItem(at: source) }
+            return .tooLarge
+        }
+        let stem = newStem()
+        let fileName = "\(stem).\(format)"
+        let fm = FileManager.default
+        do {
+            try prepareDirectory()
+            let target = directory.appendingPathComponent(fileName)
+            if move { try fm.moveItem(at: source, to: target) } else { try fm.copyItem(at: source, to: target) }
+        } catch {
+            return .failed
+        }
+        let copy = directory.appendingPathComponent(fileName)
+        let bytes = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? size
+        guard (bytes ?? 0) > 0 else {
+            try? fm.removeItem(at: copy)
+            return .failed
+        }
+        let read = await tags(copy)
+        var coverRef: String?
+        if let picture = read.picture {
+            let coverName = "\(stem).cover"
+            if (try? picture.write(to: directory.appendingPathComponent(coverName), options: .atomic)) != nil {
+                coverRef = Self.ref(coverName)
+            }
+        }
+        let title = read.title ?? Self.title(fromName: shownName) ?? format.uppercased()
+        let artist = read.artist ?? ""
+        let draft = InboxDraft(kind: .song, title: title, artist: artist, album: read.album, artworkUrl: coverRef,
+                               durationSec: read.durationSec, origin: .file, originService: appName)
+        let result = store.keepWithOriginal(draft, original: { id, now in
+            InboxOriginal(entryId: id, type: .file,
+                          tracks: [InboxOriginalTrack(title: title, artist: artist, album: read.album,
+                                                      durationSec: read.durationSec, source: fileName)],
+                          coverUrl: coverRef, format: format, appName: appName, filePath: fileName,
+                          sizeBytes: bytes, readAt: now)
+        })
+        matchMissing(result.entryId)
+        let entry = store.entry(result.entryId)
+        return .kept(entryId: result.entryId, wasListed: result.wasListed, title: entry?.title ?? title,
+                     artist: entry?.artist ?? artist, format: format)
+    }
+
+    /// A file opened into Yoin (Files' Share › Yoin): imported (the system's copy in Documents/Inbox removed), and a
+    /// toast says it is in the Inbox, or why it isn't.
+    func receive(_ url: URL) async {
+        let inbox = url.path.contains("/Documents/Inbox/")
+        let imported = await importFile(url, move: inbox)
+        if inbox { try? FileManager.default.removeItem(at: url) }
+        if let why = ShareRefusal(imported) {
+            PlaylistActions.shared.show(InboxOriginalCopy.refusalTitle(why))
+        } else {
+            PlaylistActions.shared.show(InboxCopy.quickAdded)
+        }
+    }
+
+    /// Deletes the copies of entries no longer listed (archived, added to a library, rolled off, gone) once [graceMs]
+    /// has passed since they left, and anything else in the folder that long that no entry holds. An entry that leaves
+    /// for good loses its audio with it.
+    func sweep(graceMs: Int64 = InboxAudioFiles.graceMs) {
+        let now = clock()
+        var keep = Set<String>()
+        var drop = Set<String>()
+        for (original, entry) in store.originalsWithEntries where original.type == .file {
+            let listed = entry?.state == .inbox
+            let leftLately = entry.map { now - $0.updatedAt < graceMs } ?? false
+            let names = [original.filePath, original.coverUrl.flatMap(Self.name(ofRef:))].compactMap { $0 }
+            if listed || leftLately {
+                keep.formUnion(names)
+            } else {
+                store.deleteOriginal(original.entryId)
+                drop.formUnion(names)
+            }
+        }
+        // What a gone entry held goes now; anything else no entry holds once it is that old (an import cut short).
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where !keep.contains(file.lastPathComponent) {
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                .map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+            if drop.contains(file.lastPathComponent) || now - modified >= graceMs { try? fm.removeItem(at: file) }
+        }
+    }
+
+    /// Sweeps once [delay] has passed (the archive's Undo; Android `sweepFiles(GRACE_MS + 1 s)`).
+    func sweep(after delay: Duration) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            self?.sweep()
+        }
+    }
+
+    nonisolated static func name(ofRef ref: String) -> String? {
+        ref.hasPrefix(refScheme) ? String(ref.dropFirst(refScheme.count)) : nil
+    }
+
+    private func prepareDirectory() throws {
+        var dir = directory
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+    }
+}

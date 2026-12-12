@@ -66,6 +66,11 @@ struct RootView: View {
             if let link = WidgetLink(url: url) { return model.handleWidget(link) }
             // The Spotify app hands back here after waking (App Remote's token).
             if SpotifyRemote.shared.handle(url) { return }
+            // An audio file opened into Yoin (Files' Share › Yoin; Inbox phase 2): copied into the Inbox, plays at once.
+            if url.isFileURL, InboxAudioFiles.format(name: url.lastPathComponent) != nil {
+                Task { await InboxAudioFiles.shared.receive(url) }
+                return
+            }
             // A Spotoolfy export opened into Yoin: the welcome guide takes it (Android's share receiver).
             if url.isFileURL { SpotoolfyInbox.shared.receive(url, landingOpen: model.landing != nil); return }
             _ = CloudSync.handle(url: url)

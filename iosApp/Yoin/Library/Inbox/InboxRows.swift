@@ -46,6 +46,7 @@ enum InboxCopy {
         case .link: String(format: NSLocalizedString("inbox.source.link %@", value: "%@ link", comment: ""), service ?? "")
         case .added: String(localized: "inbox.source.added", defaultValue: "Added in Yoin")
         case .text: String(localized: "inbox.source.text", defaultValue: "From text")
+        case .file: service.map(InboxOriginalCopy.fileFrom) ?? InboxOriginalCopy.file
         }
     }
 
@@ -59,6 +60,7 @@ enum InboxCopy {
         case .link: "link"
         case .added: "add"
         case .text: "article"
+        case .file: "music_note"
         }
     }
 
@@ -200,6 +202,65 @@ struct InboxPlaylistAccountUI: Hashable, Sendable, Identifiable {
     }
 }
 
+/// The audio an entry carries itself (Inbox phase 2; Android InboxOriginalUi), as its row shows it: a Navidrome share
+/// ([from]: its server) or a file ([from]: the app it came from, nil when unknown; [format] "FLAC").
+struct InboxOriginalUI: Hashable, Sendable {
+    var type: InboxOriginal.Kind
+    var from: String?
+    var format: String?
+    var trackCount: Int
+    var downloadable: Bool
+    var expired: Bool
+    var playable: Bool
+
+    init(_ original: InboxOriginal) {
+        type = original.type
+        from = original.from
+        format = original.format?.uppercased()
+        trackCount = original.tracks.count
+        downloadable = original.downloadable
+        expired = original.expired
+        playable = original.playable
+    }
+
+    /// Where its audio came from ("Navidrome 分享", "微信文件", "本地文件").
+    var sourceLabel: String {
+        switch type {
+        case .navidromeShare: InboxOriginalCopy.share
+        case .file: from.map(InboxOriginalCopy.fileFrom) ?? InboxOriginalCopy.file
+        }
+    }
+
+    /// What can be done with it now: "可直接播", "已失效", or a file's format ("FLAC").
+    var stateLabel: String {
+        if expired { return InboxOriginalCopy.expired }
+        if type == .file, let format { return format }
+        return InboxOriginalCopy.plays
+    }
+
+    var icon: String { type == .navidromeShare ? "share" : "music_note" }
+}
+
+/// Whether a row's entry is what plays now: its cover shows the playing or paused mark (Android InboxPlayState).
+enum InboxPlayState: Hashable, Sendable { case idle, playing, paused }
+
+/// What plays now, as the Inbox needs it (Android InboxNowPlaying): the entry a temporary track plays from
+/// ([entryId]), else the track's own id ([provider] and [rawId], a matched own-account version).
+struct InboxNowPlaying: Hashable, Sendable {
+    var entryId: String?
+    var provider: String?
+    var rawId: String?
+    var isPlaying: Bool
+
+    init?(_ track: PlayableTrack?, isPlaying: Bool) {
+        guard let track else { return nil }
+        entryId = InboxTemporaryTracks.entryId(of: track)
+        provider = track.provider
+        rawId = track.id
+        self.isPlaying = isPlaying
+    }
+}
+
 /// One row as the page shows it (Android InboxRowUi): the entry with one line per account, the one in use first.
 struct InboxRowUI: Hashable, Sendable, Identifiable {
     var entry: InboxEntry
@@ -208,6 +269,10 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     var playlistAccounts: [InboxPlaylistAccountUI] = []
     /// Its songs being matched now: the row's ring ("32/64").
     var progress: InboxPlaylistProgress? = nil
+    /// Audio of its own (a Navidrome share, a file shared in): it plays before it is kept anywhere (Inbox phase 2).
+    var original: InboxOriginalUI? = nil
+    /// It is what plays now.
+    var playState: InboxPlayState = .idle
     var id: String { entry.id }
 
     /// The account in use has it: the row's 加入资料库 (button and pull) is on.
@@ -215,13 +280,27 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     /// open its page there, not to add it).
     var canAddHere: Bool { entry.kind.matchable && (accounts.first(where: \.isActive)?.isFound ?? false) }
 
+    /// A tap on its cover plays it: its own audio, else the version the account in use has.
+    var canPlay: Bool {
+        original?.playable == true || (canAddHere && (entry.kind == .song || entry.kind == .album)) || playState != .idle
+    }
+
+    /// One of the accounts found it: there is a library to keep it in (收到我的资料库 lists it).
+    var hasDestination: Bool {
+        accounts.contains(where: \.isFound) || playlistAccounts.contains { $0.foundCount > 0 }
+    }
+
+    /// Its own audio is several songs (an album or a playlist shared): ▶ opens their list.
+    var opensTrackList: Bool { (original?.trackCount ?? 0) > 1 }
+
     /// Android inboxRows: an account the entry hasn't been looked for in yet, or is being looked for in now,
-    /// reads as searching.
+    /// reads as searching. [originals] and [nowPlaying] give a row its own audio and its playing mark (Inbox phase 2).
     static func rows(_ items: [InboxItem], accounts: [InboxAccount], activeId: String?,
                      searching: Set<InboxSearchKey>,
                      playlistMatches: [String: [String: InboxPlaylistMatch]] = [:],
                      active: InboxPlaylistProgress? = nil, pending: Set<String> = [],
-                     saving: Set<InboxSearchKey> = []) -> [InboxRowUI] {
+                     saving: Set<InboxSearchKey> = [], originals: [String: InboxOriginal] = [:],
+                     nowPlaying: InboxNowPlaying? = nil) -> [InboxRowUI] {
         let ordered = accounts.filter { $0.id == activeId } + accounts.filter { $0.id != activeId }
         return items.map { item in
             let live = active?.entryId == item.entry.id ? active : nil
@@ -249,8 +328,25 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
                 }
                 return InboxAccountUI(profileId: account.id, name: account.name, provider: account.provider,
                                       isActive: account.id == activeId, state: state)
-            }, playlistAccounts: playlistAccounts, progress: live)
+            }, playlistAccounts: playlistAccounts, progress: live,
+               original: originals[item.entry.id].map(InboxOriginalUI.init),
+               playState: playState(item, activeId: activeId, nowPlaying: nowPlaying))
         }
+    }
+
+    /// Whether [item] is what plays now: its own audio, or the version its active account found (Android playStateOf).
+    static func playState(_ item: InboxItem, activeId: String?, nowPlaying: InboxNowPlaying?) -> InboxPlayState {
+        guard let nowPlaying else { return .idle }
+        let here: Bool
+        if let entryId = nowPlaying.entryId {
+            here = entryId == item.entry.id
+        } else if let activeId, let match = item.matches[activeId], let found = match.found {
+            here = item.entry.kind == .song && match.provider == nowPlaying.provider && found.mediaId == nowPlaying.rawId
+        } else {
+            here = false
+        }
+        guard here else { return .idle }
+        return nowPlaying.isPlaying ? .playing : .paused
     }
 
     /// "Title · album" for a song; "Title · year · 14 songs" for an album (Android foundLine).
@@ -267,7 +363,8 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
 enum InboxCovers {
     static func palette(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
         if let demo = InboxDemo.palette(entry) { return demo }
-        if let url = entry.artworkUrl.flatMap(URL.init(string:)) { return AppleMusicMapping.palette(url, key: entry.id) }
+        // A file shared in keeps its embedded cover beside its copy (`InboxAudioFiles.resolve`).
+        if let url = InboxAudioFiles.resolve(entry.artworkUrl) { return AppleMusicMapping.palette(url, key: entry.id) }
         if let key = entry.coverKey, entry.coverProfileId == activeId, store.client != nil {
             return store.placeholderPalette(coverId: key)
         }
