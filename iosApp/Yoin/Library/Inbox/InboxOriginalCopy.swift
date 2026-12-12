@@ -55,7 +55,7 @@ enum InboxOriginalCopy {
         switch why {
         case .ownServer: String(localized: "share_inbox.own_server", defaultValue: "Already in your library")
         case .needsPublicShare: String(localized: "share_inbox.needs_public", defaultValue: "Needs a public share link")
-        case .shareExpired: String(localized: "share_inbox.share_expired", defaultValue: "Share link expired")
+        case .shareExpired: String(localized: "share_inbox.share_expired", defaultValue: "This share link has expired")
         case .notAudio: String(localized: "share_inbox.not_audio", defaultValue: "Not a song file")
         case .unsupportedFormat:
             String(localized: "share_inbox.unsupported_format", defaultValue: "iOS can't play this format yet")

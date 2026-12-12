@@ -3,8 +3,9 @@ import YoinShared
 
 /// Reads a Navidrome public share's page (no login, no cookies, no credentials: navidrome server/public/; Android
 /// NavidromeShareReader). The page is parsed by `:shared`'s `YoinNavidromeSharePage`, the same rules Android reads it
-/// by; the network stays here. An unknown share answers 404 and an expired one 410, each with Navidrome's own words
-/// ("Share not found", "Share not available anymore").
+/// by; the network stays here. An unknown share answers 404 and an expired one 410 ("Share not found", "Share not
+/// available anymore"); either reads as gone for any link of a share's shape, so a new link that's already dead says
+/// the share has expired rather than that it isn't music.
 struct NavidromeShareReader: Sendable {
     struct Page: Sendable {
         var code: Int
@@ -56,9 +57,9 @@ struct NavidromeShareReader: Sendable {
         } catch {
             return .unreachable
         }
-        if page.code == 404 || page.code == 410 {
-            return page.body.range(of: "share", options: .caseInsensitive) != nil ? .gone : .notAShare
-        }
+        // The link has a share's shape (it parsed as one): "not found" or "gone" is a share that's gone, whatever the
+        // page says (Navidrome's "Share not found", a proxy's own 404 page; Android 3b04e29a6).
+        if page.code == 404 || page.code == 410 { return .gone }
         if page.code >= 500 { return .unreachable }
         guard (200...299).contains(page.code) else { return .notAShare }
         guard let info = YoinNavidromeSharePage.shared.decode(html: page.body, link: link) else { return .notAShare }

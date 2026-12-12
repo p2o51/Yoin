@@ -97,7 +97,9 @@ final class InboxOriginalsTests: XCTestCase {
         guard case .ok(let info) = await read("Song1234") else { return XCTFail("a share page reads") }
         XCTAssertEqual(info.tracks.first?.title, "夜航星")
         guard case .gone = await read("Gone1234") else { return XCTFail("410 Share not available anymore: gone") }
-        guard case .notAShare = await read("Other123") else { return XCTFail("another site's 404 isn't a share") }
+        guard case .gone = await read("Other123") else {
+            return XCTFail("any 404 on a share-shaped link is a gone share, whatever its page says (Android 3b04e29a6)")
+        }
         guard case .unreachable = await read("Down1234") else { return XCTFail("5xx: try later") }
         guard case .notAShare = await read("Plain123") else { return XCTFail("a page with no share info") }
         pages.offline = true
@@ -171,6 +173,52 @@ final class InboxOriginalsTests: XCTestCase {
         XCTAssertNil(store.entry(id), "a gone share leaves again")
         XCTAssertEqual(share.refusal(for: id), .shareExpired)
         XCTAssertEqual(pages.reads, 1, "own server and login links are never fetched")
+    }
+
+    /// Android 3b04e29a6 (device QA): a new share-shaped link whose page is a plain 404 (or 410) is 分享链接已失效, never
+    /// "No music link found"; nothing is kept, in the paste field as from the share extension.
+    func test_should_sayExpired_andKeepNothing_whenANewShareLinkAnswers404Or410() async throws {
+        let store = makeStore()
+        let pages = Pages()
+        pages.byId["Dead1234"] = (404, "404 page not found")
+        pages.byId["Gone5678"] = (410, "")
+        let share = makeShare(store, pages: pages)
+        for id in ["Dead1234", "Gone5678"] {
+            let kept = share.keep("http://192.168.1.20:4533/share/\(id)")
+            guard case .saved(let entryId, _) = kept.outcome else { return XCTFail() }
+            let read = await kept.reading?.value
+            XCTAssertNil(read)
+            XCTAssertNil(store.entry(entryId), "nothing saved")
+            XCTAssertEqual(share.refusal(for: entryId), .shareExpired)
+        }
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertTrue(["This share link has expired", "分享链接已失效"].contains(InboxOriginalCopy.refusalTitle(.shareExpired)))
+        XCTAssertEqual(InboxPasteProblem.refused(.shareExpired).text, InboxOriginalCopy.refusalTitle(.shareExpired))
+
+        // The "+" sheet's paste says so in its field.
+        let sheet = InboxSheetModel(keep: { share.keep($0) })
+        sheet.refusal = { share.refusal(for: $0) }
+        sheet.paste("http://192.168.1.20:4533/share/Dead1234", fromField: true)
+        for _ in 0..<50 where sheet.pasteProblem == nil { await settle() }
+        XCTAssertEqual(sheet.pasteProblem, .refused(.shareExpired))
+        XCTAssertNil(sheet.pasted)
+
+        // At play: the same 404 marks a kept share 已失效.
+        pages.byId["Song1234"] = (200, Self.songPage)
+        let song = share.keep("\(Self.base)/share/Song1234")
+        guard case .saved(let songId, _) = song.outcome else { return XCTFail() }
+        _ = await song.reading?.value
+        pages.byId["Song1234"] = (404, "<html>nginx</html>")
+        let playback = InboxPlayback()
+        playback.store = store
+        playback.shares = pages.reader
+        var notices: [String] = []
+        playback.notify = { text, _ in notices.append(text) }
+        playback.playTemporary = { _, _ in XCTFail("nothing plays") }
+        let played = await playback.playOriginal(songId)
+        XCTAssertFalse(played)
+        XCTAssertEqual(store.original(songId)?.expired, true)
+        XCTAssertEqual(notices, [InboxOriginalCopy.shareExpired])
     }
 
     func test_should_keepAShareAsALink_whenOffline_andReadItLater() async throws {
