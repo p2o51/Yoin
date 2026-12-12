@@ -173,7 +173,8 @@ object OssCatalog {
         val files = legal.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.flatMap { module ->
             module.listFiles().orEmpty().filter { it.isFile }.sortedWith(compareBy({ LEGAL_ORDER.indexOf(it.name).let { i -> if (i < 0) LEGAL_ORDER.size else i } }, { it.name })).mapNotNull { f ->
                 // java.base's LICENSE / ASSEMBLY_EXCEPTION / ADDITIONAL_LICENSE_INFO are links from every module: show them once.
-                val real = runCatching { f.canonicalFile }.getOrDefault(f)
+                // toRealPath, not canonicalFile: only it follows symbolic links on Windows too.
+                val real = runCatching { f.toPath().toRealPath().toFile() }.getOrDefault(f)
                 if (seen.add(real.path)) OssText(if (module.name == "java.base" && f.name.first().isUpperCase()) f.name else "${module.name} · ${f.name}", file = real) else null
             }
         }
