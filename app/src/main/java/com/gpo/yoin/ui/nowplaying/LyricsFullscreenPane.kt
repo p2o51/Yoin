@@ -895,8 +895,8 @@ private fun LyricsFullscreenList(
                     )
                     .lyricsScrubCancelMark(
                         scrub,
-                        surface = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f),
-                        ink = MaterialTheme.colorScheme.inverseOnSurface,
+                        surface = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                        ink = MaterialTheme.colorScheme.onSurface,
                         hot = MaterialTheme.colorScheme.error,
                         onHot = MaterialTheme.colorScheme.onError,
                     ),
@@ -970,8 +970,7 @@ private fun LyricsFullscreenList(
                                 val item = index + headerOffset
                                 val waveOrigin = translationWaveOrigin[0]
                                 // YOI-70: while a hold-and-drag is on, the line it would jump to is the lit one
-                                // (on the ×, the line being sung again: letting go there leaves it)
-                                val litItem = if (scrub.active && !scrub.cancel) scrub.item else focusItem
+                                val litItem = if (scrub.active) scrub.item else focusItem
                                 val active = !selecting && item == litItem
                                 val selectRole = lyricSelectionRole(index, selectedLines)
                                 LyricRow(
