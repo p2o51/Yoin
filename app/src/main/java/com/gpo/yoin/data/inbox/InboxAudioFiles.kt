@@ -163,20 +163,27 @@ class InboxAudioFiles(
     suspend fun sweep(graceMs: Long = GRACE_MS) = withContext(Dispatchers.IO) {
         val now = clock()
         val keep = HashSet<String>()
+        val drop = HashSet<String>()
         repository.originalsWithEntries()
             .filter { (original, _) -> original.type == InboxOriginal.Type.File }
             .forEach { (original, entry) ->
                 val listed = entry?.state == InboxEntryRow.STATE_INBOX
                 val leftLately = entry != null && now - entry.updatedAt < graceMs
+                val names = listOfNotNull(
+                    original.filePath?.let { File(it).name },
+                    original.coverUrl?.let { Uri.parse(it).lastPathSegment },
+                )
                 if (listed || leftLately) {
-                    original.filePath?.let { keep += File(it).name }
-                    original.coverUrl?.let { Uri.parse(it).lastPathSegment }?.let { keep += it }
+                    keep += names
                 } else {
                     repository.deleteOriginal(original.entryId)
+                    drop += names
                 }
             }
+        // What a gone entry held goes now; anything else no entry holds once it is that old (an import cut short).
         dir.listFiles()?.forEach { file ->
-            if (file.name !in keep && now - file.lastModified() >= graceMs) file.delete()
+            if (file.name in keep) return@forEach
+            if (file.name in drop || now - file.lastModified() >= graceMs) file.delete()
         }
     }
 

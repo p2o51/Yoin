@@ -17,6 +17,7 @@ import com.gpo.yoin.testutil.testAlbum
 import com.gpo.yoin.testutil.testArtistDetail
 import com.gpo.yoin.testutil.testTrack
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -96,6 +97,23 @@ class PlaybackActivityRepositoryTest {
         assertEquals("t1", repo.getMostRecentPlay(track.id)?.songId)
         val link = database.trackAlbumLinkDao().get("p1", MediaId.PROVIDER_SUBSONIC, "t1")
         assertEquals("al1", link?.albumId)
+    }
+
+    @Test
+    fun should_keepNoHistoryActivityOrLink_when_aTemporaryInboxTrackIsRecorded() = runTest {
+        val repo = repository()
+        val temporary = testTrack(
+            id = MediaId(MediaId.PROVIDER_INBOX, "e1:0"),
+            albumId = MediaId(MediaId.PROVIDER_INBOX, "al"),
+            extras = mapOf(com.gpo.yoin.data.model.Track.EXTRA_INBOX_ENTRY to "e1"),
+        )
+
+        repo.recordPlay(temporary, durationMs = 100_000L, completedPercent = 1f, playedAtMs = 1_000L)
+
+        assertNull(repo.getMostRecentPlay(temporary.id))
+        assertEquals(0, database.playHistoryDao().countAt("e1:0", MediaId.PROVIDER_INBOX, "p1", 1_000L))
+        assertTrue(database.activityEventDao().getRecentEvents("p1", MediaId.PROVIDER_INBOX, 50).first().isEmpty())
+        assertNull(database.trackAlbumLinkDao().get("p1", MediaId.PROVIDER_INBOX, "e1:0"))
     }
 
     @Test
