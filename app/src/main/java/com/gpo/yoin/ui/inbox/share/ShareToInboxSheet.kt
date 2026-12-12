@@ -308,8 +308,10 @@ private fun NoLinkBody(onSearch: () -> Unit, onDone: () -> Unit, refused: ShareT
             secondary = stringResource(R.string.share_inbox_search),
             secondaryIcon = YoinSymbols.Search,
             onSecondary = onSearch,
-            secondaryEnabled = refused == null,
+            secondaryEnabled = true,
             onDone = onDone,
+            // A link or file that wasn't kept: nothing to search for, Done alone.
+            showSecondary = refused == null,
         )
     }
 }
@@ -331,13 +333,14 @@ private fun Buttons(
     onSecondary: () -> Unit,
     secondaryEnabled: Boolean,
     onDone: () -> Unit,
+    showSecondary: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        OutlinedButton(
+        if (showSecondary) OutlinedButton(
             onClick = {
                 haptics.performClick()
                 onSecondary()

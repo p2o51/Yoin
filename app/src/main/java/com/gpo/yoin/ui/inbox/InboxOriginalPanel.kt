@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -160,6 +162,7 @@ internal fun InboxOriginalPanel(
 }
 
 /** The original, first: where it is from, ▶ 播原件, and 改名 (a file) or 下载到手机文件 / 仅此分享可播 (a share). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OriginalCapsule(
     original: InboxOriginalUi,
@@ -206,8 +209,10 @@ private fun OriginalCapsule(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(
+            // Wraps on a narrow column: 播原件, 歌曲 and 下载到手机文件 side by side don't always fit.
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                // Filled: the capsule is the tonal colour already.
+                Button(
                     onClick = {
                         haptics.performConfirm()
                         onPlay()
@@ -246,7 +251,7 @@ private fun OriginalCapsule(
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 12.dp),
+                        modifier = Modifier.padding(start = 12.dp).align(Alignment.CenterVertically),
                     )
                 }
             }

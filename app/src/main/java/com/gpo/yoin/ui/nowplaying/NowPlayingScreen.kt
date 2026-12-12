@@ -2173,8 +2173,9 @@ private fun CompactPlayingContent(
                                         isStarred = state.isStarred,
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            if (state.temporary != null) KeepInLibraryButton()
-                                            if (state.serviceFeatures.supportsFavorites) {
+                                            if (state.temporary != null) {
+                                                KeepInLibraryButton()
+                                            } else if (state.serviceFeatures.supportsFavorites) {
                                                 FavoriteButton(
                                                     isStarred = state.isStarred,
                                                     quietFlips = state.favoriteQuietFlips,
@@ -4466,8 +4467,9 @@ private fun TwoColumnFavoriteButtons(
     onAddCurrentToPlaylist: () -> Unit,
     onAddCurrentToLibrary: () -> Unit,
 ) {
-    if (state.temporary != null) KeepInLibraryButton()
-    if (state.serviceFeatures.supportsFavorites) {
+    if (state.temporary != null) {
+        KeepInLibraryButton()
+    } else if (state.serviceFeatures.supportsFavorites) {
         FavoriteButton(
             isStarred = state.isStarred,
             quietFlips = state.favoriteQuietFlips,

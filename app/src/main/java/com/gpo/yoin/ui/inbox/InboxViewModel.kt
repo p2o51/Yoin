@@ -320,12 +320,13 @@ class InboxViewModel internal constructor(
      */
     fun play(id: String) {
         val row = state.value.rows.firstOrNull { it.id == id } ?: return
+        val here = row.accounts.firstOrNull { it.isActive && it.state is InboxAccountState.Found }
         when {
             row.playState != InboxPlayState.Idle -> player.togglePause()
             row.original?.playable == true -> viewModelScope.launch { player.playOriginal(id) }
+            here != null -> viewModelScope.launch { player.playOn(id, here.profileId) }
+            // A share gone since: tried again, and if it is still gone, the notice says so (and offers a version).
             row.original != null -> viewModelScope.launch { player.playOriginal(id) }
-            else -> row.accounts.firstOrNull { it.isActive && it.state is InboxAccountState.Found }
-                ?.let { account -> viewModelScope.launch { player.playOn(id, account.profileId) } }
         }
     }
 
