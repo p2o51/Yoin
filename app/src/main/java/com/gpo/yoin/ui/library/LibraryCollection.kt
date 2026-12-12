@@ -749,7 +749,8 @@ private fun PlaylistCell(
 
 /**
  * Home's song circle behind the cover. The song playing now says so (its
- * title in the accent, the equalizer before it); a song Yoin can't play is
+ * circle turns into the rounded triangle, its title in the accent, the
+ * equalizer before it); a song Yoin can't play is
  * dimmed, and a tap says why in place of its line.
  */
 @Composable
@@ -803,6 +804,7 @@ private fun SongCell(
                 interactionSource = interactionSource,
                 requestSizePx = requestSizePx,
                 pressMorph = false,
+                current = isCurrent,
             )
         },
         title = {

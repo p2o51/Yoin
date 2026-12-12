@@ -678,7 +678,8 @@ struct LibraryView: View {
         let reason = String(localized: "Apple Music doesn't stream this song in your region yet.")
         let artist = e.track.artist ?? e.album.artist
         return LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth) {
-            LibraryCover(entity: .song, palette: e.album.palette, seed: e.album.seed, stroke: scheme.primary)
+            LibraryCover(entity: .song, palette: e.album.palette, seed: e.album.seed, stroke: scheme.primary,
+                         current: current)
                 // Android SongListItem: the "?" on the cover's bottom-left corner.
                 .overlay(alignment: .bottomLeading) {
                     if e.track.notStreamed { NotStreamedBadge(scheme: scheme, action: explain) }
@@ -725,6 +726,8 @@ struct LibraryView: View {
                 Text(track.title)
                     .lineLimit(1)
                     .yoinRole(Tokens.type.titleSmall)
+                    // YOI-72: the playing song's title also goes bold, not only accent-colored.
+                    .fontWeight(current ? .bold : nil)
                     .foregroundStyle(current ? scheme.primary : scheme.onSurface)
             }
             // The song has notes (12, primary at 72 %, 6 after the title).

@@ -5,9 +5,12 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
@@ -41,14 +44,42 @@ fun rememberPressMorphShape(
     base: RoundedPolygon,
     interactionSource: InteractionSource,
     pressed: RoundedPolygon = MaterialShapes.Triangle,
+    // Holds the pressed shape without a press: the song playing now (YOI-72).
+    held: Boolean = false,
 ): Shape {
     val isPressed by interactionSource.collectIsPressedAsState()
     val progress = animateFloatAsState(
-        targetValue = if (isPressed) 1f else 0f,
+        targetValue = if (isPressed || held) 1f else 0f,
         animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
         label = "pressShapeMorph",
     )
     val morph = remember(base, pressed) { Morph(base, pressed) }
+    return remember(morph, progress) { MorphProgressShape(morph) { progress.value } }
+}
+
+/**
+ * [base] that turns into the rounded [MaterialShapes.Triangle] token while
+ * [held] (the song playing now, YOI-72) and back when it lets go, with the
+ * press morph's spring. A shape that was never held stays the plain static
+ * [base] outline, so a long grid builds no [Morph] for cells that never play.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberHeldMorphShape(
+    base: RoundedPolygon,
+    held: Boolean,
+    target: RoundedPolygon = MaterialShapes.Triangle,
+): Shape {
+    val baseShape = base.toShape()
+    var everHeld by remember { mutableStateOf(held) }
+    if (held) everHeld = true
+    val progress = animateFloatAsState(
+        targetValue = if (held) 1f else 0f,
+        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "heldShapeMorph",
+    )
+    if (!everHeld) return baseShape
+    val morph = remember(base, target) { Morph(base, target) }
     return remember(morph, progress) { MorphProgressShape(morph) { progress.value } }
 }
 

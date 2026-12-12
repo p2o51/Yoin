@@ -483,6 +483,9 @@ struct LibraryCover: View {
     var palette: CoverPalette
     var seed: Int
     var stroke: Color
+    /// The song playing now (YOI-72): a ring in [stroke] at full strength around the cover, so the
+    /// playing cell stands out at a glance (Android turns its circle backdrop into the triangle).
+    var current: Bool = false
 
     var body: some View {
         let shape = LibraryCoverShape(round: entity == .artist)
@@ -495,6 +498,14 @@ struct LibraryCover: View {
                     shape.strokeBorder(stroke.opacity(0.08), lineWidth: 0.5)
                 }
             }
+            .padding(current ? 4 : 0)
+            .overlay {
+                if current {
+                    LibraryCoverShape(round: entity == .artist).strokeBorder(stroke, lineWidth: 2.5)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Yoin.spatial, value: current)
             .background {
                 shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
             }
