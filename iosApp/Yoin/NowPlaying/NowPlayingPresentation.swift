@@ -86,8 +86,6 @@ final class NowPlayingPresentation {
     /// and nothing fades or changes hands under the finger. Let go past the line (or flick) and the close plays on from
     /// the preview's pose, the ink scene folding into the pill as one; let go short and the preview springs home.
     @ObservationIgnored var focusPull = false
-    /// YOI-70: a hold-and-drag is scrubbing Focus's lyrics: the pull-down leaves the finger's moves to it.
-    @ObservationIgnored var focusScrubbing = false
     /// The preview's drop (points) while a Focus pull is held, springing home on a cancel.
     private(set) var pullOffset: CGFloat = 0
     /// The close started from Focus (a committed pull): the preview's drop rides the fold down to the pill, and the
@@ -594,8 +592,6 @@ struct NowPlayingMorph: View {
     private func dismissDrag(_ np: NowPlayingPresentation, closeTravel: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { v in
-                // YOI-70: a hold on Focus's lyrics took this touch (its moves scrub the lyrics)
-                if np.focusScrubbing && !np.dragging { return }
                 // A drag that starts sideways is the detail pager's (Lyrics /
                 // About / Note), not a fold: it doesn't move the page at all.
                 if !np.dragging && !sidewaysDrag && abs(v.translation.width) > abs(v.translation.height) {

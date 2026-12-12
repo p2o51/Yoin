@@ -213,8 +213,6 @@ struct ExpandedLyricsList: View {
     var scheme: CoverScheme
     var onUserScroll: () -> Void
     var onTap: (Int) -> Void
-    /// YOI-70: a hold-and-drag let go on the × (or taken away): back to following the song (as Recenter).
-    var onRecenter: () -> Void = {}
     /// Two-column focus (Android LyricsFullscreenPane halftoneFocus): every
     /// line prints through fine dots; the current line is solid, the next
     /// two stay readable.
@@ -295,9 +293,6 @@ struct ExpandedLyricsList: View {
         var settledSeatFraction: CGFloat?
         /// The seat waiting out its frame: cancelled by the reader's scroll and by any newer seat.
         var seating: Task<Void, Never>?
-        /// YOI-70: where a hold-and-drag began (the finger's window y) and the list's offset then.
-        var scrubStartY: CGFloat = 0
-        var scrubStartOffset: CGFloat = 0
     }
     /// The window's top fade (the mask) and bottom fade (LyricsEdgeFade).
     nonisolated static let fadeTop: CGFloat = 16
@@ -306,11 +301,6 @@ struct ExpandedLyricsList: View {
     /// Scrolled through its binding: a ScrollViewReader scroll asked for after the user's own
     /// scroll was dropped (the key greyed out, the list stayed put).
     @State private var position = ScrollPosition(idType: Int.self)
-    /// YOI-70: a hold-and-drag in progress — the line lit as the release's target, where the hold landed (window
-    /// points; nil: no scrub) and whether the finger is on the × above it.
-    @State private var scrubItem: Int?
-    @State private var scrubHold: CGPoint?
-    @State private var scrubCancel = false
 
     var body: some View {
         let lyricScript = cachedLyricScript ?? YoinCJKScript.detect(forLines: lines)
@@ -373,8 +363,6 @@ struct ExpandedLyricsList: View {
                     }
                 }
                 .mask(NowPlayingAboutView.fade(top: edges.top, bottom: edges.bottom))
-                // YOI-70: the scrub's × above the hold (outside the mask: it never fades at the edges)
-                .overlay { ScrubCancelOverlay(hold: scrubHold, on: scrubCancel, scheme: scheme) }
                 .background {
                     if let loaded { ActiveLyricLineWatcher(loaded: loaded, active: $active) }
                 }
@@ -614,66 +602,6 @@ struct ExpandedLyricsList: View {
         }
     }
 
-    // MARK: Hold and drag (YOI-70)
-
-    /// The scrub's lit line, nil with no scrub or with the finger on the ×.
-    private var scrubLit: Int? { scrubCancel ? nil : scrubItem }
-
-    /// The timed line nearest the reading seat with the list at content offset `y` (Android lyricsScrub's targetItem).
-    private func scrubTarget(at y: CGFloat) -> Int? {
-        let band = max(0, offset.viewport - edges.top - edges.bottom)
-        let share = Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
-                                            screen: Self.screenHeight, stepped: false, edges: edges)
-        let seat = y + edges.top + band * share
-        let timed = min(lines.count, times.count)
-        return offset.rows
-            .filter { $0.key >= 0 && $0.key < timed }
-            .min { abs($0.value.midY - seat) < abs($1.value.midY - seat) }?.key
-    }
-
-    /// The hold took over (window point): the list stops following and the line at the seat lights.
-    private func scrubBegan(_ p: CGPoint) {
-        guard let target = scrubTarget(at: offset.y) else { return }
-        offset.seating?.cancel()
-        offset.seating = nil
-        onUserScroll()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        offset.scrubStartY = p.y
-        offset.scrubStartOffset = offset.y
-        scrubCancel = false
-        scrubHold = p
-        scrubItem = target
-    }
-
-    /// The finger moved: the list follows it (up = on through the song), the line at the seat lights.
-    private func scrubMoved(_ p: CGPoint) {
-        guard let hold = scrubHold else { return }
-        let on = focusScrubOnCancel(p.x, p.y, startX: hold.x, startY: hold.y)
-        if on != scrubCancel {
-            scrubCancel = on
-            UISelectionFeedbackGenerator().selectionChanged()
-        }
-        let maxY = max(0, offset.contentHeight - offset.viewport)
-        let y = min(max(offset.scrubStartOffset - (p.y - offset.scrubStartY), 0), maxY)
-        position.scrollTo(y: y)
-        if let t = scrubTarget(at: y), t != scrubItem {
-            scrubItem = t
-            UISelectionFeedbackGenerator().selectionChanged()
-        }
-    }
-
-    /// Let go (`released`) on a line: seek there as a tap on it does (the page follows the song again from it); on
-    /// the ×, or the touch taken away: back to the line being sung.
-    private func scrubEnded(_ released: Bool) {
-        guard scrubHold != nil else { return }
-        let item = scrubItem
-        let cancelled = !released || scrubCancel
-        scrubItem = nil
-        scrubHold = nil
-        scrubCancel = false
-        if !cancelled, let item { onTap(item) } else { onRecenter() }
-    }
-
     /// The content offset that seats row [i]; nil before it has been laid out.
     private func seatY(_ i: Int, seatShare: CGFloat? = nil) -> CGFloat? {
         let share = seatShare ?? Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
@@ -750,13 +678,10 @@ struct ExpandedLyricsList: View {
     @ViewBuilder
     private func row(_ i: Int, lyricScript: YoinCJKScript, translationScript: YoinCJKScript) -> some View {
         let picked = selecting && selected.contains(i)
-        // YOI-70: while a hold-and-drag is on, the line it would jump to is the lit one (on the ×, the line being
-        // sung again: letting go there leaves it)
-        let lit = scrubLit ?? active
-        let isActive = !selecting && i == lit
+        let isActive = !selecting && i == active
         let playingInSelect = selecting && i == active
         let emphasized = isActive || picked
-        let distance = lit >= 0 ? abs(i - lit) : 1
+        let distance = active >= 0 ? abs(i - active) : 1
         let full = selected.count >= LyricsRules.maxSelectedLines
         let alpha: Double = emphasized ? 1
             : selecting ? (full && !picked ? 0.42 : 0.7)
@@ -767,7 +692,7 @@ struct ExpandedLyricsList: View {
         let runBottom = !(picked && selected.contains(i + 1))
         let translation = i < translations.count ? translations[i] : nil
         let text = lines[i]
-        let dots = halftone && !selecting ? LyricHalftone.radius(line: i, active: lit) : LyricHalftone.solid
+        let dots = halftone && !selecting ? LyricHalftone.radius(line: i, active: active) : LyricHalftone.solid
         // Scope animations to colour, opacity, scale and selection fill only — never `.font`.
         // An unscoped `.animation(..., value: isActive)` on the row animates the swap between
         // static and variable CTFonts and drops CJK glyph runs mid-transition on iOS.
@@ -807,46 +732,10 @@ struct ExpandedLyricsList: View {
         // A pointer over a line (it seeks, or picks in Select): the hovered state layer, off on a picked line.
         .hoverLayer(in: RoundedRectangle(cornerRadius: 16, style: .continuous), ink: scheme.onSurface, enabled: !picked)
         .contentShape(.rect)
-        // YOI-70: hold a timed line, then drag (inside the tap, so a hold is never also a tap)
-        .gesture(LyricsHold(enabled: synced && !selecting && i < times.count,
-                            onBegan: scrubBegan, onMoved: scrubMoved, onEnded: scrubEnded))
         .onTapGesture { onTap(i) }
         .animation(Yoin.spatial, value: translation)
         .accessibilityAddTraits(selecting ? .isButton : [])
         .accessibilityAddTraits(picked ? .isSelected : [])
-    }
-}
-
-/// YOI-70: a hold on a lyric line (still for the long-press time, within UIKit's slop: a drag before it is the list's
-/// own scroll), then the finger's moves (window points) until it lets go (`true`) or the touch is taken away. Once
-/// it has begun, UIKit's exclusivity keeps the list's scroll and the row's tap off the same touch.
-private struct LyricsHold: UIGestureRecognizerRepresentable {
-    var enabled: Bool
-    var onBegan: @MainActor (CGPoint) -> Void
-    var onMoved: @MainActor (CGPoint) -> Void
-    var onEnded: @MainActor (Bool) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-        let g = UILongPressGestureRecognizer()
-        g.minimumPressDuration = FocusScrubParams.holdSec
-        g.allowableMovement = FocusScrubParams.slop
-        g.isEnabled = enabled
-        return g
-    }
-
-    func updateUIGestureRecognizer(_ g: UILongPressGestureRecognizer, context: Context) {
-        if g.isEnabled != enabled { g.isEnabled = enabled }
-    }
-
-    func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
-        let p = g.location(in: nil)
-        switch g.state {
-        case .began: onBegan(p)
-        case .changed: onMoved(p)
-        case .ended: onEnded(true)
-        case .cancelled, .failed: onEnded(false)
-        default: break
-        }
     }
 }
 
