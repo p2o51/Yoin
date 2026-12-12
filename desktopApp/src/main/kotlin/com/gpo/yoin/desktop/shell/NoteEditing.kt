@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -147,7 +148,7 @@ fun NoteEditCard(
                     .onFocusChanged { onTyping(it.isFocused) }
                     .onPreviewKeyEvent { e ->
                         when {
-                            e.type == KeyEventType.KeyDown && e.key == Key.Enter && e.isMetaPressed -> { onDone(value.text); true }
+                            e.type == KeyEventType.KeyDown && e.key == Key.Enter && (if (com.gpo.yoin.desktop.DesktopOs.isMac) e.isMetaPressed else e.isCtrlPressed) -> { onDone(value.text); true }
                             e.type == KeyEventType.KeyDown && e.key == Key.Escape -> { onCancel(); true }
                             else -> false
                         }

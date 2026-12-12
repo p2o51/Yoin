@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions
 /** Whole-file writes that never leave a half-written file behind. */
 object AtomicFiles {
     private val ownerOnly = PosixFilePermissions.fromString("rw-------")
+    private val posix = "posix" in java.nio.file.FileSystems.getDefault().supportedFileAttributeViews()
 
     /**
      * Writes [bytes] to [target] (owner-only permissions): into [tmp] beside it, fsynced, then renamed over [target]
@@ -21,7 +22,10 @@ object AtomicFiles {
         Files.createDirectories(target.parent)
         val options = setOf(StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)
         try {
-            FileChannel.open(tmp, options, PosixFilePermissions.asFileAttribute(ownerOnly)).use { ch ->
+            // Owner-only from the start where the file system has POSIX permissions (not on Windows: the user's profile
+            // folder is already private there).
+            val attrs = if (posix) arrayOf(PosixFilePermissions.asFileAttribute(ownerOnly)) else emptyArray()
+            FileChannel.open(tmp, options, *attrs).use { ch ->
                 val buf = ByteBuffer.wrap(bytes)
                 while (buf.hasRemaining()) ch.write(buf)
                 ch.force(true)
