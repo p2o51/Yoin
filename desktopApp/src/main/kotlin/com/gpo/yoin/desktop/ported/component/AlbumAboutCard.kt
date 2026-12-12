@@ -55,7 +55,9 @@ import com.gpo.yoin.desktop.res.album_about
 import com.gpo.yoin.desktop.res.album_about_asked
 import com.gpo.yoin.desktop.res.album_about_empty
 import com.gpo.yoin.desktop.res.album_about_from_phone
+import com.gpo.yoin.desktop.res.album_about_from_service
 import com.gpo.yoin.desktop.res.album_about_read_all
+import com.gpo.yoin.desktop.res.album_about_service_apple
 import com.gpo.yoin.desktop.res.album_about_show_less
 import com.gpo.yoin.desktop.res.album_released
 import com.gpo.yoin.desktop.res.credit_first_released
@@ -80,6 +82,7 @@ object AlbumAboutTags {
     const val CARD = "albumabout.card"
     const val READ_ALL = "albumabout.readall"
     const val EMPTY = "albumabout.empty"
+    const val SERVICE = "albumabout.service"
 }
 
 /** Lines of the paragraph the paper shows; the rest is a click away (Android `AlbumAboutCardLines`). */
@@ -145,7 +148,7 @@ private fun AboutCard(view: AlbumAboutView, tilt: Float, modifier: Modifier) {
     var open by remember(view) { mutableStateOf(false) }
     var overflowing by remember(view) { mutableStateOf(false) }
     // No paragraph: the newest question is the card (Android's Ask form); open, every question follows.
-    val blurb = content.blurb
+    val blurb = view.blurb
     val lead: AlbumAboutAsk? = if (blurb == null) content.asks.firstOrNull() else null
     val more = if (blurb == null) content.asks.drop(1) else content.asks
     val canOpen = overflowing || more.isNotEmpty() || open
@@ -164,10 +167,20 @@ private fun AboutCard(view: AlbumAboutView, tilt: Float, modifier: Modifier) {
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // The sparkle marks generated text (every About on the Mac is the phone's AI's).
-            Icon(YoinSymbols.Sparkle, null, tint = ink, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
+            // The sparkle marks generated text (the phone's AI's); Apple's own notes go without it and say whose they are.
+            if (!view.fromService) {
+                Icon(YoinSymbols.Sparkle, null, tint = ink, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+            }
             Text(stringResource(Res.string.album_about), style = labelStyle.copy(letterSpacing = 0.2.sp), color = ink)
+            if (view.fromService) {
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(Res.string.album_about_service_apple),
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.2.sp), color = ink.copy(alpha = 0.8f),
+                    modifier = Modifier.testTag(AlbumAboutTags.SERVICE),
+                )
+            }
         }
         if (blurb != null) {
             Text(
@@ -186,10 +199,16 @@ private fun AboutCard(view: AlbumAboutView, tilt: Float, modifier: Modifier) {
             more.forEach { AskBlock(it, open = true, ink, paragraph) {} }
         }
         if (open) {
-            Text(
-                stringResource(Res.string.album_about_from_phone), style = MaterialTheme.typography.bodySmall,
-                color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = 12.dp),
-            )
+            val sources = buildList {
+                if (view.fromService) add(Res.string.album_about_from_service)
+                if (!view.fromService || more.isNotEmpty()) add(Res.string.album_about_from_phone)
+            }
+            sources.forEachIndexed { i, source ->
+                Text(
+                    stringResource(source), style = MaterialTheme.typography.bodySmall,
+                    color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = if (i == 0) 12.dp else 2.dp),
+                )
+            }
         }
         if (canOpen) {
             Text(

@@ -39,6 +39,9 @@ sealed interface MacPlayerEvent {
      */
     data class Cut(val engine: MacEngine, val generation: Long) : MacPlayerEvent
 
+    /** Repeat one: the current item started over by itself, without a reload or a gap (a new play of the song). */
+    data class Looped(val engine: MacEngine, val generation: Long) : MacPlayerEvent
+
     /** Media keys, headphones, Control Center. */
     data class Remote(val command: RemoteCommand, val positionMs: Long) : MacPlayerEvent
 
@@ -63,6 +66,7 @@ sealed interface MacPlayerEvent {
                 3 -> Error(MacEngine.of(f[0].toInt())!!, f[1].toLong(), f[2].toInt(), f.drop(3).joinToString(" "))
                 4 -> Remote(RemoteCommand.valueOf(f[0].uppercase()), f.getOrNull(1)?.toLongOrNull() ?: 0)
                 5 -> Cut(MacEngine.of(f[0].toInt())!!, f[1].toLong())
+                6 -> Looped(MacEngine.of(f[0].toInt())!!, f[1].toLong())
                 else -> null
             }
         }.getOrNull()
@@ -111,9 +115,17 @@ interface MacPlayerNative {
     /**
      * Replaces every item from [index] on with [items] in one step (a play-mode change: the upcoming songs in the new
      * order). AVQueuePlayer keeps the items already enqueued while they match, so an unchanged next song keeps what it
-     * preloaded and the hand-over stays gapless; the current item is never touched.
+     * preloaded and the hand-over stays gapless; MusicKit swaps its entries after the current one (sending
+     * [MacPlayerEvent.Cut] if it refuses). The current item is never touched.
      */
     fun replaceAfter(engine: MacEngine, index: Int, items: List<String>)
+
+    /**
+     * Repeat one on or off for the loaded queue, mid-song: the engine plays the current item again by itself at its end
+     * (AVQueuePlayer: the song enqueued again after itself; MusicKit: its own repeat mode) and sends
+     * [MacPlayerEvent.Looped], so the loop has no gap. A new queue ([setQueue]) starts with it off.
+     */
+    fun setRepeatOne(engine: MacEngine, on: Boolean)
 
     /**
      * Volume leveling: the AV engine's gains, song id (Subsonic) → the linear volume its item plays at (≤ 1), replacing

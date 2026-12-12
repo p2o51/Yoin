@@ -447,7 +447,7 @@ place, so the song that plays never stops or jumps (`docs/mac-player.md`, "Queue
 | **Move**: drag a row's handle within its part (queued or the rest); Media3 `moveMediaItem(from, to)` | drag the row (hover shows the handle) within its part; same semantics |
 | **Clear** (Next in queue): removes every user-added song still to play | the same (`clearQueued`) |
 | **Tap a song**: plays it from its start | click a row (or right-click → Play) |
-| **Shuffle**: Media3 inserts added songs at random points of its shuffle order; no reordering while shuffled ("Shuffle is on: turn it off to reorder songs."), removing works | the Mac's queue *is* the play order while shuffled, so Play next plays next and Add to queue lands after Next in queue; added songs join the unshuffled order right after the song they follow, so turning shuffle off keeps them there; no reordering while shuffled (same hint), removing works |
+| **Shuffle**: Media3 inserts added songs at random points of its shuffle order; no reordering while shuffled ("Shuffle is on: turn it off to reorder songs."), removing works | the Mac's queue *is* the play order while shuffled, so Play next plays next and Add to queue lands after Next in queue; added songs join the unshuffled order right after the song they follow, so turning shuffle off keeps them there; turning shuffle **on** keeps Next in queue right after the current song, in order, and shuffles only the rest (YOI-34: Media3 and iOS deal them out with the rest) — the engine keeps what it preloaded for them; no reordering while shuffled (same hint), removing works |
 | Apple Music: remove only, no reordering (MusicKit for Android) | Apple Music can be reordered too (MusicKit's entries on macOS) |
 | Spotify: Play next and Add to queue both append to Spotify's queue (App Remote `queue(uri)`: after earlier additions, before the rest); the sheet is read only | the same (`POST /me/player/queue?uri=`); the queue card shows Spotify's queue read only (no ✕, drag or Clear); a click restarts the album / playlist at that row (Android `restartAt`) |
 
@@ -512,7 +512,9 @@ longer rows (`AppleMusicMapper.song`).
   a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
   lost. “…” carries on from here when it's back." and resumes where it was.
 - **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
-- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs.
+- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs, and on Apple Music
+  songs since YOI-34 (MusicKit's entries rewritten in place); repeat one loops in the engine without a reload or a gap
+  (`docs/mac-player.md`, "Routing and queues").
 - **The phone's album About on the scrapbook**, read only (no AI on the Mac): cloud sync now keeps `album_about`
   (`MacAlbumAboutSyncAdapter`: :shared's `AlbumAboutSyncAdapter` per language over the store's `albumAbouts`; every
   language kept, never rewritten — the Mac relays the phone's versions as they are; the language shown is the one
@@ -522,6 +524,13 @@ longer rows (`AppleMusicMapper.song`).
   whole paragraph, the questions asked on the phone and where it came from), the newest question as the card when
   there's no paragraph, or the dashed ✦ circle (its tooltip says to generate it again on the phone) when the AI knew
   nothing. Dark themes with a bright tertiary container get a deep card with light ink (Android `albumAboutRoles`).
+- **Apple Music's own album notes** (YOI-34): an Apple Music album's `editorialNotes` (a library album's through its
+  `catalog` relationship, `include=tracks,catalog`; `standard`, else `short`, as plain text by :shared
+  `YoinAlbumAbout.editorialNotes`) are the card's paragraph before the phone's AI one, as on Android: no ✦, "Apple
+  Music" after About, "Apple Music's own notes on the album." when opened; the label falls back to the catalog's too.
+  The Mac still writes no AI About or Ask itself: there is no AI provider (Gemini key, on-device model) on the Mac, so
+  generating, regenerating and asking stay on the phone. `AppleMusicEditorialNotesTest`,
+  `PlaybackAboutUiTest.scrapbookAboutFromApplesNotes` (PNGs light and dark).
 - **Checked**: `MacPlayerRobustnessTest` (stream URLs per quality and format; skip, three in a row, a song ahead;
   reconnect with back-off, pause while reconnecting, a stall; gapless mode changes), `MacScrobblerTest`,
   `MacCloudSyncTest.should_showThePhonesAlbumAbout_readOnly_andRelayItUnchanged` (Android-format records from a seeded
@@ -532,7 +541,7 @@ longer rows (`AppleMusicMapper.song`).
   rewrote the queue in place (`YOIN_AV_DEBUG`: "replace from 1", no reload); `scrobble` submission=false at the
   start and submission=true at 95 s of the 190 s song in the record; the 404 song was skipped to the next.
 - **Not verified**: a real network drop or sleep / wake (the reconnect path ran in tests only); a real Navidrome's
-  transcodes and seeking inside one; Apple Music's editorial notes on the Mac's card (not read yet).
+  transcodes and seeking inside one; Apple Music's editorial notes against the real API (read from a fake only).
 
 ## Mac basics: menu bar, About, licenses, window (Mac 0.8 WP7, 2026-12-05)
 

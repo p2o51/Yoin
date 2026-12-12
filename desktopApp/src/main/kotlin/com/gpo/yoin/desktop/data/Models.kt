@@ -101,6 +101,11 @@ data class TrackCollection(
     val releaseDate: String? = null,
     val genre: String? = null,
     val labels: List<String> = emptyList(),
+    /**
+     * The service's own notes on the album, as plain text (Apple Music `editorialNotes`, the catalog's for a library
+     * album; Android `Album.editorialNotes`): the scrapbook's About paragraph when present.
+     */
+    val editorialNotes: String? = null,
 )
 
 data class ArtistPage(

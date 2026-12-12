@@ -4,6 +4,7 @@ import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.data.AppleMusicMapper.str
+import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
 import com.gpo.yoin.shared.data.model.Lyrics
 import java.net.URI
 import java.net.URLEncoder
@@ -110,6 +111,10 @@ object AppleMusicMapper {
 
     fun data(root: JsonElement): List<JsonObject> =
         (root.jsonObject["data"] as? JsonArray)?.map { it.jsonObject }.orEmpty()
+
+    /** Apple's `editorialNotes` on [attributes] as plain text (`standard`, else `short`; :shared, as Android). */
+    fun editorialNotes(attributes: JsonObject?): String? =
+        attributes?.obj("editorialNotes")?.let { YoinAlbumAbout.editorialNotes(standard = it.str("standard"), short = it.str("short")) }
 
     fun JsonObject.obj(k: String) = this[k] as? JsonObject
     fun JsonObject.str(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
@@ -287,19 +292,23 @@ class AppleMusicLibrary(
             }
         }
         val at = res["attributes"]?.jsonObject
+        // A library album carries the catalog's attributes in its `catalog` relationship (Android AppleMusicCatalogMapper).
+        val catalog = res["relationships"]?.jsonObject?.get("catalog")?.jsonObject
+            ?.let(AppleMusicMapper::data)?.firstOrNull()?.get("attributes") as? JsonObject
         return TrackCollection(
             head = head.copy(songCount = head.songCount ?: tracks.size),
             tracks = tracks,
             releaseDate = at?.get("releaseDate")?.jsonPrimitive?.contentOrNull,
             genre = (at?.get("genreNames") as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull,
-            labels = listOfNotNull(at?.get("recordLabel")?.jsonPrimitive?.contentOrNull),
+            labels = listOfNotNull((at?.str("recordLabel") ?: catalog?.str("recordLabel"))?.trim()?.takeIf(String::isNotEmpty)),
+            editorialNotes = if (kind == ItemKind.ALBUM) AppleMusicMapper.editorialNotes(at) ?: AppleMusicMapper.editorialNotes(catalog) else null,
         )
     }
 
     private fun isLibraryId(id: String) = id.startsWith("l.") || id.startsWith("p.") || id.startsWith("r.")
 
     override suspend fun album(id: String) = if (isLibraryId(id)) {
-        collection("/v1/me/library/albums/$id?include=tracks", ItemKind.ALBUM)
+        collection("/v1/me/library/albums/$id?include=tracks,catalog", ItemKind.ALBUM)
     } else {
         collection("/v1/catalog/${sf()}/albums/$id?include=tracks", ItemKind.ALBUM)
     }

@@ -260,21 +260,49 @@ class MacPlayerRobustnessTest {
     }
 
     @Test
-    fun repeatOneMidSongEmptiesWhatFollowsAndPlaysTheSongAgain() {
+    fun repeatOneMidSongEmptiesWhatFollowsAndTheEngineLoopsTheSongWithoutAReload() {
         player.setPlayMode(PlayMode.REPEAT_ALL)
         player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
         state(0, 10_000)
+        val queues = native.queues.size
         player.setPlayMode(PlayMode.REPEAT_ONE)
-        assertEquals("replaceAfter(AV,1,)", native.calls.last())
+        assertEquals(listOf("replaceAfter(AV,1,)", "setRepeatOne(AV,true)"), native.calls.takeLast(2))
+        // The song's end: the engine moves onto its copy by itself (YOI-34) — a new play, nothing reloaded.
+        state(0, 199_000)
         val serial = s.playSerial
-        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
-        assertEquals(listOf(nd("a").streamUrl), native.lastQueue.items)
+        native.emit(MacPlayerEvent.Looped(MacEngine.AV, gen()))
         assertEquals(serial + 1, s.playSerial, "a repeat is a new play")
-        // Back to repeat all from the one-song segment: the rest goes in after it, gapless.
+        assertEquals(0L, s.positionMs)
+        state(0, 500)
+        assertEquals(0, s.index)
+        assertEquals(queues, native.queues.size, "never reloaded: no gap at the loop")
+        assertTrue(native.calls.none { it.startsWith("stop") || it.startsWith("endAfterCurrent") })
+        // Back to repeat all from the one-song segment: the rest goes in after it, gapless, and the loop stops.
         player.setPlayMode(PlayMode.REPEAT_ALL)
-        assertEquals("replaceAfter(AV,1,${nd("b").streamUrl}|${nd("c").streamUrl})", native.calls.last())
+        assertEquals(
+            listOf("replaceAfter(AV,1,${nd("b").streamUrl}|${nd("c").streamUrl})", "setRepeatOne(AV,false)"),
+            native.calls.takeLast(2),
+        )
         state(1, 0)
         assertEquals(1, s.index)
+        assertEquals(queues, native.queues.size)
+    }
+
+    @Test
+    fun aRepeatOneSongLoadedAfreshLoopsInTheEngine_andAnEndStillPlaysItAgain() {
+        player.setPlayMode(PlayMode.REPEAT_ONE)
+        player.play(listOf(nd("a"), nd("b")), 1)
+        assertEquals(listOf(nd("b").streamUrl), native.lastQueue.items)
+        assertEquals("setRepeatOne(AV,true)", native.calls.last())
+        // If the engine ends anyway (its copy failed to load), the JVM plays the song again as before.
+        val serial = s.playSerial
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(listOf(nd("b").streamUrl), native.lastQueue.items)
+        assertEquals(serial + 1, s.playSerial)
+        // A stale loop (an older queue) is ignored.
+        native.emit(MacPlayerEvent.Looped(MacEngine.AV, gen() - 1))
+        assertEquals(serial + 1, s.playSerial)
+        assertEquals(MacPlayerEvent.Looped(MacEngine.AV, 9), MacPlayerEvent.parse(6, "1\t9"))
     }
 
     @Test
