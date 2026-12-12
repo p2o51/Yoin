@@ -12,7 +12,8 @@ import okhttp3.Request
 
 /**
  * Reads a Navidrome public share's page (no login: navidrome server/public/). An unknown share answers 404 and an
- * expired one 410, each with Navidrome's own words ("Share not found", "Share not available anymore").
+ * expired one 410 ("Share not found", "Share not available anymore"); either reads as [Read.Gone], for any link of a
+ * share's shape, so a new link that's already dead says the share has expired rather than that it isn't music.
  */
 class NavidromeShareReader(
     /** One GET of a page: its status and (at most a few hundred KB of) its body. Throws when unreachable. */
@@ -42,8 +43,9 @@ class NavidromeShareReader(
             return Read.Unreachable
         }
         return when {
-            page.code == 404 || page.code == 410 ->
-                if (page.body.contains("share", ignoreCase = true)) Read.Gone else Read.NotAShare
+            // The link has a share's shape (it parsed as one): "not found" or "gone" is a share that's gone, whatever
+            // the page says (Navidrome's "Share not found", a proxy's own 404 page).
+            page.code == 404 || page.code == 410 -> Read.Gone
             page.code >= 500 -> Read.Unreachable
             page.code !in 200..299 -> Read.NotAShare
             else -> when (val info = YoinNavidromeSharePage.decode(page.body, link)) {

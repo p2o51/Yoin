@@ -41,7 +41,7 @@
     <string name="share_inbox_own_server_body">This link is from your own server.</string>
     <string name="share_inbox_needs_public">Needs a public share link</string>
     <string name="share_inbox_needs_public_body">This link needs a login. A share link plays for anyone.</string>
-    <string name="share_inbox_share_expired">Share link expired</string>
+    <string name="share_inbox_share_expired">This share link has expired</string>
     <string name="share_inbox_share_expired_body">Your friend can share it again.</string>
     <string name="share_inbox_not_audio">Not a song file</string>
     <string name="share_inbox_not_audio_body">MP3, M4A, FLAC, OGG, Opus and WAV files can be kept.</string>

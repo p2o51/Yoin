@@ -188,6 +188,20 @@ class InboxTemporarySourceTest {
     }
 
     @Test
+    fun should_sayExpiredAndKeepNothing_when_aNewShareLinkAnswers404WithAPlainPage() = runBlocking {
+        // A link of a share's shape on a host and port, its page a plain 404 (a proxy's, not Navidrome's words).
+        val url = "http://192.168.1.20:4533/share/Ab12Cd34Ef"
+        pages[url] = NavidromeShareReader.Page(404, "404 page not found\n")
+
+        val refused = share().share("听这个 $url").settled() as ShareToInboxState.Refused
+
+        assertEquals(ShareToInboxState.Refused.Reason.ShareExpired, refused.reason)
+        assertEquals(listOf(url), fetched)
+        assertTrue(repository.items.first().isEmpty())
+        assertTrue(database.inboxDao().all().isEmpty())
+    }
+
+    @Test
     fun should_keepNothingAndNotAsk_when_theShareIsOnTheListenersOwnServer() = runBlocking {
         val refused = share(ownHosts = setOf("music.example.com")).share(SONG_URL).settled() as ShareToInboxState.Refused
 
