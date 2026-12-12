@@ -189,7 +189,7 @@ private fun probeKey(r: Route): String = when (r) {
 
 /** The open surface's view of an AWT key (null: not one a surface takes). */
 fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
-    val cmd = e.isMetaDown
+    val cmd = com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)
     return when (e.keyCode) {
         VK.VK_ENTER -> KeyPress(if (cmd) PopKey.CMD_ENTER else PopKey.ENTER)
         else -> if (cmd || e.isControlDown || e.isAltDown) {
@@ -221,7 +221,7 @@ fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
  */
 fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     if (e.id != java.awt.event.KeyEvent.KEY_PRESSED) return false
-    val cmd = e.isMetaDown
+    val cmd = com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)
     val shift = e.isShiftDown
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
@@ -292,7 +292,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
  * and the playback ones (⌘← ⌘→ ⌘↑ ⌘↓ ⌘D). Everything else — ⌘C / ⌘A in a selected license text, Tab — stays with the window.
  */
 fun handleSideWindowShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
-    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !e.isMetaDown) return false
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)) return false
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
     return when (e.keyCode) {

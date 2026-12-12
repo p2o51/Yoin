@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -389,7 +390,7 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
                     .onFocusChanged { app.typing = it.isFocused }
                     .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isMetaPressed) {
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !(if (com.gpo.yoin.desktop.DesktopOs.isMac) e.isMetaPressed else e.isCtrlPressed)) {
                             save(); true
                         } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
                             text = ""; pinnedAt = null; false

@@ -51,6 +51,7 @@ object OssCatalog {
         "OFL-1.1" to "SIL Open Font License 1.1",
         "BSD-3-Clause" to "BSD 3-Clause License",
         "GPL-2.0-with-classpath-exception" to "GNU GPL 2.0 with the Classpath Exception",
+        "GPL-3.0-or-later" to "GNU GPL 3.0 or later",
     )
 
     /** SPDX id → the text in licenses/ for modules that use the plain license. MIT has no plain text: each needs its own. */
@@ -58,6 +59,7 @@ object OssCatalog {
         "Apache-2.0" to "Apache-2.0.txt",
         "LGPL-2.1-or-later" to "LGPL-2.1.txt",
         "MPL-2.0" to "MPL-2.0.txt",
+        "GPL-3.0-or-later" to "GPL-3.0.txt",
     )
 
     private class Group(
@@ -93,6 +95,8 @@ object OssCatalog {
             "jna", "Java Native Access (JNA)", "Copyright Timothy Wall and the JNA contributors", "https://github.com/java-native-access/jna",
             texts = listOf(OssText("JNA licensing", "jna-NOTICE.txt")),
         ) { g, _ -> g == "net.java.dev.jna" },
+        // The Windows app's player (VlcDesktopPlayer); not in the Mac app.
+        Group("vlcj", "vlcj", "Copyright Caprica Software Limited", "https://github.com/caprica/vlcj") { g, _ -> g == "uk.co.caprica" },
         Group("jbr-api", "JetBrains Runtime API", "Copyright JetBrains s.r.o.", "https://github.com/JetBrains/JetBrainsRuntimeApi") { g, _ -> g == "org.jetbrains.runtime" },
         Group("jspecify", "JSpecify annotations", "Copyright The JSpecify Authors", "https://jspecify.dev") { g, _ -> g == "org.jspecify" },
         Group(
@@ -169,7 +173,8 @@ object OssCatalog {
         val files = legal.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.flatMap { module ->
             module.listFiles().orEmpty().filter { it.isFile }.sortedWith(compareBy({ LEGAL_ORDER.indexOf(it.name).let { i -> if (i < 0) LEGAL_ORDER.size else i } }, { it.name })).mapNotNull { f ->
                 // java.base's LICENSE / ASSEMBLY_EXCEPTION / ADDITIONAL_LICENSE_INFO are links from every module: show them once.
-                val real = runCatching { f.canonicalFile }.getOrDefault(f)
+                // toRealPath, not canonicalFile: only it follows symbolic links on Windows too.
+                val real = runCatching { f.toPath().toRealPath().toFile() }.getOrDefault(f)
                 if (seen.add(real.path)) OssText(if (module.name == "java.base" && f.name.first().isUpperCase()) f.name else "${module.name} · ${f.name}", file = real) else null
             }
         }
@@ -184,6 +189,24 @@ object OssCatalog {
         )
     }
 
+    /**
+     * libVLC, when the app carries it (the Windows app, in its resources' vlc/ folder): VLC's own COPYING.txt (LGPL 2.1
+     * or later for libVLC; GPL 2.0 or later for some plugins) and the LGPL's text.
+     */
+    fun libVlcComponent(dir: File? = com.gpo.yoin.desktop.player.VlcBundle.dir()): OssComponent? {
+        dir ?: return null
+        return OssComponent(
+            "libvlc", "libVLC (VLC media player)", "Copyright VideoLAN and the VLC authors", OssSection.INSIDE,
+            listOf(LICENSE_NAMES.getValue("LGPL-2.1-or-later"), "GNU GPL 2.0 or later (some plugins)"),
+            listOfNotNull(
+                File(dir, "COPYING.txt").takeIf { it.isFile }?.let { OssText("VLC's license notice (COPYING.txt)", file = it) },
+                OssText(LICENSE_NAMES.getValue("LGPL-2.1-or-later"), "LGPL-2.1.txt"),
+            ),
+            url = "https://www.videolan.org/vlc/libvlc.html",
+        )
+    }
+
     /** Everything, in the view's order. */
-    fun all(): List<OssComponent> = (listOf(runtimeComponent()) + libraryComponents() + EXTRAS).sortedBy { it.section.ordinal }
+    fun all(): List<OssComponent> =
+        (listOf(runtimeComponent()) + libraryComponents() + EXTRAS + listOfNotNull(libVlcComponent())).sortedBy { it.section.ordinal }
 }

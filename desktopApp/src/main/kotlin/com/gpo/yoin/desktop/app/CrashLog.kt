@@ -102,9 +102,9 @@ object CrashLog {
 
     private var originalErr: PrintStream = System.err
 
-    /** `-Dyoin.desktop.logDir` (tests, screenshots), else ~/Library/Logs/Yoin Desktop. */
+    /** `-Dyoin.desktop.logDir` (tests, screenshots), else ~/Library/Logs/Yoin Desktop ([com.gpo.yoin.desktop.DesktopOs.logDir]). */
     fun defaultDir(): Path = (System.getProperty("yoin.desktop.logDir") ?: System.getenv("YOIN_DESKTOP_LOGDIR"))?.let { Paths.get(it) }
-        ?: Paths.get(System.getProperty("user.home"), "Library", "Logs", "Yoin Desktop")
+        ?: com.gpo.yoin.desktop.DesktopOs.logDir()
 
     /** Logs to [dir] from now on: the default uncaught-exception handler, and `System.err` copied into the log. */
     @Synchronized

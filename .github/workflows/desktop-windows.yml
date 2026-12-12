@@ -1,0 +1,86 @@
+name: Desktop (Windows)
+
+# Yoin for Windows (:desktopApp on Windows, YOI-60): the desktop and shared JVM tests on a Windows runner, a real
+# playback check through the bundled libVLC (VlcSmokeTest), and the unsigned MSI as a workflow artifact for testing.
+# Not part of the required CI gate (ci.yml) yet. The MSI is never attached to a release here: test builds stay
+# workflow artifacts (signed-in GitHub users with access to the repo can download them for 14 days).
+on:
+  pull_request:
+    paths:
+      - 'desktopApp/**'
+      - 'shared/**'
+      - 'gradle/**'
+      - 'build-logic/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/desktop-windows.yml'
+  workflow_dispatch:
+
+# A newer push to the same branch/PR cancels the older, still-running run.
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Desktop (Windows) tests and MSI
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out Yoin Symbols
+        uses: actions/checkout@v7
+        with:
+          repository: p2o51/yoin-symbols
+          # Follows main: a merged icon change reaches the next build with nothing to bump.
+          ref: main
+          path: yoin-symbols
+      - name: Set up JDK 21
+        # Temurin has jpackage (the MSI); WiX comes with the Compose Gradle plugin.
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.0
+      - name: Size Gradle and Kotlin daemon heaps for the runner
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          kotlin.daemon.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g
+          org.gradle.workers.max=3
+          PROPS
+      - name: Fetch libVLC (videolan.org, SHA-256 pinned)
+        run: ./gradlew :desktopApp:fetchVlc -PyoinSymbolsDir=yoin-symbols
+      - name: Desktop and shared JVM tests (with a real libVLC playback check)
+        run: |
+          vlc_dir="$(cygpath -w "$GITHUB_WORKSPACE/desktopApp/build/app-resources/windows-x64/vlc")"
+          ./gradlew :desktopApp:test :shared:jvmTest -PyoinSymbolsDir=yoin-symbols "-Pyoin.vlcDir=$vlc_dir"
+      - name: Build the MSI (unsigned)
+        run: ./gradlew :desktopApp:packageMsi -PyoinSymbolsDir=yoin-symbols -Pyoin.buildNumber=${{ github.run_number }}
+      - name: Upload the MSI
+        uses: actions/upload-artifact@v7
+        with:
+          name: yoin-windows-msi
+          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-test-reports
+          path: |
+            desktopApp/build/reports/tests/**
+            shared/build/reports/tests/jvmTest/**
+            desktopApp/build/ui-shots/**
+          if-no-files-found: ignore
+          retention-days: 14

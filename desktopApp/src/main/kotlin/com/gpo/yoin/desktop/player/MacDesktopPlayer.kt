@@ -50,11 +50,16 @@ fun interface Cancellable {
  * plays or the user does something else.
  *
  * Thread-safe: public calls and native events serialize on one lock; native calls never block.
+ *
+ * Not only the Mac's: on Windows and Linux the same queue logic drives libVLC ([VlcDesktopPlayer] over
+ * [VlcPlayerNative], which plays the AV engine's part), so both platforms keep one set of queue rules.
  */
 class MacDesktopPlayer(
     private val native: MacPlayerNative,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
+    /** Which Subsonic files the engine decodes as they are (the rest are transcoded, [MacStreams.plan]): AVFoundation's here. */
+    private val playable: (suffix: String?, contentType: String?) -> Boolean = MacStreams::avPlayable,
     /** Runs a block after a delay on another thread (the reconnect retries); tests run it by hand. */
     private val schedule: (delayMs: Long, block: () -> Unit) -> Cancellable = { d, b -> scheduleOnTimer(d, b) },
 ) : DesktopPlayer {
@@ -703,7 +708,7 @@ class MacDesktopPlayer(
     private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
 
     /** [track]'s engine item at the quality chosen now. */
-    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality)
+    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality, playable)
 
     internal companion object {
         const val RESTART_THRESHOLD_MS = 3_000L
@@ -721,9 +726,13 @@ class MacDesktopPlayer(
         }
 
         /** What the engine gets for [track]: the Apple Music id, or the stream URL at [quality] ([MacStreams]). */
-        fun itemFor(track: DesktopTrack, quality: StreamQuality = StreamQuality.Original): String = when (engineFor(track)) {
+        fun itemFor(
+            track: DesktopTrack,
+            quality: StreamQuality = StreamQuality.Original,
+            playable: (suffix: String?, contentType: String?) -> Boolean = MacStreams::avPlayable,
+        ): String = when (engineFor(track)) {
             MacEngine.MUSIC_KIT -> track.id
-            MacEngine.AV -> MacStreams.streamUrl(track, quality)!!
+            MacEngine.AV -> MacStreams.streamUrl(track, quality, playable)!!
             null -> error("unplayable")
         }
 

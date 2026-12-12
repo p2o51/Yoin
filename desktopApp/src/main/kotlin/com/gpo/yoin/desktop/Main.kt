@@ -113,7 +113,13 @@ fun main() {
     var appRef: YoinApp? = null
     val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false })
     val store = LocalStore(storeFile)
-    val secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore()
+    // The Keychain on the Mac, DPAPI-encrypted files on Windows; elsewhere (Linux, not packaged yet) only for this run.
+    val secrets = when {
+        com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets -> com.gpo.yoin.desktop.data.InMemorySecretStore()
+        DesktopOs.isMac -> KeychainSecretStore()
+        DesktopOs.isWindows -> com.gpo.yoin.desktop.data.DpapiSecretStore(storeFile.parent.resolve("secrets"))
+        else -> com.gpo.yoin.desktop.data.InMemorySecretStore()
+    }
     // Cloud sync with Android (Google Drive appDataFolder); off until the user turns it on in Settings.
     val cloudSync = com.gpo.yoin.desktop.sync.MacCloudSync(
         store = store,
@@ -185,15 +191,21 @@ private fun alreadyRunning() {
     runCatching { javax.swing.JOptionPane.showMessageDialog(null, text, title, javax.swing.JOptionPane.INFORMATION_MESSAGE) }
 }
 
-/** Shows [path] selected in a Finder window (the store notice's Show in Finder) — only from that click. */
+/** Shows [path] selected in a Finder window (the store notice's Show in Finder; Explorer on Windows) — only from that click. */
 private fun revealInFinder(path: java.nio.file.Path) {
-    runCatching { ProcessBuilder("/usr/bin/open", "-R", path.toString()).start() }
+    runCatching {
+        when {
+            DesktopOs.isMac -> ProcessBuilder("/usr/bin/open", "-R", path.toString()).start()
+            DesktopOs.isWindows -> ProcessBuilder("explorer.exe", "/select,", path.toString()).start()
+            else -> java.awt.Desktop.getDesktop().open(path.parent.toFile())
+        }
+    }
 }
 
 /** Spotify's sign-in page in the default browser. */
 private fun openInBrowser(url: String) {
     runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
-        .onFailure { ProcessBuilder("/usr/bin/open", url).start() }
+        .onFailure { if (DesktopOs.isMac) runCatching { ProcessBuilder("/usr/bin/open", url).start() } }
 }
 
 /**
@@ -208,7 +220,7 @@ private fun openServicePage(url: String) {
     }
     val spotify = Regex("^https://open\\.spotify\\.com/(album|artist|playlist|track)/([A-Za-z0-9]+)").find(url)
     Thread {
-        val viaApp = spotify != null && runCatching {
+        val viaApp = spotify != null && DesktopOs.isMac && runCatching {
             ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client", "spotify:${spotify.groupValues[1]}:${spotify.groupValues[2]}")
                 .redirectErrorStream(true).start().waitFor() == 0
         }.getOrDefault(false)
@@ -232,12 +244,20 @@ private fun launchSpotifyApp() {
         }.start()
         return
     }
-    runCatching { ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() }
+    runCatching {
+        if (DesktopOs.isMac) ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() else java.awt.Desktop.getDesktop().browse(java.net.URI("spotify:"))
+    }
 }
 
 /** macOS's Sound settings (the Devices popover's AirPlay & Bluetooth hand-off) — only from that click. */
 private fun openSoundSettings() {
-    runCatching { ProcessBuilder("/usr/bin/open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start() }
+    runCatching {
+        if (DesktopOs.isMac) {
+            ProcessBuilder("/usr/bin/open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start()
+        } else if (DesktopOs.isWindows) {
+            java.awt.Desktop.getDesktop().browse(java.net.URI("ms-settings:sound"))
+        }
+    }
 }
 
 /** Opens [dir] in Finder (Help › Show Error Log in Finder): the log file selected when there is one. Only from that click. */
@@ -245,7 +265,7 @@ private fun showLogFolder(dir: java.nio.file.Path) {
     runCatching {
         java.nio.file.Files.createDirectories(dir)
         val log = dir.resolve("yoin.log")
-        if (java.nio.file.Files.exists(log)) revealInFinder(log) else ProcessBuilder("/usr/bin/open", dir.toString()).start()
+        if (java.nio.file.Files.exists(log)) revealInFinder(log) else java.awt.Desktop.getDesktop().open(dir.toFile())
     }
 }
 
@@ -357,7 +377,7 @@ private fun shell(app: YoinApp) = application {
 
             override fun sendEditKey(keyCode: Int, shift: Boolean) {
                 val owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return
-                var mods = java.awt.event.KeyEvent.META_DOWN_MASK
+                var mods = DesktopOs.shortcutMask
                 if (shift) mods = mods or java.awt.event.KeyEvent.SHIFT_DOWN_MASK
                 val now = System.currentTimeMillis()
                 owner.dispatchEvent(java.awt.event.KeyEvent(owner, java.awt.event.KeyEvent.KEY_PRESSED, now, mods, keyCode, java.awt.event.KeyEvent.CHAR_UNDEFINED))
@@ -431,9 +451,15 @@ private fun shell(app: YoinApp) = application {
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("shell.root") }
     Window(
         onCloseRequest = {
-            // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
-            mainShown = false
-            app.store.flush()
+            if (DesktopOs.isMac) {
+                // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
+                mainShown = false
+                app.store.flush()
+            } else {
+                // Windows and Linux have no app menu's Quit or Dock icon to come back from: closing the window quits.
+                app.shutdown()
+                exitApplication()
+            }
         },
         visible = mainShown,
         state = state,

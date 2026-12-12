@@ -25,7 +25,8 @@ import java.awt.Window
  */
 class TitleBarBridge(private val window: Window) {
     private val titleBar: WindowDecorations.CustomTitleBar? = runCatching {
-        if (!JBR.isWindowDecorationsSupported()) return@runCatching null
+        // Windows keeps its own title bar for now (the JBR one would put the caption buttons over the row's icons).
+        if (!com.gpo.yoin.desktop.DesktopOs.isMac || !JBR.isWindowDecorationsSupported()) return@runCatching null
         val deco = JBR.getWindowDecorations()
         val tb = deco.createCustomTitleBar()
         tb.height = ShellLayout.TOP_ROW
@@ -37,8 +38,8 @@ class TitleBarBridge(private val window: Window) {
 
     val isNative: Boolean get() = titleBar != null
 
-    /** The traffic lights' width (left inset), for the row's leading space. */
-    val leftInset: Float get() = titleBar?.leftInset?.takeIf { it > 0f } ?: 78f
+    /** The traffic lights' width (left inset), for the row's leading space; none off the Mac. */
+    val leftInset: Float get() = titleBar?.leftInset?.takeIf { it > 0f } ?: if (com.gpo.yoin.desktop.DesktopOs.isMac) 78f else 0f
 
     /** Called from pointer handlers of the row's empty parts: the press belongs to the window. */
     fun passToSystem() {
