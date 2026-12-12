@@ -128,8 +128,6 @@ fun LyricsFullscreenPane(
     focus: () -> Float = { 0f },
     // YOI-65: false while the list is hidden under Focus's ink (no drag may scroll it).
     scrollEnabled: Boolean = true,
-    // YOI-70: a cancelled hold-and-drag: back to following the song (as Recenter).
-    onRecenter: () -> Unit = {},
 ) {
     val followsPlayhead = autoScrollEnabled && !selecting
     val liveTrackKey by rememberUpdatedState(trackKey)
@@ -189,8 +187,6 @@ fun LyricsFullscreenPane(
                 // leaving the mode glides back to the playhead.
                 onUserScroll = if (selecting) ({}) else onUserScroll,
                 onSeekToMs = onSeekToMs,
-                onRecenter = onRecenter,
-                scrubEnabled = scrollEnabled && !selecting,
                 viewportGrowthPx = viewportGrowthPx,
                 viewportGrowthAbovePx = viewportGrowthAbovePx,
                 songTitle = shown.songTitle,
@@ -253,8 +249,6 @@ private fun LyricsFullscreenList(
     recenterRequestKey: Int,
     onUserScroll: () -> Unit,
     onSeekToMs: (Long) -> Unit,
-    onRecenter: () -> Unit,
-    scrubEnabled: Boolean,
     viewportGrowthPx: Int,
     viewportGrowthAbovePx: Int,
     songTitle: String?,
@@ -826,9 +820,6 @@ private fun LyricsFullscreenList(
     }
 
     val latestOnUserScroll by rememberUpdatedState(onUserScroll)
-    val latestOnRecenter by rememberUpdatedState(onRecenter)
-    val latestScrubEnabled by rememberUpdatedState(scrubEnabled)
-    val scrub = remember(trackKey) { LyricsScrubState() }
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) {
@@ -880,26 +871,7 @@ private fun LyricsFullscreenList(
                     growthPx = viewportGrowthPx,
                     // Untimed lyrics / user-scrolled content keep their top anchor.
                     focusFraction = if (autoScrollEnabled && currentIndex >= 0) seat else 0f,
-                )
-                    // YOI-70: hold and drag to preview a line, let go to jump there (or on the × to cancel)
-                    .lyricsScrub(
-                        state = scrub,
-                        listState = listState,
-                        enabled = { latestScrubEnabled && isSynced },
-                        seat = { seat },
-                        lineStartMs = { item -> (rows.getOrNull(item) as? LyricsListRow.Line)?.let { lyrics.getOrNull(it.index)?.startMs } },
-                        haptics = selectHaptics,
-                        onStart = { latestOnUserScroll() },
-                        onSeek = { ms -> onSeekToMs(ms) },
-                        onCancel = { latestOnRecenter() },
-                    )
-                    .lyricsScrubCancelMark(
-                        scrub,
-                        surface = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                        ink = MaterialTheme.colorScheme.onSurface,
-                        hot = MaterialTheme.colorScheme.error,
-                        onHot = MaterialTheme.colorScheme.onError,
-                    ),
+                ),
             ) {
                 LazyColumn(
                     state = listState,
@@ -969,9 +941,7 @@ private fun LyricsFullscreenList(
                                 val line = lyrics[index]
                                 val item = index + headerOffset
                                 val waveOrigin = translationWaveOrigin[0]
-                                // YOI-70: while a hold-and-drag is on, the line it would jump to is the lit one
-                                val litItem = if (scrub.active) scrub.item else focusItem
-                                val active = !selecting && item == litItem
+                                val active = !selecting && item == focusItem
                                 val selectRole = lyricSelectionRole(index, selectedLines)
                                 LyricRow(
                                     focus = halftoneFocus,
@@ -986,8 +956,8 @@ private fun LyricsFullscreenList(
                                     } else {
                                         null
                                     },
-                                    distance = if (litItem >= 0) abs(item - litItem) else 0,
-                                    readable = isReadableLyricLine(item, litItem),
+                                    distance = if (focusItem >= 0) abs(item - focusItem) else 0,
+                                    readable = isReadableLyricLine(item, focusItem),
                                     onTap = if (selecting) {
                                         { tapInSelectMode(index) }
                                     } else {

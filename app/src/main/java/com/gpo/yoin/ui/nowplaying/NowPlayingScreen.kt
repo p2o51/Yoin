@@ -2387,10 +2387,6 @@ private fun CompactPlayingContent(
                                         lyricsRecenterTick = lyricsRecenterTick,
                                         lyricsSelection = lyricsSelection,
                                         onLyricsUserScroll = { lyricsAutoScroll = false },
-                                        onLyricsRecenter = {
-                                            lyricsAutoScroll = true
-                                            lyricsRecenterTick += 1
-                                        },
                                         onSeekToMs = { targetMs ->
                                             lyricsAutoScroll = true
                                             lyricsRecenterTick += 1
@@ -3236,10 +3232,6 @@ private fun TwoColumnPlayingContent(
             lyricsRecenterTick = lyricsRecenterTick,
             lyricsSelection = lyricsSelection,
             onLyricsUserScroll = { lyricsAutoScroll = false },
-            onLyricsRecenter = {
-                lyricsAutoScroll = true
-                lyricsRecenterTick += 1
-            },
             onSeekToMs = { targetMs ->
                 lyricsAutoScroll = true
                 lyricsRecenterTick += 1
@@ -5344,7 +5336,6 @@ private fun ExpandedDetailPage(
     lyricsAutoScroll: Boolean,
     lyricsRecenterTick: Int,
     onLyricsUserScroll: () -> Unit,
-    onLyricsRecenter: () -> Unit,
     onSeekToMs: (Long) -> Unit,
     onRetryCanonical: () -> Unit,
     onDeleteNote: (String) -> Unit,
@@ -5396,7 +5387,6 @@ private fun ExpandedDetailPage(
             autoScrollEnabled = lyricsAutoScroll,
             recenterRequestKey = lyricsRecenterTick,
             onUserScroll = onLyricsUserScroll,
-            onRecenter = onLyricsRecenter,
             onSeekToMs = onSeekToMs,
             endOverflow = lyricsEndOverflow,
             focus = lyricsFocus,

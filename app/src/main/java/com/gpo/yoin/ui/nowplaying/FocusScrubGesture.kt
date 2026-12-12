@@ -10,7 +10,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -88,24 +87,20 @@ internal fun Modifier.focusScrubCancelMark(host: FocusInkHost, surface: Color, i
     drawWithContent {
         drawContent()
         val scrub = host.scrub ?: return@drawWithContent
-        drawScrubCancelMark(scrub.startX, scrub.startY, scrub.cancel, surface, ink, hot, onHot)
+        val on = scrub.cancel
+        val w = 64.dp.toPx()
+        val h = 44.dp.toPx()
+        val cx = scrub.startX
+        val cy = scrub.startY - FocusScrubParams.CancelLift.dp.toPx()
+        drawRoundRect(
+            color = if (on) hot else surface,
+            topLeft = Offset(cx - w / 2f, cy - h / 2f),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(h / 2f, h / 2f),
+        )
+        val r = 7.dp.toPx()
+        val stroke = 2.5.dp.toPx()
+        val c = if (on) onHot else ink
+        drawLine(c, Offset(cx - r, cy - r), Offset(cx + r, cy + r), stroke, StrokeCap.Round)
+        drawLine(c, Offset(cx - r, cy + r), Offset(cx + r, cy - r), stroke, StrokeCap.Round)
     }
-
-/** The oval × above a hold at ([holdX], [holdY]) px; [on] = the finger is on it (filled [hot]). */
-internal fun DrawScope.drawScrubCancelMark(holdX: Float, holdY: Float, on: Boolean, surface: Color, ink: Color, hot: Color, onHot: Color) {
-    val w = 64.dp.toPx()
-    val h = 44.dp.toPx()
-    val cx = holdX
-    val cy = holdY - FocusScrubParams.CancelLift.dp.toPx()
-    drawRoundRect(
-        color = if (on) hot else surface,
-        topLeft = Offset(cx - w / 2f, cy - h / 2f),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(h / 2f, h / 2f),
-    )
-    val r = 7.dp.toPx()
-    val stroke = 2.5.dp.toPx()
-    val c = if (on) onHot else ink
-    drawLine(c, Offset(cx - r, cy - r), Offset(cx + r, cy + r), stroke, StrokeCap.Round)
-    drawLine(c, Offset(cx - r, cy + r), Offset(cx + r, cy - r), stroke, StrokeCap.Round)
-}
