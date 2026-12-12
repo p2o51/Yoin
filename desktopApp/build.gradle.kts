@@ -254,7 +254,9 @@ val appResources = layout.buildDirectory.dir("app-resources")
 // tokens), built with SwiftPM and shipped in the app's resources (macOS only).
 val macPlayerDir = rootProject.layout.projectDirectory.dir("mac/YoinMacPlayer")
 val buildMacPlayer by tasks.registering(Exec::class) {
-    onlyIf { isMacHost }
+    // A local copy: the configuration cache can't keep a reference to the build script.
+    val mac = isMacHost
+    onlyIf { mac }
     workingDir(macPlayerDir)
     commandLine("swift", "build", "-c", "release", "--product", "YoinMacPlayer")
     inputs.dir(macPlayerDir.dir("Sources"))
@@ -262,7 +264,8 @@ val buildMacPlayer by tasks.registering(Exec::class) {
     outputs.file(macPlayerDir.file(".build/release/libYoinMacPlayer.dylib"))
 }
 val copyMacPlayer by tasks.registering(Copy::class) {
-    onlyIf { isMacHost }
+    val mac = isMacHost
+    onlyIf { mac }
     dependsOn(buildMacPlayer)
     from(macPlayerDir.file(".build/release/libYoinMacPlayer.dylib"))
     into(appResources.map { it.dir("macos-arm64") })
@@ -373,7 +376,8 @@ abstract class FetchVlc : DefaultTask() {
 val fetchVlc = tasks.register<FetchVlc>("fetchVlc") {
     group = "distribution"
     description = "Puts libVLC $vlcVersion for Windows x64 (videolan.org, SHA-256 checked) into the app's resources (vlc/)."
-    onlyIf { isWindowsHost || providers.gradleProperty("yoin.vlcZip").isPresent }
+    val wanted = isWindowsHost || providers.gradleProperty("yoin.vlcZip").isPresent
+    onlyIf { wanted }
     version.set(vlcVersion)
     sha256.set(vlcSha256)
     localZip.set(providers.gradleProperty("yoin.vlcZip"))
@@ -388,7 +392,8 @@ val macInfoPlist = layout.buildDirectory.file("compose/binaries/main/app/Yoin.ap
 val patchMacInfoPlist = tasks.register<Exec>("patchMacInfoPlist") {
     group = "distribution"
     description = "Writes CFBundleShortVersionString $yoinVersion and CFBundleVersion (the build number) into Yoin.app's Info.plist."
-    onlyIf { isMacHost }
+    val mac = isMacHost
+    onlyIf { mac }
     dependsOn("createDistributable")
     commandLine(
         "/usr/libexec/PlistBuddy",
@@ -403,7 +408,8 @@ val patchMacInfoPlist = tasks.register<Exec>("patchMacInfoPlist") {
 val signMacApp by tasks.registering(Exec::class) {
     group = "distribution"
     description = "Signs Yoin.app with the local Apple Development identity (mac/sign-app.sh)."
-    onlyIf { isMacHost }
+    val mac = isMacHost
+    onlyIf { mac }
     dependsOn(patchMacInfoPlist)
     commandLine(
         "bash", rootProject.file("mac/sign-app.sh").absolutePath,
