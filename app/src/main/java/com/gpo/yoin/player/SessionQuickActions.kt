@@ -261,7 +261,8 @@ internal class SessionQuickActions(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
     /** Externally started tracks can arrive without a usable id; writing one would 4xx. */
-    private fun Track.isSavable() = id.rawId.isNotBlank()
+    // A temporary track (an Inbox entry's own audio) is kept from the Inbox or Now Playing, not saved here.
+    private fun Track.isSavable() = id.rawId.isNotBlank() && !isTemporary
 
     private companion object {
         const val MEMBERSHIP_CHECK_DELAY_MS = 1_500L

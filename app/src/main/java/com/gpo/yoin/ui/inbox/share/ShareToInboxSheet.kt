@@ -89,7 +89,7 @@ internal fun ShareToInboxSheetContent(
 ) {
     Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         AnimatedContent(
-            targetState = state is ShareToInboxState.NoLink,
+            targetState = state is ShareToInboxState.NoLink || state is ShareToInboxState.Refused,
             transitionSpec = {
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard)
                     .togetherWith(YoinMotion.fadeOut(role = YoinMotionRole.Standard))
@@ -102,7 +102,7 @@ internal fun ShareToInboxSheetContent(
             label = "shareInboxBody",
         ) { noLink ->
             if (noLink) {
-                NoLinkBody(onSearch = onOpen, onDone = onDone)
+                NoLinkBody(onSearch = onOpen, onDone = onDone, refused = (state as? ShareToInboxState.Refused)?.reason)
             } else {
                 KeptBody(state as? ShareToInboxState.Kept, onOpen = onOpen, onDone = onDone, reducedMotion = reducedMotion, inInbox = inInbox)
             }
@@ -112,7 +112,7 @@ internal fun ShareToInboxSheetContent(
 
 @Composable
 private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: () -> Unit, reducedMotion: Boolean, inInbox: Boolean) {
-    val service = kept?.let { stringResource(serviceNameRes(it.service)) }
+    val service = kept?.serviceLabel ?: kept?.service?.let { stringResource(serviceNameRes(it)) }
     val reading = kept == null || kept.resolving
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -152,7 +152,7 @@ private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: 
                     )
                 }
                 // The kind (once known) and where the link is from: "Playlist · Spotify".
-                val kind = kept?.takeIf { it.title != null || it.link.kind != YoinMusicLinkKind.ShortLink }?.let { kindWord(it.kind) }
+                val kind = kept?.takeIf { it.title != null || it.link?.kind != YoinMusicLinkKind.ShortLink }?.let { kindWord(it.kind) }
                 Text(
                     text = listOfNotNull(kind, service).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium,
@@ -274,9 +274,12 @@ private fun ReceiptTile(kept: ShareToInboxState.Kept?, reducedMotion: Boolean, i
     }
 }
 
-/** No music link in the text: nothing kept; Search in Yoin takes the text to Library search, as before. */
+/**
+ * No music link in the text: nothing kept; Search in Yoin takes the text to Library search, as before. A link or a
+ * file that isn't kept ([refused], Inbox phase 2) says why, with Done alone.
+ */
 @Composable
-private fun NoLinkBody(onSearch: () -> Unit, onDone: () -> Unit) {
+private fun NoLinkBody(onSearch: () -> Unit, onDone: () -> Unit, refused: ShareToInboxState.Refused.Reason? = null) {
     val content = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -291,12 +294,13 @@ private fun NoLinkBody(onSearch: () -> Unit, onDone: () -> Unit) {
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+                val (title, body) = refusedWords(refused)
                 Text(
-                    stringResource(R.string.share_inbox_no_link),
+                    stringResource(title),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Text(stringResource(R.string.share_inbox_no_link_body), style = MaterialTheme.typography.bodySmall, color = content)
+                Text(stringResource(body), style = MaterialTheme.typography.bodySmall, color = content)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -306,8 +310,20 @@ private fun NoLinkBody(onSearch: () -> Unit, onDone: () -> Unit) {
             onSecondary = onSearch,
             secondaryEnabled = true,
             onDone = onDone,
+            // A link or file that wasn't kept: nothing to search for, Done alone.
+            showSecondary = refused == null,
         )
     }
+}
+
+/** The title and the line under it for text with no link, or for what wasn't kept and why. */
+internal fun refusedWords(reason: ShareToInboxState.Refused.Reason?): Pair<Int, Int> = when (reason) {
+    null -> R.string.share_inbox_no_link to R.string.share_inbox_no_link_body
+    ShareToInboxState.Refused.Reason.OwnServer -> R.string.share_inbox_own_server to R.string.share_inbox_own_server_body
+    ShareToInboxState.Refused.Reason.NeedsPublicShare -> R.string.share_inbox_needs_public to R.string.share_inbox_needs_public_body
+    ShareToInboxState.Refused.Reason.ShareExpired -> R.string.share_inbox_share_expired to R.string.share_inbox_share_expired_body
+    ShareToInboxState.Refused.Reason.NotAudio -> R.string.share_inbox_not_audio to R.string.share_inbox_not_audio_body
+    ShareToInboxState.Refused.Reason.FileUnreadable -> R.string.share_inbox_file_failed to R.string.share_inbox_file_failed_body
 }
 
 @Composable
@@ -317,13 +333,14 @@ private fun Buttons(
     onSecondary: () -> Unit,
     secondaryEnabled: Boolean,
     onDone: () -> Unit,
+    showSecondary: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        OutlinedButton(
+        if (showSecondary) OutlinedButton(
             onClick = {
                 haptics.performClick()
                 onSecondary()

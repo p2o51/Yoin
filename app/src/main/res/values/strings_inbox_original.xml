@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inbox phase 2, the temporary source (Rebecca's plan): an entry's own audio, from a friend's Navidrome public
+     share or an audio file shared in from another app, played before it is kept anywhere. -->
+<resources>
+    <!-- The row's third line: where its audio came from, then whether it plays. -->
+    <string name="inbox_original_share">Navidrome share</string>
+    <string name="inbox_original_file_from">%1$s file</string>
+    <string name="inbox_original_file">Audio file</string>
+    <string name="inbox_original_plays">Plays now</string>
+    <string name="inbox_original_expired">Expired</string>
+    <!-- The row's controls. -->
+    <string name="inbox_play">Play</string>
+    <string name="inbox_pause">Pause</string>
+    <string name="inbox_open_tracks">Songs</string>
+    <!-- The opened row: the original first, then the libraries it can go to. -->
+    <string name="inbox_original_share_from">From a friend\'s Navidrome</string>
+    <string name="inbox_original_share_direct">Straight from the share</string>
+    <string name="inbox_original_play">Play original</string>
+    <string name="inbox_original_rename">Rename</string>
+    <string name="inbox_original_download">Save to phone</string>
+    <string name="inbox_original_share_only">Plays only from this share</string>
+    <string name="inbox_original_destinations">Add to my library</string>
+    <string name="inbox_original_destinations_searching">Looking in your accounts…</string>
+    <string name="inbox_original_destinations_none">Not in your accounts yet</string>
+    <string name="inbox_original_open_link">Open original link</string>
+    <string name="inbox_original_play_on">Play on %1$s</string>
+    <!-- Rename (a file shared in with no tags, or wrong ones). -->
+    <string name="inbox_rename_title">Rename</string>
+    <string name="inbox_rename_song">Title</string>
+    <string name="inbox_rename_artist">Artist</string>
+    <string name="inbox_rename_save">Save</string>
+    <string name="inbox_rename_cancel">Cancel</string>
+    <!-- Notices. -->
+    <string name="inbox_share_expired">This share link has expired</string>
+    <string name="inbox_file_missing">The file is no longer here</string>
+    <string name="inbox_original_play_failed">Couldn\'t play it</string>
+    <string name="inbox_download_saved">Saved to your phone</string>
+    <string name="inbox_download_failed">Couldn\'t save it</string>
+    <!-- Sharing in a link or a file that isn't kept. -->
+    <string name="share_inbox_own_server">Already in your library</string>
+    <string name="share_inbox_own_server_body">This link is from your own server.</string>
+    <string name="share_inbox_needs_public">Needs a public share link</string>
+    <string name="share_inbox_needs_public_body">This link needs a login. A share link plays for anyone.</string>
+    <string name="share_inbox_share_expired">This share link has expired</string>
+    <string name="share_inbox_share_expired_body">Your friend can share it again.</string>
+    <string name="share_inbox_not_audio">Not a song file</string>
+    <string name="share_inbox_not_audio_body">MP3, M4A, FLAC, OGG, Opus and WAV files can be kept.</string>
+    <string name="share_inbox_file_failed">Couldn\'t read the file</string>
+    <string name="share_inbox_file_failed_body">Try sharing it again.</string>
+    <!-- Now Playing, while the Inbox's own audio plays. -->
+    <string name="np_temp_inbox">Inbox</string>
+    <string name="np_temp_keep">Add to Library</string>
+    <string name="np_temp_locked">Add it to your library to rate it and write notes</string>
+    <string name="np_temp_keep_title">Add to which library</string>
+    <string name="np_temp_keep_none">It isn\'t in any of your accounts yet, so it can\'t be added for now.</string>
+    <string name="np_temp_keep_searching">Looking in your accounts…</string>
+    <string name="np_temp_keep_add">Add</string>
+    <string name="np_temp_keep_in_library">In library</string>
+    <string name="np_temp_kept">Added to %1$s</string>
+    <string name="np_temp_keep_failed">Couldn\'t add it</string>
+</resources>

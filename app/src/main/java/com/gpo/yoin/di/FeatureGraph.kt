@@ -387,6 +387,36 @@ internal class FeatureGraph(
             serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
             scheduleRetry = { com.gpo.yoin.data.inbox.ShareToInboxWork.schedule(context) },
             onPlaylistSaved = inboxPlaylistMatcher::enqueue,
+            navidrome = com.gpo.yoin.data.inbox.NavidromeShareReader.over(com.gpo.yoin.data.remote.YoinNetworkCore.apiClient),
+            ownHosts = ::ownServerHosts,
+            audioFiles = inboxAudioFiles,
+            artistLine = { artists ->
+                val distinct = artists.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
+                when (distinct.size) {
+                    0 -> ""
+                    1 -> distinct[0]
+                    2 -> context.getString(com.gpo.yoin.R.string.inbox_text_list_artists_two, distinct[0], distinct[1])
+                    else -> context.getString(com.gpo.yoin.R.string.inbox_text_list_artists_more, distinct[0], distinct[1])
+                }
+            },
+        )
+    }
+
+    /** The hosts of the listener's own Subsonic / Navidrome servers: a share there is in their library already. */
+    private suspend fun ownServerHosts(): Set<String> {
+        val profiles = profileManager()
+        return profiles.profiles.first().mapNotNullTo(HashSet()) { profile ->
+            (profiles.decodeCredentials(profile) as? com.gpo.yoin.data.profile.ProfileCredentials.Subsonic)
+                ?.serverUrl?.let(com.gpo.yoin.shared.openin.YoinNavidromeShareParser::hostOf)
+        }
+    }
+
+    /** Audio files shared into the Inbox (Inbox phase 2): their copies, kept while their entries are listed. */
+    val inboxAudioFiles: com.gpo.yoin.data.inbox.InboxAudioFiles by lazy {
+        com.gpo.yoin.data.inbox.InboxAudioFiles(
+            dir = java.io.File(context.noBackupFilesDir, "inbox-audio"),
+            repository = inboxRepository,
+            matchMissing = { inboxCoordinator.matchMissing(it) },
         )
     }
 

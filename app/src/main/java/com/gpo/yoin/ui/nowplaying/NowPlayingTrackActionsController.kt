@@ -135,6 +135,7 @@ internal class NowPlayingTrackActionsController(
                 .collectLatest { (songId, _) ->
                     val track = playbackState.value.currentTrack
                     if (track != null &&
+                        !track.isTemporary &&
                         track.id == songId &&
                         Capability.LIBRARY_ADD in repository.currentCapabilities()
                     ) {
@@ -151,6 +152,8 @@ internal class NowPlayingTrackActionsController(
 
     /** Persists a committed track rating when [songId] matches the live playing track. */
     fun setRating(songId: String, rating: Float) {
+        // A temporary track (an Inbox entry's own audio) is rated once it is kept in a library.
+        if (playbackState.value.currentTrack?.isTemporary == true) return
         val currentId = playbackState.value.currentTrack?.id ?: return
         if (currentId.toString() != songId) return
         repository.setRating(currentId, rating)
@@ -158,6 +161,7 @@ internal class NowPlayingTrackActionsController(
 
     /** Clears the playing track's rating back to unrated and emits [ratingCleared] when [was] is non-null. */
     fun clearRating(songId: String, was: Float?) {
+        if (playbackState.value.currentTrack?.isTemporary == true) return
         val currentId = playbackState.value.currentTrack?.id ?: return
         if (currentId.toString() != songId) return
         repository.clearRating(currentId)
@@ -170,7 +174,7 @@ internal class NowPlayingTrackActionsController(
     }
 
     fun toggleFavorite(currentUiState: NowPlayingUiState) {
-        val track = playbackState.value.currentTrack ?: return
+        val track = playbackState.value.currentTrack?.takeUnless { it.isTemporary } ?: return
         val songId = track.id
         if (songId.rawId.isBlank() || songId.rawId == REMOTE_UNKNOWN_TRACK_ID) {
             onMessage(UiText.Res(R.string.np_msg_cant_save))
@@ -182,7 +186,7 @@ internal class NowPlayingTrackActionsController(
 
     /** Toggles favorite state for the playing track even while Now Playing is closed (keyboard shortcut). */
     fun toggleFavoriteOfPlaying() {
-        val track = playbackState.value.currentTrack ?: return
+        val track = playbackState.value.currentTrack?.takeUnless { it.isTemporary } ?: return
         if (track.id.rawId.isBlank() || track.id.rawId == REMOTE_UNKNOWN_TRACK_ID) {
             onMessage(UiText.Res(R.string.np_msg_cant_save))
             return
@@ -194,7 +198,7 @@ internal class NowPlayingTrackActionsController(
     }
 
     fun addCurrentToLibrary(currentUiState: NowPlayingUiState) {
-        val track = playbackState.value.currentTrack ?: return
+        val track = playbackState.value.currentTrack?.takeUnless { it.isTemporary } ?: return
         val profileId = repository.currentProfileId() ?: return
         val key = LibraryActionKey(profileId, track.id)
         if (Capability.LIBRARY_ADD !in repository.currentCapabilities() || key in _libraryActions.value) return
