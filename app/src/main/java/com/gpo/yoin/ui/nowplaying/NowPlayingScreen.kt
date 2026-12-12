@@ -587,7 +587,6 @@ fun NowPlayingScreen(
             latestOnSeek(fraction)
         }
     }
-    val focusScrubHaptics = rememberYoinHaptics()
     val seekToMsSettled: (Long) -> Unit = remember(transportSignal) {
         { targetMs ->
             transportSignal.recordSeek()
@@ -666,16 +665,7 @@ fun NowPlayingScreen(
                     lyricColor = scheme.primary,
                 )
                 // focus-interact: a tap on the lyrics stirs the ink (before anything under it sees the tap)
-                .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot }
-                // YOI-70: hold and drag the lyrics to preview a line, let go to jump there (or on the × to cancel)
-                .focusInkScrub(focusInkHost, focusScrubHaptics, onSeek = seekToMsSettled) { transportSignal.focusCoverRoot }
-                .focusScrubCancelMark(
-                    focusInkHost,
-                    surface = scheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                    ink = scheme.onSurface,
-                    hot = scheme.error,
-                    onHot = scheme.onError,
-                ),
+                .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot },
         ) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.

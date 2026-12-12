@@ -180,12 +180,6 @@ class FocusInkHost {
     var lyricArea: Rect? = null
     var summonRequest: FloatArray? = null
 
-    /** YOI-70: a hold-and-drag on the lyrics in progress (the gesture's; null when none). */
-    var scrub: FocusScrub? by mutableStateOf(null)
-
-    /** YOI-70: a scrub was let go on line [FocusScrub.targetLine] (not on the ×): the stage jumps its clock there. */
-    var scrubReleased: FocusScrub? = null
-
     /** YOI-47: a double tap on the cover liked the song here (root px): the heart and the ring, next frame. */
     var likeRequest: FloatArray? = null
 
@@ -1006,12 +1000,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         return motionSec
     }
     private var seekHoldUntil = 0L
-
-    // YOI-70: the scrub's preview over the live lines: how much it shows (0..1), the frame it shows, and the line a
-    // release holds still until the live lyrics get there
-    private var scrubShown = 0f
-    private var scrubLines: List<FocusLineState> = emptyList()
-    private var scrubHold = -1
     private var chromeK = 0f
     private var lastOutward = false
     private var blendGeo = 0f
@@ -1110,68 +1098,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     fun preparedFor(a: FocusTrackArt?): Boolean =
         a != null && (layerRoute || (poolB != null && poolArtKey == a.coverKey)) &&
             (lyricsNow == null || lyricsNow!!.lineCount == 0 || atlas != null || atlasFailed)
-
-    /**
-     * YOI-70: the scrub's preview over [live]. While a hold-and-drag is on, the still frame of the line the finger
-     * has moved to (fading in over a moment from the live one); let go on a line, the song's clock jumps there and
-     * that still frame holds until the live lyrics reach it (then they are the same); let go on the ×, the preview
-     * of where it began fades back into the live lines.
-     */
-    private fun scrubOver(
-        host: FocusInkHost,
-        live: List<FocusLineState>,
-        lyr: FocusTrackLyrics,
-        frame: FocusLyricFrame,
-        songAt: Double,
-        dt: Double,
-        densityPx: Float,
-        nowNanos: Long,
-    ): List<FocusLineState> {
-        val n = lyr.lineCount
-        fun still(i: Int) = focusLineStates(lyr, lyr.metrics, frame, lyr.startSec(i) + 1e-3, reducedMotion = true)
-        host.scrubReleased?.let { r ->
-            host.scrubReleased = null
-            val t = r.targetLine
-            if (t in 0 until n) {
-                val sec = lyr.startSec(t)
-                seekTarget = sec
-                seekHoldUntil = nowNanos + 2_000_000_000L
-                songSec = sec
-                motionSec = sec
-                scrubHold = t
-                scrubLines = still(t)
-            }
-        }
-        val scrub = host.scrub
-        val target = if (scrub != null) {
-            if (scrub.anchorLine < 0) scrub.anchorLine = lyr.lineAt(songAt).coerceIn(0, n - 1)
-            val pos = if (scrub.cancel) scrub.anchorLine.toFloat() else focusScrubPosition(scrub.anchorLine, scrub.dyPx / densityPx, n)
-            val line = kotlin.math.round(pos).toInt().coerceIn(0, n - 1)
-            scrub.targetLine = line
-            scrub.targetMs = (lyr.startSec(line) * 1000).toLong()
-            scrubLines = focusScrubLines(pos, n, ::still)
-            scrubHold = -1
-            1f
-        } else if (scrubHold >= 0) {
-            val next = if (scrubHold + 1 < n) lyr.startSec(scrubHold + 1) else null
-            if (focusScrubHandedOver(songAt, lyr.startSec(scrubHold), next)) {
-                scrubHold = -1
-                0f
-            } else {
-                1f
-            }
-        } else {
-            0f
-        }
-        // in over 0.18 s, back out (a cancel) over 0.3 s
-        val rate = if (target > scrubShown) 1f / 0.18f else 1f / 0.3f
-        scrubShown = if (target > scrubShown) minOf(target, scrubShown + rate * dt.toFloat()) else maxOf(target, scrubShown - rate * dt.toFloat())
-        if (scrubShown <= 0f) {
-            scrubLines = emptyList()
-            return live
-        }
-        return focusJoinLines(live, scrubLines, scrubShown)
-    }
 
     /** The song clock: the reported position, run on smoothly between its ~250 ms ticks. */
     private fun songClock(dt: Double, reportedMs: Long, playing: Boolean, nowNanos: Long = 0L): Double {
@@ -1525,7 +1451,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.Travel
         val ownLines = if (lyr != null && lyr.lineCount > 0) {
             focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced), enLines, cover, fronts[1], frame.dir), ix.seek)
-                .let { live -> scrubOver(host, live, lyr, frame, songAt, dt, densityPx, nowNanos) }
                 .let { ls -> if (ix.reducedFade < 1f) ls.map { it.copy(entryOp = it.entryOp * ix.reducedFade) } else ls }
                 .let { ls ->
                     if (!swapIn) {
@@ -1604,7 +1529,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
 
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
         val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
-            host.scrub != null || scrubShown > 0f ||
             (absent > 0f && absent < 1f) || !arriveT.isNaN() || !likeT.isNaN() || swap.leaving || (lyr != null && swap.entering(lyr.key)) ||
             !host.backScrub.isNaN() || cutK != cutTarget.k || cutF != cutTarget.f ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
@@ -1722,7 +1646,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (!quietSettled || appFocus < 0.999f || handoff.e < 0.999f) return false
         if (!host.backScrub.isNaN() || host.backCommitted || host.dismissProgress() > 0f) return false
         if (host.stirRequest != null || host.summonRequest != null || host.likeRequest != null) return false
-        if (host.scrub != null || host.scrubReleased != null || scrubShown > 0f) return false
         if (tap != null && tap.uptimeMs != lastTapSeen) return false
         if (pendingArt !== art || pendingLyrics !== lyricsNow || host.controlsShown != quietControls) return false
         if (now >= minOf(lastDraw + quietGap, lastPoolRequest + poolPeriod) - IdleMarginNs) return false
