@@ -63,6 +63,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressiveBackdropColors
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.rememberHeldMorphShape
 import com.gpo.yoin.ui.component.rememberPressMorphShape
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.noRippleClickable
@@ -1045,6 +1046,9 @@ internal fun WidgetBackdropArtwork(
     // The band's badges' opacity, read at draw time: Library's grid ↔ list morph fades them out as the
     // cover shrinks to a list thumbnail (too small for them; the row's end carries them instead).
     bandAlpha: (() -> Float)? = null,
+    // The song playing now (YOI-72): its backdrop holds the rounded Triangle
+    // the press morphs to, so the playing cell stands out at a glance.
+    current: Boolean = false,
 ) {
     // Artists render as a clean full circle — the app-wide portrait convention
     // (Library grid/list, Artist detail) — NOT the album/song/playlist
@@ -1081,9 +1085,9 @@ internal fun WidgetBackdropArtwork(
     // Pressable content tweens its backdrop to the M3 Triangle token while
     // held (seamless RoundedPolygon morph), springing back on release.
     val backdropShape: Shape = if (interactionSource != null && pressMorph) {
-        rememberPressMorphShape(backdropPolygon, interactionSource)
+        rememberPressMorphShape(backdropPolygon, interactionSource, held = current)
     } else {
-        backdropPolygon.toShape()
+        rememberHeldMorphShape(backdropPolygon, held = current)
     }
     // Backdrop shape and cover break up as one print (a card around it, if
     // any, takes over as the print).
