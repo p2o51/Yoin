@@ -48,10 +48,16 @@ object MacStreams {
      * The stream for one song at [quality]: Android's plan ([StreamQualityPolicy.plan]: the file when Original or
      * when the file is already at or under the cap), except that a file AVFoundation can't play is transcoded.
      */
-    fun plan(quality: StreamQuality, suffix: String?, sourceKbps: Int?, contentType: String? = null): StreamPlan {
+    fun plan(
+        quality: StreamQuality,
+        suffix: String?,
+        sourceKbps: Int?,
+        contentType: String? = null,
+        playable: (suffix: String?, contentType: String?) -> Boolean = ::avPlayable,
+    ): StreamPlan {
         val fixed = if (quality == StreamQuality.Auto) StreamQuality.Original else quality
         val android = StreamQualityPolicy.plan(fixed, sourceKbps)
-        if (avPlayable(suffix, contentType)) return android
+        if (playable(suffix, contentType)) return android
         val cap = fixed.maxBitRateKbps ?: UnplayableCap.maxBitRateKbps!!
         return StreamPlan(cap, StreamQualityPolicy.TRANSCODE_FORMAT)
     }
@@ -77,11 +83,29 @@ object MacStreams {
         return base + "?" + (kept + added).joinToString("&")
     }
 
-    /** The URL [track] plays from at [quality] (Subsonic songs; others as they are). */
-    fun streamUrl(track: DesktopTrack, quality: StreamQuality): String? {
+    /**
+     * Whether libVLC (the Windows and Linux player, [VlcDesktopPlayer]) plays a file listed as [suffix] / [contentType]:
+     * everything Android's ExoPlayer does and more (Ogg Vorbis, Opus, APE, WMA, WavPack, Musepack), but not DSD, which
+     * VLC 3 can't decode. Unknown counts as playable, as for [avPlayable].
+     */
+    fun vlcPlayable(suffix: String?, contentType: String? = null): Boolean {
+        val s = suffix?.trim()?.lowercase()?.removePrefix(".")?.takeIf(String::isNotEmpty)
+        if (s != null) return s !in vlcUnplayable
+        val t = contentType?.substringBefore(';')?.trim()?.lowercase() ?: return true
+        return t != "audio/dsd" && t != "audio/x-dsf" && t != "audio/x-dff"
+    }
+
+    private val vlcUnplayable = setOf("dsf", "dff", "dsd")
+
+    /** The URL [track] plays from at [quality] (Subsonic songs; others as they are); [playable]: what the engine decodes. */
+    fun streamUrl(
+        track: DesktopTrack,
+        quality: StreamQuality,
+        playable: (suffix: String?, contentType: String?) -> Boolean = ::avPlayable,
+    ): String? {
         val url = track.streamUrl ?: return null
         if (track.source != DesktopSource.SUBSONIC) return url
-        return urlFor(url, plan(quality, track.suffix, track.bitRateKbps, track.contentType), track.bitRateKbps)
+        return urlFor(url, plan(quality, track.suffix, track.bitRateKbps, track.contentType, playable), track.bitRateKbps)
     }
 
     private val TranscodeParameters = setOf("maxBitRate", "format", "timeOffset", "estimateContentLength")
