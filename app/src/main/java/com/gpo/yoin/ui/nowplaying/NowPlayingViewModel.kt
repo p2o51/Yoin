@@ -72,7 +72,7 @@ class NowPlayingViewModel(
     private val lyricsLoader: LyricsLoadCoordinator? = null,
     /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
     private val playlistWriteScope: CoroutineScope? = null,
-    /** Where a temporary track (an Inbox entry's own audio) can be kept: 收进曲库 (Inbox phase 2). */
+    /** Where a temporary track (an Inbox entry's own audio) can be kept: 收进资料库 (Inbox phase 2). */
     private val temporaryKeep: TemporaryKeep = TemporaryKeep.None,
 ) : ViewModel() {
 
@@ -402,12 +402,12 @@ class NowPlayingViewModel(
 
     private val keepEntryId = MutableStateFlow<String?>(null)
 
-    /** 收进曲库's sheet while it is open: where the playing temporary track can be kept. */
+    /** 收进资料库's sheet while it is open: where the playing temporary track can be kept. */
     val keepSheet: StateFlow<TemporaryKeepUi?> = keepEntryId
         .flatMapLatest { id -> if (id == null) flowOf(null) else temporaryKeep.destinations(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** 收进曲库: opens where the playing temporary track can go. */
+    /** 收进资料库: opens where the playing temporary track can go. */
     fun openKeep() {
         val track = playbackManager.playbackState.value.currentTrack ?: return
         keepEntryId.value = com.gpo.yoin.data.inbox.InboxTemporaryTracks.entryIdOf(track) ?: return

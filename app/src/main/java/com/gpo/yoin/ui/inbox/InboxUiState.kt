@@ -137,6 +137,10 @@ data class InboxRowUi(
         get() = original?.playable == true || (canAddHere && (kind == InboxKind.Song || kind == InboxKind.Album)) ||
             playState != InboxPlayState.Idle
 
+    /** One of the accounts found it: there is a library to keep it in (收到我的资料库 lists it). */
+    val hasDestination: Boolean
+        get() = accounts.any { it.state is InboxAccountState.Found } || playlistAccounts.any { it.foundCount > 0 }
+
     /** Its own audio is several songs (an album or a playlist shared): ▶ opens their list. */
     val opensTrackList: Boolean
         get() = (original?.trackCount ?: 0) > 1

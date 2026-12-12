@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * Now Playing's 收进曲库 for an Inbox entry's own audio (Inbox phase 2): the accounts its entry was found in, the one
+ * Now Playing's 收进资料库 for an Inbox entry's own audio (Inbox phase 2): the accounts its entry was found in, the one
  * in use first, kept with the Inbox's own 加入资料库 ([InboxCoordinator.addToLibrary]).
  */
 class InboxTemporaryKeep internal constructor(

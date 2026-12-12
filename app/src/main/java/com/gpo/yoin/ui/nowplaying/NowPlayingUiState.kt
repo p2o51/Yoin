@@ -120,7 +120,7 @@ sealed interface NowPlayingUiState {
         val isExplicit: Boolean = false,
         /**
          * An Inbox entry's own audio plays (Inbox phase 2, [com.gpo.yoin.data.model.Track.isTemporary]): the 收件箱
-         * badge, 收进曲库 for the heart, the rating and notes locked. Null for every account's songs.
+         * badge, 收进资料库 for the heart, the rating and notes locked. Null for every account's songs.
          */
         val temporary: NowPlayingTemporaryUi? = null,
     ) : NowPlayingUiState

@@ -47,7 +47,7 @@ import kotlinx.coroutines.flow.flowOf
 
 /*
  * Now Playing while an Inbox entry's own audio plays (Inbox phase 2, the temporary source): a small badge at the
- * top says where it is from ("收件箱  Navidrome 分享"); the heart is 收进曲库 (it isn't in a library yet, so there is
+ * top says where it is from ("收件箱  Navidrome 分享"); the heart is 收进资料库 (it isn't in a library yet, so there is
  * nothing to like), opening where it can go; the rating and the notes are locked with a light hint until it is kept.
  * A version from one of the listener's accounts plays exactly as ever.
  */
@@ -56,7 +56,7 @@ import kotlinx.coroutines.flow.flowOf
 @Immutable
 data class NowPlayingTemporaryUi(val entryId: String, val from: String?)
 
-/** 收进曲库's sheet: the accounts that found it, or none yet ([searching] while they are still being looked in). */
+/** 收进资料库's sheet: the accounts that found it, or none yet ([searching] while they are still being looked in). */
 @Immutable
 data class TemporaryKeepUi(
     val entryId: String,
@@ -91,7 +91,7 @@ interface TemporaryKeep {
     }
 }
 
-/** What the temporary track's controls do, deep in the player's layouts: 收进曲库 and the locked hint. */
+/** What the temporary track's controls do, deep in the player's layouts: 收进资料库 and the locked hint. */
 @Immutable
 class NowPlayingTemporaryActions(val onKeep: () -> Unit, val onLockedHint: () -> Unit)
 
@@ -157,7 +157,7 @@ internal fun LockedRatingBar(modifier: Modifier = Modifier) {
     }
 }
 
-/** 收进曲库, where the heart is: it opens where the song can be kept. */
+/** 收进资料库, where the heart is: it opens where the song can be kept. */
 @Composable
 internal fun KeepInLibraryButton(modifier: Modifier = Modifier) {
     val actions = LocalNowPlayingTemporary.current
@@ -206,7 +206,7 @@ internal fun LockedNotePane(modifier: Modifier = Modifier) {
     }
 }
 
-/** 收进哪个曲库: the accounts that found it (加入, or 已在资料库), else why it can't be kept yet. */
+/** 收进哪个资料库: the accounts that found it (加入, or 已在资料库), else why it can't be kept yet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TemporaryKeepSheet(

@@ -19,7 +19,7 @@
     <string name="inbox_original_rename">Rename</string>
     <string name="inbox_original_download">Save to phone</string>
     <string name="inbox_original_share_only">Plays only from this share</string>
-    <string name="inbox_original_destinations">Keep in my library</string>
+    <string name="inbox_original_destinations">Add to my library</string>
     <string name="inbox_original_destinations_searching">Looking in your accounts…</string>
     <string name="inbox_original_destinations_none">Not in your accounts yet</string>
     <string name="inbox_original_open_link">Open original link</string>
@@ -49,13 +49,13 @@
     <string name="share_inbox_file_failed_body">Try sharing it again.</string>
     <!-- Now Playing, while the Inbox's own audio plays. -->
     <string name="np_temp_inbox">Inbox</string>
-    <string name="np_temp_keep">Keep in library</string>
-    <string name="np_temp_locked">Keep it in your library to rate it and write notes</string>
-    <string name="np_temp_keep_title">Keep in which library</string>
-    <string name="np_temp_keep_none">It isn\'t in any of your accounts yet, so it can\'t be kept for now.</string>
+    <string name="np_temp_keep">Add to Library</string>
+    <string name="np_temp_locked">Add it to your library to rate it and write notes</string>
+    <string name="np_temp_keep_title">Add to which library</string>
+    <string name="np_temp_keep_none">It isn\'t in any of your accounts yet, so it can\'t be added for now.</string>
     <string name="np_temp_keep_searching">Looking in your accounts…</string>
     <string name="np_temp_keep_add">Add</string>
     <string name="np_temp_keep_in_library">In library</string>
-    <string name="np_temp_kept">Kept in %1$s</string>
-    <string name="np_temp_keep_failed">Couldn\'t keep it</string>
+    <string name="np_temp_kept">Added to %1$s</string>
+    <string name="np_temp_keep_failed">Couldn\'t add it</string>
 </resources>

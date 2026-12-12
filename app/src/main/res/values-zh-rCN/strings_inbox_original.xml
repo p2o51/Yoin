@@ -15,7 +15,7 @@
     <string name="inbox_original_rename">改名</string>
     <string name="inbox_original_download">下载到手机文件</string>
     <string name="inbox_original_share_only">仅此分享可播</string>
-    <string name="inbox_original_destinations">收到我的曲库</string>
+    <string name="inbox_original_destinations">收到我的资料库</string>
     <string name="inbox_original_destinations_searching">正在你的账号里找…</string>
     <string name="inbox_original_destinations_none">你的账号里还没有</string>
     <string name="inbox_original_open_link">打开原链接</string>
@@ -30,7 +30,7 @@
     <string name="inbox_original_play_failed">没能播放</string>
     <string name="inbox_download_saved">已存到手机</string>
     <string name="inbox_download_failed">没能保存</string>
-    <string name="share_inbox_own_server">已在你的曲库里</string>
+    <string name="share_inbox_own_server">已在你的资料库里</string>
     <string name="share_inbox_own_server_body">这是你自己服务器上的链接。</string>
     <string name="share_inbox_needs_public">需要公开分享链接</string>
     <string name="share_inbox_needs_public_body">这个链接要登录才能听，分享链接谁都能播。</string>
@@ -41,13 +41,13 @@
     <string name="share_inbox_file_failed">没能读取文件</string>
     <string name="share_inbox_file_failed_body">再分享一次试试。</string>
     <string name="np_temp_inbox">收件箱</string>
-    <string name="np_temp_keep">收进曲库</string>
-    <string name="np_temp_locked">收进曲库后可评分和写笔记</string>
-    <string name="np_temp_keep_title">收进哪个曲库</string>
-    <string name="np_temp_keep_none">你的账号里还没找到这首，暂时收不进曲库。</string>
+    <string name="np_temp_keep">收进资料库</string>
+    <string name="np_temp_locked">收进资料库后可评分和写笔记</string>
+    <string name="np_temp_keep_title">收进哪个资料库</string>
+    <string name="np_temp_keep_none">你的账号里还没找到这首，暂时收不进资料库。</string>
     <string name="np_temp_keep_searching">正在你的账号里找…</string>
     <string name="np_temp_keep_add">加入</string>
     <string name="np_temp_keep_in_library">已在资料库</string>
     <string name="np_temp_kept">已收进 %1$s</string>
-    <string name="np_temp_keep_failed">没能收进曲库</string>
+    <string name="np_temp_keep_failed">没能收进资料库</string>
 </resources>

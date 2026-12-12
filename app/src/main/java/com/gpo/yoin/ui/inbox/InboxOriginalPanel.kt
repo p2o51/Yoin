@@ -126,6 +126,7 @@ internal fun InboxOriginalPanel(
         Column(Modifier.padding(vertical = 6.dp)) {
             OriginalCapsule(
                 original = original,
+                hasDestination = row.hasDestination,
                 onPlay = onPlayOriginal,
                 onRename = { renaming = true },
                 onDownload = onDownload,
@@ -166,6 +167,7 @@ internal fun InboxOriginalPanel(
 @Composable
 private fun OriginalCapsule(
     original: InboxOriginalUi,
+    hasDestination: Boolean,
     onPlay: () -> Unit,
     onRename: () -> Unit,
     onDownload: () -> Unit,
@@ -244,7 +246,8 @@ private fun OriginalCapsule(
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.inbox_original_download), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                } else if (!original.expired) {
+                } else if (!original.expired && !hasDestination) {
+                    // Only when no account has it: with a library to keep it in, a missing download says nothing.
                     Text(
                         text = stringResource(R.string.inbox_original_share_only),
                         style = MaterialTheme.typography.labelMedium,
@@ -260,7 +263,7 @@ private fun OriginalCapsule(
 }
 
 /**
- * 收到我的曲库: only accounts that found it (a tap plays that version, 加入 adds it), or a line saying the accounts
+ * 收到我的资料库: only accounts that found it (a tap plays that version, 加入 adds it), or a line saying the accounts
  * are still being looked in, or don't have it.
  */
 @Composable

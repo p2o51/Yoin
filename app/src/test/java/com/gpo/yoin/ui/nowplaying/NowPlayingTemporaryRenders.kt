@@ -38,8 +38,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of Now Playing while an Inbox entry's own audio plays (Inbox phase 2; not a check: skipped unless
- * YOIN_RENDER_OUT names a folder): the player at rest (the 收件箱 badge, 收进曲库 for the heart, the locked rating),
- * the locked notes page, the tablet's two columns, and 收进曲库's sheet with destinations and with none yet.
+ * YOIN_RENDER_OUT names a folder): the player at rest (the 收件箱 badge, 收进资料库 for the heart, the locked rating),
+ * the locked notes page, the tablet's two columns, and 收进资料库's sheet with destinations and with none yet.
  * Files: `<YOIN_RENDER_OUT>/np-temp-<shot>-<theme>-<lang>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*NowPlayingTemporaryRenders'`

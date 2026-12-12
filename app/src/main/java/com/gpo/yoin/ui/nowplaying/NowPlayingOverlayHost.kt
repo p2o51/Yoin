@@ -866,7 +866,7 @@ fun NowPlayingOverlayHost(
                     LocalShareRetained provides shareRetained,
                     LocalShareSources provides shareSources,
                     LocalNowPlayingSing provides singUi,
-                    // An Inbox entry's own audio (Inbox phase 2): 收进曲库 and the locked rating's hint.
+                    // An Inbox entry's own audio (Inbox phase 2): 收进资料库 and the locked rating's hint.
                     LocalNowPlayingTemporary provides remember(viewModel) {
                         NowPlayingTemporaryActions(onKeep = viewModel::openKeep, onLockedHint = viewModel::showLockedHint)
                     },
