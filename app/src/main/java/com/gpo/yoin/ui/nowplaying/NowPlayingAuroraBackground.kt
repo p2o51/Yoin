@@ -145,6 +145,37 @@ class NowPlayingTransportSignal {
     /** A finger held on the rating bar or the wave bar (read in draw only). */
     internal var glowHold by mutableStateOf<GlowHold?>(null)
 
+    /**
+     * YOI-70 (51): a finger dragging the wave bar shows the song there — the lyrics (Focus's and the list's) and the
+     * times follow it before the seek. [scrubPreviewMs] is the time under the finger (null: no drag, or the finger
+     * is on the bar's ×, which cancels); after a release it holds at the seek's time until the player gets there
+     * ([shownPositionMs]), so the lyrics don't flash back to where the song was.
+     */
+    internal var scrubPreviewMs by mutableStateOf<Long?>(null)
+
+    /** YOI-70: the drag's × (its centre in root px, and whether the finger is on it); null when no drag runs. */
+    internal var scrubMark by mutableStateOf<ScrubMark?>(null)
+    private var scrubReleasedAtMs = 0L
+
+    internal fun scrubPreview(ms: Long?) {
+        scrubPreviewMs = ms
+        scrubReleasedAtMs = 0L
+    }
+
+    internal fun scrubReleased(ms: Long) {
+        scrubPreviewMs = ms
+        scrubReleasedAtMs = SystemClock.uptimeMillis()
+    }
+
+    /** What Now Playing shows as the song's time: the drag's while one runs or its seek is landing, else [liveMs]. */
+    internal fun shownPositionMs(liveMs: Long): Long {
+        val preview = scrubPreviewMs ?: return liveMs
+        if (scrubReleasedAtMs == 0L) return preview
+        val landed = kotlin.math.abs(liveMs - preview) < ScrubLandedMs ||
+            SystemClock.uptimeMillis() - scrubReleasedAtMs > ScrubHoldMaxMs
+        return if (landed) liveMs else preview
+    }
+
     /** Something is being fetched for the lyrics (a translation): the slow sweep runs. */
     internal var lyricsWaiting by mutableStateOf(false)
 
@@ -1483,3 +1514,13 @@ private const val GEMINI_BLUE_HUE = 217f
 private const val GEMINI_RAINBOW_MIX = 0.8f
 private const val KEY_HINT_PINK_HUE = 345f
 private const val KEY_HINT_STRENGTH = 0.55f
+
+/** A released drag's time is shown until the player is this close to it (ms)… */
+private const val ScrubLandedMs = 900L
+
+/** …or for at most this long (ms; a seek the player refused). */
+private const val ScrubHoldMaxMs = 2_500L
+
+/** The wave bar drag's ×: [center] in root px; [hot] the finger is on it (letting go there cancels). */
+@androidx.compose.runtime.Immutable
+internal data class ScrubMark(val center: Offset, val hot: Boolean)

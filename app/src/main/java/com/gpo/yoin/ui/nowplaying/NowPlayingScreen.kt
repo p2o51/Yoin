@@ -459,6 +459,11 @@ fun NowPlayingScreen(
     // the finger: gather while held, ripple/sink from the tapped button on
     // commit. The lyrics column and the outro hand-over publish here too.
     val transportSignal = remember { NowPlayingTransportSignal() }
+    // YOI-70: while the wave bar is dragged (and its seek lands), everything here shows the song at the finger
+    val livePositionMs = positionMs
+
+    @Suppress("NAME_SHADOWING")
+    val positionMs: () -> Long = remember(transportSignal, livePositionMs) { { transportSignal.shownPositionMs(livePositionMs()) } }
     // Focus v15 (focusink/FocusInkStage): the phone column tells it where the transport sits.
     val focusInkHost = LocalFocusInkHost.current ?: remember { FocusInkHost() }
     val latestStageMode by rememberUpdatedState(stageMode)
@@ -665,7 +670,15 @@ fun NowPlayingScreen(
                     lyricColor = scheme.primary,
                 )
                 // focus-interact: a tap on the lyrics stirs the ink (before anything under it sees the tap)
-                .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot },
+                .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot }
+                // YOI-70: the wave bar drag's × (drawn here, over everything, so no row clips it)
+                .scrubCancelMark(
+                    transportSignal,
+                    surface = scheme.inverseSurface.copy(alpha = 0.9f),
+                    ink = scheme.inverseOnSurface,
+                    hot = scheme.error,
+                    onHot = scheme.onError,
+                ),
         ) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
