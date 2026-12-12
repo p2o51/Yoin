@@ -222,6 +222,32 @@ interface InboxDao {
     @Query("DELETE FROM inbox_playlist_matches WHERE profileId NOT IN (:profileIds)")
     suspend fun deletePlaylistMatchesOfOtherProfiles(profileIds: List<String>)
 
+    // ── The audio an entry carries itself (Inbox phase 2) ─────────────────────────────────────────────
+
+    @Query("SELECT * FROM inbox_originals WHERE entryId = :entryId")
+    suspend fun original(entryId: String): InboxOriginalRow?
+
+    @Query("SELECT * FROM inbox_originals WHERE entryId = :entryId")
+    fun observeOriginal(entryId: String): Flow<InboxOriginalRow?>
+
+    /** The originals of the listed entries. */
+    @Query(
+        "SELECT o.* FROM inbox_originals o JOIN inbox_entries e ON e.id = o.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedOriginals(): Flow<List<InboxOriginalRow>>
+
+    @Query("SELECT * FROM inbox_originals")
+    suspend fun originals(): List<InboxOriginalRow>
+
+    @Upsert
+    suspend fun upsertOriginal(row: InboxOriginalRow)
+
+    @Query("DELETE FROM inbox_originals WHERE entryId = :entryId")
+    suspend fun deleteOriginal(entryId: String)
+
+    @Query("UPDATE inbox_originals SET expiredAt = :at WHERE entryId = :entryId")
+    suspend fun setOriginalExpired(entryId: String, at: Long?)
+
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")
     fun changes(): Flow<Long>

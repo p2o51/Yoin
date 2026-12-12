@@ -59,6 +59,13 @@ enum class InboxOrigin(val token: String) {
     Added("added"),
 
     /**
+     * An audio file shared in from another app (WeChat, Files; Inbox phase 2): copied into the app's Inbox folder
+     * and playable at once, its title and artist from the file's tags (else its name). A build before it reads the
+     * token as [Searched].
+     */
+    File("file"),
+
+    /**
      * A song list pasted or shared in as plain text and split into songs on the phone (#yoin:#120, Inbox phase 1):
      * kept as a playlist entry with its songs, matched like a shared NetEase / QQ Music playlist. A build before it
      * reads the token as [Searched].
@@ -175,7 +182,13 @@ data class InboxEntry(
      * Music playlist read from its link, or a list split from text ([InboxOrigin.Text]).
      */
     val keepsSongs: Boolean
-        get() = kind == InboxKind.Playlist && !pending && (origin == InboxOrigin.Text || InboxPlaylist.readsSongs(linkUrl))
+        get() = kind == InboxKind.Playlist && !pending &&
+            (origin == InboxOrigin.Text || InboxPlaylist.readsSongs(linkUrl) || fromNavidromeShare)
+
+    /** Kept from a Navidrome public share link (Inbox phase 2): it carries the share's own audio. */
+    val fromNavidromeShare: Boolean
+        get() = linkUrl != null && originService == NavidromeShares.SERVICE &&
+            com.gpo.yoin.shared.openin.YoinNavidromeShareParser.parse(linkUrl) != null
 }
 
 /** Where an entry is in one account. */

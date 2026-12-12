@@ -58,7 +58,7 @@ internal class PlayHistoryScrobbleTracker(
     fun scrobbleSnapshotOf(state: PlaybackState): ScrobbleSnapshot? {
         if (activeBackend() != PlaybackBackend.LOCAL) return null
         val track = state.currentTrack ?: return null
-        if (track.id.provider != repository.currentProviderId()) return null
+        if (track.isTemporary || track.id.provider != repository.currentProviderId()) return null
         if (Capability.PLAY_REPORTING !in repository.currentCapabilities()) return null
         val profileId = repository.currentProfileId() ?: return null
         val entry = state.queueEntryIds.getOrNull(state.currentIndex) ?: "i${state.currentIndex}"
@@ -78,6 +78,8 @@ internal class PlayHistoryScrobbleTracker(
      */
     fun recordPlayIfDue(state: PlaybackState) {
         val track = state.currentTrack ?: return
+        // An Inbox entry's own audio plays as a temporary track: never listening history, stats or taste.
+        if (track.isTemporary) return
         if (track.id == lastRecordedTrackId || !state.isPlaying) return
         if (activeBackend() == PlaybackBackend.SPOTIFY_REMOTE && !isSpotifyContextSettled()) return
         lastRecordedTrackId = track.id

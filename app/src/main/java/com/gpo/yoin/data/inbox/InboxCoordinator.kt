@@ -169,6 +169,13 @@ class InboxCoordinator(
         Unit
     }
 
+    /** 改名 ([InboxRepository.rename]), then looked for again in every account under the new name. */
+    suspend fun rename(entryId: String, title: String, artist: String): Boolean = outlivingThePage {
+        val renamed = repository.rename(entryId, title, artist)
+        if (renamed) matchMissing(entryId)
+        renamed
+    }
+
     /** Forgets what removed accounts had matched. */
     suspend fun pruneProfiles() {
         repository.forgetProfilesExcept(accounts.profiles().map { it.id })
