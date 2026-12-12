@@ -103,6 +103,13 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.json]
+          # Inbox phase 2: an audio file opened into Yoin (Files' Share › Yoin) is copied into the Inbox and plays at
+          # once (Data/Inbox/InboxAudioFiles.swift). Ogg and Opus are refused there with a word of why.
+          - CFBundleTypeName: Audio file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.mp3, public.mpeg-4-audio, public.aac-audio, com.microsoft.waveform-audio,
+                                 org.xiph.flac, public.aiff-audio, com.apple.coreaudio-format]
         LSSupportsOpeningDocumentsInPlace: false
         # A playlist restore's and offline downloads' progress on the Lock Screen and in the Dynamic Island
         # (Data/Backup/RestoreLiveActivity.swift, Data/Cache/DownloadLiveActivity.swift).
@@ -272,10 +279,17 @@ targets:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
           NSExtensionAttributes:
-            # A link (Spotify's and Apple Music's share sheets, Safari) or text (a chat).
-            NSExtensionActivationRule:
-              NSExtensionActivationSupportsWebURLWithMaxCount: 1
-              NSExtensionActivationSupportsText: true
+            # A link (Spotify's and Apple Music's share sheets, Safari), text (a chat), or audio files (WeChat,
+            # Files; Inbox phase 2). Not other files: a file's own URL doesn't count as a link.
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $a,
+              ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.ogg"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.opus"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+              OR (ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
+              AND NOT (ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"))
+              ).@count >= 1).@count >= 1
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gpo.yoin.share

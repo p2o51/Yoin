@@ -1,4 +1,5 @@
 import Foundation
+import YoinShared
 
 /// Share to Yoin saves to the Inbox (Android `ShareToInbox`, #493 / YOI-46). The share extension keeps what was
 /// shared in the App Group (`OpenInInbox.enqueue`) and says "Saved to Inbox"; Yoin takes it the next time it comes
@@ -26,6 +27,17 @@ final class ShareToInbox {
     var onPlaylistSaved: @MainActor (String) -> Void = { InboxPlaylistMatcher.shared.enqueue($0) }
     var serviceEnabled: @MainActor (OpenInLink.Service) -> Bool = { OpenInSettings.shared.isServiceEnabled($0) }
     var now: () -> Date = Date.init
+    /// Reads Navidrome public shares (Inbox phase 2, Android `navidrome`).
+    var navidrome = NavidromeShareReader.live
+    /// The hosts of the listener's own Subsonic / Navidrome servers: a share there is in their library already.
+    var ownHosts: @MainActor () -> Set<String> = { ShareToInbox.appOwnHosts() }
+    /// Audio files shared in (Inbox phase 2): copied in and kept, playable at once.
+    var audioFiles: @MainActor () -> InboxAudioFiles = { InboxAudioFiles.shared }
+    /// Says why a share the extension left wasn't kept (the extension had already said "Saved to Inbox").
+    var onRefused: @MainActor (ShareRefusal) -> Void = { PlaylistActions.shared.show(InboxOriginalCopy.refusalTitle($0)) }
+
+    /// Why a share read late wasn't kept (by the row's id while it was kept): the "+" sheet's paste says it.
+    private(set) var refusals: [String: ShareRefusal] = [:]
 
     /// When each pending link was last read (by entry id), so the Inbox re-reads at most once a minute.
     private var lastRead: [String: Date] = [:]
@@ -41,12 +53,33 @@ final class ShareToInbox {
         case saved(entryId: String, again: Bool)
         /// No music link in it (or its service's links are turned off).
         case noLink
+        /// A link or file Yoin reads but doesn't keep, and why (Inbox phase 2, Android `ShareToInboxState.Refused`).
+        case refused(ShareRefusal)
     }
 
-    /// Takes everything the share extension left and saves each to the Inbox.
+    /// Takes everything the share extension left and saves each to the Inbox (and the audio files it copied: each
+    /// imported, Inbox phase 2). A share refused now, or once read, says why in a toast.
     @discardableResult
     func takeShares(from defaults: UserDefaults? = OpenInInbox.defaults) -> [Outcome] {
-        OpenInInbox.takeQueued(from: defaults).map { save($0) }
+        let outcomes = OpenInInbox.takeQueued(from: defaults).map { text -> Outcome in
+            let kept = keep(text)
+            if case .refused(let why) = kept.outcome { onRefused(why) }
+            if kept.navidrome, let reading = kept.reading, case .saved(let id, _) = kept.outcome {
+                Task { if await reading.value == nil, let why = refusals[id] { onRefused(why) } }
+            }
+            return kept.outcome
+        }
+        let files = OpenInInbox.takeQueuedFiles(from: defaults)
+        if !files.isEmpty {
+            let importer = audioFiles()
+            Task {
+                for file in files {
+                    let imported = await importer.importFile(file.url, name: file.name, move: true)
+                    if let why = ShareRefusal(imported) { onRefused(why) }
+                }
+            }
+        }
+        return outcomes + files.map { _ in .saved(entryId: "", again: false) }
     }
 
     /// Saves [text]'s first music link to the Inbox (kept before it is read), then reads it in the background.
@@ -60,11 +93,14 @@ final class ShareToInbox {
         var outcome: Outcome
         var link: OpenInLink?
         var reading: Task<String?, Never>?
+        /// A Navidrome public share (no music link Yoin opens: it plays as it is, Inbox phase 2).
+        var navidrome = false
     }
 
     /// [save], for the Inbox's own 粘贴链接 (YOI-63): a pasted link goes in exactly as a shared one, and the "+" sheet's
     /// receipt follows its read.
     func keep(_ text: String) -> Kept {
+        if let navidrome = keepNavidromeShare(text) { return navidrome }
         guard let link = OpenInLink.findFirst(text), serviceEnabled(link.service) else { return Kept(outcome: .noLink) }
         let kind = Self.kind(link.kind) ?? .song
         let draft = InboxDraft(kind: kind, title: "", artist: "", origin: .shared,
@@ -83,6 +119,11 @@ final class ShareToInbox {
         let at = now()
         for entry in coordinator.store.pendingLinks {
             if let last = lastRead[entry.id], at.timeIntervalSince(last) < Self.rereadInterval { continue }
+            if entry.originService == NavidromeShares.service, let url = entry.linkUrl,
+               let share = YoinNavidromeShareParser.shared.parse(url: url) {
+                Task { await readNavidromeShare(entry.id, share: share, added: nil) }
+                continue
+            }
             guard let url = entry.linkUrl, let link = OpenInLink.findFirst(url) else { continue }
             Task { await read(entry.id, link: link, evicted: []) }
         }
@@ -138,6 +179,74 @@ final class ShareToInbox {
         return store.playlist(entryId)
     }
 
+    // MARK: Navidrome public shares (Inbox phase 2)
+
+    /// A Navidrome public share link in [text] (Android `keepNavidromeShare`): kept at once as a link (as every shared
+    /// link is here), then read: a song, an album or a playlist with its own audio, looked for in each account. A share
+    /// on the listener's own server isn't kept (it is in their library already), nor a link into the web app (it needs
+    /// the owner's login); a share found gone leaves again ("分享链接已失效"), and a page that isn't a share at all leaves
+    /// quietly. Offline, the link stays and is read later. nil when [text] holds no such link.
+    func keepNavidromeShare(_ text: String) -> Kept? {
+        guard let share = NavidromeShares.find(text) else {
+            guard let login = NavidromeShares.loginHost(text) else { return nil }
+            return Kept(outcome: .refused(ownHosts().contains(login) ? .ownServer : .needsPublicShare), navidrome: true)
+        }
+        if ownHosts().contains(share.host) { return Kept(outcome: .refused(.ownServer), navidrome: true) }
+        let draft = InboxDraft(kind: .song, title: "", artist: "", origin: .shared, originService: NavidromeShares.service,
+                               linkUrl: share.pageUrl)
+        let result = coordinator.store.addLink(draft)
+        let entryId = result.entryId
+        refusals[entryId] = nil
+        var reading: Task<String?, Never>?
+        if result.created || coordinator.store.entry(entryId)?.pending == true {
+            reading = Task { await readNavidromeShare(entryId, share: share, added: result) }
+        }
+        return Kept(outcome: .saved(entryId: entryId, again: !result.created), reading: reading, navidrome: true)
+    }
+
+    /// Reads [share] for the kept row [entryId] (Android `readNavidromeShare`): filled in with its audio and songs, and
+    /// matched; gone or not a share, the row leaves again (when this keep made it, [added]); unreachable, it stays a link.
+    /// The row's id once filled in; nil when it wasn't.
+    @discardableResult
+    func readNavidromeShare(_ entryId: String, share: YoinNavidromeShareLink, added: InboxAddResult?) async -> String? {
+        lastRead[entryId] = now()
+        let read = await navidrome.read(share)
+        let store = coordinator.store
+        guard store.entry(entryId) != nil else { return nil }
+        switch read {
+        case .ok(let info):
+            let keep = NavidromeShares.keep(share, info)
+            guard let id = store.fillWithOriginal(entryId, draft: keep.draft, original: keep.original, songs: keep.songs,
+                                                  evicted: added?.evicted ?? []) else { return nil }
+            lastRead[entryId] = nil
+            afterShareKept(id, kind: keep.draft.kind)
+            return id
+        case .gone, .notAShare:
+            if case .gone = read { refusals[entryId] = .shareExpired }
+            if let added, store.entry(entryId)?.pending == true { store.undo(added) }
+            lastRead[entryId] = nil
+            return nil
+        case .unreachable:
+            // Kept as the link, read again once the server answers (the Inbox shown again).
+            return nil
+        }
+    }
+
+    private func afterShareKept(_ entryId: String, kind: InboxKind) {
+        if kind == .playlist { onPlaylistSaved(entryId) } else { coordinator.matchMissing(entryId) }
+    }
+
+    /// Why the share kept as [entryId] wasn't kept after all; nil when it was (or is still being read).
+    func refusal(for entryId: String) -> ShareRefusal? { refusals[entryId] }
+
+    /// The hosts of the listener's Subsonic / Navidrome servers.
+    static func appOwnHosts(model: AppModel = .shared) -> Set<String> {
+        Set(model.profiles.profiles.compactMap { p in
+            guard p.service == .subsonic, let base = p.baseUrl else { return nil }
+            return NavidromeShares.host(of: base.contains("://") ? base : "http://\(base)")
+        })
+    }
+
     nonisolated static func kind(_ kind: OpenInLink.Kind) -> InboxKind? {
         switch kind {
         case .track: .song
@@ -145,6 +254,32 @@ final class ShareToInbox {
         case .playlist: .playlist
         case .artist: .artist
         case .shortLink: nil
+        }
+    }
+}
+
+/// A link or file Yoin reads but doesn't keep, and why (Inbox phase 2, Android `ShareToInboxState.Refused.Reason`).
+enum ShareRefusal: String, Equatable, Sendable, Codable {
+    /// A share on the listener's own server: in their library already.
+    case ownServer
+    /// A link into a Navidrome web app: it needs a login; a public share link plays.
+    case needsPublicShare
+    /// A Navidrome share that is gone.
+    case shareExpired
+    /// Not an audio file Yoin keeps.
+    case notAudio
+    /// Audio iOS can't play (Ogg Vorbis, Opus): "iOS 暂不支持这种格式" (iOS only).
+    case unsupportedFormat
+    /// The file couldn't be read.
+    case fileUnreadable
+
+    /// A file import's refusal; nil when it was kept.
+    init?(_ imported: InboxAudioFiles.Imported) {
+        switch imported {
+        case .kept: return nil
+        case .notAudio: self = .notAudio
+        case .unsupportedFormat: self = .unsupportedFormat
+        case .tooLarge, .failed: self = .fileUnreadable
         }
     }
 }
