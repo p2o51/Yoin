@@ -84,6 +84,8 @@ internal sealed interface InboxPlaylistPageState {
         val remainingUnchecked: Int,
         val activeProgress: InboxPlaylistMatchProgress?,
         val saving: Boolean,
+        /** The share's own audio (Inbox phase 2): its songs play from the share, before any account has them. */
+        val original: InboxOriginalUi? = null,
     ) : InboxPlaylistPageState {
         val selectedAccount: InboxPlaylistAccountTab?
             get() = accounts.firstOrNull { it.profileId == selectedProfileId } ?: accounts.firstOrNull()
@@ -149,7 +151,8 @@ internal class InboxPlaylistViewModel(
         container.profileManager.profiles,
         container.profileManager.activeProfileId,
         matchSlice,
-    ) { loaded, profiles, activeProfileId, slice ->
+        repository.observeOriginal(entryId),
+    ) { loaded, profiles, activeProfileId, slice, original ->
         val entry = loaded.entry ?: return@combine InboxPlaylistPageState.Missing
         val playlist = loaded.playlist ?: return@combine InboxPlaylistPageState.Missing
         val ordered = profiles.sortedByDescending { it.id == activeProfileId }
@@ -211,6 +214,7 @@ internal class InboxPlaylistViewModel(
             remainingUnchecked = (total - checkedCount).coerceAtLeast(0),
             activeProgress = activeForSelected,
             saving = slice.saving,
+            original = original?.let(::originalUi),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxPlaylistPageState.Loading)
 
@@ -229,6 +233,11 @@ internal class InboxPlaylistViewModel(
         viewModelScope.launch {
             InboxPlaylistActions.play(container, entryId, profileId, startTrackId = startTrackId)
         }
+    }
+
+    /** The share's own audio from song [index] (Inbox phase 2), as temporary tracks. */
+    fun playOriginal(index: Int = 0) {
+        viewModelScope.launch { InboxPlayback.of(container, container.appContext).playOriginal(entryId, index) }
     }
 
     /** Creates a same-named playlist on the selected account holding all matched/picked tracks. */

@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.toSize
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
@@ -120,6 +121,20 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/**
+ * What a row does with an entry's own audio and the versions its accounts found (Inbox phase 2): the cover's ▶,
+ * 播原件, a destination's row, 改名, 下载到手机文件 and 打开原链接. No-ops by default (previews, renders).
+ */
+@Stable
+internal class InboxOriginalActions(
+    val play: (rowId: String) -> Unit = {},
+    val playOriginal: (rowId: String) -> Unit = {},
+    val playOn: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    val rename: (rowId: String, title: String, artist: String) -> Unit = { _, _, _ -> },
+    val download: (rowId: String) -> Unit = {},
+    val openLink: (rowId: String) -> Unit = {},
+)
 
 /** How far a row is pulled (of its width) before letting go adds it; the haptic tick sits on the line. */
 private const val SwipeCommitFraction = 0.38f
@@ -270,6 +285,7 @@ internal fun InboxPane(
     onOpen: (rowId: String) -> Unit = {},
     onPlayPlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
     onSavePlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    actions: InboxOriginalActions = InboxOriginalActions(),
     now: Long = rememberInboxNow(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
@@ -338,6 +354,7 @@ internal fun InboxPane(
                     onOpen = onOpen,
                     onPlayPlaylist = onPlayPlaylist,
                     onSavePlaylist = onSavePlaylist,
+                    actions = actions,
                     archiveOpen = archiveOpen,
                     onArchiveOpenChange = { archiveOpen = it },
                     landing = landing,
@@ -414,6 +431,7 @@ private fun InboxList(
     onOpen: (String) -> Unit,
     onPlayPlaylist: (String, String) -> Unit,
     onSavePlaylist: (String, String) -> Unit,
+    actions: InboxOriginalActions,
     archiveOpen: Boolean,
     onArchiveOpenChange: (Boolean) -> Unit,
     landing: InboxLanding?,
@@ -465,6 +483,7 @@ private fun InboxList(
                 onOpen = { onOpen(row.id) },
                 onPlayPlaylist = { profileId -> onPlayPlaylist(row.id, profileId) },
                 onSavePlaylist = { profileId -> onSavePlaylist(row.id, profileId) },
+                actions = actions,
                 // The landing row itself doesn't slide or fade in: the flight brings its cover to wherever the grid
                 // puts it, so its reported place is always its real one.
                 modifier = Modifier
@@ -685,6 +704,7 @@ internal fun InboxRow(
     onOpen: () -> Unit = {},
     onPlayPlaylist: (profileId: String) -> Unit = {},
     onSavePlaylist: (profileId: String) -> Unit = {},
+    actions: InboxOriginalActions = InboxOriginalActions(),
     landing: InboxLanding? = null,
     landingTarget: InboxLandingTarget? = null,
     onLandingShown: () -> Unit = {},
@@ -728,6 +748,7 @@ internal fun InboxRow(
     }
     val addLabel = stringResource(R.string.inbox_add_to_library)
     val archiveLabel = stringResource(R.string.inbox_archive)
+    val playLabel = stringResource(R.string.inbox_play)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -790,7 +811,20 @@ internal fun InboxRow(
                                 Modifier
                             },
                         )
-                        .inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase),
+                        .inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase)
+                        // The cover plays (Inbox phase 2): its own audio, else the version the account in use has.
+                        .then(
+                            if (row.canPlay) {
+                                Modifier
+                                    .clickable(role = Role.Button, onClickLabel = playLabel) {
+                                        haptics.performClick()
+                                        actions.play(row.id)
+                                    }
+                                    .handPointer()
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     WidgetBackdropArtwork(
                         model = row.coverUrl,
@@ -801,6 +835,7 @@ internal fun InboxRow(
                         pressMorph = false,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    InboxCoverPlayMark(row.playState, Modifier.matchParentSize())
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(
@@ -838,6 +873,17 @@ internal fun InboxRow(
                     FilledTonalIconButton(onClick = commit, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.LibraryAdd, contentDescription = stringResource(R.string.inbox_add_to_library))
                     }
+                } else if (row.original?.playable == true) {
+                    // Nowhere to add it yet, but it plays (Inbox phase 2): ▶, or its songs for an album or playlist.
+                    FilledTonalIconButton(
+                        onClick = { if (row.opensTrackList) onOpen() else actions.play(row.id) },
+                        modifier = Modifier.handPointer(),
+                    ) {
+                        Icon(
+                            YoinSymbols.PlayFilled,
+                            contentDescription = stringResource(if (row.opensTrackList) R.string.inbox_open_tracks else R.string.inbox_play),
+                        )
+                    }
                 } else if (row.opensInYoin) {
                     // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
                     FilledTonalIconButton(onClick = onOpen, modifier = Modifier.handPointer()) {
@@ -860,6 +906,24 @@ internal fun InboxRow(
                 exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard) +
                     YoinMotion.fadeOut(role = YoinMotionRole.Standard),
             ) {
+                val original = row.original
+                if (original != null) {
+                    InboxOriginalPanel(
+                        row = row,
+                        original = original,
+                        startInset = 16.dp + RowCover + 14.dp,
+                        onPlayOriginal = { actions.playOriginal(row.id) },
+                        onRename = { title, artist -> actions.rename(row.id, title, artist) },
+                        onDownload = { actions.download(row.id) },
+                        onPlayOn = { profileId -> actions.playOn(row.id, profileId) },
+                        onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
+                        onPlayPlaylist = onPlayPlaylist,
+                        onArchive = archive,
+                        onOpenLink = { actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
+                        onOpenTracks = onOpen.takeIf { row.opensTrackList },
+                    )
+                    return@AnimatedVisibility
+                }
                 InboxMatchPanel(
                     accounts = row.accounts,
                     playlistAccounts = row.playlistAccounts,
@@ -924,13 +988,40 @@ private fun bylineOf(row: InboxRowUi) = buildAnnotatedString {
 @Composable
 private fun InboxMarkLine(row: InboxRowUi, now: Long) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val original = row.original
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-        Icon(originIcon(row.origin), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
+        Icon(original?.let(::originalIcon) ?: originIcon(row.origin), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f, fill = false),
         ) {
+            // Audio of its own (Inbox phase 2): where it is from, then whether it plays ("Navidrome 分享  可直接播").
+            if (original != null) {
+                Text(
+                    text = originalSourceLabel(original),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = originalStateLabel(original),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (original.expired) MaterialTheme.colorScheme.error.copy(alpha = 0.8f) else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = ageLabel(((now - row.listedAt) / MINUTE_MS).toInt()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted.copy(alpha = 0.72f),
+                    maxLines = 1,
+                )
+                return@Row
+            }
             Text(
                 text = originLabel(row.origin, row.originService),
                 style = MaterialTheme.typography.labelSmall,
@@ -1393,6 +1484,8 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
     InboxOrigin.Link -> stringResource(R.string.inbox_source_link, service.orEmpty())
     InboxOrigin.Added -> stringResource(R.string.inbox_source_added)
     InboxOrigin.Text -> stringResource(R.string.inbox_source_text)
+    InboxOrigin.File -> service?.let { stringResource(R.string.inbox_original_file_from, it) }
+        ?: stringResource(R.string.inbox_original_file)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1403,6 +1496,7 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Link -> YoinSymbols.Link
     InboxOrigin.Added -> YoinSymbols.Add
     InboxOrigin.Text -> YoinSymbols.Article
+    InboxOrigin.File -> YoinSymbols.MusicNote
 }
 
 @Composable
