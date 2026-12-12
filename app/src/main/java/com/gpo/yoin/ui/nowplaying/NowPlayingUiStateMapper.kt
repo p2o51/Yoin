@@ -97,6 +97,14 @@ internal fun buildBaseNowPlayingUiState(
             spineFacts = song.spineSourceFacts(),
             playingOn = state.spotifyDevice,
             isExplicit = song.isExplicit,
+            temporary = if (song.isTemporary) {
+                NowPlayingTemporaryUi(
+                    entryId = song.extras[com.gpo.yoin.data.model.Track.EXTRA_INBOX_ENTRY].orEmpty(),
+                    from = song.extras[com.gpo.yoin.data.model.Track.EXTRA_INBOX_FROM],
+                )
+            } else {
+                null
+            },
         )
 
         state.connectionPhase == ConnectionPhase.Connecting && pending != null ->

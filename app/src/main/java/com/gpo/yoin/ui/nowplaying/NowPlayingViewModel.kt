@@ -19,6 +19,7 @@ import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.PlaybackService
 import com.gpo.yoin.player.SpatialAudioState
 import com.gpo.yoin.player.dlna.DlnaManager
+import com.gpo.yoin.R
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
@@ -71,6 +72,8 @@ class NowPlayingViewModel(
     private val lyricsLoader: LyricsLoadCoordinator? = null,
     /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
     private val playlistWriteScope: CoroutineScope? = null,
+    /** Where a temporary track (an Inbox entry's own audio) can be kept: 收进曲库 (Inbox phase 2). */
+    private val temporaryKeep: TemporaryKeep = TemporaryKeep.None,
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -395,7 +398,53 @@ class NowPlayingViewModel(
     fun addCurrentToLibrary() = trackActionsController.addCurrentToLibrary(uiState.value)
 
     /** Saves a note under the song captured in [NoteSaveRequest.target] for the active profile. */
+    // ── A temporary track (Inbox phase 2) ─────────────────────────────────────────────────────────
+
+    private val keepEntryId = MutableStateFlow<String?>(null)
+
+    /** 收进曲库's sheet while it is open: where the playing temporary track can be kept. */
+    val keepSheet: StateFlow<TemporaryKeepUi?> = keepEntryId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else temporaryKeep.destinations(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 收进曲库: opens where the playing temporary track can go. */
+    fun openKeep() {
+        val track = playbackManager.playbackState.value.currentTrack ?: return
+        keepEntryId.value = com.gpo.yoin.data.inbox.InboxTemporaryTracks.entryIdOf(track) ?: return
+    }
+
+    fun closeKeep() {
+        keepEntryId.value = null
+    }
+
+    /** Keeps it in [profileId]'s library, as the Inbox's 加入资料库, and says so. */
+    fun keep(profileId: String) {
+        val entryId = keepEntryId.value ?: return
+        val name = keepSheet.value?.destinations?.firstOrNull { it.profileId == profileId }?.name
+        keepEntryId.value = null
+        (playlistWriteScope ?: viewModelScope).launch {
+            val result = temporaryKeep.keep(entryId, profileId)
+            playlistController.emitMessage(
+                if (result.isSuccess && name != null) {
+                    UiText.Res(R.string.np_temp_kept, listOf(name))
+                } else if (result.isSuccess) {
+                    UiText.Res(R.string.inbox_added_to_library)
+                } else {
+                    UiText.Res(R.string.np_temp_keep_failed)
+                },
+            )
+        }
+    }
+
+    /** The locked rating or notes, tapped: they open once it is kept. */
+    fun showLockedHint() = playlistController.emitMessage(UiText.Res(R.string.np_temp_locked))
+
     fun saveCurrentNote(request: NoteSaveRequest) {
+        // A temporary track (an Inbox entry's own audio) takes notes once it is kept in a library.
+        if (playbackManager.playbackState.value.currentTrack?.isTemporary == true) {
+            showLockedHint()
+            return
+        }
         if (request.content.isBlank()) return
         if (repository.currentProfileId() != noteDraftProfileId) return
         request.editingNoteId?.let { id ->
@@ -554,6 +603,7 @@ class NowPlayingViewModel(
                 panelPreference = container.nowPlayingPanelPreference,
                 lyricsLoader = container.lyricsLoader,
                 playlistWriteScope = container.backgroundScope,
+                temporaryKeep = com.gpo.yoin.ui.inbox.InboxTemporaryKeep(container),
             ) as T
     }
 }
