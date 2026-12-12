@@ -28,7 +28,25 @@ struct InboxPane: View {
     private var rows: [InboxRowUI] {
         InboxRowUI.rows(store.items, accounts: coordinator.accounts(), activeId: coordinator.activeId(),
                         searching: coordinator.searching, playlistMatches: store.book.playlistMatches,
-                        active: matcher.active, pending: matcher.pending, saving: matcher.saving)
+                        active: matcher.active, pending: matcher.pending, saving: matcher.saving,
+                        originals: store.originals,
+                        nowPlaying: InboxNowPlaying(model.player.currentTrack, isPlaying: model.player.isPlaying))
+    }
+
+    /// What the rows do with an entry's own audio (Inbox phase 2).
+    private var originalActions: InboxOriginalActions {
+        InboxOriginalActions(
+            play: { play($0) },
+            playOriginal: { id in Task { await InboxPlayback.shared.playOriginal(id) } },
+            playOn: { id, profileId in Task { await InboxPlayback.shared.playOn(id, profileId: profileId) } },
+            rename: { id, title, artist in
+                if InboxStore.shared.rename(id, title: title, artist: artist) { InboxCoordinator.shared.matchMissing(id) }
+            },
+            download: { id in download(id) },
+            openLink: { id in
+                guard let url = store.entry(id)?.linkUrl.flatMap(URL.init(string:)) else { return }
+                UIApplication.shared.open(url)
+            })
     }
 
     var body: some View {
@@ -94,6 +112,10 @@ struct InboxPane: View {
             matcher.matchMissing()
         }
         .sheet(item: $songsPage) { InboxPlaylistPage(entryId: $0.entryId) }
+        .onAppear {
+            // Copies of shared files whose entries left while Yoin wasn't looking (archived, then the app went).
+            InboxAudioFiles.shared.sweep()
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
@@ -119,7 +141,8 @@ struct InboxPane: View {
                                      onPlayPlaylist: { profileId in
                                          Task { await InboxPlaylistActions.play(row.id, profileId: profileId, model: model) }
                                      },
-                                     onSavePlaylist: { matcher.savePlaylist(row.id, profileId: $0) })
+                                     onSavePlaylist: { matcher.savePlaylist(row.id, profileId: $0) },
+                                     actions: originalActions)
                             .transition(.asymmetric(
                                 insertion: .scale(scale: 0.88, anchor: .topLeading)
                                     .combined(with: .offset(y: -14))
@@ -195,6 +218,15 @@ struct InboxPane: View {
     /// A shared entry opened through Open in Yoin's routing (its own service's account, else a search), with no
     /// card (Android #493: the row's end button and 在 Yoin 中打开).
     private func openInYoin(_ entry: InboxEntry) {
+        // A Navidrome share (Inbox phase 2): several songs open as their list, one plays.
+        if entry.fromNavidromeShare {
+            if store.playlist(entry.id) != nil {
+                songsPage = InboxPlaylistPageRequest(entryId: entry.id)
+            } else {
+                Task { await InboxPlayback.shared.playOriginal(entry.id) }
+            }
+            return
+        }
         // A playlist whose songs are kept (a NetEase / QQ Music playlist, a list split from text): its songs' page.
         if entry.keepsSongs {
             songsPage = InboxPlaylistPageRequest(entryId: entry.id)
@@ -206,8 +238,39 @@ struct InboxPane: View {
         model.openIn.open(link)
     }
 
+    /// The cover's tap (Android `play`): pause or go on when it is what plays; else its own audio, else the version the
+    /// account in use found; a share gone since is tried again (and if it is still gone, the notice says so).
+    private func play(_ id: String) {
+        guard let row = rows.first(where: { $0.id == id }) else { return }
+        let here = row.accounts.first { $0.isActive && $0.isFound }
+        if row.playState != .idle {
+            model.player.togglePlayPause()
+        } else if row.original?.playable == true {
+            Task { await InboxPlayback.shared.playOriginal(id) }
+        } else if let here {
+            Task { await InboxPlayback.shared.playOn(id, profileId: here.profileId) }
+        } else if row.original != nil {
+            Task { await InboxPlayback.shared.playOriginal(id) }
+        }
+    }
+
+    /// 下载到手机文件: the share's zip fetched, then the system's share sheet (Save to Files) takes it.
+    private func download(_ id: String) {
+        Task {
+            guard let file = await InboxPlayback.shared.download(id) else { return }
+            _ = ShareExport.present(file: file, caption: nil, anchor: nil) { saved in
+                if saved { PlaylistActions.shared.show(InboxOriginalCopy.downloadSaved) }
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     private func archive(_ id: String) {
         guard let result = coordinator.archive(id) else { return }
+        // A shared file's copy goes once Undo has had its time (owner's decision: archived means gone).
+        if store.original(id)?.type == .file {
+            InboxAudioFiles.shared.sweep(after: .milliseconds(InboxAudioFiles.graceMs + 1_000))
+        }
         if !result.kept, !store.entitlement.archiveNoteSeen {
             withAnimation(Yoin.spatial) { archiveNote = true }
         }
@@ -332,6 +395,8 @@ struct InboxRowView: View {
     /// A kept playlist's Play and Save playlist in one account.
     var onPlayPlaylist: (_ profileId: String) -> Void = { _ in }
     var onSavePlaylist: (_ profileId: String) -> Void = { _ in }
+    /// An entry's own audio and the versions its accounts found (Inbox phase 2).
+    var actions = InboxOriginalActions()
 
     @Environment(AppModel.self) private var model
     @Environment(\.layoutDirection) private var direction
@@ -357,7 +422,20 @@ struct InboxRowView: View {
                 .offset(x: offset)
                 .background { pills }
                 .gesture(InboxRowPan(changed: dragged, ended: released))
-            if expanded {
+            if expanded, let original = row.original {
+                InboxOriginalPanel(
+                    row: row, original: original, scheme: scheme,
+                    onPlayOriginal: { actions.playOriginal(row.id) },
+                    onRename: { title, artist in actions.rename(row.id, title, artist) },
+                    onDownload: { actions.download(row.id) },
+                    onPlayOn: { actions.playOn(row.id, $0) },
+                    onAdd: { account in account.isActive ? commit(add: true) : onAddToLibrary(account.profileId) },
+                    onPlayPlaylist: onPlayPlaylist,
+                    onArchive: { commit(add: false) },
+                    onOpenLink: original.type == .navidromeShare ? { actions.openLink(row.id) } : nil,
+                    onOpenTracks: row.opensTrackList ? onOpen : nil)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            } else if expanded {
                 InboxMatchPanel(accounts: row.entry.kind.matchable && !row.entry.pending ? row.accounts : [],
                                 playlistAccounts: row.playlistAccounts,
                                 scheme: scheme,
@@ -390,6 +468,9 @@ struct InboxRowView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: armedAdd || armedArchive)
         .accessibilityElement(children: .contain)
         .accessibilityActions {
+            if row.canPlay {
+                Button(row.playState == .playing ? InboxOriginalCopy.pause : InboxOriginalCopy.play) { actions.play(row.id) }
+            }
             if row.canAddHere { Button(InboxCopy.addToLibrary) { commit(add: true) } }
             if row.entry.keepsSongs {
                 Button(InboxPlaylistCopy.view, action: onOpen)
@@ -408,6 +489,13 @@ struct InboxRowView: View {
                 // The oldest, in a full Inbox, breaks up into dots: it rolls off next (no words).
                 .dotDissolve(rollsOffNext ? 0.42 : 0)
                 .animation(Yoin.slowEffects, value: rollsOffNext)
+                // The playing or paused mark while it is what plays (Inbox phase 2).
+                .overlay { InboxCoverPlayMark(state: row.playState, scheme: scheme) }
+                .animation(Yoin.effects, value: row.playState)
+                // The cover plays (Inbox phase 2): its own audio, else the version the account in use has.
+                .contentShape(.rect)
+                .highPriorityGesture(TapGesture().onEnded { if row.canPlay { actions.play(row.id) } }, including: row.canPlay ? .all : .subviews)
+                .sensoryFeedback(.selection, trigger: row.playState)
             Spacer().frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
                 Text(InboxCopy.title(row.entry))
@@ -433,6 +521,18 @@ struct InboxRowView: View {
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel(InboxCopy.addToLibrary)
+            } else if row.original?.playable == true {
+                // Nowhere to add it yet, but it plays (Inbox phase 2): ▶, or its songs for an album or playlist.
+                Button { row.opensTrackList ? onOpen() : actions.play(row.id) } label: {
+                    YoinIcon(row.playState == .playing && !row.opensTrackList ? "pause_filled" : "play_filled", size: 24)
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .frame(width: 40, height: 40)
+                        .background(scheme.secondaryContainer, in: .circle)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(row.opensTrackList ? InboxOriginalCopy.openTracks : InboxOriginalCopy.play)
             } else if row.entry.keepsSongs {
                 // A playlist whose songs are kept: its songs' page.
                 Button(action: onOpen) {
@@ -489,10 +589,39 @@ struct InboxRowView: View {
     }
 
     /// The tiny line: the way in, its age, and a glyph per account (dim where it isn't found).
-    private var markLine: some View {
+    private var markLine: AnyView {
         let muted = scheme.onSurfaceVariant
         let minutes = Int(max(0, now.timeIntervalSince1970 * 1000 - Double(row.entry.listedAt)) / 60_000)
-        return HStack(spacing: 0) {
+        if let original = row.original {
+            // Audio of its own (Inbox phase 2): where it is from, then whether it plays ("Navidrome 分享  可直接播").
+            return AnyView(HStack(spacing: 0) {
+                YoinIcon(original.icon, size: 13).foregroundStyle(muted)
+                Spacer().frame(width: 4)
+                Text(original.sourceLabel)
+                    .yoinRole(Tokens.type.labelSmall)
+                    .foregroundStyle(muted)
+                    .lineLimit(1)
+                Spacer().frame(width: 6)
+                Text(original.stateLabel)
+                    .yoinRole(Tokens.type.labelSmall)
+                    .foregroundStyle(original.expired ? scheme.error.opacity(0.8) : scheme.primary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer().frame(width: 8)
+                Text(InboxCopy.age(minutes: minutes))
+                    .yoinRole(Tokens.type.labelSmall)
+                    .foregroundStyle(muted.opacity(0.72))
+                    .lineLimit(1)
+                Spacer().frame(width: 8)
+                ForEach(row.entry.kind.matchable && !row.entry.pending ? row.accounts : []) { account in
+                    YoinIcon(InboxCovers.glyph(account.provider), size: 12)
+                        .foregroundStyle(account.isFound ? muted : scheme.outlineVariant.opacity(0.7))
+                        .padding(.leading, 3)
+                        .accessibilityHidden(true)
+                }
+            })
+        }
+        return AnyView(HStack(spacing: 0) {
             YoinIcon(InboxCopy.originIcon(row.entry.origin), size: 13).foregroundStyle(muted)
             Spacer().frame(width: 4)
             Text("\(InboxCopy.origin(row.entry.origin, service: row.entry.originService)) · \(InboxCopy.age(minutes: minutes))")
@@ -514,7 +643,7 @@ struct InboxRowView: View {
                     .padding(.leading, 3)
                     .accessibilityHidden(true)
             }
-        }
+        })
     }
 
     /// The pills a pull opens behind the row: toward the start 加入资料库 (primary), toward the end 归档 (tertiary).

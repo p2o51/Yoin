@@ -194,6 +194,14 @@ struct InboxPlaylistPage: View {
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .padding(.top, 4)
             }
+            // The share's own songs first (Inbox phase 2): they play from the share as they are.
+            if let original = store.original(entryId) {
+                InboxPlaylistOriginalGroup(original: InboxOriginalUI(original), tracks: playlist.tracks, scheme: scheme) { index in
+                    Task { await InboxPlayback.shared.playOriginal(entryId, startIndex: index) }
+                }
+                .padding(.top, 16)
+                .padding(.bottom, 4)
+            }
             if accounts.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
