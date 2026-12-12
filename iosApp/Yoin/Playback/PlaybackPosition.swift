@@ -8,6 +8,8 @@ struct PlaybackPosition<Content: View>: View {
     @Environment(AppModel.self) private var model
     /// The tip page's demo phone: its own playhead, never the engine's.
     @Environment(\.demoPlayhead) private var demo
+    /// YOI-70: Now Playing's progress-bar drag: everything inside shows the song at the finger.
+    @Environment(NowPlayingScrubPreview.self) private var scrubPreview: NowPlayingScrubPreview?
     /// False while a resident host (PhoneShell's NowPlayingMorph) is closed and hidden,
     /// so 4 Hz playhead ticks never re-evaluate hidden lyrics or progress subtrees.
     var live = true
@@ -21,10 +23,12 @@ struct PlaybackPosition<Content: View>: View {
             content(0, max(d, 1))
         } else if model.player.currentTrack != nil {
             let p = model.player.progress
-            content(p.positionSec, max(p.durationSec, 1))
+            content(shown(p.positionSec), max(p.durationSec, 1))
         } else {
             let m = model.mockPlayback
-            content(Double(m.positionSec), Double(max(m.track.durationSec, 1)))
+            content(shown(Double(m.positionSec)), Double(max(m.track.durationSec, 1)))
         }
     }
+
+    private func shown(_ live: Double) -> Double { scrubPreview?.shownSec(live) ?? live }
 }
