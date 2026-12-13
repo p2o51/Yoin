@@ -53,8 +53,13 @@ internal object SplashMarkFlight {
     /** At most this long for the splash's bloom to finish before the flight takes the mark. */
     private const val MaxBloomWaitMs = 400L
 
-    /** The system didn't hand the splash over this long after the app drew: Home blooms on its own. */
-    private const val ExitListenerGraceMs = 1_000L
+    /**
+     * The system hadn't handed its splash over this long after the app's first frame: Home blooms on its
+     * own. The hand-over waits for the app's main thread to build the copy, which a busy start keeps
+     * waiting (a debug build on the Pixel Tablet: 1.6 s after the app drew), so this is long: the old 1 s
+     * gave up first, and the splash then cut to Home with no flight.
+     */
+    private const val ExitListenerGraceMs = 2_500L
 
     // Material 3 "emphasized" (as a cubic): eases off the splash, then a long settle into the header. (The
     // decelerate variant left the splash in a single jump.)
@@ -63,47 +68,50 @@ internal object SplashMarkFlight {
     private var exitSeen = false
 
     // Weak: an activity recreated under the splash must not stay reachable through it.
-    private var standIn: WeakReference<View>? = null
+    private var standIn: WeakReference<SplashStandInView>? = null
 
-    /** Hooks [splash]'s exit for a fresh launch of [activity]. */
+    /**
+     * Hooks the splash's way out for a fresh launch of [activity].
+     *
+     * The exit listener has to be there: without one the system plays its own exit (its mark vanishes,
+     * then a wipe uncovers the app), which no splash the app draws can hide. With one, the system keeps
+     * its splash up until the app has built a copy of it, and hands that over ([exit]).
+     *
+     * API 31+: from its first frame the app also draws the splash itself underneath
+     * ([SplashStandInView]), for the frame the system sometimes drops its window before the copy shows.
+     */
     fun install(activity: Activity, splash: SplashScreen) {
         exitSeen = false
         removeStandIn()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Above the content, below the system's copy of the splash (added later).
-            val decor = activity.window.decorView as? ViewGroup
-            val view = SplashStandInView(activity)
-            val fill = ViewGroup.LayoutParams.MATCH_PARENT
-            decor?.addView(view, ViewGroup.LayoutParams(fill, fill))
-            standIn = WeakReference(view)
+            (activity.window.decorView as? ViewGroup)?.let { decor ->
+                val view = SplashStandInView(activity)
+                val fill = ViewGroup.LayoutParams.MATCH_PARENT
+                decor.addView(view, ViewGroup.LayoutParams(fill, fill))
+                standIn = WeakReference(view)
+            }
         }
         splash.setOnExitAnimationListener { provider -> exit(activity, provider) }
     }
 
-    private fun removeStandIn(fadeMs: Long = 0L) {
+    private fun removeStandIn(fade: Boolean = false) {
         val view = standIn?.get()
         standIn = null
         if (view == null) return
-        val detach = { (view.parent as? ViewGroup)?.removeView(view) }
-        if (fadeMs <= 0L || !ValueAnimator.areAnimatorsEnabled()) {
-            detach()
-        } else {
-            view.animate().alpha(0f).setDuration(fadeMs).withEndAction { detach() }.start()
-        }
+        if (fade) fade(StandInSurface(view)) else (view.parent as? ViewGroup)?.removeView(view)
     }
 
     /**
-     * The splash's keep-condition just let go: if the system never hands the splash over (some launches
-     * skip the exit listener and take the splash away themselves), Home's mark must not wait for a flight
-     * that won't come.
+     * The splash's keep-condition just let go: if the system never hands the splash over (it gives up and
+     * takes it away itself), Home's mark must not wait for a flight that won't come.
      */
-    fun onReleased(anchor: View) {
+    fun onReleased(activity: Activity) {
         debugLog("released")
-        anchor.postDelayed(
+        activity.window.decorView.postDelayed(
             {
                 if (!exitSeen) {
-                    // The system took its splash away itself: the stand-in goes as a splash would.
-                    removeStandIn(FadeMs)
+                    debugLog("no hand-over: fade")
+                    removeStandIn(fade = true)
                     LaunchSplash.skip()
                 }
             },
@@ -114,10 +122,10 @@ internal object SplashMarkFlight {
     private fun exit(activity: Activity, provider: SplashScreenViewProvider) {
         exitSeen = true
         debugLog("exit")
-        // The system's copy is up over it now.
+        // The system's copy is up over the stand-in now.
         provider.view.postOnAnimation { removeStandIn() }
         // The splash is ours now and stays over the app, which draws beneath it, until Home has its feed.
-        awaitHome(provider.view) { leave(activity, provider) }
+        awaitHome(provider.view) { leave(activity, ProviderSurface(provider)) }
     }
 
     /**
@@ -137,7 +145,7 @@ internal object SplashMarkFlight {
                     (!LaunchSplash.homeShown && frames > 2) ||
                     LaunchSplash.sinceLaunchMs() >= LaunchSplash.HoldLimitMs
                 if (done) {
-                    debugLog("home ready=${LaunchSplash.homeReady} frames=$frames")
+                    debugLog("home ready=${LaunchSplash.homeReady} frames=$frames mark=${LaunchSplash.markTarget?.box}")
                     then()
                 } else {
                     view.postOnAnimation(this)
@@ -147,47 +155,78 @@ internal object SplashMarkFlight {
         check.run()
     }
 
-    private fun leave(activity: Activity, provider: SplashScreenViewProvider) {
-        val target = LaunchSplash.markTarget.takeIf { LaunchSplash.coversHome }
-        val icon = runCatching { provider.iconView }.getOrNull()
+    /** What the splash is while it leaves: the system's copy (compat) or the app's stand-in. */
+    private interface ExitSurface {
+        /** Fades as the splash's surface. */
+        val view: View
+
+        /** Where its mark's 1024 box is, in window px. */
+        fun markBox(): RectF?
+
+        fun hideMark()
+
+        fun remove()
+
+        /** How much of the bloom is still to play. */
+        fun bloomLeftMs(): Long = 0L
+    }
+
+    private class ProviderSurface(private val provider: SplashScreenViewProvider) : ExitSurface {
+        private val icon = runCatching { provider.iconView }.getOrNull()
+        override val view: View get() = provider.view
+        override fun markBox(): RectF? = icon?.let(::markBoxOf)
+        override fun hideMark() {
+            icon?.visibility = View.INVISIBLE
+        }
+        override fun remove() = provider.remove()
+        override fun bloomLeftMs(): Long =
+            provider.iconAnimationStartMillis + provider.iconAnimationDurationMillis - System.currentTimeMillis()
+    }
+
+    private class StandInSurface(private val standIn: SplashStandInView) : ExitSurface {
+        override val view: View get() = standIn
+        override fun markBox(): RectF = standIn.markBoxInWindow()
+        override fun hideMark() {
+            standIn.markShown = false
+        }
+        override fun remove() {
+            (standIn.parent as? ViewGroup)?.removeView(standIn)
+            if (SplashMarkFlight.standIn?.get() === standIn) SplashMarkFlight.standIn = null
+        }
+    }
+
+    private fun leave(activity: Activity, surface: ExitSurface) {
+        val target = LaunchSplash.markTarget.takeIf { LaunchSplash.coversHome && !LaunchSplash.homeCovered }
         val decor = activity.window.decorView as? ViewGroup
-        val start = icon?.let(::markBoxOf)
+        val start = surface.markBox()
         if (!ValueAnimator.areAnimatorsEnabled()) {
             debugLog("exit=cut")
             LaunchSplash.skip()
-            provider.remove()
+            surface.remove()
             return
         }
-        if (target == null || icon == null || start == null || decor == null || reducedMotion(activity) ||
+        if (target == null || start == null || decor == null || reducedMotion(activity) ||
             !target.box.isOnScreen(decor)
         ) {
-            debugLog("exit=fade target=${target != null} icon=${start != null}")
+            debugLog("exit=fade target=${target?.box} icon=$start")
             // Home's mark blooms on its own under the fading splash.
             LaunchSplash.skip()
-            fade(provider)
+            fade(surface)
             return
         }
-        val bloomLeft = provider.iconAnimationStartMillis + provider.iconAnimationDurationMillis -
-            System.currentTimeMillis()
-        val wait = bloomLeft.coerceIn(0L, MaxBloomWaitMs)
+        val wait = surface.bloomLeftMs().coerceIn(0L, MaxBloomWaitMs)
         debugLog("exit=fly wait=$wait from=$start to=${target.box}")
-        provider.view.postDelayed({ fly(decor, provider, icon, start, target) }, wait)
+        surface.view.postDelayed({ fly(decor, surface, start, target) }, wait)
     }
 
-    private fun fly(
-        decor: ViewGroup,
-        provider: SplashScreenViewProvider,
-        icon: View,
-        start: RectF,
-        target: LaunchSplash.MarkTarget,
-    ) {
+    private fun fly(decor: ViewGroup, surface: ExitSurface, start: RectF, target: LaunchSplash.MarkTarget) {
         val overlay = SplashMarkFlightView(decor.context, start, target)
         val fill = ViewGroup.LayoutParams.MATCH_PARENT
         decor.addView(overlay, ViewGroup.LayoutParams(fill, fill))
         // The overlay draws the splash's mark pixel for pixel over it; the splash's own goes a frame later,
         // so no frame is without one.
-        overlay.postOnAnimation { icon.visibility = View.INVISIBLE }
-        val splashView = provider.view
+        overlay.postOnAnimation { surface.hideMark() }
+        val splashView = surface.view
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = FlightMs
             // Eased per property below.
@@ -210,7 +249,7 @@ internal object SplashMarkFlight {
                         LaunchSplash.land()
                         afterFrames(overlay, OverlayLingerFrames) {
                             decor.removeView(overlay)
-                            provider.remove()
+                            surface.remove()
                         }
                     }
                 },
@@ -223,15 +262,15 @@ internal object SplashMarkFlight {
         if (frames <= 0) block() else view.postOnAnimation { afterFrames(view, frames - 1, block) }
     }
 
-    private fun fade(provider: SplashScreenViewProvider) {
-        val splashView = provider.view
+    private fun fade(surface: ExitSurface) {
+        val splashView = surface.view
         ValueAnimator.ofFloat(1f, 0f).apply {
             duration = FadeMs
             interpolator = FlightEasing
             addUpdateListener { splashView.alpha = it.animatedValue as Float }
             addListener(
                 object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) = provider.remove()
+                    override fun onAnimationEnd(animation: Animator) = surface.remove()
                 },
             )
             start()
@@ -363,6 +402,13 @@ internal class SplashStandInView(context: Context) : View(context) {
     private val mark = context.getDrawable(R.drawable.splash_yoin_mark)
     private val iconSide = SplashCircleDp * SplashMarkFlight.IconOverCircle * resources.displayMetrics.density
 
+    /** False once the flight has taken the mark over. */
+    var markShown = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     init {
         isClickable = false
         isFocusable = false
@@ -371,11 +417,21 @@ internal class SplashStandInView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(background)
+        if (!markShown) return
         // The system centres the icon in the window: a 288dp drawable around a 192dp circle (no icon background).
         val left = ((width - iconSide) / 2f).toInt()
         val top = ((height - iconSide) / 2f).toInt()
         mark?.setBounds(left, top, left + iconSide.toInt(), top + iconSide.toInt())
         mark?.draw(canvas)
+    }
+
+    /** The mark's 1024 box as drawn here, in window px. */
+    fun markBoxInWindow(): RectF {
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val left = loc[0] + ((width - iconSide) / 2f).toInt().toFloat()
+        val top = loc[1] + ((height - iconSide) / 2f).toInt().toFloat()
+        return RectF().also { SplashMarkFlight.markBoxIn(left, top, iconSide.toInt().toFloat(), it) }
     }
 
     private companion object {

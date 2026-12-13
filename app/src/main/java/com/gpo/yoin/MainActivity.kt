@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
             val keep = !landingGate.decided
             if (!keep && !splashReleased) {
                 splashReleased = true
-                if (savedInstanceState == null) SplashMarkFlight.onReleased(window.decorView)
+                if (savedInstanceState == null) SplashMarkFlight.onReleased(this)
             }
             keep
         }

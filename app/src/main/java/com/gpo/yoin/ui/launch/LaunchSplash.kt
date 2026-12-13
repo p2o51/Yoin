@@ -55,6 +55,11 @@ internal object LaunchSplash {
     var homeReady: Boolean = false
         private set
 
+    /** Something stands over Home as it comes up (the one-off Friends' apps question): no mark to land on. */
+    @Volatile
+    var homeCovered: Boolean = false
+        private set
+
     /** Home's header mark, while it waits for the hand-off. */
     var markTarget: MarkTarget? = null
         private set
@@ -66,6 +71,7 @@ internal object LaunchSplash {
         phase = Phase.Waiting
         homeShown = false
         homeReady = false
+        homeCovered = false
         markTarget = null
         startedAt = SystemClock.uptimeMillis()
     }
@@ -97,8 +103,15 @@ internal object LaunchSplash {
         }
     }
 
+    fun onHomeCovered() {
+        if (!homeCovered) debugLog("home.covered")
+        homeCovered = true
+    }
+
     fun reportMark(target: MarkTarget?) {
-        if (phase == Phase.Waiting) markTarget = target
+        if (phase != Phase.Waiting) return
+        if (target?.box != markTarget?.box) debugLog("mark ${target?.box}")
+        markTarget = target
     }
 
     fun land() {
