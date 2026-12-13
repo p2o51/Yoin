@@ -11,8 +11,9 @@ import com.gpo.yoin.BuildConfig
 /*
  * The launch splash's hand-off to Home (YOI-74, owner: zero flash on the way in).
  *
- * 1. The splash holds until Home has its feed composed, not just until the landing check: no stretch of
- *    empty page between the two ([holdsSplash]).
+ * 1. The splash stays until Home's feed is drawn, not just until the landing check: no stretch of empty
+ *    page between the two. The system splash lets go at the landing check as before (so the app draws
+ *    meanwhile); its hand-off, ours from then on, keeps it over the app until Home is ready ([homeReady]).
  * 2. On the way out the splash's mark flies into the small mark Home's header blooms on a cold start,
  *    landing on its exact box, then hands over: Home's own intro carries on from it (its arms already
  *    open) and turns into the "Home" title. The splash surface fades meanwhile.
@@ -74,12 +75,8 @@ internal object LaunchSplash {
         if (phase == Phase.Waiting) phase = Phase.Idle
     }
 
-    /**
-     * Keep the splash up: Home is on screen with nothing to show yet, for at most [HoldLimitMs] since
-     * the launch. The landing check (MainActivity's own condition) comes on top of this.
-     */
-    fun holdsSplash(now: Long = SystemClock.uptimeMillis()): Boolean =
-        phase == Phase.Waiting && homeShown && !homeReady && now - startedAt < HoldLimitMs
+    /** How long since the launch began. */
+    fun sinceLaunchMs(now: Long = SystemClock.uptimeMillis()): Long = now - startedAt
 
     /** The splash still covers Home (up, or on its way out). */
     val coversHome: Boolean get() = phase == Phase.Waiting
@@ -114,6 +111,6 @@ internal object LaunchSplash {
         markTarget = null
     }
 
-    /** The longest the splash waits for Home's feed, counted from the launch. */
+    /** The longest the splash waits for Home's feed, counted from the launch ([sinceLaunchMs]). */
     const val HoldLimitMs = 2_500L
 }

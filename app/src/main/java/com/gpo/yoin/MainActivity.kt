@@ -58,8 +58,8 @@ import kotlinx.coroutines.launch
  * then `postSplashScreenTheme` swaps the window to `Theme.Yoin`. The splash is the
  * launcher Activity's only — detail Activities never re-trigger it. It holds until
  * the landing knows whether to show (no account yet), so an existing user never
- * sees the landing flash, and then until Home has its feed; on the way out its
- * mark flies into Home's header mark ([LaunchSplash], [SplashMarkFlight]).
+ * sees the landing flash; its hand-off then keeps it over the app until Home has
+ * its feed, and its mark flies into Home's header mark ([LaunchSplash], [SplashMarkFlight]).
  *
  * The first-run landing ([LandingHost]) sits above the shell in the same window,
  * so its pill can become the shell's bar. Settings › About › Welcome guide
@@ -117,9 +117,9 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
         }
         var splashReleased = false
         splash.setKeepOnScreenCondition {
-            // Up until the landing is decided and, when Home is what shows, until it has its feed:
-            // no empty page between the splash and Home (LaunchSplash.HoldLimitMs at most).
-            val keep = !landingGate.decided || LaunchSplash.holdsSplash()
+            // The system splash holds until the landing is decided. Its hand-off (SplashMarkFlight) then
+            // keeps it over the drawing app until Home has its feed: no empty page in between.
+            val keep = !landingGate.decided
             if (!keep && !splashReleased) {
                 splashReleased = true
                 if (savedInstanceState == null) SplashMarkFlight.onReleased(window.decorView)

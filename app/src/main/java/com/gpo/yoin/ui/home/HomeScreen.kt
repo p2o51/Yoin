@@ -397,7 +397,7 @@ fun HomeContent(
                 animationSpec = YoinMotion.defaultSpatialSpec(),
             )
             val contentOffsetProgress by contentOffsetState
-            // The launch splash holds until this feed is composed and then hands over to it whole: a feed
+            // The launch splash stays over Home until this feed is drawn and then hands over to it whole: a feed
             // that first lands under the splash is simply there, no fade or 16dp settle behind the splash
             // (and nothing half-faded as it lifts). Held until the entrance it skipped has caught up.
             SideEffect { LaunchSplash.onHomeShown() }
@@ -527,9 +527,7 @@ fun HomeContent(
                                 }
                             },
                     ) {
-                        // A feed to show: the launch splash may go. (Composed, not laid out: while the splash
-                        // holds, the window doesn't draw, and Compose lays out as it draws. The release's
-                        // first frame lays this out and draws it, still under the splash.)
+                        // A feed to show: the launch splash may go once it's drawn (SplashMarkFlight).
                         SideEffect { LaunchSplash.onHomeReady() }
                         // Edit mode happens in place, inside the feed (HomeEditorialContent).
                         feedStates.SaveableStateProvider(feedOwner) {

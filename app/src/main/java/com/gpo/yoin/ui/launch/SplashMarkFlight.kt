@@ -60,7 +60,8 @@ internal object SplashMarkFlight {
 
     /**
      * The splash's keep-condition just let go: if the system never hands the splash over (some launches
-     * skip the exit listener), Home's mark must not wait for a flight that won't come.
+     * skip the exit listener and take the splash away themselves), Home's mark must not wait for a flight
+     * that won't come.
      */
     fun onReleased(anchor: View) {
         debugLog("released")
@@ -69,6 +70,39 @@ internal object SplashMarkFlight {
 
     private fun exit(activity: Activity, provider: SplashScreenViewProvider) {
         exitSeen = true
+        debugLog("exit")
+        // The splash is ours now and stays over the app, which draws beneath it, until Home has its feed.
+        awaitHome(provider.view) { leave(activity, provider) }
+    }
+
+    /**
+     * Runs [then] once Home's feed has been drawn under the splash — or once it's clear Home isn't what
+     * shows (the landing, another screen), or after [LaunchSplash.HoldLimitMs] since the launch.
+     */
+    private fun awaitHome(view: View, then: () -> Unit) {
+        var frames = 0
+        var readyFrames = 0
+        val check = object : Runnable {
+            override fun run() {
+                frames += 1
+                if (LaunchSplash.homeReady) readyFrames += 1
+                val done = !LaunchSplash.coversHome ||
+                    // A frame for the feed to be laid out and drawn after it was composed.
+                    readyFrames >= 2 ||
+                    (!LaunchSplash.homeShown && frames > 2) ||
+                    LaunchSplash.sinceLaunchMs() >= LaunchSplash.HoldLimitMs
+                if (done) {
+                    debugLog("home ready=${LaunchSplash.homeReady} frames=$frames")
+                    then()
+                } else {
+                    view.postOnAnimation(this)
+                }
+            }
+        }
+        check.run()
+    }
+
+    private fun leave(activity: Activity, provider: SplashScreenViewProvider) {
         val target = LaunchSplash.markTarget.takeIf { LaunchSplash.coversHome }
         val icon = runCatching { provider.iconView }.getOrNull()
         val decor = activity.window.decorView as? ViewGroup
@@ -79,7 +113,7 @@ internal object SplashMarkFlight {
             provider.remove()
             return
         }
-        if (target == null || start == null || decor == null || reducedMotion(activity) ||
+        if (target == null || icon == null || start == null || decor == null || reducedMotion(activity) ||
             !target.box.isOnScreen(decor)
         ) {
             debugLog("exit=fade target=${target != null} icon=${start != null}")
@@ -103,7 +137,8 @@ internal object SplashMarkFlight {
         target: LaunchSplash.MarkTarget,
     ) {
         val overlay = SplashMarkFlightView(decor.context, start, target)
-        decor.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val fill = ViewGroup.LayoutParams.MATCH_PARENT
+        decor.addView(overlay, ViewGroup.LayoutParams(fill, fill))
         // The overlay draws the splash's mark pixel for pixel over it; the splash's own goes a frame later,
         // so no frame is without one.
         overlay.postOnAnimation { icon.visibility = View.INVISIBLE }
@@ -115,8 +150,8 @@ internal object SplashMarkFlight {
                 LaunchSplash.markTarget?.box?.let { overlay.end = it.toRectF() }
                 overlay.travel = FlightEasing.getInterpolation(t)
                 overlay.recolor = smooth(0.15f, 0.85f, t)
-                // The splash surface gives way to Home over the first half of the flight.
-                splashView.alpha = 1f - smooth(0f, 0.55f, t)
+                // The splash surface gives way to Home over the first 40% of the flight (~220 ms).
+                splashView.alpha = 1f - smooth(0f, 0.4f, t)
                 overlay.invalidate()
             }
             addListener(
@@ -139,12 +174,18 @@ internal object SplashMarkFlight {
     }
 
     private fun fade(provider: SplashScreenViewProvider) {
-        provider.view.animate()
-            .alpha(0f)
-            .setDuration(FadeMs)
-            .setInterpolator(FlightEasing)
-            .withEndAction { provider.remove() }
-            .start()
+        val splashView = provider.view
+        ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = FadeMs
+            interpolator = FlightEasing
+            addUpdateListener { splashView.alpha = it.animatedValue as Float }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) = provider.remove()
+                },
+            )
+            start()
+        }
     }
 
     /** The mark's 1024 box inside the splash's icon view, in window px. */
