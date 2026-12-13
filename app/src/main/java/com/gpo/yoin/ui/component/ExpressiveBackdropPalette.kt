@@ -89,17 +89,42 @@ internal object ExpressiveBackdropPaletteCache {
     private val cache = LruCache<String, ExpressiveBackdropColors>(BackdropPaletteCacheSize)
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ExpressiveBackdropColors?>>()
 
+    // Colours read in earlier sessions (BackdropPaletteDiskStore); null until the app installs it.
+    @Volatile
+    private var disk: BackdropPaletteDiskStore? = null
+
+    /** Keeps the colours across launches from now on, and starts reading the earlier ones in. */
+    fun installDiskStore(store: BackdropPaletteDiskStore) {
+        disk = store
+        store.startLoading()
+    }
+
     fun normalize(model: String): String = SubsonicCacheKey.of(model) ?: model
 
-    fun get(model: String): ExpressiveBackdropColors? = cache.get(normalize(model))
+    fun get(model: String): ExpressiveBackdropColors? = getNormalized(normalize(model))
+
+    private fun getNormalized(key: String): ExpressiveBackdropColors? {
+        cache.get(key)?.let { return it }
+        val (base, accent) = disk?.get(key) ?: return null
+        val kept = ExpressiveBackdropColors(Color(base), Color(accent), isResolvedFromPalette = true)
+        cache.put(key, kept)
+        return kept
+    }
 
     fun put(model: String, colors: ExpressiveBackdropColors) {
-        cache.put(normalize(model), colors)
+        val key = normalize(model)
+        cache.put(key, colors)
+        persist(key, colors)
+    }
+
+    private fun persist(key: String, colors: ExpressiveBackdropColors) {
+        if (colors.isResolvedFromPalette) disk?.put(key, colors.baseColor.toArgb(), colors.accentColor.toArgb())
     }
 
     internal fun clearForTest() {
         cache.evictAll()
         inFlight.clear()
+        disk = null
     }
 
     suspend fun dedupeLoad(
@@ -108,7 +133,7 @@ internal object ExpressiveBackdropPaletteCache {
     ): ExpressiveBackdropColors? {
         val key = normalize(model)
         while (true) {
-            cache.get(key)?.let { return it }
+            getNormalized(key)?.let { return it }
             val mine = CompletableDeferred<ExpressiveBackdropColors?>()
             val existing = inFlight.putIfAbsent(key, mine)
             if (existing != null) {
@@ -123,6 +148,7 @@ internal object ExpressiveBackdropPaletteCache {
                 val loaded = loader()
                 if (loaded != null) {
                     cache.put(key, loaded)
+                    persist(key, loaded)
                 }
                 inFlight.remove(key, mine)
                 mine.complete(loaded)

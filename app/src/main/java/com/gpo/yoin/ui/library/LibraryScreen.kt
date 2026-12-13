@@ -2260,7 +2260,7 @@ private fun SearchResultsGrid(
                 coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
                 onClick = { onArtistClick(artist.id.toString()) },
                 modifier = Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )
@@ -2275,7 +2275,7 @@ private fun SearchResultsGrid(
                         ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
                 extractColors = readColors.value,
                 modifier = Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )
@@ -2313,7 +2313,7 @@ private fun SearchResultsList(
                 onClick = { onPlaylistClick(playlist.id.toString()) },
                 coverArtUrl = playlistBackdropArtUrl(playlist, coverArtUrlBuilder),
                 modifier = Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )
@@ -2323,7 +2323,7 @@ private fun SearchResultsList(
             songRow(
                 song,
                 Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )

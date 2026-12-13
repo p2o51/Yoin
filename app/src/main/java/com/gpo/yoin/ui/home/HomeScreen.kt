@@ -397,14 +397,16 @@ fun HomeContent(
                 animationSpec = YoinMotion.defaultSpatialSpec(),
             )
             val contentOffsetProgress by contentOffsetState
-            // The launch splash stays over Home until this feed is drawn and then hands over to it whole: a feed
-            // that first lands under the splash is simply there, no fade or 16dp settle behind the splash
-            // (and nothing half-faded as it lifts). Held until the entrance it skipped has caught up.
+            // Home's first feed is simply there (YOI-74): it used to fade in from transparent and settle
+            // 16dp, every cover and colour on the page coming up see-through. On a cold start the launch
+            // splash stays over Home until this feed is drawn and then hands over to it whole. Held until
+            // the entrance it skipped has caught up; a feed coming back later (an account switch) still
+            // fades and settles.
             SideEffect { LaunchSplash.onHomeShown() }
-            val entranceUnderSplash = isContent && !hasPlayedInitialContentEntrance && LaunchSplash.coversHome
+            val firstEntrance = isContent && !hasPlayedInitialContentEntrance
             var entranceSkipped by remember { mutableStateOf(false) }
-            LaunchedEffect(entranceUnderSplash) {
-                if (entranceUnderSplash) entranceSkipped = true
+            LaunchedEffect(firstEntrance) {
+                if (firstEntrance) entranceSkipped = true
             }
             val stillContent by rememberUpdatedState(isContent)
             LaunchedEffect(entranceSkipped) {
@@ -414,7 +416,7 @@ fun HomeContent(
                 }.first { it }
                 entranceSkipped = false
             }
-            val entranceInPlace = entranceUnderSplash || entranceSkipped
+            val entranceInPlace = firstEntrance || entranceSkipped
 
             // The header's avatar through a switch begun from Home: the feed
             // (header and all) goes to Loading and comes back, so a stand-in

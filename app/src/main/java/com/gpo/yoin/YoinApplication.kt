@@ -26,6 +26,8 @@ import com.gpo.yoin.ui.component.ArtworkForegroundRetry
 import com.gpo.yoin.ui.component.ArtworkNetworkRecovery
 import com.gpo.yoin.ui.component.ArtworkRetrySignal
 import com.gpo.yoin.ui.nowplaying.NowPlayingKeepScreenOn
+import com.gpo.yoin.ui.component.BackdropPaletteDiskStore
+import com.gpo.yoin.ui.component.ExpressiveBackdropPaletteCache
 import com.gpo.yoin.ui.theme.FontWarmup
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.wear.WearBridge
@@ -52,9 +54,13 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
-        // Home's first frames measure text: load the typefaces meanwhile, off the main thread (not under
-        // Robolectric, where every test makes an application).
-        if (Build.FINGERPRINT != "robolectric") FontWarmup.start(this)
+        // Home's first frames measure text and paint cover colours: load the typefaces and the colours
+        // meanwhile, off the main thread (not under Robolectric, where every test makes an application).
+        if (Build.FINGERPRINT != "robolectric") {
+            FontWarmup.start(this)
+            // Covers' colours from earlier sessions: the first screen's cards wear them in their first frame.
+            ExpressiveBackdropPaletteCache.installDiskStore(BackdropPaletteDiskStore.create(this))
+        }
         // Compose's content-capture bridge re-walks the semantics tree on every frame whose semantics change —
         // measured ~3 ms of main thread per frame in Now Playing (lyrics scrolling, the playhead), more than its
         // layout and draw together. It only feeds the system's content-capture service (not accessibility,
