@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!--
       App window theme. Inherits the framework no-action-bar base but replaces
       the framework's opaque dark-grey windowBackground (#FF303030) with the
@@ -56,7 +56,8 @@
         <item name="windowSplashScreenAnimationDuration">420</item>
         <item name="postSplashScreenTheme">@style/Theme.Yoin</item>
         <item name="android:windowLightStatusBar">@bool/yoin_splash_light_bars</item>
-        <item name="android:windowLightNavigationBar">@bool/yoin_splash_light_bars</item>
+        <!-- API 27+; on 26 the splash keeps the system nav bar style. -->
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/yoin_splash_light_bars</item>
     </style>
 
     <!--
