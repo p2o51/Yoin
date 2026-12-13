@@ -357,9 +357,11 @@ internal class SplashMarkFlightView(
  */
 internal class SplashStandInView(context: Context) : View(context) {
     private val background = context.getColor(R.color.yoin_splash_background)
+
+    // The splash's own static artwork (the bloom's last frame), as the system draws it: no Compose on the
+    // first frame's path.
+    private val mark = context.getDrawable(R.drawable.splash_yoin_mark)
     private val iconSide = SplashCircleDp * SplashMarkFlight.IconOverCircle * resources.displayMetrics.density
-    private val box = RectF()
-    private val painter = FlatMarkPainter()
 
     init {
         isClickable = false
@@ -370,8 +372,10 @@ internal class SplashStandInView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(background)
         // The system centres the icon in the window: a 288dp drawable around a 192dp circle (no icon background).
-        SplashMarkFlight.markBoxIn((width - iconSide) / 2f, (height - iconSide) / 2f, iconSide, box)
-        painter.draw(canvas, box, Color.WHITE) { i -> BrandColors[i] }
+        val left = ((width - iconSide) / 2f).toInt()
+        val top = ((height - iconSide) / 2f).toInt()
+        mark?.setBounds(left, top, left + iconSide.toInt(), top + iconSide.toInt())
+        mark?.draw(canvas)
     }
 
     private companion object {

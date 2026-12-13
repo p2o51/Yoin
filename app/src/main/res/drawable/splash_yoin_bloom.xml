@@ -2,7 +2,7 @@
 <!--
   Launch splash bloom (Theme.Yoin.Splash's animated icon): the three arms spring open about their hub
   (scale 0 -> 1, a -80 degree turn -> 0, overshoot), the same gesture as Home's own cold-start bloom. All
-  three start together and settle a beat apart (360 / 420 / 480 ms), which reads as a stagger without the
+  three start together and settle a beat apart (320 / 370 / 420 ms), which reads as a stagger without the
   flicker a startOffset shows (an arm sits at rest until its offset). It ends on the static mark
   (splash_yoin_mark.xml), which SplashMarkFlight then flies into Home's header.
 -->
@@ -16,19 +16,19 @@
                     android:propertyName="scaleX"
                     android:valueFrom="0"
                     android:valueTo="1"
-                    android:duration="360"
+                    android:duration="320"
                     android:interpolator="@android:interpolator/overshoot" />
                 <objectAnimator
                     android:propertyName="scaleY"
                     android:valueFrom="0"
                     android:valueTo="1"
-                    android:duration="360"
+                    android:duration="320"
                     android:interpolator="@android:interpolator/overshoot" />
                 <objectAnimator
                     android:propertyName="rotation"
                     android:valueFrom="-80"
                     android:valueTo="0"
-                    android:duration="360"
+                    android:duration="320"
                     android:interpolator="@android:interpolator/overshoot" />
             </set>
         </aapt:attr>
@@ -40,19 +40,19 @@
                     android:propertyName="scaleX"
                     android:valueFrom="0"
                     android:valueTo="1"
-                    android:duration="420"
+                    android:duration="370"
                     android:interpolator="@android:interpolator/overshoot" />
                 <objectAnimator
                     android:propertyName="scaleY"
                     android:valueFrom="0"
                     android:valueTo="1"
-                    android:duration="420"
+                    android:duration="370"
                     android:interpolator="@android:interpolator/overshoot" />
                 <objectAnimator
                     android:propertyName="rotation"
                     android:valueFrom="-80"
                     android:valueTo="0"
-                    android:duration="420"
+                    android:duration="370"
                     android:interpolator="@android:interpolator/overshoot" />
             </set>
         </aapt:attr>
@@ -64,19 +64,19 @@
                     android:propertyName="scaleX"
                     android:valueFrom="0"
                     android:valueTo="1"
-                    android:duration="480"
+                    android:duration="420"
                     android:interpolator="@android:interpolator/overshoot" />
                 <objectAnimator
                     android:propertyName="scaleY"
                     android:valueFrom="0"
                     android:valueTo="1"
-                    android:duration="480"
+                    android:duration="420"
                     android:interpolator="@android:interpolator/overshoot" />
                 <objectAnimator
                     android:propertyName="rotation"
                     android:valueFrom="-80"
                     android:valueTo="0"
-                    android:duration="480"
+                    android:duration="420"
                     android:interpolator="@android:interpolator/overshoot" />
             </set>
         </aapt:attr>
