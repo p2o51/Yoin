@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
@@ -19,8 +20,10 @@ import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import androidx.core.graphics.ColorUtils
+import java.lang.ref.WeakReference
 import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreenViewProvider
+import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.YoinMarkFrameworkArms
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.resolveMotionProfile
@@ -37,7 +40,6 @@ internal object SplashMarkFlight {
     const val MarkPivotX = 492f
     const val MarkPivotY = 496f
 
-    private const val Viewport = 1024f
     private const val FlightMs = 560L
     private const val FadeMs = 220L
 
@@ -55,10 +57,34 @@ internal object SplashMarkFlight {
 
     private var exitSeen = false
 
+    // Weak: an activity recreated under the splash must not stay reachable through it.
+    private var standIn: WeakReference<View>? = null
+
     /** Hooks [splash]'s exit for a fresh launch of [activity]. */
     fun install(activity: Activity, splash: SplashScreen) {
         exitSeen = false
+        removeStandIn()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Above the content, below the system's copy of the splash (added later).
+            val decor = activity.window.decorView as? ViewGroup
+            val view = SplashStandInView(activity)
+            val fill = ViewGroup.LayoutParams.MATCH_PARENT
+            decor?.addView(view, ViewGroup.LayoutParams(fill, fill))
+            standIn = WeakReference(view)
+        }
         splash.setOnExitAnimationListener { provider -> exit(activity, provider) }
+    }
+
+    private fun removeStandIn(fadeMs: Long = 0L) {
+        val view = standIn?.get()
+        standIn = null
+        if (view == null) return
+        val detach = { (view.parent as? ViewGroup)?.removeView(view) }
+        if (fadeMs <= 0L || !ValueAnimator.areAnimatorsEnabled()) {
+            detach()
+        } else {
+            view.animate().alpha(0f).setDuration(fadeMs).withEndAction { detach() }.start()
+        }
     }
 
     /**
@@ -68,12 +94,23 @@ internal object SplashMarkFlight {
      */
     fun onReleased(anchor: View) {
         debugLog("released")
-        anchor.postDelayed({ if (!exitSeen) LaunchSplash.skip() }, ExitListenerGraceMs)
+        anchor.postDelayed(
+            {
+                if (!exitSeen) {
+                    // The system took its splash away itself: the stand-in goes as a splash would.
+                    removeStandIn(FadeMs)
+                    LaunchSplash.skip()
+                }
+            },
+            ExitListenerGraceMs,
+        )
     }
 
     private fun exit(activity: Activity, provider: SplashScreenViewProvider) {
         exitSeen = true
         debugLog("exit")
+        // The system's copy is up over it now.
+        provider.view.postOnAnimation { removeStandIn() }
         // The splash is ours now and stays over the app, which draws beneath it, until Home has its feed.
         awaitHome(provider.view) { leave(activity, provider) }
     }
@@ -205,11 +242,16 @@ internal object SplashMarkFlight {
         val w = icon.width * icon.scaleX
         val h = icon.height * icon.scaleY
         val square = minOf(w, h)
-        val unit = square / Viewport
-        val left = loc[0] + (w - square) / 2f + (Viewport / 2f - MarkPivotX * MarkScale) * unit
-        val top = loc[1] + (h - square) / 2f + (Viewport / 2f - MarkPivotY * MarkScale) * unit
-        val side = Viewport * MarkScale * unit
-        return RectF(left, top, left + side, top + side)
+        return RectF().also { markBoxIn(loc[0] + (w - square) / 2f, loc[1] + (h - square) / 2f, square, it) }
+    }
+
+    /** Sets [out] to the mark's 1024 box for a splash icon [side] px square at ([left], [top]). */
+    fun markBoxIn(left: Float, top: Float, side: Float, out: RectF) {
+        val unit = side / VIEWPORT
+        val markLeft = left + (VIEWPORT / 2f - MarkPivotX * MarkScale) * unit
+        val markTop = top + (VIEWPORT / 2f - MarkPivotY * MarkScale) * unit
+        val markSide = VIEWPORT * MarkScale * unit
+        out.set(markLeft, markTop, markLeft + markSide, markTop + markSide)
     }
 
     private fun androidx.compose.ui.geometry.Rect.isOnScreen(decor: View): Boolean =
@@ -263,12 +305,9 @@ internal class SplashMarkFlightView(
         toColors = target.armColors
         toLine = target.lineColor
     }
+
     private val box = RectF()
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
+    private val painter = FlatMarkPainter()
 
     init {
         retarget(target)
@@ -285,38 +324,85 @@ internal class SplashMarkFlightView(
             lerp(start.right, end.right, travel),
             lerp(start.bottom, end.bottom, travel),
         )
+        painter.draw(canvas, box, ColorUtils.blendARGB(Color.WHITE, toLine, recolor)) { i ->
+            ColorUtils.blendARGB(BrandColors[i], toColors.getOrElse(i) { BrandColors[i] }, recolor)
+        }
+    }
+
+    private companion object {
+        fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+    }
+}
+
+/**
+ * The splash's mark as the system draws it, standing in under the system splash from the first frame
+ * (API 31+): when the system hands its splash over to the app, it sometimes takes its own window away a
+ * frame before the app's copy has drawn, and for that frame the app's window showed — Home's header on a
+ * bare page, a flash. With this beneath, that frame looks like the splash it sits between. Gone once the
+ * copy is up ([SplashMarkFlight]).
+ */
+internal class SplashStandInView(context: Context) : View(context) {
+    private val background = context.getColor(R.color.yoin_splash_background)
+    private val iconSide = SplashIconDp * resources.displayMetrics.density
+    private val box = RectF()
+    private val painter = FlatMarkPainter()
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(background)
+        // The system centres a 192dp icon (160dp x 1.2 for an icon with no background) in the window.
+        SplashMarkFlight.markBoxIn((width - iconSide) / 2f, (height - iconSide) / 2f, iconSide, box)
+        painter.draw(canvas, box, Color.WHITE) { i -> BrandColors[i] }
+    }
+
+    private companion object {
+        const val SplashIconDp = 192f
+    }
+}
+
+private const val VIEWPORT = 1024f
+
+/** splash_yoin_mark.xml's arm colours: pink, violet, navy. */
+private val BrandColors = intArrayOf(0xFFFF59CD.toInt(), 0xFF9113FF.toInt(), 0xFF192396.toInt())
+
+/** Draws the flat mark (arms at rest) into a box that stands for its 1024 view space. */
+private class FlatMarkPainter {
+    private class Arm(val fill: Path, val line: Path, val lineWidth: Float)
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    fun draw(canvas: Canvas, box: RectF, lineColor: Int, armColor: (Int) -> Int) {
         val unit = box.width() / VIEWPORT
         val save = canvas.save()
         canvas.translate(box.left, box.top)
         canvas.scale(unit, unit)
-        val line = ColorUtils.blendARGB(Color.WHITE, toLine, recolor)
         Arms.forEachIndexed { i, arm ->
-            fill.color = ColorUtils.blendARGB(BrandColors[i], toColors.getOrElse(i) { BrandColors[i] }, recolor)
+            fill.color = armColor(i)
             canvas.drawPath(arm.fill, fill)
             if (arm.lineWidth > 0f) {
-                stroke.color = line
+                stroke.color = lineColor
                 stroke.strokeWidth = arm.lineWidth
                 canvas.drawPath(arm.line, stroke)
             } else {
-                fill.color = line
+                fill.color = lineColor
                 canvas.drawPath(arm.line, fill)
             }
         }
         canvas.restoreToCount(save)
     }
 
-    private class Arm(val fill: Path, val line: Path, val lineWidth: Float)
-
     private companion object {
-        const val VIEWPORT = 1024f
-
-        /** splash_yoin_mark.xml's arm colours: pink, violet, navy. */
-        val BrandColors = intArrayOf(0xFFFF59CD.toInt(), 0xFF9113FF.toInt(), 0xFF192396.toInt())
-
         val Arms: List<Arm> by lazy {
             YoinMarkFrameworkArms.map { (fill, line, width) -> Arm(fill, line, width) }
         }
-
-        fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
     }
 }
