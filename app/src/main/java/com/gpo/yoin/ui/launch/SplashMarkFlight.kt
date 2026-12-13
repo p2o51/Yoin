@@ -16,12 +16,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.PathParser
 import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreenViewProvider
-import com.gpo.yoin.ui.component.YoinMarkArmDefs
+import com.gpo.yoin.ui.component.YoinMarkFrameworkArms
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.resolveMotionProfile
 
@@ -40,6 +40,9 @@ internal object SplashMarkFlight {
     private const val Viewport = 1024f
     private const val FlightMs = 560L
     private const val FadeMs = 220L
+
+    /** Frames the flown mark stays over Home's after landing, until Home's has surely drawn. */
+    private const val OverlayLingerFrames = 3
 
     /** At most this long for the splash's bloom to finish before the flight takes the mark. */
     private const val MaxBloomWaitMs = 400L
@@ -145,9 +148,12 @@ internal object SplashMarkFlight {
         val splashView = provider.view
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = FlightMs
+            // Eased per property below.
+            interpolator = LinearInterpolator()
             addUpdateListener { animator ->
                 val t = animator.animatedFraction
-                LaunchSplash.markTarget?.box?.let { overlay.end = it.toRectF() }
+                // Home's mark as it is now (a palette landing mid-flight recolours it).
+                LaunchSplash.markTarget?.let(overlay::retarget)
                 overlay.travel = FlightEasing.getInterpolation(t)
                 overlay.recolor = smooth(0.15f, 0.85f, t)
                 // The splash surface gives way to Home over the first 40% of the flight (~220 ms).
@@ -158,19 +164,21 @@ internal object SplashMarkFlight {
                 object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
                         // Home's mark shows on the next frame, under the overlay's identical one; the
-                        // overlay leaves the frame after.
+                        // overlay leaves a couple of frames later (two identical marks show as one).
                         LaunchSplash.land()
-                        overlay.postOnAnimation {
-                            overlay.postOnAnimation {
-                                decor.removeView(overlay)
-                                provider.remove()
-                            }
+                        afterFrames(overlay, OverlayLingerFrames) {
+                            decor.removeView(overlay)
+                            provider.remove()
                         }
                     }
                 },
             )
             start()
         }
+    }
+
+    private fun afterFrames(view: View, frames: Int, block: () -> Unit) {
+        if (frames <= 0) block() else view.postOnAnimation { afterFrames(view, frames - 1, block) }
     }
 
     private fun fade(provider: SplashScreenViewProvider) {
@@ -203,8 +211,6 @@ internal object SplashMarkFlight {
         val side = Viewport * MarkScale * unit
         return RectF(left, top, left + side, top + side)
     }
-
-    private fun androidx.compose.ui.geometry.Rect.toRectF() = RectF(left, top, right, bottom)
 
     private fun androidx.compose.ui.geometry.Rect.isOnScreen(decor: View): Boolean =
         width > 0f && height > 0f && left >= -width && top >= -height &&
@@ -241,7 +247,9 @@ internal class SplashMarkFlightView(
     private val start: RectF,
     target: LaunchSplash.MarkTarget,
 ) : View(context) {
-    var end: RectF = RectF(target.box.left, target.box.top, target.box.right, target.box.bottom)
+    private val end = RectF()
+    private var toColors: List<Int> = emptyList()
+    private var toLine = Color.WHITE
 
     /** 0 at the splash icon, 1 on Home's mark. */
     var travel = 0f
@@ -249,8 +257,12 @@ internal class SplashMarkFlightView(
     /** 0 brand colours, 1 Home's. */
     var recolor = 0f
 
-    private val toColors = target.armColors
-    private val toLine = target.lineColor
+    /** Lands on [target]'s box, in its colours. */
+    fun retarget(target: LaunchSplash.MarkTarget) {
+        end.set(target.box.left, target.box.top, target.box.right, target.box.bottom)
+        toColors = target.armColors
+        toLine = target.lineColor
+    }
     private val box = RectF()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -259,6 +271,7 @@ internal class SplashMarkFlightView(
     }
 
     init {
+        retarget(target)
         // Never takes a touch meant for the splash or Home beneath it.
         isClickable = false
         isFocusable = false
@@ -301,9 +314,7 @@ internal class SplashMarkFlightView(
         val BrandColors = intArrayOf(0xFFFF59CD.toInt(), 0xFF9113FF.toInt(), 0xFF192396.toInt())
 
         val Arms: List<Arm> by lazy {
-            YoinMarkArmDefs.map { (fillD, lineD, width) ->
-                Arm(PathParser.createPathFromPathData(fillD), PathParser.createPathFromPathData(lineD), width)
-            }
+            YoinMarkFrameworkArms.map { (fill, line, width) -> Arm(fill, line, width) }
         }
 
         fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t

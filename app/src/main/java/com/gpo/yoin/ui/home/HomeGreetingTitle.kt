@@ -189,15 +189,16 @@ private suspend fun playHomeIntro(
             val phase = withTimeoutOrNull(SplashHandOffTimeoutMs) {
                 snapshotFlow { LaunchSplash.phase }.first { it != LaunchSplash.Phase.Waiting }
             }
-            intro.markHidden = false
             if (phase == LaunchSplash.Phase.Landed) {
                 // The splash's bloom was this mark's: hold the open mark, then on to the title.
+                intro.markHidden = false
                 delay(LandedHoldMs)
                 playHomeIntroExit(intro, spatial, effects)
                 return
             }
-            // No flight: the mark blooms here as ever.
+            // No flight: the mark blooms here as ever, from closed.
             intro.arms.forEach { it.snapTo(0f) }
+            intro.markHidden = false
         }
         val full = withTimeoutOrNull(PressureClearTimeoutMs) {
             snapshotFlow { profile() }.first { it == MotionProfile.Full }
@@ -358,7 +359,10 @@ internal fun HomeGreetingTitle(
                         rotationZ = 70f * e
                         scaleX = 1f - 0.6f * e
                         scaleY = 1f - 0.6f * e
-                        alpha = if (intro.markHidden) 0f else 1f - intro.fade.value
+                        // Unseen until the splash's mark lands on it: read here, the landing redraws
+                        // this on the very next frame.
+                        val waiting = intro.markHidden && LaunchSplash.phase != LaunchSplash.Phase.Landed
+                        alpha = if (waiting) 0f else 1f - intro.fade.value
                     },
             )
         }
