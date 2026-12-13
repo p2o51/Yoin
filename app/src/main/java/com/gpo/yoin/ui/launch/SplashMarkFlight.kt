@@ -17,6 +17,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import androidx.core.graphics.ColorUtils
@@ -43,6 +44,9 @@ internal object SplashMarkFlight {
     private const val FlightMs = 560L
     private const val FadeMs = 220L
 
+    /** The splash icon's drawable is this much bigger than the circle that shows it (288dp / 192dp). */
+    const val IconOverCircle = 1.5f
+
     /** Frames the flown mark stays over Home's after landing, until Home's has surely drawn. */
     private const val OverlayLingerFrames = 3
 
@@ -52,8 +56,9 @@ internal object SplashMarkFlight {
     /** The system didn't hand the splash over this long after the app drew: Home blooms on its own. */
     private const val ExitListenerGraceMs = 1_000L
 
-    // Material 3 "emphasized decelerate": quick off the splash, a long settle into the header.
-    private val FlightEasing = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+    // Material 3 "emphasized" (as a cubic): eases off the splash, then a long settle into the header. (The
+    // decelerate variant left the splash in a single jump.)
+    private val FlightEasing = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     private var exitSeen = false
 
@@ -238,11 +243,20 @@ internal object SplashMarkFlight {
         if (icon.width <= 0 || icon.height <= 0) return null
         val loc = IntArray(2)
         icon.getLocationInWindow(loc)
-        // The icon drawable fills the view's square, centred.
+        val drawn = (icon as? ImageView)?.drawable
+        if (drawn != null && drawn.bounds.width() > 0) {
+            // An image view (the compat splash before API 31): exactly where it draws the icon.
+            val bounds = RectF(drawn.bounds)
+            icon.imageMatrix.mapRect(bounds)
+            bounds.offset(loc[0] + icon.paddingLeft.toFloat(), loc[1] + icon.paddingTop.toFloat())
+            return RectF().also { markBoxIn(bounds.left, bounds.top, minOf(bounds.width(), bounds.height()), it) }
+        }
+        // The system's own (API 31+, a surface): the view is the icon's visible circle, and the icon is drawn
+        // half as big again around it, as an adaptive icon's safe zone (288dp around a 192dp circle).
         val w = icon.width * icon.scaleX
         val h = icon.height * icon.scaleY
-        val square = minOf(w, h)
-        return RectF().also { markBoxIn(loc[0] + (w - square) / 2f, loc[1] + (h - square) / 2f, square, it) }
+        val side = minOf(w, h) * IconOverCircle
+        return RectF().also { markBoxIn(loc[0] + (w - side) / 2f, loc[1] + (h - side) / 2f, side, it) }
     }
 
     /** Sets [out] to the mark's 1024 box for a splash icon [side] px square at ([left], [top]). */
@@ -343,7 +357,7 @@ internal class SplashMarkFlightView(
  */
 internal class SplashStandInView(context: Context) : View(context) {
     private val background = context.getColor(R.color.yoin_splash_background)
-    private val iconSide = SplashIconDp * resources.displayMetrics.density
+    private val iconSide = SplashCircleDp * SplashMarkFlight.IconOverCircle * resources.displayMetrics.density
     private val box = RectF()
     private val painter = FlatMarkPainter()
 
@@ -355,13 +369,13 @@ internal class SplashStandInView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(background)
-        // The system centres a 192dp icon (160dp x 1.2 for an icon with no background) in the window.
+        // The system centres the icon in the window: a 288dp drawable around a 192dp circle (no icon background).
         SplashMarkFlight.markBoxIn((width - iconSide) / 2f, (height - iconSide) / 2f, iconSide, box)
         painter.draw(canvas, box, Color.WHITE) { i -> BrandColors[i] }
     }
 
     private companion object {
-        const val SplashIconDp = 192f
+        const val SplashCircleDp = 192f
     }
 }
 
