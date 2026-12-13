@@ -3380,7 +3380,7 @@ struct NowPlayingView: View, Equatable {
                             actedScrub: demo?.scrub,
                             cancelMark: canScrub ? ScrubCancelColors(surface: scheme.inverseSurface.opacity(0.9),
                                                                      ink: scheme.inverseOnSurface,
-                                                                     hot: scheme.error, onHot: scheme.onError) : nil,
+                                                                     hot: scheme.primary, onHot: scheme.onPrimary) : nil,
                             onScrubbing: { if canScrub { touch("progress", $0) } },
                             onScrubMove: {
                                 guard canScrub else { return }

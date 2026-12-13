@@ -671,13 +671,13 @@ fun NowPlayingScreen(
                 )
                 // focus-interact: a tap on the lyrics stirs the ink (before anything under it sees the tap)
                 .focusInkTaps(focusInkHost) { transportSignal.focusCoverRoot }
-                // YOI-70: the wave bar drag's × (drawn here, over everything, so no row clips it)
+                // YOI-70: the wave bar drag's return mark (drawn here, over everything, so no row clips it)
                 .scrubCancelMark(
                     transportSignal,
                     surface = scheme.inverseSurface.copy(alpha = 0.9f),
                     ink = scheme.inverseOnSurface,
-                    hot = scheme.error,
-                    onHot = scheme.onError,
+                    hot = scheme.primary,
+                    onHot = scheme.onPrimary,
                 ),
         ) {
             if (uiState is NowPlayingUiState.Playing) {

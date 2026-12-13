@@ -550,14 +550,20 @@ private struct ScrubCancelMarkView: View {
             .fill(hot ? colors.hot : colors.surface)
             .frame(width: ScrubCancelMark.width, height: ScrubCancelMark.height)
             .overlay {
+                // "Back to where it was" (51 12-13: the × read as close): shaft from the arrowhead, half turn down and back.
                 Path { p in
-                    p.move(to: .zero)
-                    p.addLine(to: CGPoint(x: 14, y: 14))
-                    p.move(to: CGPoint(x: 0, y: 14))
-                    p.addLine(to: CGPoint(x: 14, y: 0))
+                    p.move(to: CGPoint(x: 2, y: 6))
+                    p.addLine(to: CGPoint(x: 10, y: 6))
+                    p.addArc(center: CGPoint(x: 10, y: 10), radius: 4,
+                             startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+                    p.addLine(to: CGPoint(x: 6, y: 14))
+                    p.move(to: CGPoint(x: 5.5, y: 2.5))
+                    p.addLine(to: CGPoint(x: 2, y: 6))
+                    p.addLine(to: CGPoint(x: 5.5, y: 9.5))
                 }
-                .stroke(hot ? colors.onHot : colors.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .frame(width: 14, height: 14)
+                .stroke(hot ? colors.onHot : colors.ink,
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .frame(width: 16, height: 16)
             }
             .scaleEffect(hot ? 1.08 : 1)
     }
