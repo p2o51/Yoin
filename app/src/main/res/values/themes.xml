@@ -41,20 +41,22 @@
     </style>
 
     <!--
-      Launcher Activity theme = the cold-start SplashScreen (androidx
-      core-splashscreen). The three-arrow bloom plays as the animated icon while
-      the app loads (Gmail-style), then postSplashScreenTheme swaps to Theme.Yoin
-      for the running app. Requires installSplashScreen() in MainActivity.
+      Launcher Activity theme = the cold-start SplashScreen (androidx core-splashscreen). The Yoin mark
+      blooms as the animated icon while the app loads, then postSplashScreenTheme swaps to Theme.Yoin for
+      the running app. Requires installSplashScreen() in MainActivity, which also holds the splash until
+      Home has its feed and flies the mark into Home's header on the way out (ui/launch, YOI-74).
 
-      The animated icon is brand-coloured (fixed, the launcher icon's pink /
-      violet / navy + navy glow) since the system splash can't read Material
-      You — wallpaper adaptation lives in the in-app UI instead.
+      The background is the lightness of Home's first frame, light or dark (yoin_splash_background), with
+      the system bar icons to match; the mark keeps the launcher icon's brand colours (the system splash
+      can't read Yoin's scheme) and turns into Home's on the flight.
     -->
     <style name="Theme.Yoin.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/yoin_splash_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_yoin_bloom</item>
-        <item name="windowSplashScreenAnimationDuration">950</item>
+        <item name="windowSplashScreenAnimationDuration">680</item>
         <item name="postSplashScreenTheme">@style/Theme.Yoin</item>
+        <item name="android:windowLightStatusBar">@bool/yoin_splash_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/yoin_splash_light_bars</item>
     </style>
 
     <!--

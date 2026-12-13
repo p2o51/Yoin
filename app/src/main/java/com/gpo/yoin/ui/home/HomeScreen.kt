@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.launch.LaunchSplash
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -27,6 +28,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -395,6 +397,24 @@ fun HomeContent(
                 animationSpec = YoinMotion.defaultSpatialSpec(),
             )
             val contentOffsetProgress by contentOffsetState
+            // The launch splash holds until this feed is composed and then hands over to it whole: a feed
+            // that first lands under the splash is simply there, no fade or 16dp settle behind the splash
+            // (and nothing half-faded as it lifts). Held until the entrance it skipped has caught up.
+            SideEffect { LaunchSplash.onHomeShown() }
+            val entranceUnderSplash = isContent && !hasPlayedInitialContentEntrance && LaunchSplash.coversHome
+            var entranceSkipped by remember { mutableStateOf(false) }
+            LaunchedEffect(entranceUnderSplash) {
+                if (entranceUnderSplash) entranceSkipped = true
+            }
+            val stillContent by rememberUpdatedState(isContent)
+            LaunchedEffect(entranceSkipped) {
+                if (!entranceSkipped) return@LaunchedEffect
+                snapshotFlow {
+                    !stillContent || (contentAlphaState.value >= 1f && contentOffsetState.value >= 1f)
+                }.first { it }
+                entranceSkipped = false
+            }
+            val entranceInPlace = entranceUnderSplash || entranceSkipped
 
             // The header's avatar through a switch begun from Home: the feed
             // (header and all) goes to Loading and comes back, so a stand-in
@@ -499,14 +519,18 @@ fun HomeContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = contentAlpha
-                                translationY = if (holdingAvatar) {
+                                alpha = if (entranceInPlace) 1f else contentAlpha
+                                translationY = if (holdingAvatar || entranceInPlace) {
                                     0f
                                 } else {
                                     (1f - contentOffsetProgress) * contentEntranceOffsetPx
                                 }
                             },
                     ) {
+                        // A feed to show: the launch splash may go. (Composed, not laid out: while the splash
+                        // holds, the window doesn't draw, and Compose lays out as it draws. The release's
+                        // first frame lays this out and draws it, still under the splash.)
+                        SideEffect { LaunchSplash.onHomeReady() }
                         // Edit mode happens in place, inside the feed (HomeEditorialContent).
                         feedStates.SaveableStateProvider(feedOwner) {
                             HomeEditorialContent(
@@ -581,6 +605,7 @@ fun HomeContent(
                         reserve = 140.dp,
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                     ) {
+                        SideEffect { LaunchSplash.onHomeReady() }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = uiState.messageText?.asString() ?: uiState.message,
