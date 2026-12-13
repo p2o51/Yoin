@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.aiString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,8 @@ import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuRowItem
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -108,12 +111,12 @@ internal fun AboutEntrySheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 4.dp)) {
-                Text(
+                // The sheet's title scrolls rather than ending in "…" (YOI-71).
+                MarqueeText(
                     text = label,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 )
                 Text(
                     text = markdownBoldAnnotatedString(entry.answerText),

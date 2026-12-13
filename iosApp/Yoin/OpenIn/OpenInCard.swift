@@ -130,7 +130,8 @@ struct OpenInCard: View {
                         .background(app.primary, in: .circle)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(InboxCopy.cardAdded).yoinRole(Tokens.type.titleSmall).foregroundStyle(app.onSurface)
-                        Text(added).yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant).lineLimit(1)
+                        // What was added scrolls rather than ending in "…" (YOI-71, Android InboxAddedCard).
+                        MarqueeText.card(added, role: Tokens.type.bodyMedium, color: app.onSurfaceVariant)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button(InboxCopy.undo) { inbox?.onUndo() }
@@ -258,14 +259,16 @@ struct OpenInCard: View {
     @ViewBuilder
     private var lines: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title ?? fallback)
-                .yoinRole(Tokens.type.titleMedium)
-                .foregroundStyle(app.onSurface)
-                .lineLimit(1)
-            if title != nil, let artist {
-                Text(artist)
-                    .yoinRole(Tokens.type.bodyMedium)
-                    .foregroundStyle(app.onSurfaceVariant)
+            if let title {
+                // The song and its artist scroll rather than ending in "…" (YOI-71, Android OpenInCard).
+                MarqueeText.card(title, role: Tokens.type.titleMedium, color: app.onSurface)
+                if let artist {
+                    MarqueeText.card(artist, role: Tokens.type.bodyMedium, color: app.onSurfaceVariant)
+                }
+            } else {
+                Text(fallback)
+                    .yoinRole(Tokens.type.titleMedium)
+                    .foregroundStyle(app.onSurface)
                     .lineLimit(1)
             }
         }

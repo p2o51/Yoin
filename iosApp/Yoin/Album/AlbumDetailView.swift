@@ -674,17 +674,16 @@ struct AlbumDetailView: View {
                 Color.clear.frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 0) {
                     // The version as a tag after the name (Android AlbumHeader, #154).
+                    // A long name scrolls rather than ending in "…" (YOI-71, Android AlbumTopHeader's MarqueeText).
+                    // Both twins start together and resize together, so they scroll in step.
                     AlbumVersionTitle(album: album, scheme: s, onBar: white,
                                       explicitSize: Tokens.type.headlineSmall.size.cg) { name in
-                        Text(name)
-                            .lineLimit(1)
-                            .yoinRole(Tokens.type.headlineSmall)
-                            // Light Strip: over the feathered spectrum the cover's
-                            // primary is the strip's own hue, so it turns to body ink.
-                            .modifier(AlbumStripTitleInkModifier(motion: motion,
-                                                                 enabled: !white && stripBar && !dark,
-                                                                 primary: white ? .white : s.primary,
-                                                                 onSurface: app.onSurface))
+                        // Light Strip: over the feathered spectrum the cover's
+                        // primary is the strip's own hue, so it turns to body ink.
+                        AlbumStripTitle(name: name, motion: motion,
+                                        enabled: !white && stripBar && !dark,
+                                        primary: white ? .white : s.primary,
+                                        onSurface: app.onSurface)
                     }
                     // DetailMetaLine in bodyMedium, groups 12 apart, no separators:
                     // album [artist] [Album] [date]; playlist [owner] [Playlist].
@@ -1743,19 +1742,19 @@ private struct AlbumTitlePullPaddingModifier: ViewModifier {
     }
 }
 
-private struct AlbumStripTitleInkModifier: ViewModifier {
+/// The header's name as a one-line marquee (`MarqueeText.card`) in headlineSmall, its ink following the strip.
+private struct AlbumStripTitle: View {
+    var name: String
     var motion: AlbumDetailMotionState
     var enabled: Bool
     var primary: Color
     var onSurface: Color
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            let ink = primary.mix(with: onSurface, by: AlbumDetailView.smooth(motion.p, 0.4, 0.8), in: .perceptual)
-            content.foregroundStyle(ink)
-        } else {
-            content.foregroundStyle(primary)
-        }
+
+    var body: some View {
+        let ink = enabled
+            ? primary.mix(with: onSurface, by: AlbumDetailView.smooth(motion.p, 0.4, 0.8), in: .perceptual)
+            : primary
+        MarqueeText.card(name, role: Tokens.type.headlineSmall, color: ink)
     }
 }
 
