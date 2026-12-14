@@ -209,6 +209,39 @@ final class InboxPlaylistTests: XCTestCase {
         }
     }
 
+    private final class RedirectLookup: MusicLinkLookup {
+        var redirects: [String: OpenInLink] = [:]
+        func resolve(_ link: OpenInLink) async -> OpenInLink? { redirects[link.url] ?? link }
+        func metadata(_ link: OpenInLink) async -> MusicLinkMetadata? { nil }
+    }
+
+    /// Codex review on #554: a NetEase short link that leads to a playlist is kept as the playlist's own URL, so the
+    /// entry keeps its songs (keepsSongs: matched in each account, opened as its songs) rather than the short link.
+    func test_should_keepWhatAShortLinkLedTo_asAPlaylistWithItsSongs() async {
+        let store = makeStore()
+        let c = InboxCoordinator(store: store)
+        c.accounts = { [] }
+        c.activeId = { nil }
+        let share = ShareToInbox(coordinator: c)
+        let short = "https://163cn.tv/AbCd12"
+        let target = OpenInLink.findFirst(netEase)!
+        let lookup = RedirectLookup()
+        lookup.redirects[short] = target
+        share.lookup = lookup
+        share.serviceEnabled = { _ in true }
+        let reader = FakeReader()
+        reader.playlist = SharedPlaylist(service: .netEaseMusic, title: "夜航", owner: "林间", artworkUrl: nil,
+                                         description: nil, totalTracks: 3, tracks: songs(3))
+        share.playlists = reader
+        let kept = share.keep("分享歌单 \(short)")
+        let id = await kept.reading?.value ?? nil
+        let entry = store.entry(id ?? "")
+        XCTAssertEqual(entry?.kind, .playlist)
+        XCTAssertEqual(entry?.linkUrl, target.canonicalUrl)
+        XCTAssertEqual(entry?.keepsSongs, true)
+        XCTAssertEqual(store.playlist(id ?? "")?.tracks.count, 3)
+    }
+
     func test_should_keepANetEasePlaylistsSongs_whenItIsShared() async {
         let store = makeStore()
         let c = InboxCoordinator(store: store)
