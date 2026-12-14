@@ -529,8 +529,16 @@ fun HomeContent(
                                 }
                             },
                     ) {
-                        // A feed to show: the launch splash may go once it's drawn (SplashMarkFlight).
-                        SideEffect { LaunchSplash.onHomeReady() }
+                        // Draw the snapshot underneath the splash while the local memory
+                        // pick rotates. Never wait for the network or a stalled database.
+                        if (feed.awaitingLaunchMemory && LaunchSplash.coversHome) {
+                            LaunchedEffect(feedOwner) {
+                                delay(LaunchSplash.MemoryGraceMs)
+                                LaunchSplash.onHomeReady()
+                            }
+                        } else {
+                            SideEffect { LaunchSplash.onHomeReady() }
+                        }
                         // Edit mode happens in place, inside the feed (HomeEditorialContent).
                         feedStates.SaveableStateProvider(feedOwner) {
                             HomeEditorialContent(

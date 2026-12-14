@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -335,6 +336,9 @@ internal fun HomeGreetingTitle(
                 lineColor = Color.White,
                 modifier = Modifier
                     .offset(x = (-2).dp)
+                    // Keep the header at its resting height. The larger mark draws
+                    // equally above and below it, including its flight target.
+                    .height(48.dp)
                     .requiredSize(HomeIntroMarkSize)
                     .then(
                         if (intro.markHidden) {
