@@ -105,6 +105,8 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "msiexec exit $($p.ExitCode)" }
           try {
             ./scripts/windows/ui-shots.ps1 -Out ui-shots -Server http://127.0.0.1:4534 -Password ci-shots
+            # Real mouse input on the one-row title bar: drag, double-click maximise, presses on the row's keys.
+            ./scripts/windows/ui-checks.ps1 -Out ui-shots -Server http://127.0.0.1:4534 -Password ci-shots
           } finally {
             Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
           }
