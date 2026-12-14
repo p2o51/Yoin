@@ -66,11 +66,14 @@ final class PlaybackFailed extends PlaybackNotice {
 /// showSnackbar actionLabel) and runs [onAction] when it is pressed; [long]
 /// keeps it up 10 s instead of 4 (SnackbarDuration.Long).
 final class TextNotice extends PlaybackNotice {
-  const TextNotice(this.text, {this.actionLabel, this.onAction, this.long = false});
+  const TextNotice(this.text, {this.actionLabel, this.onAction, this.long = false, this.duration});
   final String text;
   final String? actionLabel;
   final VoidCallback? onAction;
   final bool long;
+
+  /// How long it stays, over [long] (the desktop bar's 5 s Undo).
+  final Duration? duration;
 }
 
 /// One queue entry on the Dart side, parallel to the native queue.
@@ -158,8 +161,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
   Stream<PlaybackNotice> get notices => _notices.stream;
 
   /// Shows [text] on the shell's snackbar (above Now Playing too).
-  void showMessage(String text, {String? actionLabel, VoidCallback? onAction, bool long = false}) =>
-      _notices.add(TextNotice(text, actionLabel: actionLabel, onAction: onAction, long: long));
+  void showMessage(String text, {String? actionLabel, VoidCallback? onAction, bool long = false, Duration? duration}) =>
+      _notices.add(TextNotice(text, actionLabel: actionLabel, onAction: onAction, long: long, duration: duration));
 
   @override
   NowPlayingState build() {

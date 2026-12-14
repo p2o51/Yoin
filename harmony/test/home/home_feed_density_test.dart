@@ -420,4 +420,31 @@ void main() {
       expect(jbiTemplateRows(10), 2);
     });
   });
+
+  group('the desktop shell\'s first row', () {
+    test('should_widenTheNewestCard_3to2_when_inTheDesktopShell', () {
+      // Owner 2026-12-04 (bar v3 round, as the Mac and Android): 2/5 for the second when its title fits…
+      expect(activitiesSecondWidth(1000, 300), 400);
+      // …wider to show its title whole…
+      expect(activitiesSecondWidth(1000, 460), 460);
+      // …but never past half the row.
+      expect(activitiesSecondWidth(1000, 900), 500);
+    });
+
+    test('should_seatTwoCardsInRowOne_when_theBentoIsInTheDesktopShell', () {
+      for (var units = 3; units <= 8; units++) {
+        final spec = activityBentoSpec(feedUnits: units, compactHeight: false, seed: 7).forDesktopShell();
+        expect(spec.desktopFirstRow, isTrue);
+        final row1 = activityUnitSlots(spec, hasHero: true, supportingCount: 20).where((s) => s.row == 0);
+        expect(row1.map((s) => s.kind), [SlotKind.hero, SlotKind.wide]);
+      }
+      // No hero: the newest supporting card takes the wide slot.
+      final noHero = activityBentoSpec(feedUnits: 4, compactHeight: false, seed: 0, hasHero: false).forDesktopShell();
+      final row1 = activityUnitSlots(noHero, hasHero: false, supportingCount: 20).where((s) => s.row == 0);
+      expect(row1.map((s) => s.entryIndex), [0, 1]);
+      // The phone recipes are untouched.
+      final phone = activityBentoSpec(feedUnits: 2, compactHeight: false, seed: 0);
+      expect(phone.forDesktopShell(), phone);
+    });
+  });
 }

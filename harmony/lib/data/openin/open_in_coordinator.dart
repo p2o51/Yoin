@@ -135,8 +135,12 @@ class OpenInCoordinator extends Notifier<OpenInPrompt?> {
   static const tapMetadataWait = Duration(milliseconds: 1500);
   static const maxQueryLength = 200;
 
-  // Single-subscription: a share that arrives before the shell listens (a cold start, the landing) waits for it.
-  final _requests = StreamController<OpenInRequest>();
+  // A share that arrives before the shell listens (a cold start, the landing) waits for it in [_waiting]. Broadcast,
+  // not single-subscription: the shell's host can be built again (a HarmonyOS PC window's caption turning on
+  // rebuilds the app's chrome), and a single-subscription stream can't be listened to a second time ("Bad state:
+  // Stream has already been listened to" grey-screened the app on the MateBook, 12-15).
+  late final _requests = StreamController<OpenInRequest>.broadcast(onListen: _flushWaiting);
+  final _waiting = <OpenInRequest>[];
   int _serial = 0;
   _FillSession? _fill;
 
@@ -149,8 +153,22 @@ class OpenInCoordinator extends Notifier<OpenInPrompt?> {
     return null;
   }
 
-  /// What the shell does next; listened to once, by the shell.
+  /// What the shell does next, for the shell's host (one at a time; a rebuilt host listens again).
   Stream<OpenInRequest> get requests => _requests.stream;
+
+  void _request(OpenInRequest request) {
+    if (_requests.hasListener) {
+      _requests.add(request);
+    } else {
+      _waiting.add(request);
+    }
+  }
+
+  void _flushWaiting() {
+    final waiting = List.of(_waiting);
+    _waiting.clear();
+    waiting.forEach(_requests.add);
+  }
 
   MusicLinkLookup get _lookup => ref.read(musicLinkLookupProvider);
 
@@ -285,9 +303,9 @@ class OpenInCoordinator extends Notifier<OpenInPrompt?> {
       }
       final target = prompt.target;
       if (fallback is OpenInFound) {
-        _requests.add(OpenInSearchTarget(fallback, '', unresolvedLink: prompt.link));
+        _request(OpenInSearchTarget(fallback, '', unresolvedLink: prompt.link));
       } else if (fallback == null && target is OpenInFound && available.any((p) => p.id == target.profileId)) {
-        _requests.add(OpenInSearchTarget(target, '', unresolvedLink: prompt.link));
+        _request(OpenInSearchTarget(target, '', unresolvedLink: prompt.link));
       }
       return;
     }
@@ -304,7 +322,7 @@ class OpenInCoordinator extends Notifier<OpenInPrompt?> {
     }
     switch (target) {
       case OpenInHit():
-        _requests.add(OpenInOpenHit(link, target));
+        _request(OpenInOpenHit(link, target));
       case OpenInFound():
         final metadata =
             prompt.metadata ??
@@ -314,7 +332,7 @@ class OpenInCoordinator extends Notifier<OpenInPrompt?> {
             );
         if (!ref.mounted) return;
         final query = OpenInMatcher.searchKeyword(metadata) ?? OpenInMatcher.offlineKeywordFromLink(link) ?? '';
-        _requests.add(
+        _request(
           OpenInSearchTarget(target, query, metadata: metadata, unresolvedLink: query.isEmpty ? link : null),
         );
     }
@@ -354,7 +372,7 @@ class OpenInCoordinator extends Notifier<OpenInPrompt?> {
     var query = deadLink == null ? text : text.replaceAll(deadLink.url, ' ');
     query = query.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (query.length > maxQueryLength) query = query.substring(0, maxQueryLength);
-    if (query.isNotEmpty) _requests.add(OpenInSearchLibrary(query));
+    if (query.isNotEmpty) _request(OpenInSearchLibrary(query));
   }
 }
 
