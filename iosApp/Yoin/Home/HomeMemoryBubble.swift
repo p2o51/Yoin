@@ -499,6 +499,14 @@ private struct BubbleLine: View {
     var scheme: CoverScheme
     var room: CGFloat
 
+    /// The album, scrolling rather than ending in "…" (YOI-71, Android BubbleMemoryLine's MarqueeText).
+    private func bubbleAlbum(_ name: String) -> some View {
+        HomeCardTitle(text: name, size: Tokens.type.titleMedium.size.cg,
+                      lineHeight: Tokens.type.titleMedium.lineHeight.cg,
+                      font: .gsf(Tokens.type.titleMedium.size.cg, .semibold),
+                      tracking: Tokens.type.titleMedium.letterSpacing.cg, color: scheme.onSurface)
+    }
+
     var body: some View {
         HStack(spacing: BubbleMetrics.coverTitleGap) {
             if let tip {
@@ -526,13 +534,11 @@ private struct BubbleLine: View {
                     }
                     if wide, let ago {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(latest.albumName).homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(scheme.onSurface)
-                                .lineLimit(1)
+                            bubbleAlbum(latest.albumName)
                             Text(ago).homeType(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
                         }
                     }
-                    Text(latest.albumName).homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(scheme.onSurface)
-                        .lineLimit(1)
+                    bubbleAlbum(latest.albumName)
                 }
             } else if notesOnly {
                 Text("Memories").homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(scheme.onSurfaceVariant)

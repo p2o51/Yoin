@@ -34,6 +34,7 @@ interface YoinMacLib : Library {
     fun yoin_player_remove(engine: Int, index: Int, count: Int)
     fun yoin_player_move(engine: Int, from: Int, to: Int)
     fun yoin_player_replace_after(engine: Int, index: Int, items: String)
+    fun yoin_player_set_repeat_one(engine: Int, on: Int)
     /** "songId\tlinear" lines (ReplayGain.swift). */
     fun yoin_player_set_gains(entries: String)
 

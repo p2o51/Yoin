@@ -382,7 +382,7 @@ class InboxRenders {
         }.also { db.close() }
     }
 
-    private companion object {
+    internal companion object {
         val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted, Screen.Archived, Screen.SwipeArchiveArmed, Screen.RecognizeListening, Screen.RecognizeFound)
         const val NOW = 1_764_806_400_000L
         const val MIN = 60_000L

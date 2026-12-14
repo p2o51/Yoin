@@ -804,13 +804,11 @@ struct TrackMenuBody<Player: View>: View {
                 .frame(width: 56, height: 56)
                 .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
             VStack(alignment: .leading, spacing: 0) {
-                Text(track.track.title).lineLimit(1)
-                    .yoinRole(Tokens.type.titleMedium, weight: .semibold)
-                    .foregroundStyle(scheme.onSurface)
+                // The sheet's song and artist scroll rather than ending in "…" (YOI-71, Android TrackMenuHeader).
+                MarqueeText.card(track.track.title, role: Tokens.type.titleMedium, weight: .semibold,
+                                 color: scheme.onSurface)
                 if !artist.isEmpty {
-                    Text(artist).lineLimit(1)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(scheme.onSurfaceVariant)
+                    MarqueeText.card(artist, role: Tokens.type.bodyMedium, color: scheme.onSurfaceVariant)
                 }
                 // The file's own format (Subsonic); what is playing shows on Now Playing.
                 if !tags.isEmpty {

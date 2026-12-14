@@ -136,6 +136,39 @@ class PlayHistoryScrobbleTrackerTest {
     }
 
     @Test
+    fun should_neverRecordOrScrobble_when_aTemporaryInboxTrackPlays() = runTest {
+        val tracker = PlayHistoryScrobbleTracker(
+            scope = backgroundScope,
+            repository = repository,
+            scrobbleReporter = reporter,
+            activeBackend = { PlaybackBackend.LOCAL },
+            isSpotifyContextSettled = { true },
+            currentActivityContext = { ActivityContext.None },
+        )
+        // An Inbox entry's own audio (a friend's Navidrome share), mixed into a Subsonic queue.
+        val temporary = sampleTrack(MediaId(MediaId.PROVIDER_INBOX, "e1:0"), durationSec = 200).copy(
+            extras = mapOf(Track.EXTRA_INBOX_STREAM to "https://music.example.com/share/s/tok", Track.EXTRA_INBOX_ENTRY to "e1"),
+        )
+        // Even with the provider looking like the active one, a temporary track is never history or a scrobble.
+        providerId = MediaId.PROVIDER_INBOX
+        val playing = PlaybackState(currentTrack = temporary, isPlaying = true, duration = 200_000L, currentIndex = 0)
+
+        tracker.recordPlayIfDue(playing)
+        tracker.onPlaybackStatePublished(playing)
+        runCurrent()
+
+        coVerify(exactly = 0) { repository.recordPlay(any(), any(), any(), any()) }
+        assertNull(tracker.scrobbleSnapshotOf(playing))
+
+        // The next song, an account's own, records as ever.
+        providerId = MediaId.PROVIDER_SUBSONIC
+        val own = sampleTrack(MediaId.subsonic("s9"), durationSec = 100)
+        tracker.recordPlayIfDue(PlaybackState(currentTrack = own, isPlaying = true, duration = 100_000L))
+        runCurrent()
+        coVerify(exactly = 1) { repository.recordPlay(own, 100_000L, 0f, ActivityContext.None) }
+    }
+
+    @Test
     fun should_isolateRepositoryErrorsAndForwardScrobbleHelpers_when_recordingAndStopping() = runTest {
         coEvery { repository.recordPlay(any(), any(), any(), any()) } throws IllegalStateException("db locked")
         val tracker = PlayHistoryScrobbleTracker(

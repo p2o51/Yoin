@@ -294,6 +294,39 @@ class PlaybackAboutUiTest {
         }
     }
 
+    /** YOI-34: Apple Music's own notes as the card (no ✦, the service named), from the album's catalog attributes. */
+    @Test
+    fun scrapbookAboutFromApplesNotes() {
+        val view = com.gpo.yoin.desktop.data.AlbumAboutView.of(
+            emptyList(), "apple_music:album:100", listOf("Harbor Records"), "2021-05-03",
+            serviceNotes = "Kiri Ono's third album was written on late ferries between Yokohama and the islands. " +
+                "Brass arrives a beat late, tape hiss sits under every song, and each one ends where the boat docks. " +
+                "Paper Lanterns became the one people hum on the walk home; the title track was cut in one take, " +
+                "with the studio door open to the harbor. The record found its audience slowly, through late-night radio " +
+                "and friends passing it on, and it has stayed there: a winter album that people come back to every year.",
+        )
+        for (dark in listOf(false, true)) {
+            val mode = if (dark) "dark" else "light"
+            runDesktopComposeUiTest(900, 700) {
+                mainClock.autoAdvance = false
+                setContent {
+                    YoinDesktopTheme(SEED, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(24.dp)) {
+                            com.gpo.yoin.desktop.ported.component.AlbumAboutPiece(view, tilt = -1.5f)
+                        }
+                    }
+                }
+                frames(600)
+                assertEquals("Apple Music", text(AlbumAboutTags.SERVICE))
+                shot("about-card-apple-$mode", this)
+                onNodeWithTag(AlbumAboutTags.CARD).performMouseInput { moveTo(center); press(); release() }
+                frames(900)
+                assertEquals("Show less", text(AlbumAboutTags.READ_ALL))
+                shot("about-card-apple-open-$mode", this)
+            }
+        }
+    }
+
     private companion object {
         const val SCALE = 2f
         const val W = 1440

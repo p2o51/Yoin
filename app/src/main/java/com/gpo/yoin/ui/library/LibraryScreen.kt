@@ -115,6 +115,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxPane
+import com.gpo.yoin.ui.inbox.InboxTextListActions
 import com.gpo.yoin.ui.inbox.InboxViewModel
 import com.gpo.yoin.ui.inbox.TakeInboxLaunch
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
@@ -328,6 +329,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             onOpen = viewModel::open,
             onPlayPlaylist = viewModel::playPlaylist,
             onSavePlaylist = viewModel::savePlaylist,
+            actions = com.gpo.yoin.ui.inbox.rememberInboxOriginalActions(viewModel),
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
@@ -350,6 +352,14 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
                 onLandingFlown = viewModel::onLandingFlown,
                 onPasteTyping = viewModel::clearPasteProblem,
                 onOpenShared = viewModel::openShared,
+                textListActions = remember(viewModel) {
+                    InboxTextListActions(
+                        toggle = viewModel::toggleTextSong,
+                        swap = viewModel::swapTextSong,
+                        swapAll = viewModel::swapAllTextSongs,
+                        save = viewModel::saveTextList,
+                    )
+                },
             )
         }
     }
