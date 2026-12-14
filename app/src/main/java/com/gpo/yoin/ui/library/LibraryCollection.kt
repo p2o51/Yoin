@@ -64,6 +64,7 @@ import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
@@ -541,8 +542,22 @@ private fun LibraryTab.emptyMessageRes(): Int = when (this) {
 
 // ── Cells ───────────────────────────────────────────────────────────────
 
+/**
+ * A cell's name. In the grid it scrolls when it doesn't fit (YOI-71, 51: no more "…"; iOS's grid does the same);
+ * list rows, many to a screen, keep the cut.
+ */
 @Composable
-private fun CellTitle(text: String, modifier: Modifier = Modifier) {
+private fun CellTitle(text: String, marquee: Boolean = false, modifier: Modifier = Modifier) {
+    if (marquee) {
+        MarqueeText(
+            text = text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = modifier.seamFade(),
+            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+        )
+        return
+    }
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
@@ -612,7 +627,7 @@ private fun ArtistCell(
                 requestSizePx = requestSizePx,
             )
         },
-        title = { CellTitle(artist.name) },
+        title = { CellTitle(artist.name, marquee = !list) },
         gridSubtitle = albumCount?.let { count ->
             {
                 Text(
@@ -679,7 +694,7 @@ private fun AlbumCell(
             )
         },
         // The name alone: the kind, the version and the "E" are marks of their own.
-        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType)) },
+        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = !list) },
         gridSubtitle = album.artist?.let { artist -> { CellSubtitle(artist) } },
         listSubtitle = if (inAll) {
             { KindLine(kind = kindTag ?: stringResource(R.string.library_kind_album), creator = album.artist) }
@@ -736,7 +751,7 @@ private fun PlaylistCell(
                 pressMorph = false,
             )
         },
-        title = { CellTitle(playlist.name) },
+        title = { CellTitle(playlist.name, marquee = !list) },
         gridSubtitle = { CellSubtitle(owner ?: fallback) },
         listSubtitle = if (inAll) {
             { KindLine(kind = fallback, creator = owner) }

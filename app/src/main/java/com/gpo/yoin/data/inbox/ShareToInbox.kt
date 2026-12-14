@@ -7,6 +7,8 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.shared.openin.YoinNavidromeShareLink
+import com.gpo.yoin.shared.openin.YoinNavidromeShareParser
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,13 +31,23 @@ sealed interface ShareToInboxState {
     data class NoLink(val text: String) : ShareToInboxState
 
     /**
+     * A link Yoin reads but doesn't keep (Inbox phase 2): a share on the listener's own server (already in their
+     * library), a link into a Navidrome web app (it needs a login: a public share link plays), or a share that is
+     * gone. Nothing kept.
+     */
+    data class Refused(val text: String, val reason: Reason) : ShareToInboxState {
+        enum class Reason { OwnServer, NeedsPublicShare, ShareExpired, NotAudio, FileUnreadable }
+    }
+
+    /**
      * The link is in the Inbox ([entryId]). While [resolving] its title is being read; then it has one, or it
      * hasn't ([willMatchLater]: the entry stays as "Spotify link" and is read again later). [alreadyListed]: it
      * was in the Inbox before this share (the same link, or the same song or album by another way in).
      */
     data class Kept(
         val entryId: String,
-        val link: YoinMusicLink,
+        /** The music link kept; null for audio that isn't one (a Navidrome share, a file shared in). */
+        val link: YoinMusicLink?,
         val kind: InboxKind,
         val title: String? = null,
         val artist: String? = null,
@@ -43,8 +55,10 @@ sealed interface ShareToInboxState {
         val metadata: MusicLinkMetadata? = null,
         val resolving: Boolean = true,
         val alreadyListed: Boolean = false,
+        /** Where it came from when that isn't a music service Yoin knows ("Navidrome", "微信文件"). */
+        val serviceLabel: String? = null,
     ) : ShareToInboxState {
-        val service: YoinMusicLinkService get() = link.service
+        val service: YoinMusicLinkService? get() = link?.service
 
         /** Read to the end without a title: kept as the link, matched once it can be read. */
         val willMatchLater: Boolean get() = !resolving && title.isNullOrBlank()
@@ -87,6 +101,14 @@ class ShareToInbox(
     /** Called after a shared playlist's songs are persisted, to trigger background per-account auto-matching. */
     private val onPlaylistSaved: (entryId: String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Reads Navidrome public shares (Inbox phase 2); null: such links aren't read. */
+    private val navidrome: NavidromeShareReader? = null,
+    /** The hosts of the listener's own Subsonic / Navidrome servers: a share there is already in their library. */
+    private val ownHosts: suspend () -> Set<String> = { emptySet() },
+    /** A share's second line from its tracks' artists ("A、B 等"). */
+    private val artistLine: (List<String>) -> String = { it.distinct().take(2).joinToString(", ") },
+    /** Audio files shared in (Inbox phase 2); null: files aren't kept. */
+    private val audioFiles: InboxAudioFiles? = null,
 ) {
     private val reads = ConcurrentHashMap<String, Deferred<InboxLinkRead?>>()
     private val lastTried = ConcurrentHashMap<String, Long>()
@@ -95,6 +117,42 @@ class ShareToInbox(
     fun share(text: String): StateFlow<ShareToInboxState> {
         val state = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
         scope.launch { run(text, state) }
+        return state.asStateFlow()
+    }
+
+    /**
+     * Audio [files] shared in from another app ([appName], as it names itself; [label] how the receipt says where
+     * they came from, "微信文件"): each copied in and kept as a song that plays at once ([InboxAudioFiles]). The
+     * receipt shows the last one kept, or why none was.
+     */
+    fun shareFiles(files: List<InboxAudioFiles.SharedAudio>, appName: String?, label: String?): StateFlow<ShareToInboxState> {
+        val state = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
+        scope.launch {
+            val importer = audioFiles
+            val results = if (importer == null) emptyList() else files.map { importer.import(it, appName) }
+            val kept = results.filterIsInstance<InboxAudioFiles.Imported.Kept>().lastOrNull()
+            val names = files.mapNotNull { it.name }.joinToString("\n")
+            state.value = if (kept != null) {
+                ShareToInboxState.Kept(
+                    entryId = kept.entryId,
+                    link = null,
+                    kind = InboxKind.Song,
+                    title = kept.title,
+                    artist = kept.artist.takeIf(String::isNotBlank),
+                    artworkUrl = kept.coverUrl,
+                    resolving = false,
+                    alreadyListed = kept.wasListed,
+                    serviceLabel = label,
+                )
+            } else {
+                val reason = if (results.isNotEmpty() && results.all { it == InboxAudioFiles.Imported.NotAudio }) {
+                    ShareToInboxState.Refused.Reason.NotAudio
+                } else {
+                    ShareToInboxState.Refused.Reason.FileUnreadable
+                }
+                ShareToInboxState.Refused(names, reason)
+            }
+        }
         return state.asStateFlow()
     }
 
@@ -108,6 +166,7 @@ class ShareToInbox(
     internal suspend fun run(text: String, state: MutableStateFlow<ShareToInboxState>) {
         val link = linkIn(text)?.takeIf { serviceEnabled(it.service) }
         if (link == null) {
+            if (keepNavidromeShare(text, state)) return
             state.value = ShareToInboxState.NoLink(text.trim())
             return
         }
@@ -176,6 +235,9 @@ class ShareToInbox(
     private suspend fun read(entryId: String): InboxLinkRead? {
         val entry = repository.entry(entryId) ?: return null
         val url = entry.linkUrl ?: return null
+        if (entry.originService == NavidromeShares.SERVICE) {
+            YoinNavidromeShareParser.parse(url)?.let { share -> return readNavidromeShare(entry, share) }
+        }
         val link = YoinMusicLinkParser.parse(url) ?: YoinMusicLinkParser.findFirst(url) ?: return null
         lastTried[entryId] = clock()
         val followed = lookup.resolve(link) ?: return InboxLinkRead(entryId, link, null, merged = false, alreadyListed = false)
@@ -212,6 +274,88 @@ class ShareToInbox(
             merged = merged || filled.merged,
             alreadyListed = alreadyListed || filled.alreadyListed,
         )
+    }
+
+    // ── Navidrome public shares (Inbox phase 2) ────────────────────────────────────────────────────
+
+    /**
+     * A Navidrome public share link in [text], kept with its own audio ([InboxOriginal]): read first (its page says
+     * whether it is a share at all), then kept as a song, an album or a playlist and looked for in each account.
+     * A share on the listener's own server isn't kept (it is in their library already), nor a link into the web app
+     * (it needs the owner's login), nor a share that is gone. Offline, the link is kept as a link and read later.
+     * False when [text] holds no such link (or none that turned out a share).
+     */
+    private suspend fun keepNavidromeShare(text: String, state: MutableStateFlow<ShareToInboxState>): Boolean {
+        val reader = navidrome ?: return false
+        val share = YoinNavidromeShareParser.findFirst(text)
+        if (share == null) {
+            val login = YoinNavidromeShareParser.findLoginLink(text) ?: return false
+            val reason = if (YoinNavidromeShareParser.hostOf(login) in ownHosts()) {
+                ShareToInboxState.Refused.Reason.OwnServer
+            } else {
+                ShareToInboxState.Refused.Reason.NeedsPublicShare
+            }
+            state.value = ShareToInboxState.Refused(text.trim(), reason)
+            return true
+        }
+        if (share.host in ownHosts()) {
+            state.value = ShareToInboxState.Refused(text.trim(), ShareToInboxState.Refused.Reason.OwnServer)
+            return true
+        }
+        when (val read = reader.read(share)) {
+            NavidromeShareReader.Read.NotAShare -> return false
+            NavidromeShareReader.Read.Gone ->
+                state.value = ShareToInboxState.Refused(text.trim(), ShareToInboxState.Refused.Reason.ShareExpired)
+            NavidromeShareReader.Read.Unreachable -> {
+                // Kept as the link, read once the server answers (ShareToInboxWork, the Inbox opening).
+                val kept = repository.keepLink(share.pageUrl, InboxKind.Song, NavidromeShares.SERVICE)
+                if (kept.entry.pending) scheduleRetry()
+                state.value = ShareToInboxState.Kept(
+                    entryId = kept.entry.id,
+                    link = null,
+                    kind = kept.entry.kind,
+                    title = kept.entry.title.takeIf(String::isNotBlank),
+                    artist = kept.entry.artist.takeIf(String::isNotBlank),
+                    artworkUrl = kept.entry.artworkUrl,
+                    resolving = false,
+                    alreadyListed = kept.wasListed,
+                    serviceLabel = NavidromeShares.SERVICE,
+                )
+            }
+            is NavidromeShareReader.Read.Ok -> {
+                val keep = NavidromeShares.keepOf(share, read.info, artistLine)
+                val result = repository.keepWithOriginal(keep.draft, keep.original, keep.songs)
+                afterShareKept(result.entryId, keep)
+                val entry = repository.entry(result.entryId)
+                state.value = ShareToInboxState.Kept(
+                    entryId = result.entryId,
+                    link = null,
+                    kind = entry?.kind ?: keep.draft.kind,
+                    title = entry?.title ?: keep.draft.title,
+                    artist = entry?.artist?.takeIf(String::isNotBlank) ?: keep.draft.artist.takeIf(String::isNotBlank),
+                    artworkUrl = entry?.artworkUrl ?: keep.draft.artworkUrl,
+                    resolving = false,
+                    alreadyListed = result.wasListed,
+                    serviceLabel = NavidromeShares.SERVICE,
+                )
+            }
+        }
+        return true
+    }
+
+    /** A pending share link read at last ([read]): filled in with its audio, or left as it is. */
+    private suspend fun readNavidromeShare(entry: InboxEntry, share: YoinNavidromeShareLink): InboxLinkRead? {
+        val reader = navidrome ?: return null
+        lastTried[entry.id] = clock()
+        val read = reader.read(share) as? NavidromeShareReader.Read.Ok ?: return null
+        val keep = NavidromeShares.keepOf(share, read.info, artistLine)
+        val filled = repository.fillWithOriginal(entry.id, keep.draft, keep.original, keep.songs) ?: return null
+        afterShareKept(filled.entryId, keep)
+        return null
+    }
+
+    private fun afterShareKept(entryId: String, keep: NavidromeShareKeep) {
+        if (keep.draft.kind == InboxKind.Playlist) onPlaylistSaved(entryId) else coordinator.matchMissing(entryId)
     }
 
     private suspend fun readSongs(link: YoinMusicLink): SharedPlaylist? {

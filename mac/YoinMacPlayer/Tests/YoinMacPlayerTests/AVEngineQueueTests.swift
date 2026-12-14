@@ -155,6 +155,52 @@ final class AVEngineQueueTests: XCTestCase {
         XCTAssertEqual(names(engine.segmentURLs), ["silence-0.wav", "silence-1.wav", "silence-5.wav"])
     }
 
+    // MARK: Repeat one without a reload (YOI-34)
+
+    func testRepeatOneEnqueuesTheSongAgainAfterItself() {
+        let current = engine.player.currentItem
+        engine.replace(from: 2, with: [])
+        engine.setRepeatOne(true)
+        XCTAssertTrue(engine.player.currentItem === current, "the playing item is never touched")
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav", "silence-1.wav"], "a second item for the same song, preloading")
+        XCTAssertEqual(engine.enqueuedIndices, [1, 1])
+        XCTAssertFalse(engine.player.items()[1] === current)
+        // An edit meanwhile keeps the copy (and what it preloaded).
+        let copy = engine.player.items()[1]
+        engine.replace(from: 2, with: [])
+        XCTAssertTrue(engine.player.items()[1] === copy)
+    }
+
+    func testTheCopyTakingOverIsALoopAndTheNextCopyIsEnqueued() async throws {
+        engine.replace(from: 2, with: [])
+        engine.setRepeatOne(true)
+        let copy = engine.player.items()[1]
+        engine.player.advanceToNextItem() // what AVQueuePlayer does at the song's end
+        try await Task.sleep(nanoseconds: 100_000_000) // the currentItem observer runs on the main queue
+        XCTAssertTrue(engine.player.currentItem === copy)
+        XCTAssertEqual(engine.loops, 1, "the song started over by itself: `looped`, no `ended`")
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav", "silence-1.wav"], "the next copy is already there")
+        XCTAssertEqual(engine.enqueuedIndices, [1, 1])
+    }
+
+    func testLeavingRepeatOneDropsTheCopyAndBringsTheNextSongsBack() {
+        let current = engine.player.currentItem
+        engine.replace(from: 2, with: [])
+        engine.setRepeatOne(true)
+        engine.replace(from: 2, with: [urls[2], urls[3]])
+        engine.setRepeatOne(false)
+        XCTAssertTrue(engine.player.currentItem === current)
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav", "silence-2.wav", "silence-3.wav"])
+        XCTAssertEqual(engine.enqueuedIndices, [1, 2, 3])
+    }
+
+    func testANewQueueStartsWithoutRepeatOne() {
+        engine.setRepeatOne(true)
+        engine.setQueue([urls[0], urls[1]], start: 0, positionMs: 0, autoplay: false, generation: 2)
+        XCTAssertFalse(engine.repeatOne)
+        XCTAssertEqual(enqueuedFiles, ["silence-0.wav", "silence-1.wav"])
+    }
+
     // MARK: Errors: the network, or the song
 
     func testNetworkErrorsAreToldApartFromBrokenSongs() {

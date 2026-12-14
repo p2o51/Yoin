@@ -44,12 +44,15 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.source.WebLinkKind
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuRowItem
 import com.gpo.yoin.ui.detail.openInLabel
 import com.gpo.yoin.ui.detail.rememberDetailShare
 import com.gpo.yoin.ui.detail.rememberDetailWebLink
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import kotlinx.coroutines.launch
@@ -169,20 +172,20 @@ internal fun LibraryEntityMenuBody(
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                // The sheet's album / artist / playlist and its byline scroll rather than ending in "…" (YOI-71).
+                val running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+                MarqueeText(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = running,
                 )
                 subtitle?.takeIf(String::isNotBlank)?.let {
-                    Text(
+                    MarqueeText(
                         text = it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = running,
                     )
                 }
             }

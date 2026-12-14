@@ -99,6 +99,19 @@ final class InboxCoordinator {
 
     func undo(_ result: InboxAddResult) { store.undo(result) }
 
+    /// A playlist's songs came in: they are looked for in every account (`InboxPlaylistMatcher`).
+    @ObservationIgnored var onPlaylistKept: @MainActor (String) -> Void = { InboxPlaylistMatcher.shared.enqueue($0) }
+
+    /// A song list split from text (Inbox phase 1, #yoin:#120): its ticked songs kept as one playlist entry named
+    /// [name] on top, then matched in each account in the background like a shared NetEase / QQ Music playlist.
+    @discardableResult
+    func keepTextPlaylist(name: String, artistLine: String, tracks: [InboxPlaylistTrack]) -> InboxAddResult? {
+        guard !tracks.isEmpty else { return nil }
+        let result = store.keepTextPlaylist(name: name, artistLine: artistLine, tracks: tracks)
+        onPlaylistKept(result.entryId)
+        return result
+    }
+
     /// Searches every account [entryId] has no answer from yet (a song or an album that has been read; a playlist,
     /// an artist or a link not read yet is never matched).
     func matchMissing(_ entryId: String) {

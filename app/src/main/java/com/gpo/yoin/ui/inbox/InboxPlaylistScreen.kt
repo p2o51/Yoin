@@ -110,6 +110,7 @@ internal fun InboxPlaylistRoute(
         onPlayAll = { viewModel.play(startTrackId = null) },
         onPlayTrack = { trackId -> viewModel.play(startTrackId = trackId) },
         onSavePlaylist = viewModel::saveAsPlaylist,
+        onPlayOriginal = viewModel::playOriginal,
         onContinueMatching = viewModel::continueMatching,
         onReplaceMissing = viewModel::openReplaceSearch,
         onRemoveMissing = viewModel::removeUnmatched,
@@ -137,6 +138,7 @@ internal fun InboxPlaylistScreen(
     onReplaceMissing: (InboxPlaylistUnmatchedRow) -> Unit,
     onRemoveMissing: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onPlayOriginal: (index: Int) -> Unit = {},
 ) {
     val content = state as? InboxPlaylistPageState.Content
     val title = content?.entry?.title ?: stringResource(R.string.inbox_tab)
@@ -319,6 +321,22 @@ internal fun InboxPlaylistScreen(
                                         Spacer(Modifier.height(18.dp))
                                     }
                                 }
+
+                            // The share's own songs first (Inbox phase 2): they play from the share as they are.
+                            val original = state.original
+                            if (original != null) {
+                                item(key = "original-group") {
+                                    InboxPlaylistOriginalGroup(
+                                        original = original,
+                                        tracks = state.playlist.tracks,
+                                        onPlay = { index ->
+                                            haptics.performTick()
+                                            onPlayOriginal(index)
+                                        },
+                                    )
+                                }
+                                item(key = "original-spacer") { Spacer(Modifier.height(18.dp)) }
+                            }
 
                             if (state.matched.isNotEmpty()) {
                                 item(key = "matched-label") {
@@ -591,6 +609,81 @@ private fun InboxPlaylistReplaceSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The share's songs, played from the share: 播原件 and each song from where it sits. */
+@Composable
+private fun InboxPlaylistOriginalGroup(
+    original: InboxOriginalUi,
+    tracks: List<com.gpo.yoin.data.inbox.InboxPlaylistTrack>,
+    onPlay: (index: Int) -> Unit,
+) {
+    Column {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        ) {
+            Text(
+                text = originalSourceLabel(original),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = originalStateLabel(original),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (original.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(
+                onClick = { onPlay(0) },
+                enabled = original.playable,
+                modifier = Modifier.handPointer(),
+            ) {
+                Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.inbox_original_play))
+            }
+        }
+        Surface(
+            shape = YoinContainerShapes.Card,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                tracks.forEachIndexed { index, track ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = original.playable) { onPlay(index) }
+                            .handPointer()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = (index + 1).toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(28.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val artist = track.artists.joinToString(", ")
+                            if (artist.isNotBlank()) {
+                                Text(
+                                    artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }

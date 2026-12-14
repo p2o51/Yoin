@@ -45,6 +45,7 @@ enum InboxCopy {
         case .shared: String(format: NSLocalizedString("inbox.source.shared %@", value: "Shared from %@", comment: ""), service ?? "")
         case .link: String(format: NSLocalizedString("inbox.source.link %@", value: "%@ link", comment: ""), service ?? "")
         case .added: String(localized: "inbox.source.added", defaultValue: "Added in Yoin")
+        case .text: String(localized: "inbox.source.text", defaultValue: "From text")
         }
     }
 
@@ -57,6 +58,7 @@ enum InboxCopy {
         case .shared: "share"
         case .link: "link"
         case .added: "add"
+        case .text: "article"
         }
     }
 
@@ -174,10 +176,38 @@ struct InboxAccountUI: Hashable, Sendable, Identifiable {
     var isFound: Bool { if case .found = state { true } else { false } }
 }
 
+/// One account's line under a kept playlist (Android InboxPlaylistAccountUi): "Spotify · Found 62/64", Play, Save.
+struct InboxPlaylistAccountUI: Hashable, Sendable, Identifiable {
+    var profileId: String
+    var name: String
+    var provider: String
+    var isActive: Bool
+    var foundCount: Int
+    var totalCount: Int
+    var checkedCount: Int
+    var isMatching: Bool
+    var isQueued: Bool
+    var saving: Bool = false
+    var id: String { profileId }
+
+    /// Android InboxPlaylistAccountRow's second line.
+    var line: String {
+        if isMatching { return InboxPlaylistCopy.matchingCount(checkedCount, totalCount) }
+        if isQueued { return InboxPlaylistCopy.queued }
+        if foundCount > 0 { return InboxPlaylistCopy.foundCount(foundCount, totalCount) }
+        if checkedCount > 0 { return InboxPlaylistCopy.noneFound }
+        return InboxPlaylistCopy.queued
+    }
+}
+
 /// One row as the page shows it (Android InboxRowUi): the entry with one line per account, the one in use first.
 struct InboxRowUI: Hashable, Sendable, Identifiable {
     var entry: InboxEntry
     var accounts: [InboxAccountUI]
+    /// A playlist whose songs are kept (`InboxEntry.keepsSongs`): one line per account, the one in use first.
+    var playlistAccounts: [InboxPlaylistAccountUI] = []
+    /// Its songs being matched now: the row's ring ("32/64").
+    var progress: InboxPlaylistProgress? = nil
     var id: String { entry.id }
 
     /// The account in use has it: the row's 加入资料库 (button and pull) is on.
@@ -188,10 +218,26 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     /// Android inboxRows: an account the entry hasn't been looked for in yet, or is being looked for in now,
     /// reads as searching.
     static func rows(_ items: [InboxItem], accounts: [InboxAccount], activeId: String?,
-                     searching: Set<InboxSearchKey>) -> [InboxRowUI] {
+                     searching: Set<InboxSearchKey>,
+                     playlistMatches: [String: [String: InboxPlaylistMatch]] = [:],
+                     active: InboxPlaylistProgress? = nil, pending: Set<String> = [],
+                     saving: Set<InboxSearchKey> = []) -> [InboxRowUI] {
         let ordered = accounts.filter { $0.id == activeId } + accounts.filter { $0.id != activeId }
         return items.map { item in
-            InboxRowUI(entry: item.entry, accounts: ordered.map { account in
+            let live = active?.entryId == item.entry.id ? active : nil
+            let known = playlistMatches[item.entry.id] ?? [:]
+            let playlistAccounts: [InboxPlaylistAccountUI] = !item.entry.keepsSongs ? [] : ordered.map { account in
+                let match = known[account.id]
+                let matching = live?.profileId == account.id
+                return InboxPlaylistAccountUI(
+                    profileId: account.id, name: account.name, provider: account.provider,
+                    isActive: account.id == activeId, foundCount: match?.foundCount ?? 0,
+                    totalCount: matching ? (live?.total ?? 0) : (match?.effectiveTotal ?? 0),
+                    checkedCount: matching ? (live?.done ?? 0) : (match?.checkedCount ?? 0),
+                    isMatching: matching, isQueued: !matching && match == nil && pending.contains(item.entry.id),
+                    saving: saving.contains(InboxSearchKey(entryId: item.entry.id, profileId: account.id)))
+            }
+            return InboxRowUI(entry: item.entry, accounts: ordered.map { account in
                 let match = item.matches[account.id]
                 let state: InboxAccountState
                 if searching.contains(InboxSearchKey(entryId: item.entry.id, profileId: account.id)) || match == nil {
@@ -203,7 +249,7 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
                 }
                 return InboxAccountUI(profileId: account.id, name: account.name, provider: account.provider,
                                       isActive: account.id == activeId, state: state)
-            })
+            }, playlistAccounts: playlistAccounts, progress: live)
         }
     }
 

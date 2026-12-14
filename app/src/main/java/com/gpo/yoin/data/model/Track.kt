@@ -29,6 +29,13 @@ data class Track(
     val isExplicit: Boolean
         get() = contentRating == ContentRating.Explicit
 
+    /**
+     * A temporary track (Inbox phase 2): audio an Inbox entry carries itself, played as it is and never recorded
+     * as listening (history, stats, recently played, taste), rated or noted ([MediaId.PROVIDER_INBOX]).
+     */
+    val isTemporary: Boolean
+        get() = id.provider == MediaId.PROVIDER_INBOX
+
     companion object {
         /**
          * [extras] key of the track's ISRC (International Standard Recording
@@ -55,6 +62,18 @@ data class Track(
 
         /** "true" when a catalog track cannot be streamed even though its catalog ID is known. */
         const val EXTRA_CATALOG_UNAVAILABLE = "appleMusicCatalogUnavailable"
+
+        /** [extras] key of a temporary track's stream: a share's stream URL, or a file: URI ([isTemporary]). */
+        const val EXTRA_INBOX_STREAM = "inbox.stream"
+
+        /** [extras] key of the Inbox entry a temporary track plays from ([isTemporary]). */
+        const val EXTRA_INBOX_ENTRY = "inbox.entry"
+
+        /** [extras] key of what a temporary track's audio is: "navidrome_share" or "file" ([isTemporary]). */
+        const val EXTRA_INBOX_ORIGINAL = "inbox.original"
+
+        /** [extras] key of the app or server a temporary track came from, as the Inbox names it ("微信"). */
+        const val EXTRA_INBOX_FROM = "inbox.from"
 
         private const val ARTIST_SEPARATOR = '\u001F'
 
