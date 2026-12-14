@@ -566,12 +566,12 @@ private fun EchoCardHeading(
             overflow = TextOverflow.Ellipsis,
         )
         if (big) {
-            Text(
+            // The card's subject scrolls rather than ending in "…" (YOI-71); still in Home edit.
+            MarqueeText(
                 text = card.title,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = Modifier.padding(top = 2.dp),
             )
             if (card.byline.isNotBlank()) {

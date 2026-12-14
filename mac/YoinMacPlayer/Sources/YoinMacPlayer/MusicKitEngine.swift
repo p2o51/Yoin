@@ -12,6 +12,10 @@ import MusicKit
 /// (and skips wait for them). If MusicKit refuses one (it throws, or the entries don't come out as asked), the
 /// engine falls back to ending after the current entry (as for a play-mode change) and sends `cut`: the song
 /// plays on and the JVM loads what follows from its own queue — no gap in the song, only no gapless hand-over.
+///
+/// Play-mode changes mid-song ([replace], [setRepeatOne]) edit the same queue: the entries after the current one are
+/// swapped for the new order (removed, then inserted `.afterCurrentEntry`), and repeat one is MusicKit's own
+/// `repeatMode = .one`, so the song plays on and starts over by itself (`looped`) instead of being loaded again.
 @MainActor
 final class MusicKitEngine {
     static let shared = MusicKitEngine()
@@ -43,6 +47,8 @@ final class MusicKitEngine {
     private var pendingEdits = 0
     /// An edit was refused and the queue now ends after the current entry: no more inserts or moves this generation.
     private var cut = false
+    /// Repeat one as MusicKit's own repeat mode (the JVM's segment is then the one song).
+    private var repeatOne = false
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {}
@@ -57,6 +63,7 @@ final class MusicKitEngine {
         lastEmitted = ""
         endAfterPending = false
         cut = false
+        if repeatOne { setRepeatOne(false) }
         queuedSongs = []
         queuedIndices = []
         loadTask?.cancel()
@@ -198,6 +205,7 @@ final class MusicKitEngine {
 
     func stop() {
         active = false
+        if repeatOne { setRepeatOne(false) }
         loadTask?.cancel()
         ticker.stop()
         player.stop()
@@ -300,6 +308,19 @@ final class MusicKitEngine {
         edit { [weak self] in self?.moveNow(from: from, to: to) }
     }
 
+    /// A play-mode change: every entry from segment index [index] on (after the current one) becomes [items], in one
+    /// edit — the entries after the current one leave MusicKit's queue and the new ones go in right after it. The song
+    /// playing is never touched; if MusicKit refuses, the queue ends after it as before ([fallBack]).
+    func replace(from index: Int, with items: [String]) {
+        edit { [weak self] in await self?.replaceNow(from: index, with: items) }
+    }
+
+    /// Repeat one as MusicKit's own repeat mode: the song starts over by itself, without a reload.
+    func setRepeatOne(_ on: Bool) {
+        repeatOne = on
+        player.state.repeatMode = on ? .one : MusicPlayer.RepeatMode.none
+    }
+
     /// Runs [op] after the queue is loaded and the edits before it are done; dropped if a new queue came meanwhile.
     private func edit(_ op: @escaping @MainActor () async -> Void) {
         let prev = editTail, load = loadTask, gen = generation
@@ -377,6 +398,18 @@ final class MusicKitEngine {
         queuedSongs.insert(contentsOf: songs, at: offset)
         queuedIndices.insert(contentsOf: indices, at: offset)
         tick(force: true)
+    }
+
+    private func replaceNow(from index: Int, with items: [String]) async {
+        let cur = currentIndex()
+        guard cur >= 0 else { fallBack("replace: no current entry"); return }
+        // Out with what follows (MusicKit's entries and ours), then the new order in after the current entry.
+        endAfterCurrentNow()
+        let at = max(cur + 1, min(index, ids.count))
+        ids = Array(ids.prefix(at))
+        endedEmitted = false
+        if cut || items.isEmpty { tick(force: true); return }
+        await insertNow(items, at: at)
     }
 
     private func removeNow(at index: Int, count: Int) {
@@ -492,6 +525,10 @@ final class MusicKitEngine {
                 emit(.ended, ["\(Engine.musicKit.rawValue)", "\(generation)"])
                 return
             }
+        }
+        // Repeat one: MusicKit started the song over by itself (it was near its end and is back near the start).
+        if repeatOne, playing, index >= 0, index == lastIndex, lastDur > 0, lastPos >= lastDur - 3, pos + 5 < lastPos {
+            emit(.looped, ["\(Engine.musicKit.rawValue)", "\(generation)"])
         }
         wasPlaying = playing
         lastIndex = index

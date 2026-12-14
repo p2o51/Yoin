@@ -9,6 +9,10 @@ import Foundation
 /// Queue edits (insert / remove / move, always after the current item) change the segment's URL list, then
 /// re-line the enqueued items after the current one: the ones still in place stay (with what they preloaded), the
 /// rest are removed and the window is filled again — the current item is never touched.
+///
+/// Repeat one ([setRepeatOne]) keeps a second item for the same song enqueued right after the current one, so
+/// AVQueuePlayer preloads it and moves onto it without a gap; when it becomes current the engine sends `looped`
+/// and enqueues the next copy. Turning repeat one on or off mid-song only changes what is enqueued after it.
 @MainActor
 final class AVEngine {
     static let shared = AVEngine()
@@ -28,6 +32,12 @@ final class AVEngine {
     private var highestQueued = -1
     private var playerObservers: [NSKeyValueObservation] = []
     private var lastEmitted = ""
+    /// Repeat one: the current song is enqueued again after itself ([loopCopies]) instead of what follows.
+    private(set) var repeatOne = false
+    /// Items made to play the current song again (repeat one), by identity.
+    private var loopCopies: Set<ObjectIdentifier> = []
+    /// Times the current song started over by itself under repeat one (for checks; each one sends `looped`).
+    private(set) var loops = 0
     /// Volume leveling: each song's ReplayGain as its item's audio mix (ReplayGain.swift).
     let replayGain = ReplayGainTable()
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
@@ -64,6 +74,8 @@ final class AVEngine {
             emit(.error, ["\(Engine.av.rawValue)", "\(gen)", "\(bad)", "not a URL"])
         }
         urls = parsed.map { $0 ?? URL(string: "about:blank")! }
+        // A new queue starts without repeat one; the JVM turns it on again after loading a repeat-one segment.
+        repeatOne = false
         rebuild(from: max(0, min(start, urls.count - 1)), positionMs: positionMs, autoplay: autoplay)
     }
 
@@ -72,12 +84,14 @@ final class AVEngine {
         player.removeAllItems()
         indexOf.removeAll()
         itemObservers.removeAll()
+        loopCopies.removeAll()
         highestQueued = start - 1
         endedEmitted = false
         lastEmitted = ""
         active = !urls.isEmpty
         guard active else { return }
         fill(current: start)
+        if repeatOne { resyncTail() }
         if positionMs > 0 {
             player.currentItem?.seek(
                 to: CMTime(value: positionMs, timescale: 1000),
@@ -126,13 +140,20 @@ final class AVEngine {
     private func currentItemChanged() {
         guard active else { return }
         let i = currentIndex()
-        if i >= 0 { fill(current: i) }
+        if let item = player.currentItem, loopCopies.remove(ObjectIdentifier(item)) != nil {
+            // Repeat one: the copy of the song took over from it without a gap.
+            loops += 1
+            emit(.looped, ["\(Engine.av.rawValue)", "\(generation)"])
+        }
+        if i >= 0 { if repeatOne { resyncTail() } else { fill(current: i) } }
         debugQueue("now at \(i)")
         tick(force: true)
     }
 
     private func itemEnded(_ item: AVPlayerItem?) {
         guard active, let item, let i = indexOf[ObjectIdentifier(item)] else { return }
+        // Repeat one with its copy enqueued: AVQueuePlayer moves onto it, nothing ends.
+        if repeatOne, player.items().contains(where: { loopCopies.contains(ObjectIdentifier($0)) }) { return }
         if i == urls.count - 1, !endedEmitted {
             endedEmitted = true
             tick(force: true)
@@ -162,10 +183,12 @@ final class AVEngine {
 
     func stop() {
         active = false
+        repeatOne = false
         player.pause()
         player.removeAllItems()
         indexOf.removeAll()
         itemObservers.removeAll()
+        loopCopies.removeAll()
         urls = []
         ticker.stop()
     }
@@ -197,11 +220,13 @@ final class AVEngine {
         guard active, let current = player.currentItem else { return }
         let cur = currentIndex()
         guard cur >= 0 else { return }
+        repeatOne = false
         for item in player.items() where item !== current {
             player.remove(item)
             let key = ObjectIdentifier(item)
             indexOf[key] = nil
             itemObservers[key] = nil
+            loopCopies.remove(key)
         }
         urls = Array(urls.prefix(cur + 1))
         highestQueued = cur
@@ -252,6 +277,17 @@ final class AVEngine {
         debugQueue("replace from \(at) (kept \(keep))")
     }
 
+    /// Repeat one on or off mid-song (a play-mode change): on, the song is enqueued again right after itself and
+    /// AVQueuePlayer plays into it without a gap; off, that copy leaves and the segment's next items are enqueued. The
+    /// current item is never touched.
+    func setRepeatOne(_ on: Bool) {
+        guard active, on != repeatOne else { repeatOne = on; return }
+        repeatOne = on
+        endedEmitted = false
+        resyncTail()
+        debugQueue("repeat one \(on ? "on" : "off")")
+    }
+
     /// Moves segment item [from] so it ends at [to] (both after the current item).
     func move(from: Int, to: Int) {
         guard active, urls.indices.contains(from), urls.indices.contains(to), from != to else { return }
@@ -296,16 +332,30 @@ final class AVEngine {
     /// removing the rest. The current item is left alone.
     private func resyncTail() {
         guard let current = player.currentItem, let cur = indexOf[ObjectIdentifier(current)], cur >= 0 else { return }
-        let last = min(urls.count - 1, cur + lookahead)
-        let window = (cur + 1)...max(cur + 1, last)
         var queued = Array(player.items().drop(while: { $0 !== current }).dropFirst())
-        var after: AVPlayerItem = current
         func drop(_ item: AVPlayerItem) {
             let key = ObjectIdentifier(item)
             player.remove(item)
             indexOf[key] = nil
             itemObservers[key] = nil
+            loopCopies.remove(key)
         }
+        if repeatOne {
+            // One copy of the song right after it (kept with what it preloaded); nothing else.
+            let copy = queued.first.flatMap { loopCopies.contains(ObjectIdentifier($0)) ? $0 : nil }
+            queued.filter { $0 !== copy }.forEach(drop)
+            if copy == nil {
+                let item = makeItem(cur)
+                loopCopies.insert(ObjectIdentifier(item))
+                player.insert(item, after: current)
+            }
+            indexOf = indexOf.filter { $0.value >= 0 }
+            highestQueued = cur
+            return
+        }
+        let last = min(urls.count - 1, cur + lookahead)
+        let window = (cur + 1)...max(cur + 1, last)
+        var after: AVPlayerItem = current
         if last >= cur + 1 {
             for d in (cur + 1)...last {
                 // Items that no longer belong ahead of [d] go.
