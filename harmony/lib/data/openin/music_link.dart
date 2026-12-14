@@ -62,6 +62,14 @@ final class MusicLink {
   /// The storefront an Apple Music catalog read uses when the link names none.
   static const defaultStorefront = 'us';
 
+  /// [id]'s prefix for a NetEase radio program ([isNetEaseProgram]).
+  static const netEaseProgramPrefix = 'program:';
+
+  /// A NetEase Cloud Music radio program (节目, "声音": a DJ's episode), kept
+  /// as a [MusicLinkKind.playlist] whose [id] is `program:<id>`: what Yoin
+  /// reads of it is its song list, like a playlist's.
+  bool get isNetEaseProgram => service == MusicLinkService.netEaseMusic && id.startsWith(netEaseProgramPrefix);
+
   /// A short link: follow its redirect, then parse the URL it lands on.
   bool get needsRedirectResolution => kind == MusicLinkKind.shortLink;
 
@@ -81,6 +89,8 @@ final class MusicLink {
       MusicLinkService.tidal => 'https://tidal.com/browse/${_spotifyPath(kind)}/$id',
       MusicLinkService.qobuz => 'https://open.qobuz.com/${_qobuzPath(kind)}/$id',
       MusicLinkService.qqMusic => _qqCanonicalUrl(),
+      MusicLinkService.netEaseMusic when isNetEaseProgram =>
+        'https://music.163.com/program?id=${id.substring(netEaseProgramPrefix.length)}',
       MusicLinkService.netEaseMusic => 'https://music.163.com/${_spotifyPath(kind).replaceAll('track', 'song')}?id=$id',
       MusicLinkService.amazonMusic => 'https://music.amazon.${storefront ?? 'com'}/${_amazonPath(kind)}/$id',
       MusicLinkService.lineMusic => 'https://music.line.me/webapp/${_spotifyPath(kind)}/$id',
@@ -191,8 +201,9 @@ abstract final class MusicLinkParser {
     if (host == 'tidal.com' || host == 'listen.tidal.com' || host == 'embed.tidal.com') return _parseTidal(url, trimmed);
     if (host == 'link.tidal.com') return _parseSimpleShortLink(MusicLinkService.tidal, url);
     if (host == 'open.qobuz.com' || host == 'play.qobuz.com' || host == 'qobuz.com') return _parseQobuz(url, trimmed);
-    if (host == 'y.qq.com' || host == 'i.y.qq.com') return _parseQQMusic(url, trimmed);
     if (host == 'c6.y.qq.com') return _parseQQShortLink(url, trimmed);
+    // i2.y.qq.com and the like: the app's share pages (`/n3/other/pages/share/…playlist…`).
+    if (host == 'y.qq.com' || host.endsWith('.y.qq.com')) return _parseQQMusic(url, trimmed);
     if (host == 'music.163.com' || host == 'y.music.163.com') return _parseNetEase(url, trimmed);
     if (host == '163cn.tv') return _parseSimpleShortLink(MusicLinkService.netEaseMusic, url);
     if (host.startsWith('music.amazon.')) return _parseAmazonMusic(url, trimmed);
@@ -343,7 +354,8 @@ abstract final class MusicLinkParser {
     if (q['albummid'] case final v? when _alnumId.hasMatch(v)) return qq(MusicLinkKind.album, v);
     if (q['albumid'] case final v? when _digitsId.hasMatch(v)) return qq(MusicLinkKind.album, 'albumid:$v');
     if (q['singermid'] case final v? when _alnumId.hasMatch(v)) return qq(MusicLinkKind.artist, v);
-    if (s.any((seg) => seg.toLowerCase().contains('taoge') || ktEqualsIgnoreCase(seg, 'playlist'))) {
+    // `taoge.html`, `/playlist/`, and the app's share pages (`personalized_playlist_v2/index.html?id=`).
+    if (s.any((seg) => seg.toLowerCase().contains('taoge') || seg.toLowerCase().contains('playlist'))) {
       final disstid = q['id'] ?? q['disstid'];
       if (disstid != null && _digitsId.hasMatch(disstid)) return qq(MusicLinkKind.playlist, disstid);
     }
@@ -375,12 +387,15 @@ abstract final class MusicLinkParser {
       'album' => MusicLinkKind.album,
       'artist' => MusicLinkKind.artist,
       'playlist' => MusicLinkKind.playlist,
+      // A radio program is a playlist `program:<id>` (YOI-63).
+      'program' => MusicLinkKind.playlist,
       _ => null,
     };
     if (kind == null) return null;
     final id = query['id'] ?? segments.elementAtOrNull(1);
     if (id == null || !_digitsId.hasMatch(id)) return null;
-    return MusicLink(MusicLinkService.netEaseMusic, kind, id, null, original);
+    final keptId = ktEqualsIgnoreCase(segments.first, 'program') ? '${MusicLink.netEaseProgramPrefix}$id' : id;
+    return MusicLink(MusicLinkService.netEaseMusic, kind, keptId, null, original);
   }
 
   /// Amazon Music: `music.amazon.<domain>/{tracks|albums|artists|playlists}/<ASIN>`, `/albums/<ASIN>?trackAsin=`.
