@@ -64,6 +64,12 @@ object WindowsChrome {
         if (!DesktopOs.isWindows) return
         val bg = java.awt.Color(background.toArgb(), true)
         val text = java.awt.Color(foreground.toArgb(), true)
+        // Swing's default look (Metal, Ocean theme) paints the menu bar with its own white gradient whatever the
+        // background (Leon's SurfacePro check of 0.8.5: a white bar under the tinted title bar). The basic UI paints
+        // just the background.
+        if (bar.ui == null || bar.ui.javaClass != javax.swing.plaf.basic.BasicMenuBarUI::class.java) {
+            bar.setUI(javax.swing.plaf.basic.BasicMenuBarUI())
+        }
         bar.isOpaque = true
         bar.background = bg
         bar.border = BorderFactory.createEmptyBorder(0, 4, 2, 4)

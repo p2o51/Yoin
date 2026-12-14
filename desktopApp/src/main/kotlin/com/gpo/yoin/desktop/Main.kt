@@ -73,9 +73,6 @@ fun main(args: Array<String>) {
     // `gradle run` too (the packaged app's name comes from its bundle).
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Yoin")
-    // Windows: Swing's default look paints the menu bar with a grey gradient over any background; without it the bar
-    // takes the window's colour (WindowsChrome, YOI-75).
-    if (DesktopOs.isWindows) javax.swing.UIManager.put("MenuBar.gradient", null)
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
     // Yoin.exe --selftest [--audible]: the Windows player's headless check (VlcSelfTest), then quit. No window, no
