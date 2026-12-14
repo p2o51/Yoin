@@ -116,7 +116,12 @@ abstract class YoinBuildInfo : DefaultTask() {
 }
 
 val generateBuildInfo = tasks.register<YoinBuildInfo>("generateBuildInfo") {
-    version.set(yoinVersion)
+    // Windows installs and lists the app as 0.8.<build> (the MSI's version, see windows { } below), so its About says
+    // the same number (Leon's SurfacePro check: About said 0.8.0 under an 0.8.5 install). The Mac keeps 0.8.0 (build n).
+    val onWindows = System.getProperty("os.name").startsWith("Windows")
+    version.set(
+        if (onWindows) yoinBuildNumber.map { "${yoinVersion.substringBeforeLast('.')}.${it.toIntOrNull()?.coerceIn(0, 65535) ?: 0}" } else providers.provider { yoinVersion },
+    )
     buildNumber.set(yoinBuildNumber)
     commit.set(yoinCommit)
     outputDir.set(layout.buildDirectory.dir("generated/yoin-build-info"))
