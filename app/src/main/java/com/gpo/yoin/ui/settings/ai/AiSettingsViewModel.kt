@@ -68,9 +68,10 @@ interface AiSettingsActions {
 /**
  * Settings › AI: the service, its tier and key, Custom's endpoint, and the 「拿一首歌试试」 page.
  *
- * The Gemini key is written to [AiProviderStore] (no-backup file, with the
- * other keys) a pause after the last keystroke, on `viewModelScope`. Leaving the page inside that pause cancels the write, so
- * [onCleared] hands the key to [saveScope], which outlives this ViewModel.
+ * The Gemini key is written to [AiProviderStore] (the no-backup file the
+ * other keys are in) a pause after the last keystroke, on `viewModelScope`.
+ * Leaving the page inside that pause cancels the write, so [onCleared] hands
+ * the key to [saveScope], which outlives this ViewModel.
  */
 class AiSettingsViewModel(
     private val store: AiProviderStore,
