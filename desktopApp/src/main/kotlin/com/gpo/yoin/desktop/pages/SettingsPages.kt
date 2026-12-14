@@ -54,6 +54,7 @@ import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.settings_error_log
 import com.gpo.yoin.desktop.res.settings_stream_quality_note_win
 import com.gpo.yoin.desktop.res.signout_body_win
 import com.gpo.yoin.desktop.res.apple_unavailable_win
@@ -256,8 +257,12 @@ fun SettingsPage(app: YoinApp) {
             )
             Text(stringResource(if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.settings_about_mac else Res.string.settings_about_win), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showAbout() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_about_yoin)) }
-                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showLicenses() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_licenses)) }
+                YoinOutlinedButton(onClick = { app.windows.showAbout() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_about_yoin)) }
+                YoinOutlinedButton(onClick = { app.windows.showLicenses() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_licenses)) }
+                // Windows has no menu bar (51, YOI-75): Help's error log lives here instead.
+                if (!com.gpo.yoin.desktop.DesktopOs.isMac) {
+                    YoinOutlinedButton(onClick = { app.windows.showLogs() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_error_log)) }
+                }
             }
             Text(
                 stringResource(if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_fake, Res.string.settings_player_fake_win) else com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_real, Res.string.settings_player_real_win)),

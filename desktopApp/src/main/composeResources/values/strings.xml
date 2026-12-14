@@ -597,6 +597,7 @@
     <string name="licenses_missing">This text is missing from this build.</string>
     <string name="settings_about_yoin">About Yoin</string>
     <string name="settings_licenses">Open-source licenses</string>
+    <string name="settings_error_log">Show Error Log</string>
     <string name="sc_volume">Volume up / down</string>
     <string name="sc_close_window">Close the window (the music keeps playing)</string>
     <string name="sc_settings">Settings</string>

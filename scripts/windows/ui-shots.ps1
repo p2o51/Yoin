@@ -58,8 +58,15 @@ foreach ($theme in @("LIGHT", "DARK")) {
         try {
             # A cold first start (Defender scanning the bundled DLLs, the JVM warming up) can take a while.
             $deadline = (Get-Date).AddSeconds(120)
-            do { Start-Sleep -Milliseconds 500; $p.Refresh() } while ($p.MainWindowHandle -eq [IntPtr]::Zero -and -not $p.HasExited -and (Get-Date) -lt $deadline)
-            if ($p.MainWindowHandle -eq [IntPtr]::Zero) {
+            # The window can belong to another Yoin process than the one started (the launcher hands over), so look
+            # for any Yoin process with a window.
+            $win = $null
+            do {
+                Start-Sleep -Milliseconds 500
+                $win = Get-Process -Name Yoin -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+            } while (-not $win -and (Get-Date) -lt $deadline)
+            if (-not $win) {
+                $p.Refresh()
                 $state = if ($p.HasExited) { "exited with $($p.ExitCode)" } else { "still running" }
                 Write-Warning "${name}: no window ($state)"
                 Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host "  window: $($_.ProcessName) '$($_.MainWindowTitle)'" }
@@ -69,7 +76,7 @@ foreach ($theme in @("LIGHT", "DARK")) {
                 continue
             }
             Start-Sleep -Seconds $SettleSeconds
-            $h = $p.MainWindowHandle
+            $h = $win.MainWindowHandle
             [YoinWin]::SetForegroundWindow($h) | Out-Null
             Start-Sleep -Milliseconds 600
             $r = New-Object YoinWin+RECT
@@ -84,8 +91,9 @@ foreach ($theme in @("LIGHT", "DARK")) {
             $g.Dispose(); $bmp.Dispose()
             Write-Host "shot $file (${w}x${hgt})"
         } finally {
-            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-            Start-Sleep -Seconds 1
+            Get-Process -Name Yoin -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 2
         }
     }
 }

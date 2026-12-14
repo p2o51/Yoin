@@ -586,6 +586,7 @@
     <string name="licenses_missing">此版本缺少这段文本。</string>
     <string name="settings_about_yoin">关于 Yoin</string>
     <string name="settings_licenses">开源许可</string>
+    <string name="settings_error_log">显示错误日志</string>
     <string name="sc_volume">增大 / 减小音量</string>
     <string name="sc_close_window">关闭窗口（音乐继续播放）</string>
     <string name="sc_settings">设置</string>

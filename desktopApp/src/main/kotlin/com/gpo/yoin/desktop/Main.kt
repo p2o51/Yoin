@@ -488,11 +488,13 @@ private fun shell(app: YoinApp) = application {
         DisposableEffect(Unit) {
             mainWindow = window
             com.gpo.yoin.desktop.app.LatencyProbe.window = window
-            val bar = menuBar.create()
-            window.jMenuBar = bar
+            // Windows: no menu bar under the title bar (51, YOI-75: Windows apps don't have one). Every command is a
+            // shortcut (handled at AWT level, handleShortcut), a control in the window or in Settings (About, licenses,
+            // error log). The Mac keeps its menu bar.
+            val bar = if (DesktopOs.isMac) menuBar.create().also { window.jMenuBar = it } else null
             onDispose {
                 mainWindow = null
-                menuBar.release(bar)
+                bar?.let(menuBar::release)
             }
         }
         // A second launch of Yoin brings this window to the front (SingleInstance).
