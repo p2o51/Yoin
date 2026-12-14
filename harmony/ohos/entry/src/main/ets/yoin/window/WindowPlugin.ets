@@ -40,6 +40,7 @@ export class YoinWindowHost {
     try {
       win.setWindowDecorVisible(false);
       YoinWindowHost.active = true;
+      YoinWindowHost.keepButtons(win);
       win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
       win.on('windowStatusChange', () => YoinWindowHost.notify());
       hilog.info(DOMAIN, TAG, 'caption: title bar hidden, buttons kept');
@@ -53,6 +54,21 @@ export class YoinWindowHost {
       hilog.warn(DOMAIN, TAG, 'caption setup failed: %{public}s', JSON.stringify(e));
     }
     YoinWindowHost.notify();
+  }
+
+  /**
+   * The minimise / maximise / close buttons in every window state, and the system's hover title bar if the window
+   * does go full screen some other way (its own maximise, a keyboard shortcut): never a window with no way back.
+   */
+  private static keepButtons(win: window.Window): void {
+    try {
+      win.setWindowTitleButtonVisible(true, true, true);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'setWindowTitleButtonVisible failed: %{public}s', JSON.stringify(e));
+    }
+    win.setTitleAndDockHoverShown(true, true).catch((e: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'setTitleAndDockHoverShown failed: %{public}d', e.code);
+    });
   }
 
   static onChange(listener: () => void): void {
@@ -156,7 +172,11 @@ export class YoinWindowHost {
       if (status === window.WindowStatusType.MAXIMIZE || status === window.WindowStatusType.FULL_SCREEN) {
         win.recover().catch((e: BusinessError) => hilog.warn(DOMAIN, TAG, 'recover failed: %{public}d', e.code));
       } else {
-        win.maximize().catch((e: BusinessError) => hilog.warn(DOMAIN, TAG, 'maximize failed: %{public}d', e.code));
+        // EXIT_IMMERSIVE: a plain maximise that keeps the window buttons. The default (ENTER_IMMERSIVE) goes full
+        // screen with the buttons hidden and no way back but the system's own gesture (MateBook Pro S, 12-14, verified
+        // in the Compose experiment's docs/PC.md).
+        win.maximize(window.MaximizePresentation.EXIT_IMMERSIVE)
+          .catch((e: BusinessError) => hilog.warn(DOMAIN, TAG, 'maximize failed: %{public}d', e.code));
       }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'toggleMaximize failed: %{public}s', JSON.stringify(e));
