@@ -84,6 +84,34 @@ class PlaylistWrites {
     _changed(playlist);
   }
 
+  /// Appends the songs [songs] (ids, another service's left out) to [playlist]
+  /// in one request: Add to playlist's batched writes.
+  Future<void> addIds(MediaId playlist, List<MediaId> songs) async {
+    final (source, writes) = await _writes();
+    final ids = [for (final s in songs) if (s.provider == source.provider && s.rawId.trim().isNotEmpty) s];
+    if (ids.isEmpty) return;
+    await writes.addTracksToPlaylist(playlist, ids);
+    _changed(playlist);
+  }
+
+  /// Takes every copy of each of [songs] out of [playlist] (Android
+  /// removeTracksEverywhere): the positions are read from the playlist as the
+  /// service holds it now, then removed from the end. None there: nothing is
+  /// sent. A service that can't remove (Apple Music) throws.
+  Future<void> removeEverywhere(MediaId playlist, List<MediaId> songs) async {
+    final (source, writes) = await _writes();
+    final read = await source.library.getPlaylist(playlist);
+    if (read == null) throw StateError('Playlist $playlist is gone');
+    final wanted = songs.toSet();
+    final positions = [
+      for (final (i, t) in read.tracks.indexed)
+        if (wanted.contains(t.id)) i,
+    ];
+    if (positions.isEmpty) return;
+    await writes.removeFromPlaylist(playlist, positions.reversed.toList());
+    _changed(playlist);
+  }
+
   /// The account in use now ([playlistAccountProvider]), for an edit to carry.
   String? accountNow() => _ref.read(playlistAccountProvider).value;
 

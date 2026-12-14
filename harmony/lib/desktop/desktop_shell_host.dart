@@ -23,7 +23,6 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/overlay_controller.dart' show NowPlayingHostWindowScope;
 import '../nowplaying/queue_sheet.dart';
 import '../platform/window/window_caption.dart';
-import '../playback/playback_controller.dart';
 import '../settings/settings_screen.dart';
 import '../shell/bar_edit_pose.dart';
 import '../shell/chrome_back.dart';
@@ -525,8 +524,7 @@ class _Bar extends ConsumerWidget {
         onAddToPlaylist: (playing) {
           final navigator = appNavigatorKey.currentContext;
           if (navigator == null) return;
-          final say = ref.read(playbackControllerProvider.notifier).showMessage;
-          unawaited(addToPlaylistFlow(navigator, [playing.track], onMessage: say));
+          unawaited(addToPlaylistFlow(navigator, [playing.track]));
         },
       ),
     );

@@ -297,6 +297,7 @@ Playlist? playlistFromJson(SubsonicJson j, {String? currentUsername}) {
     comment: _text(j['comment']),
     ownedByMe: owner == null || currentUsername == null ? null : owner.toLowerCase() == currentUsername.toLowerCase(),
     libraryAddedAt: _text(j['created']),
+    updatedAt: _text(j['changed']),
   );
 }
 

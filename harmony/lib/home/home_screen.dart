@@ -57,11 +57,13 @@ import 'home_strings.dart';
 import 'home_ui_state.dart';
 import 'home_view_model.dart';
 import 'rediscover_selection.dart';
+import 'echoes_copy.dart';
+import 'echoes_section.dart';
+import 'home_echoes_provider.dart';
 import 'home_shelves.dart';
 import 'jump_back_in.dart';
 import 'lyric_highlight_section.dart';
 import 'lyric_highlight_view_model.dart';
-import 'rediscover_section.dart';
 import 'widgets/cover_palette.dart';
 import 'widgets/home_artwork.dart' show HomeCoverRequest;
 import 'widgets/home_motion.dart';
@@ -774,6 +776,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
               if (!added.contains(r.albumId)) r,
           ]
         : const <HomeRediscoverItem>[];
+    // 回响 holds Rediscover's slot; read only while the section is on (Rediscover's picks are its fallback).
+    final echoes = layout.visibleV1Sections.contains(HomeSection.rediscover) ? ref.watch(homeEchoesProvider).value : null;
     final nowMs = ref.read(homeClockProvider)().millisecondsSinceEpoch;
     void playLyric(HomeLyricHighlight card) => ref.read(lyricHighlightCardsProvider.notifier).play(card);
     Widget lyricIntroCard(LyricHighlightIntro intro) => LyricHighlightIntroCard(
@@ -794,7 +798,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
       HomeSection.recentlyAdded => content.recentlyAddedTracks.isNotEmpty || content.recentlyAddedAlbums.isNotEmpty,
       HomeSection.recentlyPlayed => content.recentlyPlayed.isNotEmpty,
       HomeSection.yourPlaylists => content.playlists.isNotEmpty,
-      HomeSection.rediscover => rediscover.isNotEmpty,
+      HomeSection.rediscover => homeEchoesHasContent(echoes, rediscover.length),
       HomeSection.memoryGrid => ledger != null && !ledger.isEmpty,
       HomeSection.otherProfiles => otherProfileItems.isNotEmpty,
       HomeSection.madeForYou => madeForYou.isNotEmpty,
@@ -830,7 +834,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
       ),
       HomeSection.recentlyPlayed => RecentlyPlayedSection(albums: content.recentlyPlayed, frame: frame),
       HomeSection.yourPlaylists => YourPlaylistsSection(playlists: content.playlists, frame: frame),
-      HomeSection.rediscover => RediscoverSection(items: rediscover, frame: frame, nowMs: nowMs),
+      HomeSection.rediscover => EchoesSection(
+        echoes: echoes,
+        fallback: rediscover,
+        frame: frame,
+        nowMs: nowMs,
+        scrollEnabled: !editingNow,
+      ),
       HomeSection.memoryGrid => padded(
         frame,
         Column(
@@ -871,8 +881,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
       ),
       HomeSection.recentlyPlayed => gridRecentlyPlayed(context, content.recentlyPlayed, f, cell, !editingNow),
       HomeSection.yourPlaylists => gridYourPlaylists(context, content.playlists, f, cell, !editingNow),
-      HomeSection.rediscover => GridRediscoverSection(
-        items: rediscover,
+      HomeSection.rediscover => GridEchoesSection(
+        echoes: echoes,
+        fallback: rediscover,
         nowMs: nowMs,
         frame: f,
         cell: cell,
@@ -1640,6 +1651,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             ? [for (final a in content.recentlyAddedAlbums.take(count)) StripCover(a.coverArt, HomeCardKind.album)]
             : [for (final t in content.recentlyAddedTracks.take(count)) StripCover(t.coverArt, null)];
       case HomeSection.rediscover:
+        // 回响's own cards first, then Rediscover's picks (its fallback).
+        final echoes = ref.read(homeEchoesProvider).value;
+        final strings = HomeStrings.of(context);
+        final echoCovers = echoes == null
+            ? const <StripCover>[]
+            : [
+                for (final card in EchoesCopy.of(echoes.day, strings).all.take(count))
+                  StripCover(echoCover(card, echoes.activeProfileId), card.song ? HomeCardKind.song : HomeCardKind.album),
+              ];
+        if (echoCovers.isNotEmpty) return echoCovers;
         final signals = ref.read(homeMemorySignalsProvider);
         if (signals.scope != content.scopeKey) return const [];
         final added = {for (final a in content.recentlyAddedAlbums) a.id};

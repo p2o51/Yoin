@@ -36,7 +36,7 @@ Future<void> openTrackMenu(
     onViewInScrapbook: onAlbumPage ? onViewInScrapbook : null,
     onAddToPlaylist: playlistAbilities(source).canAdd
         ? (tracks) {
-            if (context.mounted) addToPlaylistFlow(context, tracks, onMessage: message);
+            if (context.mounted) addToPlaylistFlow(context, tracks);
           }
         : null,
     onRemoveFromPlaylist: onRemoveFromPlaylist,

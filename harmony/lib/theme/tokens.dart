@@ -1614,11 +1614,30 @@ abstract final class SheetTokens {
   static const double segmentOuterCorner = 20;
   static const double segmentInnerCorner = 4;
 
-  /// Add to playlist: the 40 dp thumb, row padding (h / v), thumb → text.
-  static const double playlistThumb = 40;
-  static const double playlistRowPaddingH = 24;
+  /// Add to playlist's Saved in sheet (PlaylistPickerSheet.kt, YOI-49): the 56 dp cover, a row's
+  /// minimum height and padding (h / v), cover → text; the title row's height and padding (start /
+  /// end); the checking indicator; the toggle mark's box, its shape, glyph and stroke, the pending
+  /// dot; Find and Sort's height and padding; the column wide windows get (a dialog's width).
+  static const double playlistThumb = 56;
+  static const double playlistRowMinHeight = 72;
+  static const double playlistRowPaddingH = 16;
   static const double playlistRowPaddingV = 8;
-  static const double playlistRowGap = 12;
+  static const double playlistRowGap = 14;
+  static const double playlistTitleRowHeight = 56;
+  static const double playlistTitleStart = 24;
+  static const double playlistTitleEnd = 12;
+  static const double playlistCheckingIndicator = 28;
+  static const double playlistMarkBox = 32;
+  static const double playlistMarkShape = 26;
+  static const double playlistMarkGlyph = 18;
+  static const double playlistMarkStroke = 1.75;
+  static const double playlistPendingDot = 10;
+  static const double playlistFindHeight = 48;
+  static const double playlistFindPaddingH = 16;
+  static const double playlistSheetMaxWidth = 560;
+
+  /// A playlist's name at Spotify's size (owner 2026-12-07: ~17sp regular): bodyLarge one step up.
+  static const double playlistRowTitleScale = 17 / 16;
 
   /// Devices sheet (DevicesSheet.kt): header padding (start / top / end / bottom), list
   /// padding (h / top / bottom), row gap; a row's padding (h / v), icon, icon → text,

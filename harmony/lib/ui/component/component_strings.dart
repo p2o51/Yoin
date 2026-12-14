@@ -57,7 +57,6 @@ class ComponentStrings {
 
   // Add to playlist (strings_component.xml, strings_nowplaying.xml).
   String get playlistSheetTitle => zh ? '添加到播放列表' : 'Add to playlist'; // cmp_playlist_sheet_title
-  String get playlistCreateRow => zh ? '新建播放列表…' : 'Create new playlist…'; // cmp_playlist_create_row
   String get playlistNewTitle => zh ? '新建播放列表' : 'New playlist'; // cmp_playlist_new_title
   String get playlistNameLabel => zh ? '名称' : 'Name'; // cmp_playlist_name_label
   String get playlistCreate => zh ? '创建' : 'Create'; // cmp_playlist_create
@@ -65,9 +64,65 @@ class ComponentStrings {
 
   /// cmp_playlist_song_count (plurals).
   String playlistSongCount(int n) => zh ? '$n 首' : (n == 1 ? '$n song' : '$n songs');
-  String get addedToPlaylist => zh ? '已添加到播放列表' : 'Added to playlist'; // np_msg_added_to_playlist
-  String get couldntAddToPlaylist => zh ? '无法添加到播放列表' : "Couldn't add to playlist"; // np_msg_couldnt_add_to_playlist
   String couldntCreate(String name) => zh ? '无法创建“$name”' : 'Couldn\'t create "$name"'; // np_msg_couldnt_create
+
+  // Add to playlist's Saved in sheet (YOI-49; strings_component.xml, strings_nowplaying.xml).
+  String get playlistSavedIn => zh ? '已收进' : 'Saved in'; // cmp_playlist_saved_in
+  String get playlistNew => zh ? '新建播放列表' : 'New playlist'; // cmp_playlist_new
+  String get playlistFind => zh ? '查找播放列表' : 'Find a playlist'; // cmp_playlist_find
+  String get playlistClearFind => zh ? '清除搜索' : 'Clear search'; // cmp_playlist_clear_find
+  String get playlistSortRecent => zh ? '最近更新' : 'Recently updated'; // cmp_playlist_sort_recent
+  String get playlistSortAlphabetical => zh ? '字母顺序' : 'Alphabetical'; // library_sort_alphabetical
+  String get playlistSortAction => zh ? '排序' : 'Sort'; // library_sort_action
+  String get playlistFavorites => zh ? '收藏' : 'Favorites'; // cmp_playlist_favorites
+  String get playlistChecking => zh ? '正在检查播放列表' : 'Checking playlists'; // cmp_playlist_checking
+  String get playlistCloseAndSave => zh ? '关闭并保存' : 'Close and save'; // cmp_playlist_close_and_save
+  String get playlistLoading => zh ? '正在读取播放列表…' : 'Loading playlists…'; // cmp_playlist_loading
+  String get playlistNone => zh ? '还没有可以添加的播放列表' : 'No playlists you can add to yet'; // cmp_playlist_none
+  String get playlistLoadFailed => zh ? '读取播放列表失败' : "Couldn't load playlists"; // cmp_playlist_load_failed
+  String playlistNoMatch(String query) =>
+      zh ? '没有叫“$query”的播放列表。' : 'No playlist called “$query”.'; // cmp_playlist_no_match
+  String get playlistNewPending => zh ? '新建，完成时创建' : 'New, made when you’re done'; // cmp_playlist_new_pending
+  String get playlistPendingChange => zh ? '完成时生效' : 'Changes when you’re done'; // cmp_playlist_pending_change
+  String get playlistUpdatedToday => zh ? '今天更新' : 'Updated today'; // cmp_playlist_updated_today
+  String get playlistUpdatedYesterday => zh ? '昨天更新' : 'Updated yesterday'; // cmp_playlist_updated_yesterday
+  String get playlistUpdatedLastWeek => zh ? '上周更新' : 'Updated last week'; // cmp_playlist_updated_last_week
+
+  /// cmp_playlist_updated_days (plurals).
+  String playlistUpdatedDays(int n) => zh ? '$n 天前更新' : (n == 1 ? 'Updated $n day ago' : 'Updated $n days ago');
+
+  /// cmp_playlist_updated_in: [month] 1–12, named as java.time names it (FULL).
+  String playlistUpdatedIn(int month) => zh ? '${_zhMonths[month - 1]}更新' : 'Updated in ${_enMonths[month - 1]}';
+
+  static const _enMonths = [
+    'January', 'February', 'March', 'April', 'May', 'June', //
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  static const _zhMonths = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+
+  String addedTo(String name) => zh ? '已添加到 $name' : 'Added to $name'; // np_msg_added_to
+
+  /// np_msg_added_to_more (plurals).
+  String addedToMore(String name, int more) =>
+      zh ? '已添加到 $name 和另外 $more 个播放列表' : 'Added to $name and $more more';
+  String removedFrom(String name) => zh ? '已从 $name 移除' : 'Removed from $name'; // np_msg_removed_from
+
+  /// np_msg_removed_from_more (plurals).
+  String removedFromMore(String name, int more) =>
+      zh ? '已从 $name 和另外 $more 个播放列表移除' : 'Removed from $name and $more more';
+
+  /// np_msg_updated_playlists (plurals).
+  String updatedPlaylists(int n) => zh ? '已更新 $n 个播放列表' : (n == 1 ? 'Updated $n playlist' : 'Updated $n playlists');
+  String get playlistUndo => zh ? '撤销' : 'Undo'; // np_msg_playlist_undo
+  String get playlistUndone => zh ? '已撤销播放列表的更改' : 'Playlist changes undone'; // np_msg_playlist_undone
+  String get playlistUndoPartial =>
+      zh ? '有些播放列表的更改无法撤销' : "Some playlist changes couldn't be undone"; // np_msg_playlist_undo_partial
+  String couldntAddTo(String name) => zh ? '无法添加到 $name' : "Couldn't add to $name"; // np_msg_couldnt_add_to
+  String couldntRemoveFrom(String name) => zh ? '无法从 $name 移除' : "Couldn't remove from $name"; // np_msg_couldnt_remove_from
+  String couldntUpdatePlaylists(String names) => zh ? '无法更新 $names' : "Couldn't update $names"; // np_msg_couldnt_update_playlists
+  String listJoin(String a, String b) => zh ? '$a、$b' : '$a, $b'; // np_msg_list_join
+  String createdButFailed(String name) =>
+      zh ? '已创建 $name，但无法添加曲目' : "Created $name but couldn't add tracks"; // np_msg_created_but_failed
 
   // Library: New playlist (strings_library.xml).
   String get libraryPlaylistFab => zh ? '新建播放列表' : 'New playlist'; // library_playlist_fab

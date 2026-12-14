@@ -460,7 +460,7 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
         icon: YoinSymbols.playlist,
         label: strings.menuAddToPlaylist,
         onTap: () {
-          if (context.mounted) addToPlaylistFlow(context, state.tracks, onMessage: message);
+          if (context.mounted) addToPlaylistFlow(context, state.tracks);
         },
       ),
     if (offline != null) DetailMenuAction(icon: offline.icon, label: offline.label, onTap: offline.onTap),

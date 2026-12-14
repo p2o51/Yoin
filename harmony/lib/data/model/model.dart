@@ -407,6 +407,7 @@ final class Playlist {
     this.comment,
     this.ownedByMe,
     this.libraryAddedAt,
+    this.updatedAt,
   });
   final MediaId id;
   final String name;
@@ -429,6 +430,12 @@ final class Playlist {
   /// backup shows it as "Playlist created".
   final String? libraryAddedAt;
 
+  /// When the playlist last changed, ISO-8601, where the service says
+  /// (Subsonic `changed`, Apple Music `lastModifiedDate`; Android
+  /// Playlist.updatedAt): Add to playlist's Recent order and the version its
+  /// Saved in answer is cached under.
+  final String? updatedAt;
+
   /// This playlist under another [name] (renamed on its page).
   Playlist withName(String name) => Playlist(
     id: id,
@@ -442,6 +449,7 @@ final class Playlist {
     comment: comment,
     ownedByMe: ownedByMe,
     libraryAddedAt: libraryAddedAt,
+    updatedAt: updatedAt,
   );
 }
 

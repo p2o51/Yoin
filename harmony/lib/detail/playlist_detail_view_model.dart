@@ -418,6 +418,7 @@ class PlaylistDetailNotifier extends Notifier<PlaylistDetailState> {
     comment: p.comment,
     ownedByMe: p.ownedByMe,
     libraryAddedAt: p.libraryAddedAt,
+    updatedAt: p.updatedAt,
   );
 }
 
