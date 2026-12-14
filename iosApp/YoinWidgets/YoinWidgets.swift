@@ -153,6 +153,18 @@ struct WidgetLookReader<Content: View>: View {
 
 // MARK: Pieces
 
+/// The neutral colours for the current appearance (used by InboxWidgetView).
+struct NeutralInk {
+    var bg: Color, ink: Color, sub: Color, primary: Color, onPrimary: Color, shelf: Color, outline: Color
+
+    init(_ n: WidgetSnapshot.Neutral, dark: Bool) {
+        let c = dark ? n.dark : n.light
+        bg = Color(argb: c.background); ink = Color(argb: c.onSurface); sub = Color(argb: c.onSurfaceVariant)
+        primary = Color(argb: c.primary); onPrimary = Color(argb: c.onPrimary); shelf = Color(argb: c.shelf)
+        outline = Color(argb: c.outline)
+    }
+}
+
 /// Yoin's accent on the widgets (the brand violet), light and dark.
 enum WidgetTone {
     static let accentLight = Color(argb: 0xFF6E_4BC4)
