@@ -11,7 +11,7 @@ struct TipIllustration: View {
 
     /// The tips that have a demo so far; the others' pages open on their title.
     static let scenes: Set<String> = [
-        "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
+        "MagicSharing", "LibraryCollection", "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
         "LibraryKindFilter", "NoteMentions", "MentionedIn", "MemorySearch",
         "SpotifyElsewhere", "MemoryLedger", "LyricHighlight", "AccountQuickSwitch", "FocusCover", "Downloads", "EditHome",
         "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments", "LibrarySearch", "Labs",
@@ -33,6 +33,8 @@ struct TipIllustration: View {
     @ViewBuilder
     private var scene: some View {
         switch tip.id {
+        case "MagicSharing": MagicSharingDemo(playing: playing, scheme: scheme)
+        case "LibraryCollection": LibraryCollectionDemo(playing: playing, scheme: scheme)
         case "SearchByLink": SearchByLinkDemo(playing: playing, scheme: scheme)
         case "OpenInYoin": OpenInYoinDemo(playing: playing, scheme: scheme)
         case "AlbumLinks": AlbumLinksTipDemo(playing: playing, scheme: scheme)

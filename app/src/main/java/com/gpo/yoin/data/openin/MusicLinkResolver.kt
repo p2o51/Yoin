@@ -34,6 +34,12 @@ interface MusicLinkLookup {
 
     /** What [link] names, or null when it can't be read now (offline, a timeout, a page without its tags). */
     suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata?
+
+    /**
+     * A NetEase Cloud Music or QQ Music playlist (or NetEase radio program) [link] names, read whole with its songs
+     * (YOI-63: the Inbox keeps them); null for any other link, or when it can't be read now.
+     */
+    suspend fun playlist(link: YoinMusicLink): SharedPlaylist? = null
 }
 
 /**
@@ -53,6 +59,7 @@ class MusicLinkResolver(
     transport: OkHttpClient,
     private val appleMusicCatalog: AppleMusicApiClient,
     private val activeSpotify: () -> MusicSource?,
+    private val playlists: SharedPlaylistReader = SharedPlaylistReader(transport),
 ) : MusicLinkLookup {
     // Its own client: no other provider's interceptors, auth or cookies ride along.
     private val http = transport.newBuilder()
@@ -68,8 +75,16 @@ class MusicLinkResolver(
         return guarded { followShortLink(link) }
     }
 
+    override suspend fun playlist(link: YoinMusicLink): SharedPlaylist? =
+        if (playlists.reads(link)) playlists.read(link, withTracks = true) else null
+
     override suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata? {
         if (link.needsRedirectResolution) return null
+        // NetEase / QQ Music playlists and NetEase programs: their own APIs, the title alone (YOI-63).
+        if (playlists.reads(link)) {
+            playlists.read(link, withTracks = false)?.toMetadata()?.let { return it }
+            if (link.isNetEaseProgram) return null
+        }
         return guarded {
             when (link.service) {
                 YoinMusicLinkService.AppleMusic -> appleMusic(link)
@@ -439,7 +454,7 @@ class MusicLinkResolver(
             YoinMusicLinkService.Tidal to setOf(
                 "link.tidal.com", "tidal.com", "listen.tidal.com", "embed.tidal.com",
             ),
-            YoinMusicLinkService.QQMusic to setOf("c6.y.qq.com", "y.qq.com", "i.y.qq.com"),
+            YoinMusicLinkService.QQMusic to setOf("c6.y.qq.com", "y.qq.com", "i.y.qq.com", "i2.y.qq.com"),
             YoinMusicLinkService.NetEaseMusic to setOf(
                 "163cn.tv", "music.163.com", "y.music.163.com", "st.music.163.com",
             ),

@@ -1,10 +1,15 @@
 package com.gpo.yoin.ui.nowplaying
 
+import android.util.Log
+import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.data.model.Lyrics as SourceLyrics
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.CachedLyrics
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
+import com.gpo.yoin.data.repository.LyricsRequest
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
@@ -12,7 +17,6 @@ import com.gpo.yoin.ui.component.aiProviderNameText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,28 +24,18 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Settle time before prefetching the next song's lyrics (skips cancel it). */
-private const val UP_NEXT_PREFETCH_DELAY_MS = 4_000L
-
-/** Maximum retries for a failed upcoming-song lyrics prefetch. */
-private const val UP_NEXT_PREFETCH_RETRIES = 2
-
-/** Base backoff interval between upcoming-song lyrics prefetch retries. */
-private const val UP_NEXT_PREFETCH_RETRY_MS = 15_000L
-
-/** Number of prefetched lyrics entries retained by song id. */
-private const val PREFETCHED_LYRICS_KEPT = 3
-
 /**
- * Coordinates Now Playing lyrics state: per-track lyrics loading, upcoming-track prefetch with
- * retry backoff, manual lyrics search/apply, translation, and provider-switch offers.
+ * Coordinates Now Playing lyrics state: per-track lyrics loading, upcoming-track prefetch, manual
+ * lyrics search/apply, translation, and provider-switch offers.
+ *
+ * Loading and prefetch go through [lyricsLoader], which the app shares across every Now Playing
+ * (see [LyricsLoadCoordinator]): a song prefetched while the previous one played opens on its
+ * lines at once, and a song that starts while its prefetch is still running joins it.
  */
 internal class NowPlayingLyricsController(
     private val scope: CoroutineScope,
@@ -49,7 +43,28 @@ internal class NowPlayingLyricsController(
     private val currentSongId: StateFlow<MediaId?>,
     private val repository: YoinRepository,
     private val onMessage: (UiText) -> Unit,
+    /** The app's shared loader; null builds one for this controller alone (tests). */
+    sharedLyricsLoader: LyricsLoadCoordinator? = null,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val log: (String) -> Unit = ::lyricsDebugLog,
 ) {
+
+    private val lyricsLoader: LyricsLoadCoordinator = sharedLyricsLoader ?: LyricsLoadCoordinator(
+        scope = scope,
+        fetch = { request, askAi ->
+            repository.getLoadedLyrics(
+                request.trackId,
+                request.title,
+                request.artist,
+                request.durationMs,
+                album = request.album,
+                askAi = askAi,
+            )
+        },
+    )
+
+    /** The loader in use; the app's shared one unless none was given. */
+    val loader: LyricsLoadCoordinator get() = lyricsLoader
 
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList())
 
@@ -62,12 +77,6 @@ internal class NowPlayingLyricsController(
      * new song id renders alongside the previous song's lyrics before the lyrics flow resets.
      */
     private val _lyricsOwnerSongId = MutableStateFlow<String?>(null)
-
-    /**
-     * Prefetched lyrics keyed by song id (timed or untimed). Kept separate from [_upNextSongId] so
-     * a prefetched entry survives when the next-track pointer clears on the final track transition.
-     */
-    private val _prefetchedLyrics = MutableStateFlow<Map<String, UpNextLyrics>>(emptyMap())
 
     /** The next track id as resolved from [PlaybackState.resolvedNextTrack]. */
     private val _upNextSongId = MutableStateFlow<String?>(null)
@@ -90,11 +99,19 @@ internal class NowPlayingLyricsController(
 
     private var lyricsSearchJob: Job? = null
 
+    /**
+     * The shared memory as the UI reads it. Kept apart from [_upNextSongId] so a prefetched entry
+     * survives when the next-track pointer clears on the final track transition.
+     */
     val preloadFlow: Flow<LyricsPreloadState> = combine(
         _upNextSongId,
-        _prefetchedLyrics,
-        ::LyricsPreloadState,
-    )
+        lyricsLoader.memory,
+    ) { upNextSongId, memory ->
+        LyricsPreloadState(
+            upNextSongId = upNextSongId,
+            lyricsBySongId = memory.mapValues { (songId, cached) -> cached.toUpNextLyrics(songId) },
+        )
+    }
 
     val uiState: Flow<LyricsUiState> = combine(
         combine(_lyrics, _lyricCredits, ::Pair),
@@ -113,86 +130,58 @@ internal class NowPlayingLyricsController(
         )
     }
 
-    /** Starts prefetching the resolved next song's lyrics after a settle delay. */
+    /**
+     * Keeps the next queue items' lyrics fetched ahead: re-planned whenever the song or the queue
+     * ahead of it changes (the loader pauses before fetching, so skips and reshuffles cost nothing).
+     */
     fun startUpNextPrefetch() {
         scope.launch {
             playbackState
-                .map { it.resolvedNextTrack() }
-                .distinctUntilChanged { a, b -> a?.id == b?.id }
-                .collectLatest { next ->
-                    val nextId = next?.id?.toString()
-                    _upNextSongId.value = nextId
-                    if (next == null || nextId == null) return@collectLatest
-                    if (_prefetchedLyrics.value.containsKey(nextId)) return@collectLatest
-                    delay(UP_NEXT_PREFETCH_DELAY_MS)
-                    var attempt = 0
-                    while (true) {
-                        val loaded = try {
-                            repository.getLoadedLyrics(
-                                next.id,
-                                next.title,
-                                next.artist,
-                                next.durationSec?.times(1_000L),
-                            )
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            if (attempt < UP_NEXT_PREFETCH_RETRIES) {
-                                attempt += 1
-                                delay(UP_NEXT_PREFETCH_RETRY_MS * attempt)
-                                continue
-                            }
-                            null
-                        }
-                        val lines = loaded?.lyrics?.toUiLyrics().orEmpty()
-                        if (lines.isNotEmpty()) {
-                            val entry = UpNextLyrics(
-                                songId = nextId,
-                                title = next.title.orEmpty(),
-                                artist = next.artist.orEmpty(),
-                                lines = lines,
-                                credits = loaded?.lyrics?.credits,
-                                providerName = loaded?.providerName,
-                                providerSongId = loaded?.providerSongId,
-                            )
-                            _prefetchedLyrics.update { cache ->
-                                (cache - nextId + (nextId to entry))
-                                    .entries
-                                    .toList()
-                                    .takeLast(PREFETCHED_LYRICS_KEPT)
-                                    .associate { it.toPair() }
-                            }
-                        }
-                        break
-                    }
+                .map { state ->
+                    UpcomingLyricsPlan(
+                        currentId = state.currentTrack?.id,
+                        nextId = state.resolvedNextTrack()?.id,
+                        candidates = state.lyricsPrefetchCandidates(),
+                    )
+                }
+                .distinctUntilChanged { a, b ->
+                    a.currentId == b.currentId &&
+                        a.nextId == b.nextId &&
+                        a.candidates.map { it.id } == b.candidates.map { it.id }
+                }
+                .collect { plan ->
+                    _upNextSongId.value = plan.nextId?.toString()
+                    lyricsLoader.prefetch(plan.candidates.map { it.toLyricsRequest() }, current = plan.currentId)
                 }
         }
     }
 
     /**
-     * Resets lyrics state immediately on track change (applying any prefetched lyrics in place)
-     * and suspends to load lyrics from the repository when no prefetch is available.
+     * Resets lyrics state immediately on track change (applying lyrics already in memory in place)
+     * and suspends to load lyrics when memory has none.
      */
     suspend fun onSongChanged(songId: MediaId?, track: Track?) {
         if (songId != null) {
-            val prefetched = _prefetchedLyrics.value[songId.toString()]
-            _lyrics.value = prefetched?.lines ?: emptyList()
-            _lyricCredits.value = prefetched?.credits
-            _lyricsLoading.value = prefetched == null
+            val changedAt = now()
+            val cached = lyricsLoader.peek(songId)
+            _lyrics.value = cached?.lyrics?.toUiLyrics() ?: emptyList()
+            _lyricCredits.value = cached?.lyrics?.credits
+            _lyricsLoading.value = cached == null
             _lyricsOwnerSongId.value = songId.toString()
-            if (prefetched != null) {
-                _prefetchedLyrics.update { it - songId.toString() }
-            }
             _showLyricsTranslation.value = false
             _lyricsActionInFlight.value = null
-            _currentLyricsProviderName.value = prefetched?.providerName
-            _currentLyricsProviderSongId.value = prefetched?.providerSongId
+            _currentLyricsProviderName.value = cached?.providerName
+            _currentLyricsProviderSongId.value = cached?.providerSongId
             pendingLyricsTranslationSwitchOffer = null
             lyricsSearchJob?.cancel()
             _lyricsSearchState.value = LyricsSearchState()
 
-            if (prefetched == null) {
-                loadLyrics(songId, track?.title, track?.artist, track?.durationSec, track?.album)
+            if (cached != null) {
+                log("lyrics shown track=$songId fromCache=true ms=0")
+            } else {
+                val request = track?.takeIf { it.id == songId }?.toLyricsRequest()
+                    ?: LyricsRequest(songId, track?.title, track?.artist, track?.durationSec?.times(1_000L), track?.album)
+                loadLyrics(request, changedAt)
             }
         } else {
             _lyrics.value = emptyList()
@@ -425,24 +414,16 @@ internal class NowPlayingLyricsController(
             LyricsSearchProviderUi(providerName = providerName)
         }
 
-    private suspend fun loadLyrics(
-        songId: MediaId,
-        title: String?,
-        artist: String?,
-        durationSec: Int?,
-        album: String?,
-    ) {
+    private suspend fun loadLyrics(request: LyricsRequest, changedAt: Long) {
         // Callers reset _lyrics and set _lyricsLoading = true before suspending. Rethrow
         // CancellationException without clearing _lyricsLoading so track switches never flash
         // an empty lyrics state between collectLatest iterations.
         try {
-            val loadedLyrics = repository.getLoadedLyrics(
-                songId,
-                title,
-                artist,
-                durationSec?.times(1_000L),
-                album = album,
-                askAi = true,
+            val result = lyricsLoader.load(request, askAi = true)
+            val loadedLyrics = result.loaded
+            log(
+                "lyrics shown track=${request.trackId} fromCache=${result.fromCache} " +
+                    "ms=${now() - changedAt} via=${result.source} found=${loadedLyrics != null}",
             )
             when (loadedLyrics) {
                 null -> {
@@ -490,4 +471,25 @@ internal class NowPlayingLyricsController(
     }
 
     private fun aiName(): UiText = aiProviderNameText(repository.activeAiProvider())
+}
+
+/** What the prefetch plan depends on: the playing song and the queue ahead of it. */
+private data class UpcomingLyricsPlan(
+    val currentId: MediaId?,
+    val nextId: MediaId?,
+    val candidates: List<Track>,
+)
+
+private fun CachedLyrics.toUpNextLyrics(songId: String): UpNextLyrics = UpNextLyrics(
+    songId = songId,
+    title = title,
+    artist = artist,
+    lines = loaded.lyrics.toUiLyrics(),
+    credits = loaded.lyrics.credits,
+    providerName = loaded.providerName,
+    providerSongId = loaded.providerSongId,
+)
+
+private fun lyricsDebugLog(message: String) {
+    if (BuildConfig.DEBUG) Log.d("YoinLyrics", message)
 }

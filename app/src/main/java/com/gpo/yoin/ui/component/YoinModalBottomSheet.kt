@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.core.view.WindowCompat
 import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.ui.navigation.back.ProvideSheetBack
@@ -43,6 +44,7 @@ fun YoinModalBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
+    sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
     containerColor: Color = BottomSheetDefaults.ContainerColor,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     // M3's handle; null when the content draws its own (one that has to clear the status bar at full height).
@@ -74,6 +76,7 @@ fun YoinModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier.windowTapSource(sheetTaps),
             sheetState = sheetState,
+            sheetMaxWidth = sheetMaxWidth,
             containerColor = containerColor,
             contentWindowInsets = contentWindowInsets,
             properties = properties,

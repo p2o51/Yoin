@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -35,6 +36,8 @@ import 'detail_strings.dart';
 import 'detail_track_rows.dart';
 import 'pull_up_reveal.dart';
 import 'release_kind_labels.dart';
+import '../shareelsewhere/share_elsewhere_sheet.dart';
+import '../shareelsewhere/share_elsewhere_strings.dart';
 
 /// The Artist page (PushPage; Android ArtistDetailScreen, Compact): header
 /// with the active span and the favorite star, the open-ring portrait that
@@ -1022,6 +1025,31 @@ class _ArtistChrome extends ConsumerWidget {
                   icon: YoinSymbols.share,
                   label: strings.share,
                   promotable: true,
+                  // Hold: the artist on the other music services (docs/share-elsewhere.md; no song.link for artists).
+                  onLongPress: content.artist.name.trim().isEmpty
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          final navigator = Navigator.of(context);
+                          final artist = content.artist;
+                          final source = container.read(activeSourceProvider).value;
+                          final cover = switch (artist.coverArt) {
+                            final art? when source != null && source.provider == artist.id.provider =>
+                              source.resolveCoverUrl(art, size: 300),
+                            _ => null,
+                          };
+                          unawaited(() async {
+                            final subject = await ShareElsewhere.artistSubject(
+                              container,
+                              id: artist.id,
+                              name: artist.name,
+                              coverUrl: cover,
+                              webLink: link,
+                            );
+                            await ShareElsewhere.open(navigator, container, subject);
+                          }());
+                        },
+                  longPressLabel: ShareElsewhereStrings.of(context).entry,
                   onTap: () {
                     final name = content.artist.name.trim();
                     container

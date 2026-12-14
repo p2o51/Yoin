@@ -46,6 +46,8 @@
 | `Jump Back In` | **`接着听`** | 首页常驻推荐区段 |
 | `Rediscover` | **`重温`** | 首页高分/有记述但久未播放的专辑与单曲区段（2026-11-30 起 Android 上并入「回响」，只在回响那天没有内容时出现在回响的一排里；iOS / 鸿蒙仍是单独一栏） |
 | `Echoes` | **`回响`** | 首页「往年的今天」区段（Android 上占「重温」的位置） |
+| `Inbox` | **`收件箱`** | 资料库第一颗 chip 里的待听清单（2026-12-04，Android 先行）；「加入收件箱」「加入资料库」「已在资料库」 |
+| `Identify song` / song recognition | **`识别歌曲`** / **`听歌识曲`** | 收件箱「+」面板的入口叫「识别歌曲」，功能和行上的来源叫「听歌识曲」（2026-12-06，草稿）；由 Apple 的 ShazamKit 匹配，写作「Apple 的 ShazamKit」 |
 | `Recently Added` / `Recently Played` | **`最近添加`** / **`最近播放`** | 首页标准区段 |
 | `Your Playlists` | **`你的播放列表`** | 首页歌单区段；通用名词 `Playlist` 译为 **`播放列表`**（或简短口语场景「歌单」，界面主导航与标题统一用「播放列表」） |
 | `On Your Other Accounts` | **`在你的其他资料里`** | 首页展示其他已连接音乐账号最常听的内容 |
@@ -61,6 +63,7 @@
 | `Screen corners` / `Scroll edge` | **`屏幕圆角`** / **`滚动边缘`** | `设置 › 外观` 下的视觉设置 |
 | `Continue On` | **跨设备接力** / **应用接续** / **Handoff** | Android 用「跨设备接力」/ Continue On，HarmonyOS 用「应用接续」，Apple 用「Handoff」 |
 | `Open in Yoin` / `Listen` / `Open` / `Search` | **`在 Yoin 中打开`** / **`收听`** / **`打开`** / **`搜索`** | 分享入口、剪贴板/分享卡片主按钮与账号切换动作（Rebecca 2026-11-24，#388/#420 更新，[open-in-yoin.md](../open-in-yoin.md)） |
+| `Saved in` / `Find a playlist` / `New playlist` / `Recently updated` / `Liked Songs` / `Done` / `Cancel` | **`已收进`** / **`查找播放列表`** / **`新建播放列表`** / **`最近更新`** / **`喜欢的歌曲`** / **`完成`** / **`取消`** | 加入播放列表面板（YOI-49，2026-12-07），沿用 Mac 版 `PlaylistPopover` 已定的译法；Subsonic 的爱心那行叫 **`收藏`**（同资料库的「收藏」） |
 | `Link to…` / `Unlink` / `Link them` / `Not the same` / `another version` | **`链接到…`** / **`取消链接`** / **`链接起来`** / **`不是同一张`** / **`另一个版本`** | 专辑链接：同一张发行在几个专辑 id 下（剪贴簿的虚线提醒、专辑页 ▾ 菜单，2026-11-29 Claude 暂拟，**待 Rebecca / Argon 定稿**，[design.md](../design.md)「专辑链接」） |
 | Now Playing 引导句与功能提示 | **`音犹未尽？`** / **`歌词看看`** / **`背景看看`** / **`别人看看`** | 分别对应展开收尾引导、歌词、背景/关于、NeoDB 别人怎么说 |
 

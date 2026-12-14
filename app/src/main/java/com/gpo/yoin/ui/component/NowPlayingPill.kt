@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -43,12 +44,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -103,8 +107,14 @@ fun NowPlayingPill(
     interactionSource: MutableInteractionSource? = null,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    // The centred bar's playback keys at the pill's end, as much as [transportReveal] shows
+    // (barTransportReveal); the progress wash gives way to them (YOI-52: no line, no times).
+    transport: BarTransport? = null,
+    transportReveal: BarTransportReveal = BarTransportReveal.None,
 ) {
     val haptics = rememberYoinHaptics()
+    val keys = if (transport != null && enabled && currentTrackTitle != null) transportReveal.keys else 0f
+    val keysSlot = BarKeysWidth * keys
     val playbackUnavailable = stringResource(R.string.cmp_pill_playback_unavailable)
     val nothingPlaying = stringResource(R.string.cmp_pill_nothing_playing)
     val openPlayer = stringResource(R.string.cmp_pill_tap_open)
@@ -189,6 +199,7 @@ fun NowPlayingPill(
         shape = MaterialTheme.shapes.extraLarge,
         contentPadding = PaddingValues(0.dp),
         colors = pillButtonColors(containerColor, contentColor),
+        elevation = null,
     ) {
         // Fill the whole button, not just the content: the bar forces a 48dp
         // height while the content row is ~42dp — a wrap-content Box here lets
@@ -231,18 +242,19 @@ fun NowPlayingPill(
                                 lineTo(0f, height)
                                 close()
                             }
-                            drawPath(path, progressFillColor)
+                            drawPath(path, progressFillColor.copy(alpha = progressFillColor.alpha * (1f - keys)))
                         },
                 )
             }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     // No vertical padding: the row is centred in the pill and
                     // the 44dp centred bar has no height to spare for the two
-                    // text lines at a large font scale.
-                    .padding(horizontal = 10.dp)
+                    // text lines at a large font scale. The keys keep their
+                    // slot at the end, and the text runs right up to it: the
+                    // keys' own inset is the only gap.
+                    .padding(start = 10.dp, end = lerp(PillTextEnd, BarKeysEnd, keys) + keysSlot)
                     .graphicsLayer {
                         // push 0→1 carries the OLD track out left; after the
                         // swap it runs -1→0, the NEW track riding in from
@@ -362,9 +374,34 @@ fun NowPlayingPill(
                     }
                 }
             }
+            if (keys > 0f && transport != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = BarKeysEnd)
+                        .width(keysSlot)
+                        .fillMaxHeight()
+                        .clipToBounds()
+                        .graphicsLayer { alpha = keys },
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    BarTransportKeys(
+                        transport = transport,
+                        isPlaying = isPlaying,
+                        contentColor = contentColor,
+                        modifier = Modifier
+                            .wrapContentWidth(Alignment.End, unbounded = true)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
         }
     }
 }
+
+/** The keys' end air inside the pill, and the text's when no keys show. */
+internal val BarKeysEnd = 4.dp
+private val PillTextEnd = 10.dp
 
 /**
  * The same pill turned upright for the edge-split capsule
@@ -441,6 +478,8 @@ fun NowPlayingPillVertical(
         }
     }
 
+    // No hover shadow; nothing around it answers a press, so it squeezes (YoinButtons.kt).
+    val pressInteraction = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = {
             haptics.performContextClick()
@@ -456,11 +495,14 @@ fun NowPlayingPillVertical(
                     onClick()
                     true
                 }
-            }.handPointer(enabled = enabled),
+            }.handPointer(enabled = enabled)
+            .pressSqueeze(pressInteraction),
         enabled = enabled,
         shape = shape,
         contentPadding = PaddingValues(0.dp),
         colors = pillButtonColors(containerColor, contentColor),
+        elevation = null,
+        interactionSource = pressInteraction,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (currentTrackTitle != null && clampedProgress > 0f) {
@@ -521,7 +563,17 @@ fun NowPlayingPillVertical(
                         color = contentColor,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        // As the bar's pill: a track title scrolls (YOI-71); the idle / error status ends in "…".
+                        overflow = if (shown.title != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = if (shown.title != null) {
+                            Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2000,
+                                initialDelayMillis = 1500,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     Text(
                         text = shown.artist ?: connectionErrorMessage.orEmpty(),
@@ -532,7 +584,16 @@ fun NowPlayingPillVertical(
                         color = contentColor.copy(alpha = 0.8f),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = if (shown.artist != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = if (shown.artist != null) {
+                            Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2000,
+                                initialDelayMillis = 2500,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                 }
             }

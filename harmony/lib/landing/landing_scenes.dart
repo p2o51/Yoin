@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../data/openin/music_link.dart';
 import '../nowplaying/haptics.dart';
 import '../settings/account_identity.dart';
 import '../settings/settings_colors.dart';
 import '../settings/settings_view_model.dart';
+import '../shareelsewhere/friends_apps.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/shapes/shape_path.dart';
@@ -542,3 +544,27 @@ class _AccountRow extends StatelessWidget {
 /// The colour family of a service, for the connect steps.
 SettingsTone landingTone(BuildContext context, LandingService service) =>
     landingIdentity(service).hue.tone(Theme.of(context).brightness);
+
+/// 魔法链接与魔法分享 (LandingScenes.kt FriendsScene): links you get open in
+/// Yoin, links you send go out as your friends' apps' links. The mascot asks
+/// the friends' apps question; its chips sit with the second direction.
+class FriendsScene extends StatelessWidget {
+  const FriendsScene({super.key, required this.friends, required this.onToggle, this.animate = true});
+
+  final List<MusicLinkService> friends;
+  final ValueChanged<MusicLinkService> onToggle;
+  final bool animate;
+
+  @override
+  Widget build(BuildContext context) => LandingSceneColumn(
+    children: [
+      MagicTwoWays(
+        friends: friends,
+        onToggle: onToggle,
+        question: false,
+        animate: animate,
+        container: Theme.of(context).colorScheme.surfaceContainerHigh,
+      ),
+    ],
+  );
+}

@@ -363,7 +363,7 @@ final class HomeEditGoldenTests: XCTestCase {
 
     func test_should_dragAsTheGoldenTimelines_when_framesRun() {
         let vs = vectors(Self.dragGolden, "timelines")
-        XCTAssertEqual(vs.count, 19)
+        XCTAssertEqual(vs.count, 21)
         for v in vs {
             let name = v["name"] as! String
             let host = FakeHost(v)

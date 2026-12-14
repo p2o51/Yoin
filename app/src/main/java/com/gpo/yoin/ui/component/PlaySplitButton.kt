@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,6 +103,7 @@ fun PlaySplitButton(
                 Modifier.height(buttonHeight)
             },
             contentPadding = PaddingValues(horizontal = if (compact) 16.dp else 26.dp),
+            elevation = null,
         ) {
             Icon(
                 imageVector = YoinSymbols.PlayFilled,
@@ -123,6 +125,7 @@ fun PlaySplitButton(
             colors = buttonColors,
             modifier = Modifier.height(buttonHeight),
             contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 20.dp),
+            elevation = null,
         ) {
             // ▾ folds over like a hinge while the menu is open (Yoin Symbols).
             Icon(
@@ -157,6 +160,16 @@ fun PlayMenuItem(
     icon: ImageVector,
     dismissMenu: () -> Unit,
     onClick: () -> Unit,
+) = PlayMenuItem(text, icon, dismissMenu, enabled = true, onClick = onClick)
+
+/** [PlayMenuItem] that may wait ([enabled] false: shown, not tappable). */
+@Composable
+fun PlayMenuItem(
+    text: String,
+    icon: ImageVector,
+    dismissMenu: () -> Unit,
+    enabled: Boolean,
+    onClick: () -> Unit,
 ) {
     YoinDropdownMenuItem(
         text = text,
@@ -164,6 +177,7 @@ fun PlayMenuItem(
             dismissMenu()
             onClick()
         },
+        enabled = enabled,
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
         textStyle = PlayMenuTextStyle,
         contentPadding = PlayMenuItemPadding,
@@ -233,6 +247,9 @@ fun PlaySplitButtonVertical(
         verticalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // No hover shadow; a press squeezes each half instead (YoinButtons.kt).
+        val playInteraction = remember { MutableInteractionSource() }
+        val menuInteraction = remember { MutableInteractionSource() }
         Button(
             onClick = {
                 haptics.performClick()
@@ -249,7 +266,10 @@ fun PlaySplitButtonVertical(
             modifier = Modifier
                 .width(VerticalSplitWidth)
                 .height(playHeight)
-                .handPointer(),
+                .handPointer()
+                .pressSqueeze(playInteraction),
+            elevation = null,
+            interactionSource = playInteraction,
         ) {
             Icon(
                 imageVector = YoinSymbols.PlayFilled,
@@ -274,7 +294,10 @@ fun PlaySplitButtonVertical(
                 modifier = Modifier
                     .width(VerticalSplitWidth)
                     .height(VerticalSplitMenuHeight)
-                    .handPointer(),
+                    .handPointer()
+                    .pressSqueeze(menuInteraction),
+                elevation = null,
+                interactionSource = menuInteraction,
             ) {
                 Icon(
                     painter = rememberExpandSymbolPainter(menuOpen),

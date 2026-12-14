@@ -24,6 +24,10 @@ kotlin {
         withHostTest {}
     }
 
+    // Desktop JVM (the macOS Compose shell, :desktopApp). A macosArm64() native
+    // target would not help there: a JVM app can only load JVM bytecode.
+    jvm()
+
     val xcf = XCFramework("YoinShared")
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -43,6 +47,9 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
         }
         androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+        }
+        jvmMain.dependencies {
             implementation(libs.ktor.client.okhttp)
         }
         iosMain.dependencies {

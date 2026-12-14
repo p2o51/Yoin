@@ -101,7 +101,13 @@ open class FakeMusicLibrary : MusicLibrary {
 
     override suspend fun getRandomSongs(size: Int): List<Track> = randomSongs.take(size)
 
-    override suspend fun search(query: String): SearchResults = searchResults
+    /** Every query [search] was asked, in order. */
+    val searchQueries: MutableList<String> = mutableListOf()
+
+    override suspend fun search(query: String): SearchResults {
+        searchQueries += query
+        return searchResults
+    }
 
     override suspend fun getLibrarySongs(size: Int, offset: Int): List<Track> = librarySongs.drop(offset).take(size)
 

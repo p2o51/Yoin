@@ -1,4 +1,5 @@
 import SwiftUI
+import YoinShared
 
 /// One line that scrolls when it doesn't fit (Compose basicMarquee, as Android's Now Playing pill sets
 /// it): still for [initialDelay], then it travels left at [velocity] with a copy following a third of
@@ -18,6 +19,10 @@ struct MarqueeText: View {
     var tagScheme: CoverScheme? = nil
     /// Pauses the timeline while the view is obscured (e.g. pill under Full Now Playing or a sheet).
     var paused: Bool = false
+    /// Android `MarqueeText`'s edges (ui/component/MarqueeText.kt): an eased fade (0, 10, 35, 65, 90, 100 %) instead
+    /// of a linear one, the trailing edge alone at rest, and both edges from the first move on (also through the
+    /// rests between laps), as Compose's `marqueeFade` draws them.
+    var easedFade = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var box: CGFloat = 0
     @State private var natural: CGFloat = 0
@@ -38,7 +43,8 @@ struct MarqueeText: View {
             .overlay(alignment: .leading) {
                 if overflow && !reduceMotion && !paused {
                     TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
-                        let x = Self.offset(at: ctx.date.timeIntervalSince(start), natural: natural, box: box,
+                        let t = ctx.date.timeIntervalSince(start)
+                        let x = Self.offset(at: t, natural: natural, box: box,
                                             velocity: velocity, initialDelay: initialDelay, repeatDelay: repeatDelay)
                         HStack(spacing: Self.spacing(box)) { line.fixedSize(); line.fixedSize() }
                             .offset(x: x)
@@ -47,7 +53,9 @@ struct MarqueeText: View {
                             .mask {
                                 if edgeFade > 0 {
                                     LinearGradient(
-                                        stops: Self.edgeMaskStops(width: box, edgeFade: edgeFade, scrollOffset: x),
+                                        stops: easedFade
+                                            ? Self.easedEdgeStops(width: box, edgeFade: edgeFade, moving: t > initialDelay)
+                                            : Self.edgeMaskStops(width: box, edgeFade: edgeFade, scrollOffset: x),
                                         startPoint: .leading,
                                         endPoint: .trailing
                                     )
@@ -100,6 +108,39 @@ struct MarqueeText: View {
         ]
     }
 
+    /// Android `marqueeFade`'s ramp: alpha 0, 0.104, 0.352, 0.648, 0.896, 1 over the edge (at most half the box).
+    static let easedRamp: [Double] = [0, 0.104, 0.352, 0.648, 0.896, 1]
+
+    /// Android `marqueeFade`: the trailing edge fades at rest, both edges once the line has started moving.
+    static func easedEdgeStops(width: CGFloat, edgeFade: CGFloat, moving: Bool) -> [Gradient.Stop] {
+        guard width > 1, edgeFade > 0 else {
+            return [.init(color: .white, location: 0), .init(color: .white, location: 1)]
+        }
+        let edge = min(edgeFade, width / 2) / width
+        let n = Double(easedRamp.count - 1)
+        var stops: [Gradient.Stop] = []
+        if moving {
+            for (i, a) in easedRamp.enumerated() {
+                stops.append(.init(color: .white.opacity(a), location: edge * Double(i) / n))
+            }
+        } else {
+            stops.append(.init(color: .white, location: 0))
+        }
+        for (i, a) in easedRamp.reversed().enumerated() {
+            stops.append(.init(color: .white.opacity(a), location: 1 - edge + edge * Double(i) / n))
+        }
+        return stops
+    }
+
+    /// Android's `MarqueeText` (ui/component/MarqueeText.kt), which Home's shelf cards, Library's album grid, the
+    /// Activities cards and Memories use: still for 1.2 s, then 30 pt/s with a third of the box between laps,
+    /// 1.8 s rests, an 18 pt eased fade at the clipped edges. (Now Playing's title and pill run Compose's
+    /// `basicMarquee` with their own delays and a 28 pt fade, the defaults above.)
+    static func card(_ text: String, font: Font, color: Color, paused: Bool = false) -> MarqueeText {
+        MarqueeText(text: text, font: font, color: color, velocity: 30, initialDelay: 1.2, repeatDelay: 1.8,
+                    edgeFade: 18, paused: paused, easedFade: true)
+    }
+
     /// The gap before the copy: a third of the box (MarqueeSpacing.fractionOfContainer(1/3)).
     static func spacing(_ box: CGFloat) -> CGFloat { box / 3 }
 
@@ -112,5 +153,16 @@ struct MarqueeText: View {
         let moving = Double(travel / velocity)
         let phase = (t - initialDelay).truncatingRemainder(dividingBy: moving + repeatDelay)
         return phase >= moving ? 0 : -CGFloat(phase) * velocity
+    }
+}
+
+extension MarqueeText {
+    /// [card] in a type role, for a line that was `Text(…).yoinRole(role).lineLimit(1)` (yoinRole's font,
+    /// tracking and line box): where a name used to end in "…" (YOI-71).
+    static func card(_ text: String, role: YoinTokens.TypographyStyle, weight: Font.Weight? = nil, color: Color,
+                     paused: Bool = false) -> some View {
+        card(text, font: .gsf(role.size.cg, weight ?? Font.Weight(gsf: role.weight)), color: color, paused: paused)
+            .tracking(role.letterSpacing.cg)
+            .frame(minHeight: role.lineHeight.cg)
     }
 }

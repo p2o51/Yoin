@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分享到 Yoin 存入收件箱（YOI-46）：分享目标、结果面板，以及收件箱里分享来的歌单、艺人和尚未读到的链接。
+     Draft for Rebecca（2026-12-06）：文案待审。 -->
+<resources>
+    <!-- 其他 App 分享菜单里的名字。Draft for Rebecca. -->
+    <string name="share_inbox_label">存入收件箱</string>
+    <!-- 结果面板。Draft for Rebecca. -->
+    <string name="share_inbox_saving">正在存入收件箱…</string>
+    <string name="share_inbox_saved">已存入收件箱</string>
+    <string name="share_inbox_already">已在收件箱</string>
+    <string name="share_inbox_where">可在「资料库 › 收件箱」查看</string>
+    <string name="share_inbox_reading">正在读取链接…</string>
+    <string name="share_inbox_match_later">稍后匹配</string>
+    <string name="share_inbox_open">在 Yoin 中打开</string>
+    <string name="share_inbox_done">完成</string>
+    <string name="share_inbox_no_link">未识别到音乐链接</string>
+    <string name="share_inbox_no_link_body">只有音乐 App 的链接才能存入收件箱。</string>
+    <string name="share_inbox_search">在 Yoin 中搜索</string>
+    <!-- 收件箱：分享来的链接可能是的类型，以及打开分享来的条目。Draft for Rebecca. -->
+    <string name="inbox_kind_song">歌曲</string>
+    <string name="inbox_kind_playlist">歌单</string>
+    <string name="inbox_kind_artist">艺人</string>
+    <string name="inbox_open_in_yoin">在 Yoin 中打开</string>
+</resources>

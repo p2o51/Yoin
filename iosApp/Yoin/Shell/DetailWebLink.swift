@@ -2,10 +2,14 @@ import SwiftUI
 import UIKit
 import YoinShared
 
-/// What a public link points at (Android WebLinkKind); the raw value is the URL segment both Spotify and
-/// Apple Music use.
+/// What a public link points at (Android WebLinkKind); the raw value is Spotify's URL segment, and Apple
+/// Music's for everything but a song (`applePath`).
 enum WebLinkKind: String, Hashable, Sendable {
     case album, artist, playlist, track
+
+    /// The segment in an Apple Music page's URL: Apple's web pages call songs "song"
+    /// (music.apple.com/us/song/<id>); "track" is Spotify's word (Android #480).
+    var applePath: String { self == .track ? "song" : rawValue }
 }
 
 /// Public web links for Share and "Open in …" (Android MusicMetadata.webUrl, detailShareText, openInLabel).
@@ -26,7 +30,7 @@ enum WebLinks {
             // Catalog ids only (digits; "pl." for curated playlists): a library id has no public page.
             let catalog = raw.allSatisfy { $0.isASCII && $0.isNumber } || (kind == .playlist && raw.hasPrefix("pl."))
             guard catalog, let shop = appleStorefront, !shop.isEmpty else { return nil }
-            return URL(string: "https://music.apple.com/\(shop)/\(kind.rawValue)/\(raw)")
+            return URL(string: "https://music.apple.com/\(shop)/\(kind.applePath)/\(raw)")
         default:
             return nil
         }

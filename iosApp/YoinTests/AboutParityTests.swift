@@ -108,11 +108,22 @@ final class AboutParityTests: XCTestCase {
         XCTAssertTrue(rows.allSatisfy(\.receipt))
     }
 
-    func test_should_show_only_the_latest_ask_in_the_small_window() {
+    /// Android `CollapsedAboutList` shows every paragraph (`aboutParagraphs`), as the expanded page does.
+    func test_should_show_every_ask_in_both_sizes() {
         let asks = [entry(SongAboutStore.Kind.ask, "q1", answer: "A1", title: "One"),
                     entry(SongAboutStore.Kind.own, "o1", answer: "A2", title: "Two")]
-        XCTAssertEqual(NowPlayingAboutView.rows(entries: asks, facts: nil, expanded: false).count, 1)
+        XCTAssertEqual(NowPlayingAboutView.rows(entries: asks, facts: nil, expanded: false).count, 2)
         XCTAssertEqual(NowPlayingAboutView.rows(entries: asks, facts: nil, expanded: true).count, 2)
+        XCTAssertTrue(NowPlayingAboutView.rows(entries: asks, facts: nil, expanded: false).allSatisfy { !$0.receipt })
+    }
+
+    /// Android labels the receipt the same in both sizes (`labelFor`): "Creation Time", never the short "Created".
+    func test_should_label_the_receipt_the_same_in_both_sizes() {
+        let rows = NowPlayingAboutView.rows(entries: [
+            entry(SongAboutStore.Kind.canonical, SongAboutStore.Canon.creationTime, answer: "2009"),
+            entry(SongAboutStore.Kind.canonical, SongAboutStore.Canon.creationLocation, answer: "Tokyo"),
+        ], facts: nil, expanded: false)
+        XCTAssertEqual(rows.map(\.label), [loc("Creation Time"), loc("Creation Location")])
     }
 
 }

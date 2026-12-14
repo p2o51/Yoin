@@ -24,11 +24,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.model.ReleaseType
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -49,15 +52,17 @@ class CoverBandLabelRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("CoverBandLabel")
     private val tag: String = System.getenv("YOIN_RENDER_TAG") ?: "now"
 
     @Config(qualifiers = "zh-rCN-w520dp-h900dp-notnight-xhdpi")
     @Test fun lightZh() = render("light", "zh")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w520dp-h900dp-night-xhdpi")
     @Test fun darkZh() = render("dark", "zh")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "w520dp-h900dp-notnight-xhdpi")
     @Test fun lightEn() = render("light", "en")
 
@@ -87,7 +92,7 @@ class CoverBandLabelRenders {
 
     private fun render(theme: String, lang: String) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         tiles.forEach { t ->
             t.seed?.let { ExpressiveBackdropPaletteCache.put("render:${t.key}", backdropColorsFrom(it, emptyList())) }
@@ -125,7 +130,7 @@ class CoverBandLabelRenders {
         }
         rule.mainClock.advanceTimeBy(2_000L)
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "$tag-$theme-$lang.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Goldens.saveRender(bitmap, File(dir, "$tag-$theme-$lang.png"), "CoverBandLabel/$theme-$lang")
     }
 
     /** Library's 48dp list row (LibraryScreen AlbumListItem): title and artist, the marks at its end. */

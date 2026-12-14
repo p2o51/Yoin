@@ -2,13 +2,16 @@ package com.gpo.yoin.ui.openin
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.graphicsLayer
+import com.gpo.yoin.ui.brand.ServiceLogo
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,11 +66,16 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberExpandSymbolPainter
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.inbox.InboxAddedCard
+import com.gpo.yoin.ui.inbox.InboxCardAction
 import com.gpo.yoin.ui.settings.serviceIdentity
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -72,6 +83,25 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
+
+/**
+ * The card's 加入收件箱: whether [canAdd] a prompt (a song or album with a title), the receipt of the last add
+ * ([added], shown in place of the card it came from), and the add and its Undo.
+ */
+@androidx.compose.runtime.Immutable
+class OpenInCardInbox(
+    val added: com.gpo.yoin.data.inbox.OpenInInbox.Added?,
+    val canAdd: (OpenInPrompt) -> Boolean,
+    val onAdd: (prompt: OpenInPrompt, serviceName: String) -> Unit,
+    val onUndo: (serial: Long) -> Unit,
+)
+
+/** The card's 加入收件箱 over the app's [OpenInInbox][com.gpo.yoin.data.inbox.OpenInInbox]. */
+@Composable
+fun rememberOpenInCardInbox(inbox: com.gpo.yoin.data.inbox.OpenInInbox): OpenInCardInbox {
+    val added by inbox.added.collectAsState()
+    return remember(inbox, added) { OpenInCardInbox(added, inbox::canAdd, inbox::add, inbox::undo) }
+}
 
 /**
  * The clipboard / share prompt (docs/open-in-yoin.md): a small card at the bottom of the shell, non-modal, on
@@ -95,6 +125,8 @@ fun OpenInCard(
     onAcceptProfile: (String) -> Unit = { onAccept() },
     /** The account in use's provider: a found link's Search names it to TalkBack ("Search on Subsonic"). */
     currentProvider: String? = null,
+    /** 加入收件箱 on a song or album link (docs/design.md › Inbox); null draws the card without it. */
+    inbox: OpenInCardInbox? = null,
 ) {
     // The last card stays drawn while it leaves.
     var shown by remember { mutableStateOf(prompt) }
@@ -102,7 +134,9 @@ fun OpenInCard(
     var menuOpen by remember(prompt?.serial) { mutableStateOf(false) }
     val accessibility = LocalAccessibilityManager.current
     val dismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(prompt?.serial, menuOpen) {
+    // A tap on 加入收件箱 turns the card into its receipt: the countdown starts again for its Undo.
+    val receiptShown = inbox?.added?.serial?.let { it == prompt?.serial } == true
+    LaunchedEffect(prompt?.serial, menuOpen, receiptShown) {
         if (prompt == null || menuOpen) return@LaunchedEffect
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             AUTO_DISMISS_MS,
@@ -123,19 +157,47 @@ fun OpenInCard(
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             shown?.let { card ->
-                OpenInCardBody(
-                    prompt = card,
-                    currentProvider = currentProvider,
-                    menuOpen = menuOpen,
-                    onMenuOpenChange = { menuOpen = it },
-                    onAccept = onAccept,
-                    onAcceptProfile = onAcceptProfile,
-                    onDismiss = onDismiss,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                        .widthIn(max = 420.dp)
-                        .fillMaxWidth(),
-                )
+                val cardModifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                val added = inbox?.added?.takeIf { it.serial == card.serial }
+                // Kept in the Inbox: the card turns into its receipt in place (same surface, same slot).
+                AnimatedContent(
+                    targetState = added,
+                    transitionSpec = {
+                        YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                    },
+                    contentKey = { it != null },
+                    label = "openInInbox",
+                ) { receipt ->
+                    if (receipt != null) {
+                        InboxAddedCard(
+                            title = receipt.title,
+                            artist = receipt.artist,
+                            onUndo = { inbox?.onUndo?.invoke(receipt.serial) },
+                            modifier = cardModifier,
+                        )
+                    } else {
+                        val serviceName = stringResource(serviceNameRes(card.link.service))
+                        OpenInCardBody(
+                            prompt = card,
+                            currentProvider = currentProvider,
+                            menuOpen = menuOpen,
+                            onMenuOpenChange = { menuOpen = it },
+                            onAccept = onAccept,
+                            onAcceptProfile = onAcceptProfile,
+                            onDismiss = onDismiss,
+                            modifier = cardModifier,
+                            secondaryAction = if (inbox != null && inbox.canAdd(card)) {
+                                { InboxCardAction { inbox.onAdd(card, serviceName) } }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -152,6 +214,8 @@ internal fun OpenInCardBody(
     onAcceptProfile: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A second action before the Split Button: the Inbox's 加入收件箱. Null draws the card without it. */
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     val haptics = rememberYoinHaptics()
     val page = MaterialTheme.colorScheme
@@ -169,11 +233,7 @@ internal fun OpenInCardBody(
             directOpen = hit,
         )
     val otherChoices = prompt.accounts.filterNot { it.profileId == currentChoice.profileId }
-    val actionHint = stringResource(if (hit) R.string.open_in_open else R.string.open_in_search)
-    val accountSummary = listOfNotNull(
-        currentChoice.displayName.ifBlank { targetProvider?.let { serviceName(it) } },
-        actionHint,
-    ).joinToString(" · ")
+    val sourceLabel = stringResource(if (prompt.fromShare) R.string.open_in_from_share else R.string.open_in_from_clipboard)
     MaterialTheme(colorScheme = cardScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
         Surface(
             modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -181,88 +241,98 @@ internal fun OpenInCardBody(
             color = cardScheme.surface,
             contentColor = cardScheme.onSurface,
         ) {
-            Column(
-                modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Box {
+                OpenInCausticVeil(
+                    pulseKey = prompt.serial,
+                    loading = prompt.metadata == null,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Column(
+                    modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 13.dp, end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (hit) Cover(prompt.metadata?.artworkUrl, prompt.link.kind) else FoundMark()
-                    AnimatedContent(
-                        targetState = prompt.metadata,
-                        transitionSpec = {
-                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                        },
-                        contentKey = { it != null },
-                        label = "openInLines",
-                        modifier = Modifier.weight(1f),
-                    ) { metadata ->
-                        Lines(hit = hit, fromShare = prompt.fromShare, metadata = metadata, serviceName = serviceName)
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.performClick()
-                            onDismiss()
-                        },
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Icon(
-                            imageVector = YoinSymbols.Close,
-                            contentDescription = stringResource(R.string.cmp_snackbar_dismiss),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                    // Option A eyebrow: source platform logo + "来自剪贴板 / 来自分享" + close.
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        if (currentChoice.provider.isNotEmpty()) {
-                            Icon(
-                                imageVector = providerLogo(currentChoice.provider),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        if (accountSummary.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            ServiceLogo(service = prompt.link.service, size = 15.dp)
                             Text(
-                                text = accountSummary,
+                                text = sourceLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        IconButton(
+                            onClick = {
+                                haptics.performClick()
+                                onDismiss()
+                            },
+                            modifier = Modifier.size(32.dp).handPointer(),
+                        ) {
+                            Icon(
+                                imageVector = YoinSymbols.Close,
+                                contentDescription = stringResource(R.string.cmp_snackbar_dismiss),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
-                    OpenInSplitButton(
-                        hit = hit,
-                        searchLabel = searchLabel,
-                        menuColorScheme = page,
-                        menuOpen = menuOpen,
-                        onMenuOpenChange = onMenuOpenChange,
-                        currentChoice = currentChoice,
-                        otherChoices = otherChoices,
-                        onOpenClick = {
-                            haptics.performConfirm()
-                            onAccept()
-                        },
-                        onSelectProfile = { profileId ->
-                            onMenuOpenChange(false)
-                            haptics.performConfirm()
-                            onAcceptProfile(profileId)
-                        },
-                    )
+                    // Unified media row: artwork with smooth spring-fade reveal + high-contrast title/subtitle.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Cover(prompt.metadata?.artworkUrl, prompt.link.kind)
+                        AnimatedContent(
+                            targetState = prompt.metadata,
+                            transitionSpec = {
+                                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                            },
+                            contentKey = { it != null },
+                            label = "openInLines",
+                            modifier = Modifier.weight(1f),
+                        ) { metadata ->
+                            Lines(fromShare = prompt.fromShare, metadata = metadata, serviceName = serviceName)
+                        }
+                    }
+                    // Option A dedicated action row: primary Split Button + explicit tonal "加入收件箱".
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OpenInSplitButton(
+                            hit = hit,
+                            searchLabel = searchLabel,
+                            menuColorScheme = page,
+                            menuOpen = menuOpen,
+                            onMenuOpenChange = onMenuOpenChange,
+                            currentChoice = currentChoice,
+                            otherChoices = otherChoices,
+                            onOpenClick = {
+                                haptics.performConfirm()
+                                onAccept()
+                            },
+                            onSelectProfile = { profileId ->
+                                onMenuOpenChange(false)
+                                haptics.performConfirm()
+                                onAcceptProfile(profileId)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        secondaryAction?.invoke()
+                    }
                 }
             }
         }
@@ -281,17 +351,19 @@ private fun OpenInSplitButton(
     otherChoices: List<OpenInAccountChoice>,
     onOpenClick: () -> Unit,
     onSelectProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val buttonColors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
     )
-    val openInYoinLabel = stringResource(R.string.open_in_share_label)
-    val currentAccountHeader = stringResource(R.string.open_in_current_account)
-    val otherAccountsHeader = stringResource(R.string.open_in_other_accounts)
     val openLabel = stringResource(R.string.open_in_open)
     val searchActionLabel = stringResource(R.string.open_in_search)
+    val leadText = if (hit) openLabel else searchActionLabel
+    val currentAccountHeader = stringResource(R.string.open_in_current_account)
+    val otherAccountsHeader = stringResource(R.string.open_in_other_accounts)
     Row(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -299,25 +371,31 @@ private fun OpenInSplitButton(
             onClick = onOpenClick,
             colors = buttonColors,
             modifier = Modifier
+                .weight(1f)
                 .height(SPLIT_BUTTON_HEIGHT)
                 .handPointer()
                 .then(
                     if (!hit && searchLabel != null) {
-                        // Preserve visible "Open in Yoin" as the accessible label (WCAG 2.5.3) while naming
-                        // the actual cross-service search target in the click action hint.
                         Modifier.semantics { onClick(label = searchLabel, action = null) }
                     } else {
                         Modifier
                     },
                 ),
-            contentPadding = PaddingValues(horizontal = 14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            elevation = null,
         ) {
+            Icon(
+                imageVector = YoinSymbols.Launch,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = openInYoinLabel,
+                text = leadText,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Clip,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Box {
@@ -327,6 +405,7 @@ private fun OpenInSplitButton(
                 colors = buttonColors,
                 modifier = Modifier.height(SPLIT_BUTTON_HEIGHT).handPointer(),
                 contentPadding = PaddingValues(horizontal = 10.dp),
+                elevation = null,
             ) {
                 Icon(
                     painter = rememberExpandSymbolPainter(menuOpen),
@@ -429,7 +508,7 @@ private fun providerLogo(provider: String?): ImageVector = when (provider) {
 private val SPLIT_BUTTON_HEIGHT = 40.dp
 
 @Composable
-private fun Lines(hit: Boolean, fromShare: Boolean, metadata: MusicLinkMetadata?, serviceName: String) {
+private fun Lines(fromShare: Boolean, metadata: MusicLinkMetadata?, serviceName: String) {
     val fallback = stringResource(
         if (fromShare) R.string.open_in_link_shared else R.string.open_in_link_in_clipboard,
         serviceName,
@@ -437,50 +516,54 @@ private fun Lines(hit: Boolean, fromShare: Boolean, metadata: MusicLinkMetadata?
     val title = metadata?.title?.takeIf(String::isNotBlank)
     val artist = metadata?.artist?.takeIf(String::isNotBlank)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (hit) {
-            Text(
-                text = serviceName,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = title ?: fallback,
+        if (title != null) {
+            // The song and its artist scroll rather than ending in "…" (YOI-71), each hugging its text.
+            val running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+            MarqueeText(
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+                running = running,
+                modifier = Modifier.width(IntrinsicSize.Max),
             )
-            if (title != null && artist != null) {
-                Text(
+            if (artist != null) {
+                MarqueeText(
                     text = artist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = running,
+                    modifier = Modifier.width(IntrinsicSize.Max),
                 )
             }
         } else {
-            // Found: text only, "title · artist".
             Text(
-                text = when {
-                    title != null && artist != null -> "$title · $artist"
-                    title != null -> title
-                    else -> fallback
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
+                text = fallback,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+/** Unified 54dp artwork slot with smooth spring-scale + fade reveal when loaded (never hard-cuts in). */
 @Composable
 private fun Cover(url: String?, kind: YoinMusicLinkKind) {
+    var loaded by remember(url) { mutableStateOf(false) }
+    val alpha by animateFloatAsState(
+        targetValue = if (loaded) 1f else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "openInCoverAlpha",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (loaded) 1f else 0.90f,
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "openInCoverScale",
+    )
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(54.dp)
             .clip(if (kind == YoinMusicLinkKind.Artist) YoinShapeTokens.Full else YoinArtworkShapes.Thumb)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
@@ -494,34 +577,25 @@ private fun Cover(url: String?, kind: YoinMusicLinkKind) {
             },
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.graphicsLayer {
+                this.alpha = 1f - alpha
+            },
         )
         if (url != null) {
             AsyncImage(
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                onSuccess = { loaded = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        this.alpha = alpha
+                        scaleX = scale
+                        scaleY = scale
+                    },
             )
         }
-    }
-}
-
-/** A found link's lead: the link glyph, no cover (it isn't on the user's service). */
-@Composable
-private fun FoundMark() {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(YoinShapeTokens.Full)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = YoinSymbols.Link,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }
 

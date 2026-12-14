@@ -42,6 +42,24 @@ sealed interface OpenInHitAction {
     data class OpenPlaylist(override val id: MediaId) : OpenInHitAction
 }
 
+/**
+ * What Open in Yoin does with a link ([OpenInRouting.way]): the clipboard card's Open, the share sheet's and the "+"
+ * sheet's receipts, an Inbox row's button. Owner 2026-12-08: a playlist's title is never searched.
+ */
+sealed interface OpenInWay {
+    /** A playlist or artist, on an account on its own service ([target]: switched to first when not in use). */
+    data class Hit(val target: OpenInTarget.Hit) : OpenInWay
+
+    /** A song or album (or a short link that couldn't be followed): the account in use's, else searched there. */
+    data object Routed : OpenInWay
+
+    /** A NetEase / QQ Music playlist or NetEase radio program no account opens: the Inbox's page of its songs. */
+    data object SharedPlaylist : OpenInWay
+
+    /** A playlist or artist nothing in Yoin opens: [url] itself, in its service's app or else the browser. */
+    data class External(val url: String) : OpenInWay
+}
+
 object OpenInRouting {
 
     /** The Yoin provider token ([MediaId.provider]) of [service], or null for cross-service-only link sources. */
@@ -74,6 +92,37 @@ object OpenInRouting {
         } else {
             OpenInTarget.Found(profile.id, profile.displayName, profile.provider)
         }
+
+    /**
+     * Where Open in Yoin takes [link] ([OpenInWay]): the one decision of the clipboard card's Open and the Inbox's
+     * (its receipts, its rows). A song or album goes by [route] (its service's account in use, else matched by a
+     * search there). A playlist or an artist opens on an account on its own service (the one in use, else the
+     * oldest); with none, a playlist Yoin reads whole ([readsSongs]) opens as the Inbox's page of its songs, and
+     * anything else outside Yoin, by its link: searching a playlist's or artist's name finds something else.
+     */
+    fun way(
+        link: YoinMusicLink,
+        profiles: List<Profile>,
+        activeProfileId: String?,
+        readsSongs: Boolean,
+    ): OpenInWay = when (link.kind) {
+        YoinMusicLinkKind.Track, YoinMusicLinkKind.Album, YoinMusicLinkKind.ShortLink -> OpenInWay.Routed
+        YoinMusicLinkKind.Playlist, YoinMusicLinkKind.Artist -> {
+            val own = accountOn(link.service, profiles, activeProfileId)
+            when {
+                own != null -> OpenInWay.Hit(OpenInTarget.Hit(own.id, own.displayName, own.provider))
+                link.kind == YoinMusicLinkKind.Playlist && readsSongs -> OpenInWay.SharedPlaylist
+                else -> OpenInWay.External(link.canonicalUrl)
+            }
+        }
+    }
+
+    /** The account on [service] that opens its links: [activeProfileId] when it is one, else the oldest added. */
+    fun accountOn(service: YoinMusicLinkService, profiles: List<Profile>, activeProfileId: String?): Profile? {
+        val provider = providerOf(service) ?: return null
+        val on = profiles.filter { it.provider == provider }
+        return on.firstOrNull { it.id == activeProfileId } ?: on.minWithOrNull(compareBy<Profile> { it.createdAt }.thenBy { it.id })
+    }
 
     /** The default account among [profiles]: [activeProfileId] when present, else the oldest added. */
     fun defaultProfile(profiles: List<Profile>, activeProfileId: String?): Profile? =

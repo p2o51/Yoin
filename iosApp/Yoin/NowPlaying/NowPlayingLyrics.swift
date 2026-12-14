@@ -405,6 +405,8 @@ struct NoteComposer: View {
         .padding(.vertical, 10)
         .background(scheme.surfaceContainerHigh.opacity(0.92),
                     in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("np.noteComposer")
     }
 }
 

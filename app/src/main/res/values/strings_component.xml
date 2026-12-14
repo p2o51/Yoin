@@ -67,15 +67,39 @@
     <string name="cmp_devices_more_title">More devices…</string>
     <string name="cmp_devices_more_body">Sonos and other speakers, through Spotify. Yoin keeps control.</string>
 
+    <!-- Add to playlist, Spotify's "Saved in" sheet (YOI-49); copy as the Mac's popover. -->
     <string name="cmp_playlist_sheet_title">Add to playlist</string>
-    <string name="cmp_playlist_create_row">Create new playlist…</string>
     <string name="cmp_playlist_new_title">New playlist</string>
     <string name="cmp_playlist_name_label">Name</string>
     <string name="cmp_playlist_create">Create</string>
     <string name="cmp_playlist_cancel">Cancel</string>
+    <string name="cmp_playlist_saved_in">Saved in</string>
+    <string name="cmp_playlist_new">New playlist</string>
+    <string name="cmp_playlist_find">Find a playlist</string>
+    <string name="cmp_playlist_clear_find">Clear search</string>
+    <string name="cmp_playlist_sort_recent">Recently updated</string>
+    <string name="cmp_playlist_liked_songs">Liked Songs</string>
+    <string name="cmp_playlist_favorites">Favorites</string>
+    <string name="cmp_playlist_checking">Checking playlists</string>
+    <string name="cmp_playlist_close_and_save">Close and save</string>
+    <string name="cmp_playlist_loading">Loading playlists…</string>
+    <string name="cmp_playlist_none">No playlists you can add to yet</string>
+    <string name="cmp_playlist_load_failed">Couldn\'t load playlists</string>
+    <string name="cmp_playlist_no_match">No playlist called “%1$s”.</string>
+    <string name="cmp_playlist_new_pending">New, made when you’re done</string>
+    <string name="cmp_playlist_collaborative">Collaborative</string>
+    <string name="cmp_playlist_pending_change">Changes when you’re done</string>
+    <string name="cmp_playlist_updated_today">Updated today</string>
+    <string name="cmp_playlist_updated_yesterday">Updated yesterday</string>
+    <string name="cmp_playlist_updated_last_week">Updated last week</string>
+    <string name="cmp_playlist_updated_in">Updated in %1$s</string>
     <plurals name="cmp_playlist_song_count">
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="cmp_playlist_updated_days">
+        <item quantity="one">Updated %1$d day ago</item>
+        <item quantity="other">Updated %1$d days ago</item>
     </plurals>
 
     <string name="cmp_song_info_tap_load">Load song info</string>

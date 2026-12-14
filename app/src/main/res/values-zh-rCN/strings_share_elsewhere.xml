@@ -46,7 +46,6 @@
     <string name="friends_apps_question">你朋友一般用什么软件听歌？</string>
     <string name="friends_apps_landing_body">可以多选。</string>
     <string name="friends_apps_new">新功能</string>
-    <string name="friends_apps_skip">跳过</string>
     <string name="friends_apps_done">完成</string>
     <string name="friends_apps_settings_label">朋友常用的音乐 App</string>
     <string name="friends_apps_settings_note">长按「分享」时，这些 App 按你选的顺序排在最前面。</string>

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../shareelsewhere/friends_apps.dart';
 import 'landing_models.dart';
 import 'landing_screen.dart';
 import 'landing_store.dart';
@@ -183,6 +184,9 @@ class _LandingHostState extends ConsumerState<LandingHost> {
             ),
           ),
         ),
+        // After the update, once: the friends' apps question as a page of its own (a first run asks it in the
+        // landing instead). Decided when the landing's own check is made.
+        if (_phase != _Phase.deciding) FriendsAppsPromptHost(landingShowing: showing),
         if (_phase == _Phase.deciding && !_timedOut)
           ColoredBox(color: Theme.of(context).colorScheme.surface, child: const SizedBox.expand()),
         if (showing)

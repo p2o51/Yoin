@@ -100,6 +100,7 @@ class SpotifyMusicSource(
         savedTracks = ::savedTracks,
         savedAlbums = ::savedAlbums,
         currentUserPlaylists = ::currentUserPlaylists,
+        recentUserPlaylists = ::recentUserPlaylists,
         followedArtists = ::followedArtists,
         recentlyPlayed = ::recentlyPlayed,
         savedTrackIds = ::savedTrackIds,
@@ -331,6 +332,19 @@ class SpotifyMusicSource(
     private suspend fun currentUserPlaylistsRead(): ReadValue<List<SpotifyPlaylistObject>> =
         playlistsCache.read { apiClient.getCurrentUserPlaylists() }
 
+    /**
+     * `/me/playlists` as read within [ADDABLE_PLAYLISTS_MAX_AGE_MS]: Add to playlist trusts its
+     * cached Saved in answers only while a playlist's snapshot id is unchanged, so the ids must be
+     * current (a playlist edited in Spotify since shows a new one). Older reads are dropped and read
+     * again; the library cache shares the fresh list.
+     */
+    private suspend fun recentUserPlaylists(): List<SpotifyPlaylistObject> {
+        val read = currentUserPlaylistsRead()
+        if (clock() - read.readStartedAtMs <= ADDABLE_PLAYLISTS_MAX_AGE_MS) return read.value
+        playlistsCache.invalidate(keepLoadStartedWithinMs = ADDABLE_PLAYLISTS_MAX_AGE_MS)
+        return currentUserPlaylistsRead().value
+    }
+
     private suspend fun followedArtists(): List<SpotifyArtistObject> = followedArtistsRead().value
 
     private suspend fun followedArtistsRead(): ReadValue<List<SpotifyArtistObject>> =
@@ -400,6 +414,7 @@ class SpotifyMusicSource(
 
         private const val RECENTLY_PLAYED_LIMIT = 50
         private const val RECENTLY_PLAYED_MAX_AGE_MS = 30_000L
+        private const val ADDABLE_PLAYLISTS_MAX_AGE_MS = 15_000L
 
         /** How recently a library list read must have started for a re-sync to join it. */
         const val LIBRARY_LOAD_JOIN_WINDOW_MS = 10_000L

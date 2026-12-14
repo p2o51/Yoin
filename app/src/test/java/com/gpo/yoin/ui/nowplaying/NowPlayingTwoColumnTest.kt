@@ -10,8 +10,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -146,6 +150,121 @@ class NowPlayingTwoColumnTest {
         assertTransportOnScreen()
         // The top bar still carries the write icon here (only the dense row gives it up).
         assertTrue(rule.onAllNodes(hasContentDescription(res.getString(R.string.np_pill_write))).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_turnTheSpinesFactsOverTheControlsOnOneLine_when_tabletLandscape() {
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane)
+        val cover = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
+        val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
+        val transport = assertTransportOnScreen()
+        // About and Notes left the right column: no Lyrics tab over the lyrics, the lyric keys stay.
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_text_tab_lyrics)).fetchSemanticsNodes().isEmpty())
+        assertKeys(lyricKeys(optional = true))
+        // The cover keeps its size on main: half the 776dp frame, up to 440.
+        assertTrue("cover ${cover.height}", cover.height >= 380.dp)
+        // Where the phone sets its page: under the cover, over the controls.
+        assertTrue("shelf ${shelf.top} into the cover ${cover.bottom}", shelf.top >= cover.bottom - 0.5.dp)
+        transport.forEach { key -> assertTrue("key ${key.top} over the shelf ${shelf.bottom}", key.top >= shelf.bottom - 0.5.dp) }
+        // One line (YOI-5): the spine's facts turning on it in place of the text tabs, read as the fact
+        // with one action, Open About.
+        assertTrue("tabs ${tabBounds()}", tabBounds().isEmpty())
+        val ticker = rule.onNodeWithTag(SpineTickerTag).getBoundsInRoot()
+        assertTrue("ticker $ticker outside the shelf $shelf", ticker.top >= shelf.top - 0.5.dp && ticker.bottom <= shelf.bottom + 0.5.dp)
+        assertTrue("ticker ${ticker.height} too short to tap", ticker.height >= 44.dp - 0.5.dp)
+        rule.onNodeWithTag(SpineTickerTag).assert(hasContentDescription("Lyricist, Mara Quinn"))
+        rule.onNodeWithTag(SpineTickerTag).assert(
+            SemanticsMatcher("open About") {
+                it.config.getOrNull(SemanticsActions.OnClick)?.label == res.getString(R.string.np_ticker_open_about)
+            },
+        )
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_openAboutOnTheLeft_when_theTickerIsTapped() {
+        var page: NowPlayingDetailPage? = null
+        var stage: NowPlayingStageMode? = null
+        setPlayer(
+            1280, 800, NowPlayingPresentation.DualPane,
+            onDetailPageChange = { page = it },
+            onStageModeChange = { stage = it },
+        )
+        rule.onNodeWithTag(SpineTickerTag).performClick()
+        rule.mainClock.advanceTimeBy(100L)
+        assertEquals(NowPlayingDetailPage.About, page)
+        assertEquals(NowPlayingStageMode.Expanded, stage)
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_keepTheTextTabsOnTheLine_when_theSpineHasNoFacts() {
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, about = false)
+        val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
+        assertTrue(rule.onAllNodesWithTag(SpineTickerTag).fetchSemanticsNodes().isEmpty())
+        val tabs = tabBounds()
+        assertEquals(2, tabs.size)
+        tabs.forEach { assertTrue("tab $it outside the shelf $shelf", it.top >= shelf.top - 0.5.dp && it.bottom <= shelf.bottom + 0.5.dp) }
+        assertTrue(rule.onAllNodesWithText("Mara Quinn").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Config(qualifiers = "w1100dp-h900dp-land")
+    @Test
+    fun should_setThePhonesTabsOverTheRestingPage_when_theLeftColumnHasRoom() {
+        setPlayer(1100, 900, NowPlayingPresentation.DualPane, page = NowPlayingDetailPage.About)
+        val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
+        val transport = assertTransportOnScreen()
+        transport.forEach { key -> assertTrue("key ${key.top} over the shelf ${shelf.bottom}", key.top >= shelf.bottom - 0.5.dp) }
+        val tabs = tabBounds()
+        assertEquals(2, tabs.size)
+        // The block keeps its tabs and pages: no ticker.
+        assertTrue(rule.onAllNodesWithTag(SpineTickerTag).fetchSemanticsNodes().isEmpty())
+        // The resting About (its receipt) under the tabs, inside the shelf.
+        val credit = rule.onAllNodesWithText("Mara Quinn").fetchSemanticsNodes().map { it.boundsDp() }
+            .filter { it.height > 1.dp }
+        assertTrue("no About rows", credit.isNotEmpty())
+        credit.forEach { row ->
+            assertTrue("$row over the tabs", row.top >= tabs.maxOf { it.bottom } - 0.5.dp)
+            assertTrue("$row under the shelf $shelf", row.top <= shelf.bottom)
+        }
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_openThePhonesAboutPageOnTheLeft_when_tabletLandscape() {
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = NowPlayingDetailPage.About)
+        val root = rule.onRoot().getBoundsInRoot()
+        val left = rule.onNodeWithTag(TwoColumnLeftPageTag).getBoundsInRoot()
+        // The lyrics and their keys keep the right column.
+        val keys = lyricKeys(optional = true)
+        assertKeys(keys)
+        keys.forEach { assertTrue("lyric key ${it.left} on the left page", it.left >= left.right) }
+        assertTrue(rule.onAllNodesWithText("Paper lanterns, carry me home").fetchSemanticsNodes().isNotEmpty())
+        // About reads inside the left page; Ask sits at its foot, bottom-left.
+        val credit = rule.onAllNodesWithText("Mara Quinn").fetchSemanticsNodes().map { it.boundsDp() }
+        assertTrue("no About rows", credit.isNotEmpty())
+        credit.forEach { row -> assertTrue("$row outside $left", row.left >= left.left - 0.5.dp && row.right <= left.right + 0.5.dp) }
+        val ask = rule.onNodeWithTag(PageAskTag, useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("ask ${ask.right} beside the lyrics", ask.right <= left.right + 0.5.dp)
+        assertTrue("ask ${ask.bottom} off the window", ask.bottom <= root.bottom + 0.5.dp)
+        assertTrue("ask ${ask.top} not at the foot", ask.top >= left.bottom - 120.dp)
+        // Two tabs, About and Note (no Lyrics), and the phone's header with its back arrow.
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_tab_lyrics)).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_tab_note)).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(
+            rule.onAllNodes(hasContentDescription(res.getString(R.string.np_cd_stage_back_now_playing)))
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Config(qualifiers = "w860dp-h500dp-land")
+    @Test
+    fun should_keepAboutAndNotesAsTabs_when_theWindowIsTooShortForTheShelf() {
+        setPlayer(860, 500, NowPlayingPresentation.DualPane)
+        assertEquals(3, tabBounds().size)
+        assertTrue(rule.onAllNodesWithTag(TwoColumnShelfTag).fetchSemanticsNodes().isEmpty())
+        assertTransportOnScreen()
     }
 
     // ── Tabletop ──────────────────────────────────────────────────────────
@@ -389,6 +508,9 @@ class NowPlayingTwoColumnTest {
         top: Dp = 24.dp,
         bottom: Dp = 16.dp,
         settle: Boolean = true,
+        about: Boolean = true,
+        onDetailPageChange: (NowPlayingDetailPage) -> Unit = {},
+        onStageModeChange: (NowPlayingStageMode) -> Unit = {},
     ) {
         rule.mainClock.autoAdvance = false
         content.value = {
@@ -420,10 +542,12 @@ class NowPlayingTwoColumnTest {
                             onToggleFavorite = {},
                             onAddCurrentToPlaylist = {},
                             onSkipToQueueItem = {},
-                            aboutUiState = AboutUiState.Ready(listOf(about())),
+                            aboutUiState = if (about) AboutUiState.Ready(listOf(about())) else AboutUiState.Idle,
                             askState = ask,
                             stageMode = stage,
                             detailPage = page,
+                            onDetailPageChange = onDetailPageChange,
+                            onStageModeChange = onStageModeChange,
                             presentation = presentation,
                             topBarAction = if (toggle) {
                                 { PanelToggleButton(fullscreen = false, onClick = {}) }

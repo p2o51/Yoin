@@ -225,7 +225,7 @@ internal val MusicLinkServices: List<LinkService> = YoinMusicLinkService.entries
             YoinMusicLinkService.Tidal -> "T"
             YoinMusicLinkService.Qobuz -> "Q"
             YoinMusicLinkService.QQMusic -> "QQ"
-            YoinMusicLinkService.NetEaseMusic -> "网"
+            YoinMusicLinkService.NetEaseMusic -> "网" // i18n-allow: brand monogram glyph
             YoinMusicLinkService.AmazonMusic -> "a"
             YoinMusicLinkService.LineMusic -> "L"
             YoinMusicLinkService.Deezer -> "D"

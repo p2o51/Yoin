@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.continueon
 
+import androidx.compose.material3.LocalContentColor
+import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -15,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +49,9 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -146,11 +150,12 @@ private fun CardBody(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        // The song scrolls rather than ending in "…" (YOI-71).
+                        MarqueeText(
                             text = prompt.title ?: stringResource(R.string.continue_on_unknown_song),
                             style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            color = LocalContentColor.current,
+                            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                         )
                         // As a song row has them (SongListItem): the artist, then the album muted, no glyph between.
                         val artist = prompt.artist?.takeIf { it.isNotBlank() }
@@ -257,7 +262,7 @@ private fun Actions(
                 stage == ContinueOnPrompt.Stage.Starting -> YoinLoadingIndicator(size = 40.dp)
                 asking -> {
                     TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) { Text(stringResource(R.string.continue_on_not_now)) }
-                    Button(
+                    YoinButton(
                         onClick = onContinue,
                         enabled = account is ContinueOnPrompt.Account.Found,
                         modifier = continueModifier.handPointer(enabled = account is ContinueOnPrompt.Account.Found),

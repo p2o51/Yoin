@@ -2,6 +2,11 @@
 
 package com.gpo.yoin.ui.settings.backup
 
+import androidx.compose.material3.LocalContentColor
+import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,12 +44,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
@@ -92,11 +95,16 @@ import com.gpo.yoin.data.transfer.ReviewStatus
 import com.gpo.yoin.data.transfer.ReviewSummary
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveTextField
+import com.gpo.yoin.ui.component.FloatingActionsBox
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.formatTrackDuration
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsRowIcon
 import com.gpo.yoin.ui.settings.settingsSegmentShape
@@ -129,7 +137,7 @@ internal fun PlaylistRestoreSheet(
     onPick: (Track) -> Unit,
     onCloseSearch: () -> Unit,
     onCreate: () -> Unit,
-    onCancel: () -> Unit,
+    onChangeTarget: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (state == RestoreUiState.Idle || backup == null) return
@@ -147,7 +155,7 @@ internal fun PlaylistRestoreSheet(
             onChoose = onChoose,
             onOpenSearch = onOpenSearch,
             onCreate = onCreate,
-            onCancel = onCancel,
+            onChangeTarget = onChangeTarget,
             onDone = onDismiss,
         )
     }
@@ -174,7 +182,7 @@ internal fun PlaylistRestoreSheetContent(
     onChoose: (position: Int, index: Int) -> Unit,
     onOpenSearch: (position: Int, query: String) -> Unit,
     onCreate: () -> Unit,
-    onCancel: () -> Unit,
+    onChangeTarget: () -> Unit,
     onDone: () -> Unit,
     versionSince: Long? = null,
 ) {
@@ -207,7 +215,7 @@ internal fun PlaylistRestoreSheetContent(
                 onChoose = onChoose,
                 onOpenSearch = onOpenSearch,
                 onCreate = onCreate,
-                onCancel = onCancel,
+                onChangeTarget = onChangeTarget,
             )
             is RestoreUiState.Done -> Outcome(shown.target, shown.record, onDone)
             is RestoreUiState.Failed -> Failure(shown.target, onDone)
@@ -242,13 +250,15 @@ private fun TargetList(
     val haptics = rememberYoinHaptics()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(modifier = Modifier.padding(bottom = 16.dp + navBottom)) {
-        SheetTitle(stringResource(R.string.playlist_restore_title))
-        Text(
+        SheetTitle(
+            stringResource(if (backup.isSharedPlaylist) R.string.inbox_playlist_copy_title else R.string.playlist_restore_title),
+        )
+        // The playlist scrolls rather than ending in "…" (YOI-71).
+        MarqueeText(
             text = backup.name,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = if (versionSince == null) 16.dp else 2.dp),
         )
         // An earlier version: which one.
@@ -384,10 +394,9 @@ private fun Review(
     onChoose: (position: Int, index: Int) -> Unit,
     onOpenSearch: (position: Int, query: String) -> Unit,
     onCreate: () -> Unit,
-    onCancel: () -> Unit,
+    onChangeTarget: () -> Unit,
 ) {
     val haptics = rememberYoinHaptics()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val summary = RestoreReview.summary(state.rows)
     val toWrite = RestoreReview.trackIdsToWrite(state.rows).size
     val canCreate = !writing && toWrite > 0
@@ -401,18 +410,33 @@ private fun Review(
     val serviceName = stringResource(service.nameRes)
     Column(modifier = Modifier.fillMaxHeight()) {
         Row(
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 24.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingsRowIcon(service.glyph, tone = service.hue.tone())
-            Text(
+            // The account scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = state.target.displayName,
                 style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
+                color = LocalContentColor.current,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
             )
+            // The review's way out to another account (it was Cancel's other half): back and
+            // drag only put the sheet away, and Restore brings the same review back.
+            TextButton(
+                onClick = {
+                    haptics.performClick()
+                    onChangeTarget()
+                },
+                enabled = !writing,
+                modifier = Modifier.handPointer(enabled = !writing),
+            ) {
+                Text(stringResource(R.string.playlist_restore_change_target), maxLines = 1)
+            }
         }
         SummaryBar(summary, modifier = Modifier.padding(horizontal = 24.dp))
         Row(
@@ -442,84 +466,87 @@ private fun Review(
                         .weight(1f)
                         .semantics { role = Role.Tab }
                         .handPointer(),
+                    elevation = null,
                 ) {
                     Text("${label.first} ${label.second}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        val list = rememberLazyListState()
-        LazyColumn(
-            state = list,
+        // Create floats in the bar's pill; the songs scroll on under it and break into its halftone.
+        // No Cancel: back, drag and the scrim put the sheet away without creating anything.
+        // The sheet's own colour (BottomSheetDefaults.ContainerColor), which the field eases toward.
+        val sheetColor = MaterialTheme.colorScheme.surfaceContainerLow
+        FloatingActionsBox(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .sheetScrollEdge(list),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(SegmentGap),
-        ) {
-            itemsIndexed(shown, key = { _, row -> row.position }) { index, row ->
-                val track = tracks.getOrNull(row.position) ?: return@itemsIndexed
-                ReviewRowItem(
-                    row = row,
-                    track = track,
-                    shapeIndex = index,
-                    shapeCount = shown.size,
-                    enabled = !writing,
-                    searchLabel = stringResource(R.string.playlist_restore_search, serviceName),
-                    onCheck = { checked ->
-                        haptics.performClick()
-                        onCheck(row.position, checked)
+                .fillMaxWidth(),
+            actions = { buttonHeight ->
+                YoinButton(
+                    onClick = {
+                        haptics.performConfirm()
+                        onCreate()
                     },
-                    onChoose = { candidate ->
-                        haptics.performClick()
-                        onChoose(row.position, candidate)
-                    },
-                    onSearch = {
-                        haptics.performClick()
-                        onOpenSearch(row.position, listOf(track.title, track.artists.firstOrNull().orEmpty()).joinToString(" ").trim())
-                    },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = null,
-                        fadeOutSpec = null,
-                        placementSpec = YoinMotion.spatialSpring(),
-                    ),
-                )
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + navBottom),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onCancel, enabled = !writing, modifier = Modifier.height(56.dp).handPointer(enabled = !writing)) {
-                Text(stringResource(R.string.playlist_backup_cancel))
-            }
-            Button(
-                onClick = {
-                    haptics.performConfirm()
-                    onCreate()
-                },
-                enabled = canCreate,
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp)
-                    .handPointer(enabled = canCreate),
-            ) {
-                if (writing) {
-                    YoinLoadingIndicator(size = 24.dp)
+                    enabled = canCreate,
+                    contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(buttonHeight)
+                        .handPointer(enabled = canCreate),
+                ) {
+                    if (writing) {
+                        YoinLoadingIndicator(size = 24.dp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Text(
+                        stringResource(
+                            if (writing) R.string.playlist_restore_writing_short else R.string.playlist_restore_create,
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
+                    CountBadge(toWrite)
                 }
-                Text(
-                    stringResource(
-                        if (writing) R.string.playlist_restore_writing_short else R.string.playlist_restore_create,
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                CountBadge(toWrite)
+            },
+        ) { bottomPadding ->
+            val list = rememberLazyListState()
+            LazyColumn(
+                state = list,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .sheetScrollEdge(list, sheetColor),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(SegmentGap),
+            ) {
+                itemsIndexed(shown, key = { _, row -> row.position }) { index, row ->
+                    val track = tracks.getOrNull(row.position) ?: return@itemsIndexed
+                    ReviewRowItem(
+                        row = row,
+                        track = track,
+                        shapeIndex = index,
+                        shapeCount = shown.size,
+                        enabled = !writing,
+                        searchLabel = stringResource(R.string.playlist_restore_search, serviceName),
+                        onCheck = { checked ->
+                            haptics.performClick()
+                            onCheck(row.position, checked)
+                        },
+                        onChoose = { candidate ->
+                            haptics.performClick()
+                            onChoose(row.position, candidate)
+                        },
+                        onSearch = {
+                            haptics.performClick()
+                            onOpenSearch(row.position, listOf(track.title, track.artists.firstOrNull().orEmpty()).joinToString(" ").trim())
+                        },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = null,
+                            placementSpec = YoinMotion.spatialSpring(),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -621,7 +648,8 @@ private fun ReviewRowItem(
     Surface(
         shape = settingsSegmentShape(shapeIndex, shapeCount),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth(),
+        // Under the floating Create pill the card breaks into the halftone field; its text passes whole.
+        modifier = modifier.fillMaxWidth().seamDissolve(),
     ) {
         Column {
             Row(
@@ -642,7 +670,8 @@ private fun ReviewRowItem(
                     enabled = enabled && row.checkable,
                     onToggle = { onCheck(!row.checked) },
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                // The words pass under the floating pill whole while the card breaks into its halftone.
+                Column(modifier = Modifier.weight(1f).seamFade()) {
                     SongLines(
                         title = track.title,
                         artist = track.artists.joinToString(", "),
@@ -667,6 +696,7 @@ private fun ReviewRowItem(
                             text = formatTrackDuration(seconds),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.seamFade(),
                         )
                     }
                     ReviewStatus.Uncertain -> StatusPill(
@@ -679,12 +709,14 @@ private fun ReviewRowItem(
                         container = MaterialTheme.colorScheme.secondaryContainer,
                         content = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
-                    ReviewStatus.NotFound -> FilledTonalButton(
+                    ReviewStatus.NotFound -> YoinFilledTonalButton(
                         onClick = onSearch,
                         enabled = enabled,
-                        shapes = ButtonDefaults.shapes(),
                         contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.semantics { contentDescription = searchLabel }.handPointer(enabled = enabled),
+                        modifier = Modifier
+                            .seamFade()
+                            .semantics { contentDescription = searchLabel }
+                            .handPointer(enabled = enabled),
                     ) {
                         Icon(YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -709,6 +741,7 @@ private fun ReviewRowItem(
 internal fun StatusPill(text: String, container: Color, content: Color) {
     Box(
         modifier = Modifier
+            .seamFade()
             .background(container, CircleShape)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
@@ -1085,9 +1118,9 @@ private fun Outcome(target: RestoreTarget, record: PlaylistRestoreRecord, onDone
             CountTile(record.skipped, stringResource(R.string.playlist_restore_skipped), colors.surfaceContainerHigh, colors.onSurface)
             CountTile(record.notFound, stringResource(R.string.playlist_restore_not_found), colors.surfaceContainerHigh, colors.onSurface)
         }
-        Button(
+        YoinButton(
             onClick = onDone,
-            shapes = ButtonDefaults.shapes(),
+            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
@@ -1175,7 +1208,7 @@ private fun PlaylistRestoreReviewPreview() {
                 onChoose = { _, _ -> },
                 onOpenSearch = { _, _ -> },
                 onCreate = {},
-                onCancel = {},
+                onChangeTarget = {},
                 onDone = {},
             )
         }
@@ -1196,7 +1229,7 @@ private fun PlaylistRestoreTargetsPreview() {
                 onChoose = { _, _ -> },
                 onOpenSearch = { _, _ -> },
                 onCreate = {},
-                onCancel = {},
+                onChangeTarget = {},
                 onDone = {},
             )
         }
@@ -1227,7 +1260,7 @@ private fun PlaylistRestoreOutcomePreview() {
                 onChoose = { _, _ -> },
                 onOpenSearch = { _, _ -> },
                 onCreate = {},
-                onCancel = {},
+                onChangeTarget = {},
                 onDone = {},
             )
         }

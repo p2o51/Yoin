@@ -450,4 +450,90 @@ class YoinMusicLinkParserTest {
         assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/en/show/1234"))
         assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/track/notanid"))
     }
+
+    @Test
+    fun should_parseNetEasePlaylistShapes_and_radioPrograms_asPlaylists() {
+        val shapes = listOf(
+            "https://music.163.com/playlist?id=3778678",
+            "https://music.163.com/#/playlist?id=3778678",
+            "https://y.music.163.com/m/playlist?id=3778678&userid=1&creatorId=2",
+            "music.163.com/m/playlist?id=3778678",
+        )
+        shapes.forEach { url ->
+            val link = YoinMusicLinkParser.parse(url)
+            assertEquals(YoinMusicLinkService.NetEaseMusic, link?.service, url)
+            assertEquals(YoinMusicLinkKind.Playlist, link?.kind, url)
+            assertEquals("3778678", link?.id, url)
+            assertEquals("https://music.163.com/playlist?id=3778678", link?.canonicalUrl, url)
+            assertEquals(false, link?.isNetEaseProgram, url)
+        }
+        val programs = listOf(
+            "https://y.music.163.com/m/program?app_version=9.6.32&id=3735550455&userid=100&djId=200&dlt=0846",
+            "https://music.163.com/program?id=3735550455",
+            "https://music.163.com/#/program?id=3735550455",
+            "https://music.163.com/m/program?id=3735550455",
+        )
+        programs.forEach { url ->
+            val link = YoinMusicLinkParser.parse(url)
+            assertEquals(YoinMusicLinkService.NetEaseMusic, link?.service, url)
+            assertEquals(YoinMusicLinkKind.Playlist, link?.kind, url)
+            assertEquals("program:3735550455", link?.id, url)
+            assertEquals(true, link?.isNetEaseProgram, url)
+            // The canonical URL is what the Inbox keeps; it reads back as the same program.
+            assertEquals("https://music.163.com/program?id=3735550455", link?.canonicalUrl, url)
+            assertEquals(link, YoinMusicLinkParser.parse(link!!.canonicalUrl)?.copy(url = link.url), url)
+        }
+        // A radio station (dj?id=) is not a program: nothing Yoin reads.
+        assertNull(YoinMusicLinkParser.parse("https://music.163.com/#/djradio?id=4018741239"))
+    }
+
+    @Test
+    fun should_findNetEaseLinks_inShareText() {
+        val shared = "分享#CUPNOODLE MUSIC RADIO#的声音《Vol.6 Dank Sewers of Setagaya 阴暗潮湿的世田谷下水道》" +
+            "https://163cn.tv/bmKrfCKc (@网易云音乐)"
+        val short = YoinMusicLinkParser.findFirst(shared)
+        assertEquals(YoinMusicLinkService.NetEaseMusic, short?.service)
+        assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
+        assertEquals("https://163cn.tv/bmKrfCKc", short?.url)
+
+        val playlist = YoinMusicLinkParser.findFirst(
+            "分享Someone创建的歌单「深夜」: https://y.music.163.com/m/playlist?id=3778678&userid=1 (来自@网易云音乐)",
+        )
+        assertEquals(YoinMusicLinkKind.Playlist, playlist?.kind)
+        assertEquals("3778678", playlist?.id)
+
+        val program = YoinMusicLinkParser.findFirst("听这期：https://music.163.com/#/program?id=3735550455，很好听")
+        assertEquals("program:3735550455", program?.id)
+    }
+
+    @Test
+    fun should_parseQQMusicPlaylistShapes_includingAppSharePages() {
+        val shapes = listOf(
+            "https://y.qq.com/n/ryqq/playlist/7326220501",
+            "https://i.y.qq.com/n2/m/share/details/taoge.html?id=7326220501&hosteuin=abc**",
+            "https://y.qq.com/w/taoge.html?id=7326220501",
+            // The Android app's share page (synthetic hosteuin).
+            "https://i2.y.qq.com/n3/other/pages/share/personalized_playlist_v2/index.html?platform=11" +
+                "&appshare=android_qq&appversion=20090805&hosteuin=oSynthetic0000**&id=7326220501" +
+                "&redirecttag=mn.error.getInitialProps.timeout&mnst=503.82&ADTAG=h5_share_personalized_playlist",
+            "https://y.qq.com/n3/other/pages/share/playlist/index.html?disstid=7326220501",
+        )
+        shapes.forEach { url ->
+            val link = YoinMusicLinkParser.parse(url)
+            assertEquals(YoinMusicLinkService.QQMusic, link?.service, url)
+            assertEquals(YoinMusicLinkKind.Playlist, link?.kind, url)
+            assertEquals("7326220501", link?.id, url)
+            assertEquals("https://y.qq.com/n/ryqq/playlist/7326220501", link?.canonicalUrl, url)
+        }
+        val shared = YoinMusicLinkParser.findFirst(
+            "分享歌单「春日」https://i2.y.qq.com/n3/other/pages/share/personalized_playlist_v2/index.html?" +
+                "platform=11&hosteuin=oSynthetic0000**&id=7326220501&ADTAG=h5_share_personalized_playlist (@QQ音乐)",
+        )
+        assertEquals(YoinMusicLinkKind.Playlist, shared?.kind)
+        assertEquals("7326220501", shared?.id)
+
+        val short = YoinMusicLinkParser.findFirst("分享歌单「春日」: https://c6.y.qq.com/base/fcgi-bin/u?__=AbCdEf12 (@QQ音乐)")
+        assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
+        assertEquals(YoinMusicLinkService.QQMusic, short?.service)
+    }
 }

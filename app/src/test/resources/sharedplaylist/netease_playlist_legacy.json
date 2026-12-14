@@ -1,0 +1,93 @@
+{
+ "code": 200,
+ "result": {
+  "id": 3778678,
+  "name": "热歌榜",
+  "coverImgUrl": "https://p1.music.126.net/0SUEG8yDACfx0Bw2MYFv4Q==/109951170048519512.jpg",
+  "trackCount": 5,
+  "creator": {
+   "nickname": "网易云音乐"
+  },
+  "tracks": [
+   {
+    "name": "海屿你",
+    "id": 1973665667,
+    "artists": [
+     {
+      "name": "马也_Crabbit",
+      "id": 13288861
+     }
+    ],
+    "album": {
+     "name": "海屿你",
+     "id": 150006421
+    },
+    "duration": 295940
+   },
+   {
+    "name": "99",
+    "id": 2741144144,
+    "artists": [
+     {
+      "name": "TizzyT",
+      "id": 1204010
+     }
+    ],
+    "album": {
+     "name": "99",
+     "id": 283311644
+    },
+    "duration": 282188
+   },
+   {
+    "name": "罗生门（Follow）",
+    "id": 1456890009,
+    "artists": [
+     {
+      "name": "梨冻紧",
+      "id": 33259235
+     },
+     {
+      "name": "Wiz_H张子豪",
+      "id": 13112601
+     }
+    ],
+    "album": {
+     "name": "罗生门（Follow）",
+     "id": 91237927
+    },
+    "duration": 243754
+   },
+   {
+    "name": "我不难过",
+    "id": 287398,
+    "artists": [
+     {
+      "name": "孙燕姿",
+      "id": 9272
+     }
+    ],
+    "album": {
+     "name": "未完成",
+     "id": 28539
+    },
+    "duration": 320400
+   },
+   {
+    "name": "愿与愁",
+    "id": 2041026502,
+    "artists": [
+     {
+      "name": "林俊杰",
+      "id": 3684
+     }
+    ],
+    "album": {
+     "name": "愿与愁",
+     "id": 164109253
+    },
+    "duration": 231586
+   }
+  ]
+ }
+}

@@ -48,6 +48,7 @@
     <string name="playlist_restore_skipped">Skipped</string>
     <string name="playlist_restore_not_found">Not found</string>
     <string name="playlist_restore_create">Create playlist</string>
+    <string name="playlist_restore_change_target">Change account</string>
     <string name="playlist_restore_writing">Creating on %1$s</string>
     <string name="playlist_restore_done">Created on %1$s</string>
     <string name="playlist_restore_not_created">Not created on %1$s</string>

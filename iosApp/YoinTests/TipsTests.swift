@@ -63,9 +63,10 @@ final class TipsTests: XCTestCase {
     }
 
     func test_should_comeBackOnAndroidsDay_when_iOSHasTheSameSongMenu() throws {
-        // Android's SongMenu moved to 11-07 when Library's rows got the sheet; iOS's Library rows have it too.
+        // Android's SongMenu moved to 11-07 when Library's rows got the sheet (iOS's Library rows have it too), then
+        // to 12-03 when the sheet got its notes & rating row (#450; iOS's sheet has it too).
         let songMenu = try XCTUnwrap(Tips.tip("SongMenu"))
-        XCTAssertEqual(songMenu.updated, "2026-11-07")
+        XCTAssertEqual(songMenu.updated, "2026-12-03")
         XCTAssertTrue(songMenu.text.contains("Library"))
         XCTAssertTrue(songMenu.textZhHans.contains("资料库"))
         // A reader who read it on its old day sees it again.

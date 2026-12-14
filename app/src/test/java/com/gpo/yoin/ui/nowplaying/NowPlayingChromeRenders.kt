@@ -13,9 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -26,6 +26,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.repository.ActivityContext
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.player.sing.SingMode
 import com.gpo.yoin.player.sing.VocalLevel
@@ -36,6 +38,7 @@ import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -60,7 +63,7 @@ class NowPlayingChromeRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("NowPlayingChrome")
 
     @Config(qualifiers = "w475dp-h751dp-notnight")
     @Test fun fatPhoneLightEn() = renderAll("fat-475x751", 475, 751, "light", "en")
@@ -74,6 +77,7 @@ class NowPlayingChromeRenders {
     @Config(qualifiers = "zh-rCN-w475dp-h751dp-night")
     @Test fun fatPhoneDarkZh() = renderAll("fat-475x751", 475, 751, "dark", "zh")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "w393dp-h852dp-notnight")
     @Test fun regularLightEn() = renderAll("regular-393x852", 393, 852, "light", "en")
 
@@ -83,6 +87,7 @@ class NowPlayingChromeRenders {
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun regularLightZh() = renderAll("regular-393x852", 393, 852, "light", "zh")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-night")
     @Test fun regularDarkZh() = renderAll("regular-393x852", 393, 852, "dark", "zh")
 
@@ -531,7 +536,7 @@ class NowPlayingChromeRenders {
 
     private fun renderScene(scene: Scene, theme: String, lang: String) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         val zh = lang == "zh"
         var shot by mutableStateOf(scene.shots.first())
@@ -650,7 +655,7 @@ class NowPlayingChromeRenders {
 
     private fun renderAll(size: String, widthDp: Int, heightDp: Int, theme: String, lang: String, tablet: Boolean = false) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         val zh = lang == "zh"
         var shot by mutableStateOf(Shot.Rest)
@@ -744,7 +749,9 @@ class NowPlayingChromeRenders {
 
     private fun save(dir: File, name: String) {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Goldens: the page at rest, lyrics and About (the other shots stay review only, to keep the goldens small).
+        val golden = GoldenShots.any { name.endsWith("-$it") }
+        Goldens.saveRender(bitmap, File(dir, "$name.png"), "NowPlayingChrome/$name".takeIf { golden })
     }
 
     private fun Shot.fileName(): String = when (this) {
@@ -868,6 +875,9 @@ class NowPlayingChromeRenders {
     }
 
     private companion object {
+        /** The renderAll shots that are also goldens. */
+        val GoldenShots = listOf("rest", "lyrics", "about")
+
         /** PR 3's landscape and two-column shots: rest, each page, Ask open, Sing, focus, focus at ease. */
         val pr3LandShots = listOf(
             SceneShot("rest"),

@@ -68,6 +68,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.ui.component.RowEndBadges
@@ -111,6 +112,13 @@ import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.home.HomeAccountHold
 import com.gpo.yoin.ui.home.HomeAccountSwitcherHost
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.inbox.InboxAddSheet
+import com.gpo.yoin.ui.inbox.InboxCapacityActivity
+import com.gpo.yoin.ui.inbox.InboxPane
+import com.gpo.yoin.ui.inbox.InboxTextListActions
+import com.gpo.yoin.ui.inbox.InboxViewModel
+import com.gpo.yoin.ui.inbox.TakeInboxLaunch
+import com.gpo.yoin.ui.inbox.openKeptElsewhere
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -123,7 +131,6 @@ import com.gpo.yoin.data.model.Track
 // VisualizerData intentionally removed: LibraryScreen consumes a
 // pre-smoothed playbackSignal from AudioVisualizerManager instead.
 import com.gpo.yoin.symbols.YoinSymbols
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -264,6 +271,107 @@ private fun Modifier.libraryPageWidth(fillCanvas: Boolean): Modifier =
 // scroller reaches across it to hug the page's edge.
 private val LibraryCanvasGutter = 16.dp
 
+/**
+ * The Inbox wired to its view model: the chip (on or off is kept across configuration changes and process death),
+ * the list, the "+" sheet, and the capacity page (its own Activity) behind the red mark and the footnote.
+ */
+@Composable
+private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (String) -> Unit): LibraryInboxSlot {
+    val context = LocalContext.current
+    val state by viewModel.state.collectAsState()
+    val sheet by viewModel.sheet.collectAsState()
+    val landing by viewModel.landing.collectAsState()
+    val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
+    var selected by rememberSaveable { mutableStateOf(false) }
+    // 听歌识曲's haptics (the found confirm is the sheet's own, timed to its cover): out here, so the landing's tick
+    // still plays once the sheet has gone.
+    val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
+    // An artist from Yoin's menus with no link: its own page (YOI-63).
+    val currentOpenArtist by rememberUpdatedState(onOpenArtist)
+    LaunchedEffect(viewModel) {
+        viewModel.artistPages.collect { currentOpenArtist(it) }
+    }
+    LaunchedEffect(viewModel, context) {
+        viewModel.elsewhere.collect { context.openKeptElsewhere(it.way, it.entryId) }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.recognizeEvents.collect { event ->
+            when (event) {
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.ListeningStarted -> haptics.performLightTick()
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.NoMatch -> haptics.performPluck(opening = false)
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.Landed -> haptics.performTick()
+                com.gpo.yoin.ui.inbox.InboxRecognizeEvent.Found -> Unit
+            }
+        }
+    }
+    val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
+    TakeInboxLaunch(viewModel, onShowInbox = { selected = true })
+    val chip = LibraryInboxChip(
+        selected = selected,
+        full = state.full,
+        onSelectedChange = { selected = it },
+        onFullClick = openCapacity,
+    )
+    return LibraryInboxSlot(chip) { modifier ->
+        InboxPane(
+            state = state,
+            onAddToLibrary = viewModel::addToLibrary,
+            onResearch = viewModel::research,
+            onAddClick = { viewModel.openSheet() },
+            onCapacityClick = openCapacity,
+            modifier = modifier,
+            debugCapacityLink = com.gpo.yoin.BuildConfig.DEBUG,
+            onArchive = viewModel::archive,
+            onUnarchive = viewModel::unarchive,
+            onArchiveNoteDismiss = viewModel::dismissArchiveNote,
+            // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
+            // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
+            onOpen = viewModel::open,
+            onPlayPlaylist = viewModel::playPlaylist,
+            onSavePlaylist = viewModel::savePlaylist,
+            actions = com.gpo.yoin.ui.inbox.rememberInboxOriginalActions(viewModel),
+            landing = landing,
+            landingTarget = landingTarget,
+            onLandingShown = viewModel::onLandingShown,
+            addVisible = !sheet.open,
+        )
+        if (sheet.open) {
+            InboxAddSheet(
+                state = sheet,
+                onDismiss = viewModel::closeSheet,
+                onPasteText = viewModel::pasteLink,
+                onAdd = viewModel::add,
+                onBarcode = viewModel::onBarcode,
+                onModeChange = viewModel::showMode,
+                onIdentify = viewModel::identify,
+                onMicPermission = viewModel::onMicPermission,
+                onCancelRecognition = viewModel::cancelRecognition,
+                recognizeLevel = viewModel.recognizeLevel,
+                onAddRecognized = viewModel::addRecognized,
+                landingTarget = landingTarget,
+                onLandingFlown = viewModel::onLandingFlown,
+                onPasteTyping = viewModel::clearPasteProblem,
+                onOpenShared = viewModel::openShared,
+                textListActions = remember(viewModel) {
+                    InboxTextListActions(
+                        toggle = viewModel::toggleTextSong,
+                        swap = viewModel::swapTextSong,
+                        swapAll = viewModel::swapAllTextSongs,
+                        save = viewModel::saveTextList,
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** The Inbox in Library: its chip (first in the row) and the view shown while it is on. */
+@androidx.compose.runtime.Immutable
+class LibraryInboxSlot(
+    val chip: LibraryInboxChip,
+    val content: @Composable (Modifier) -> Unit,
+)
+
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
@@ -299,8 +407,22 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     // Home's account switcher, behind the header avatar (null = the plain Settings gear).
     accountSwitcher: AccountSwitcherViewModel? = null,
+    // The Inbox (its chip first in the row); null = none.
+    inboxViewModel: InboxViewModel? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick) }
+    // An album's or artist's long-press (the collection, search results): its sheet, with 加入收件箱 (YOI-63).
+    val appContainer = (LocalContext.current.applicationContext as? com.gpo.yoin.YoinApplication)?.container
+    var entityMenu by remember { mutableStateOf<LibraryEntityMenuTarget?>(null) }
+    val entityLongClick: ((LibraryEntityMenuTarget) -> Unit)? = remember(appContainer) {
+        appContainer?.let { { target: LibraryEntityMenuTarget -> entityMenu = target } }
+    }
+    entityMenu?.let { target ->
+        appContainer?.let { container ->
+            LibraryEntityMenuSheet(target = target, container = container, onDismissRequest = { entityMenu = null })
+        }
+    }
     val notedSongIds by viewModel.notedSongIds.collectAsState()
     val trackLibraryStates by viewModel.trackLibraryStates.collectAsState()
     val workingLibraryTrackIds by viewModel.workingLibraryTrackIds.collectAsState()
@@ -419,54 +541,57 @@ fun LibraryScreen(
             }
         }
         Box(modifier = modifier.then(inView)) {
-            LibraryContent(
-                uiState = uiState,
-                activeSongId = activeSongId,
-                isPlaying = isPlaying,
-                notedSongIds = notedSongIds,
-                trackLibraryStates = trackLibraryStates,
-                workingLibraryTrackIds = workingLibraryTrackIds,
-                onTabSelected = viewModel::selectTab,
-                onPlaylistsByYouChange = viewModel::selectPlaylistsByYou,
-                onSortSelected = viewModel::selectSort,
-                onSearchScopeSelected = viewModel::selectSearchScope,
-                onSearchFilterSelected = viewModel::selectSearchFilter,
-                onSearchQueryChanged = viewModel::search,
-                onSearchSubmitted = viewModel::submitSearch,
-                onClearSearch = viewModel::clearSearch,
-                onRetrySearch = viewModel::retrySearch,
-                onLoadMoreSearch = viewModel::loadMoreSearchResults,
-                onReshuffleSongs = viewModel::reshuffleSongs,
-                onLoadMoreSongs = viewModel::loadMoreSongs,
-                onNavigateToSettings = onNavigateToSettings,
-                onArtistClick = openArtist,
-                onAlbumClick = openAlbum,
-                onPlaylistClick = openPlaylist,
-                onSearchArtistClick = openSearchArtist,
-                onSearchAlbumClick = openSearchAlbum,
-                onSearchPlaylistClick = openSearchPlaylist,
-                onSongClick = onSongClick,
-                onFavoriteSongClick = onFavoriteSongClick,
-                onSongsListClick = onSongsListClick,
-                onSearchSongClick = onSearchSongClick,
-                onSearchNoteClick = onSearchNoteClick,
-                onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
-                onSongLongClick = onSongLongClick,
-                collapseSearchOnOpen = collapseSearchOnOpen,
-                searchCollapseTrigger = searchCollapseTrigger,
-                onAddSongToLibrary = viewModel::addSongToLibrary,
-                onCreatePlaylist = viewModel::createPlaylist,
-                onRetry = viewModel::refresh,
-                onRefresh = viewModel::pullRefresh,
-                coverArtUrlBuilder = viewModel::buildCoverArtUrl,
-                headerAction = accountButton,
-                modifier = Modifier.fillMaxSize(),
-                libraryLayout = libraryLayout,
-                onLibraryLayoutChange = { picked ->
-                    libraryLayout = picked
-                    layoutStore.setLayout(picked)
-                },
-            )
+            CompositionLocalProvider(LocalLibraryEntityLongClick provides entityLongClick) {
+                LibraryContent(
+                    uiState = uiState,
+                    activeSongId = activeSongId,
+                    isPlaying = isPlaying,
+                    notedSongIds = notedSongIds,
+                    trackLibraryStates = trackLibraryStates,
+                    workingLibraryTrackIds = workingLibraryTrackIds,
+                    onTabSelected = viewModel::selectTab,
+                    onPlaylistsByYouChange = viewModel::selectPlaylistsByYou,
+                    onSortSelected = viewModel::selectSort,
+                    onSearchScopeSelected = viewModel::selectSearchScope,
+                    onSearchFilterSelected = viewModel::selectSearchFilter,
+                    onSearchQueryChanged = viewModel::search,
+                    onSearchSubmitted = viewModel::submitSearch,
+                    onClearSearch = viewModel::clearSearch,
+                    onRetrySearch = viewModel::retrySearch,
+                    onLoadMoreSearch = viewModel::loadMoreSearchResults,
+                    onReshuffleSongs = viewModel::reshuffleSongs,
+                    onLoadMoreSongs = viewModel::loadMoreSongs,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onArtistClick = openArtist,
+                    onAlbumClick = openAlbum,
+                    onPlaylistClick = openPlaylist,
+                    onSearchArtistClick = openSearchArtist,
+                    onSearchAlbumClick = openSearchAlbum,
+                    onSearchPlaylistClick = openSearchPlaylist,
+                    onSongClick = onSongClick,
+                    onFavoriteSongClick = onFavoriteSongClick,
+                    onSongsListClick = onSongsListClick,
+                    onSearchSongClick = onSearchSongClick,
+                    onSearchNoteClick = onSearchNoteClick,
+                    onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
+                    onSongLongClick = onSongLongClick,
+                    collapseSearchOnOpen = collapseSearchOnOpen,
+                    searchCollapseTrigger = searchCollapseTrigger,
+                    onAddSongToLibrary = viewModel::addSongToLibrary,
+                    onCreatePlaylist = viewModel::createPlaylist,
+                    onRetry = viewModel::refresh,
+                    onRefresh = viewModel::pullRefresh,
+                    coverArtUrlBuilder = viewModel::buildCoverArtUrl,
+                    headerAction = accountButton,
+                    modifier = Modifier.fillMaxSize(),
+                    libraryLayout = libraryLayout,
+                    onLibraryLayoutChange = { picked ->
+                        libraryLayout = picked
+                        layoutStore.setLayout(picked)
+                    },
+                    inbox = inbox,
+                )
+            }
             HomeAccountAvatarHold(
                 hold = avatarHold,
                 holding = holdingAvatar,
@@ -544,6 +669,8 @@ fun LibraryContent(
     // (LibraryLayoutStore). Left unhoisted, the page keeps it itself.
     libraryLayout: LibraryLayout? = null,
     onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
+    // The Inbox's chip and view (docs/design.md › Inbox); null = no Inbox chip (previews, the tip pages' demos).
+    inbox: LibraryInboxSlot? = null,
 ) {
     var ownLayout by rememberSaveable { mutableStateOf(LibraryLayout.Grid) }
     val shownLayout = libraryLayout ?: ownLayout
@@ -664,6 +791,7 @@ fun LibraryContent(
                             allGridState = allGridState,
                             libraryLayout = shownLayout,
                             onLibraryLayoutChange = changeLayout,
+                            inbox = inbox,
                         )
                     }
                 }
@@ -717,6 +845,7 @@ private fun LibraryContentBody(
     allGridState: LazyGridState? = null,
     libraryLayout: LibraryLayout = LibraryLayout.Grid,
     onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
+    inbox: LibraryInboxSlot? = null,
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -970,6 +1099,7 @@ private fun LibraryContentBody(
                 onPlaylistsByYouChange = onPlaylistsByYouChange,
                 onNavigateToSettings = onNavigateToSettings,
                 headerAction = headerAction,
+                inbox = inbox?.chip,
                 showTitle = false,
                 searchMaxWidth = LibraryLandscapeSearchWidth,
                 horizontalPadding = 16.dp,
@@ -989,6 +1119,7 @@ private fun LibraryContentBody(
                 onPlaylistsByYouChange = onPlaylistsByYouChange,
                 onNavigateToSettings = onNavigateToSettings,
                 headerAction = headerAction,
+                inbox = inbox?.chip,
             )
         } else if (isMediumHeader) {
             // [Library][pill ———][settings]; the chips keep their own row
@@ -1065,6 +1196,7 @@ private fun LibraryContentBody(
                     onTabSelected = onTabSelected,
                     playlistsByYou = state.playlistsByYou,
                     onPlaylistsByYouChange = onPlaylistsByYouChange,
+                    inbox = inbox?.chip,
                 )
             }
             // A pull on any view reads that view again (iOS's .refreshable). The
@@ -1072,45 +1204,60 @@ private fun LibraryContentBody(
             // this box's top edge, the same line their items dissolve into
             // (seamDissolveViewport), so at rest the seam has nothing to cut and
             // the fixed header and chips above stay as they are.
-            YoinPullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = {
-                    haptics.performTick()
-                    onRefresh?.invoke()
+            // The Inbox chip on: its own view in the collection's place, cross-faded.
+            AnimatedContent(
+                targetState = inbox?.chip?.selected == true,
+                transitionSpec = {
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
                 },
-                enabled = onRefresh != null,
+                label = "libraryInbox",
                 modifier = Modifier.weight(1f),
-            ) {
-                // Spans the page gutter (overhangEnd) so the fast scroller's handle
-                // hugs the page's edge, and keeps its content off it with padding.
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overhangEnd(scrollerEndOverhang)
-                        .testTag(LIBRARY_VIEW_TAG)
-                        .padding(end = scrollerEndOverhang),
-                ) {
-                    LibraryCollection(
-                        state = state,
-                        layout = libraryLayout,
-                        onLayoutChange = onLibraryLayoutChange,
-                        gridState = collectionGrid,
-                        scrollerEndOverhang = scrollerEndOverhang,
-                        activeSongId = activeSongId,
-                        isPlaying = isPlaying,
-                        notedSongIds = notedSongIds,
-                        onSortSelected = onSortSelected,
-                        onArtistClick = onArtistClick,
-                        onAlbumClick = onAlbumClick,
-                        onPlaylistClick = onPlaylistClick,
-                        onSongsListClick = onSongsListClick,
-                        onFavoriteSongClick = onFavoriteSongClick,
-                        onSongLongClick = { song -> onSongLongClick(song) {} },
-                        onReshuffleSongs = onReshuffleSongs,
-                        onLoadMoreSongs = onLoadMoreSongs,
-                        onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
-                        coverArtUrlBuilder = coverArtUrlBuilder,
-                    )
+            ) { inboxOn ->
+                if (inboxOn && inbox != null) {
+                    inbox.content(Modifier.fillMaxSize())
+                } else {
+                    YoinPullToRefreshBox(
+                        isRefreshing = state.isRefreshing,
+                        onRefresh = {
+                            haptics.performTick()
+                            onRefresh?.invoke()
+                        },
+                        enabled = onRefresh != null,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        // Spans the page gutter (overhangEnd) so the fast scroller's handle
+                        // hugs the page's edge, and keeps its content off it with padding.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .overhangEnd(scrollerEndOverhang)
+                                .testTag(LIBRARY_VIEW_TAG)
+                                .padding(end = scrollerEndOverhang),
+                        ) {
+                            LibraryCollection(
+                                state = state,
+                                layout = libraryLayout,
+                                onLayoutChange = onLibraryLayoutChange,
+                                gridState = collectionGrid,
+                                scrollerEndOverhang = scrollerEndOverhang,
+                                activeSongId = activeSongId,
+                                isPlaying = isPlaying,
+                                notedSongIds = notedSongIds,
+                                onSortSelected = onSortSelected,
+                                onArtistClick = onArtistClick,
+                                onAlbumClick = onAlbumClick,
+                                onPlaylistClick = onPlaylistClick,
+                                onSongsListClick = onSongsListClick,
+                                onFavoriteSongClick = onFavoriteSongClick,
+                                onSongLongClick = { song -> onSongLongClick(song) {} },
+                                onReshuffleSongs = onReshuffleSongs,
+                                onLoadMoreSongs = onLoadMoreSongs,
+                                onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
+                                coverArtUrlBuilder = coverArtUrlBuilder,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1240,6 +1387,7 @@ private fun LibraryFilterChips(
     modifier: Modifier = Modifier,
     playlistsByYou: PlaylistsByYou = PlaylistsByYou(),
     onPlaylistsByYouChange: (Boolean) -> Unit = {},
+    inbox: LibraryInboxChip? = null,
 ) {
     // Render only tabs the active source supports (e.g. drop Playlists on a
     // provider without PLAYLISTS_READ). Callers pass
@@ -1254,7 +1402,8 @@ private fun LibraryFilterChips(
         onTabSelected = onTabSelected,
         modifier = modifier,
         playlistsByYou = playlistsByYou,
-        onPlaylistsByYouChange = onPlaylistsByYouChange
+        onPlaylistsByYouChange = onPlaylistsByYouChange,
+        inbox = inbox
     )
 }
 
@@ -1373,6 +1522,7 @@ private fun LibraryWideHeaderRow(
     headerAction: (@Composable (Modifier) -> Unit)? = null,
     playlistsByYou: PlaylistsByYou = PlaylistsByYou(),
     onPlaylistsByYouChange: (Boolean) -> Unit = {},
+    inbox: LibraryInboxChip? = null,
     showTitle: Boolean = true,
     // Without the chips the pill takes the row between title and settings.
     showChips: Boolean = true,
@@ -1417,6 +1567,7 @@ private fun LibraryWideHeaderRow(
                 modifier = Modifier.weight(1f),
                 playlistsByYou = playlistsByYou,
                 onPlaylistsByYouChange = onPlaylistsByYouChange,
+                inbox = inbox,
             )
         }
         if (headerAction != null) {
@@ -1994,14 +2145,12 @@ private fun SearchResultsContent(
     }
 }
 
-/** The All page's tile columns: Home's three on a phone, the Library grid's count wider. */
+/** The All page's tile columns: Home's three on a phone, the container's cover columns wider. */
 @Composable
 private fun searchTileColumns(): Int {
     val windowInfo = LocalYoinWindowInfo.current
     if (windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight) return 3
-    val width = LocalConfiguration.current.screenWidthDp.dp
-    val minimum = if (windowInfo.isCompactHeight) LibraryGridLandscapeMinSize else LibraryGridMinSize
-    return ((width - 32.dp + 12.dp) / (minimum + 12.dp)).toInt().coerceIn(3, 8)
+    return windowInfo.feedCoverColumns.coerceIn(3, 8)
 }
 
 /**
@@ -2121,7 +2270,7 @@ private fun SearchResultsGrid(
                 coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
                 onClick = { onArtistClick(artist.id.toString()) },
                 modifier = Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )
@@ -2136,7 +2285,7 @@ private fun SearchResultsGrid(
                         ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
                 extractColors = readColors.value,
                 modifier = Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )
@@ -2174,7 +2323,7 @@ private fun SearchResultsList(
                 onClick = { onPlaylistClick(playlist.id.toString()) },
                 coverArtUrl = playlistBackdropArtUrl(playlist, coverArtUrlBuilder),
                 modifier = Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )
@@ -2184,7 +2333,7 @@ private fun SearchResultsList(
             songRow(
                 song,
                 Modifier.animateItem(
-                    fadeInSpec = YoinMotion.effectsSpring(),
+                    fadeInSpec = null,
                     placementSpec = YoinMotion.spatialSpring(),
                     fadeOutSpec = YoinMotion.effectsSpring()
                 )

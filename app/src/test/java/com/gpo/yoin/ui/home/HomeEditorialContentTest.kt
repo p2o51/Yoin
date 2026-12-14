@@ -4,6 +4,8 @@ import com.gpo.yoin.data.local.ActivityActionType
 import com.gpo.yoin.data.local.ActivityEntityType
 import com.gpo.yoin.data.local.ActivityEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeEditorialContentTest {
@@ -48,6 +50,23 @@ class HomeEditorialContentTest {
         val deduped = dedupeActivitiesForHome(activities)
 
         assertEquals(listOf(10L, 8L, 6L), deduped.map(ActivityEvent::id))
+    }
+
+    @Test
+    fun should_keepWideDefaultPairs_when_onlyDefaultSectionsPassed() {
+        val resolved = resolveHomeLayout(homeLayout = null, sections = HomeLayout.Default.sections)
+        assertTrue(resolved.isDefault)
+        assertTrue(resolved.forTwoColumn(true).isWideDefault)
+    }
+
+    @Test
+    fun should_preserveExplicitHomeLayout_when_provided() {
+        val custom = HomeLayout.Default.copy(
+            widePairs = mapOf(HomeSection.YourPlaylists to HomeSection.RecentlyPlayed),
+        )
+        val resolved = resolveHomeLayout(homeLayout = custom, sections = custom.sections)
+        assertSame(custom, resolved)
+        assertEquals(custom.widePairs, resolved.widePairs)
     }
 
     private fun activity(

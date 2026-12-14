@@ -12,6 +12,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicIntegerArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -20,12 +21,17 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 /** Searches one service for the subject; see [NetworkShareElsewhereSearcher]. */
@@ -51,8 +57,9 @@ class ShareRateLimitedException : IOException("rate limited")
  *   a song with an ISRC is also looked up by ISRC, so the same recording is found even under a localized title.
  * - Spotify: only through the Spotify account in use ([activeSource]); without one Spotify has no public search,
  *   and its link comes from song.link or the "Search on Spotify" row.
- * - QQ Music: `c.y.qq.com/soso/fcgi-bin/client_search_cp`; NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`;
- *   Deezer: `api.deezer.com/search` (+ `/album`, `/artist`), whose songs carry their ISRC.
+ * - QQ Music: `client_search_cp` on `c.y.qq.com` / `shc.y.qq.com`, else the `u.y.qq.com` gateway ([qqMusic]);
+ *   NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`; Deezer: `api.deezer.com/search` (+ `/album`,
+ *   `/artist`), whose songs carry their ISRC.
  * - TIDAL, Amazon Music, Qobuz, LINE MUSIC: no public search; their links come from song.link where it lists
  *   them ([describe] reads the page through [lookup], PR #420's reader), otherwise a "Search on …" row.
  */
@@ -63,11 +70,22 @@ class NetworkShareElsewhereSearcher(
     private val activeSource: () -> MusicSource?,
     private val storefront: () -> String,
     private val deezerBase: String = "https://api.deezer.com/",
+    qqWebBases: List<String> = QQ_WEB_BASES,
+    qqGatewayBases: List<String> = QQ_GATEWAY_BASES,
 ) : ShareElsewhereSearcher {
     private val http = transport.newBuilder()
         .cookieJar(okhttp3.CookieJar.NO_COOKIES)
         .callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
+
+    /** QQ Music's routes in the order first tried: web hosts, then gateway hosts. */
+    private val qqRoutes: List<QqRoute> =
+        qqWebBases.map { QqRoute(it.trimEnd('/'), gateway = false) } + qqGatewayBases.map { QqRoute(it.trimEnd('/'), gateway = true) }
+
+    /** Per [ShareKind] (by ordinal), the index in [qqRoutes] that last answered. */
+    private val qqPreferred = AtomicIntegerArray(ShareKind.entries.size)
+
+    private class QqRoute(val base: String, val gateway: Boolean)
 
     override fun canSearch(service: YoinMusicLinkService, kind: ShareKind): Boolean = when (service) {
         YoinMusicLinkService.AppleMusic,
@@ -145,13 +163,37 @@ class NetworkShareElsewhereSearcher(
         }
     }
 
+    /**
+     * QQ Music over its web hosts, then its `musicu.fcg` gateway: `c.y.qq.com` answered every search with HTTP 500 on
+     * 2026-12-07 (YOI-64) and `shc.y.qq.com` / the gateway each fail now and then, so every route is tried in turn, starting
+     * with the one that last answered for this kind. A route that answers (even with nothing found) ends the search;
+     * only when every route fails does the search fail, as a [ShareRateLimitedException] if any route asked us to wait.
+     */
     private suspend fun qqMusic(kind: ShareKind, query: String): List<ShareCandidate> {
+        val start = qqPreferred[kind.ordinal]
+        var failure: IOException? = null
+        for (offset in qqRoutes.indices) {
+            val index = (start + offset) % qqRoutes.size
+            val route = qqRoutes[index]
+            val found = try {
+                if (route.gateway) qqGateway(route.base, kind, query) else qqWeb(route.base, kind, query)
+            } catch (e: IOException) {
+                if (failure !is ShareRateLimitedException) failure = e
+                continue
+            }
+            qqPreferred[kind.ordinal] = index
+            return found
+        }
+        throw failure ?: IOException("QQ Music has no route")
+    }
+
+    private suspend fun qqWeb(base: String, kind: ShareKind, query: String): List<ShareCandidate> {
         val type = when (kind) {
             ShareKind.Track -> "0"
             ShareKind.Album -> "8"
             ShareKind.Artist -> "9"
         }
-        val url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp".toHttpUrl().newBuilder()
+        val url = "$base$QQ_WEB_SEARCH_PATH".toHttpUrl().newBuilder()
             .addQueryParameter("w", query)
             .addQueryParameter("p", "1")
             .addQueryParameter("n", RESULTS.toString())
@@ -160,7 +202,33 @@ class NetworkShareElsewhereSearcher(
             .addQueryParameter("new_json", "1")
             .addQueryParameter("cr", "1")
             .build()
-        return parseQq(fetchJson(url.toString(), "https://y.qq.com/"), kind)
+        val root = fetchJson(url.toString(), QQ_REFERER)
+        if (!root.qqCodeIsZero() || (root["data"] as? JsonObject)?.get(kind.qqListKey()) !is JsonObject) {
+            throw IOException("QQ Music web search answered no list")
+        }
+        return parseQq(root, kind)
+    }
+
+    private suspend fun qqGateway(base: String, kind: ShareKind, query: String): List<ShareCandidate> {
+        val body = buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", "19")
+                put("cv", "1859")
+                put("uin", "0")
+            }
+            putJsonObject("req_1") {
+                put("module", "music.search.SearchCgiService")
+                put("method", "DoSearchForQQMusicDesktop")
+                putJsonObject("param") {
+                    put("query", query)
+                    put("search_type", kind.qqGatewaySearchType())
+                    put("num_per_page", RESULTS)
+                    put("page_num", 1)
+                }
+            }
+        }
+        return parseQqGateway(fetchJson("$base$QQ_GATEWAY_PATH", QQ_REFERER, postBody = body), kind)
+            ?: throw IOException("QQ Music gateway answered no list")
     }
 
     private suspend fun netEase(kind: ShareKind, query: String): List<ShareCandidate> {
@@ -210,13 +278,14 @@ class NetworkShareElsewhereSearcher(
         }
     }
 
-    private suspend fun fetchJson(url: String, referer: String): JsonObject {
+    /** GET [url], or POST [postBody] to it; a 2xx JSON object or an [IOException]. */
+    private suspend fun fetchJson(url: String, referer: String, postBody: JsonObject? = null): JsonObject {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", BROWSER_USER_AGENT)
             .header("Referer", referer)
             .header("Accept", "application/json")
-            .get()
+            .apply { if (postBody == null) get() else post(postBody.toString().toRequestBody(JSON_MEDIA_TYPE)) }
             .build()
         return http.awaitResponse(request).use { response ->
             if (response.code == 429) throw ShareRateLimitedException()
@@ -237,6 +306,12 @@ class NetworkShareElsewhereSearcher(
     companion object {
         const val TIMEOUT_MS = 8_000L
         private const val RESULTS = 8
+        private val QQ_WEB_BASES = listOf("https://c.y.qq.com", "https://shc.y.qq.com")
+        private val QQ_GATEWAY_BASES = listOf("https://u.y.qq.com", "https://u6.y.qq.com")
+        private const val QQ_WEB_SEARCH_PATH = "/soso/fcgi-bin/client_search_cp"
+        private const val QQ_GATEWAY_PATH = "/cgi-bin/musicu.fcg"
+        private const val QQ_REFERER = "https://y.qq.com/"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val DEEZER_REFERER = "https://www.deezer.com/"
 
         /** `artist:"<lead artist>" track:"<bare title>"`, Deezer's field search; null without an artist. */
@@ -359,50 +434,84 @@ class NetworkShareElsewhereSearcher(
             }
         }
 
-        /** QQ Music `client_search_cp` (new_json=1): `data.song.list`, `data.album.list` or `data.singer.list`. */
+        /**
+         * QQ Music `client_search_cp`: `data.song.list`, `data.album.list` or `data.singer.list`. Songs come in the
+         * new_json keys (`mid`, `title`, `album{mid,title}`) or the old ones (`songmid`, `songname`, `albummid`);
+         * albums and singers in the old keys (`albumMID`, `singerMID`, … even with new_json=1) or the new ones.
+         */
         internal fun parseQq(root: JsonObject, kind: ShareKind): List<ShareCandidate> {
             val data = root["data"] as? JsonObject ?: return emptyList()
-            return when (kind) {
-                ShareKind.Track -> data.list("song").mapNotNull { song ->
-                    val mid = song.str("mid") ?: return@mapNotNull null
-                    val album = song["album"] as? JsonObject
-                    val albumMid = album?.str("mid")
-                    ShareCandidate(
-                        service = YoinMusicLinkService.QQMusic,
-                        kind = kind,
-                        title = song.str("title") ?: song.str("name") ?: return@mapNotNull null,
-                        artist = (song["singer"] as? JsonArray).names(),
-                        url = "https://y.qq.com/n/ryqq/songDetail/$mid",
-                        album = album?.str("title") ?: album?.str("name"),
-                        durationSec = song.int("interval")?.takeIf { it > 0 },
-                        artworkUrl = albumMid?.let { "https://y.gtimg.cn/music/photo_new/T002R300x300M000$it.jpg" },
-                    )
-                }
-                ShareKind.Album -> data.list("album").mapNotNull { album ->
-                    val mid = album.str("albumMID") ?: return@mapNotNull null
-                    ShareCandidate(
-                        service = YoinMusicLinkService.QQMusic,
-                        kind = kind,
-                        title = album.str("albumName") ?: return@mapNotNull null,
-                        artist = album.str("singerName"),
-                        url = "https://y.qq.com/n/ryqq/albumDetail/$mid",
-                        artworkUrl = "https://y.gtimg.cn/music/photo_new/T002R300x300M000$mid.jpg",
-                        year = album.str("publicTime")?.take(4)?.toIntOrNull(),
-                        trackCount = album.int("song_count"),
-                    )
-                }
-                ShareKind.Artist -> data.list("singer").mapNotNull { singer ->
-                    val mid = singer.str("singerMID") ?: return@mapNotNull null
-                    ShareCandidate(
-                        service = YoinMusicLinkService.QQMusic,
-                        kind = kind,
-                        title = singer.str("singerName") ?: return@mapNotNull null,
-                        artist = null,
-                        url = "https://y.qq.com/n/ryqq/singer/$mid",
-                        artworkUrl = "https://y.gtimg.cn/music/photo_new/T001R300x300M000$mid.jpg",
-                    )
-                }
+            return parseQqLists(data, kind)
+        }
+
+        /**
+         * The `musicu.fcg` gateway's `DoSearchForQQMusicDesktop` answer: `req_1.data.body` holds the same lists as
+         * [parseQq]. Null when the gateway refused (any `code` other than 0; it answers 2001 now and then) or sent no list.
+         */
+        internal fun parseQqGateway(root: JsonObject, kind: ShareKind): List<ShareCandidate>? {
+            val reply = root["req_1"] as? JsonObject ?: return null
+            if (!root.qqCodeIsZero() || (reply["code"] as? JsonPrimitive)?.intOrNull != 0) return null
+            val body = (reply["data"] as? JsonObject)?.get("body") as? JsonObject ?: return null
+            if (body[kind.qqListKey()] !is JsonObject) return null
+            return parseQqLists(body, kind)
+        }
+
+        private fun parseQqLists(data: JsonObject, kind: ShareKind): List<ShareCandidate> = when (kind) {
+            ShareKind.Track -> data.list("song").mapNotNull { song ->
+                val mid = song.str("mid") ?: song.str("songmid") ?: return@mapNotNull null
+                val album = song["album"] as? JsonObject
+                val albumMid = album?.str("mid") ?: song.str("albummid")
+                ShareCandidate(
+                    service = YoinMusicLinkService.QQMusic,
+                    kind = kind,
+                    title = song.str("title") ?: song.str("name") ?: song.str("songname") ?: return@mapNotNull null,
+                    artist = (song["singer"] as? JsonArray).names(),
+                    url = "https://y.qq.com/n/ryqq/songDetail/$mid",
+                    album = album?.str("title") ?: album?.str("name") ?: song.str("albumname"),
+                    durationSec = song.int("interval")?.takeIf { it > 0 },
+                    artworkUrl = albumMid?.let { "https://y.gtimg.cn/music/photo_new/T002R300x300M000$it.jpg" },
+                )
             }
+            ShareKind.Album -> data.list("album").mapNotNull { album ->
+                val mid = album.str("albumMID") ?: album.str("mid") ?: return@mapNotNull null
+                ShareCandidate(
+                    service = YoinMusicLinkService.QQMusic,
+                    kind = kind,
+                    title = album.str("albumName") ?: album.str("title") ?: album.str("name") ?: return@mapNotNull null,
+                    artist = album.str("singerName") ?: (album["singer_list"] as? JsonArray ?: album["singer"] as? JsonArray).names(),
+                    url = "https://y.qq.com/n/ryqq/albumDetail/$mid",
+                    artworkUrl = "https://y.gtimg.cn/music/photo_new/T002R300x300M000$mid.jpg",
+                    year = (album.str("publicTime") ?: album.str("time_public"))?.take(4)?.toIntOrNull(),
+                    trackCount = album.int("song_count"),
+                )
+            }
+            ShareKind.Artist -> data.list("singer").mapNotNull { singer ->
+                val mid = singer.str("singerMID") ?: singer.str("mid") ?: return@mapNotNull null
+                ShareCandidate(
+                    service = YoinMusicLinkService.QQMusic,
+                    kind = kind,
+                    title = singer.str("singerName") ?: singer.str("name") ?: singer.str("title") ?: return@mapNotNull null,
+                    artist = null,
+                    url = "https://y.qq.com/n/ryqq/singer/$mid",
+                    artworkUrl = "https://y.gtimg.cn/music/photo_new/T001R300x300M000$mid.jpg",
+                )
+            }
+        }
+
+        /** A QQ answer's top-level `code` is 0, or absent. */
+        private fun JsonObject.qqCodeIsZero(): Boolean = get("code").let { it == null || (it as? JsonPrimitive)?.intOrNull == 0 }
+
+        private fun ShareKind.qqListKey(): String = when (this) {
+            ShareKind.Track -> "song"
+            ShareKind.Album -> "album"
+            ShareKind.Artist -> "singer"
+        }
+
+        /** The gateway's `search_type`: 0 songs, 1 singers, 2 albums. */
+        private fun ShareKind.qqGatewaySearchType(): Int = when (this) {
+            ShareKind.Track -> 0
+            ShareKind.Artist -> 1
+            ShareKind.Album -> 2
         }
 
         /** NetEase `cloudsearch/pc`: `result.songs` (`ar`, `al`, `dt` ms), `result.albums` or `result.artists`. */

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.foundation.layout.IntrinsicSize
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.shared.home.HomeFeedRow
 import com.gpo.yoin.shared.home.homeGridPack
@@ -358,6 +359,7 @@ internal fun HomeEditorialContent(
     // the Memories bubble keeps quiet.
     homeCovered: Boolean = false,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
+    homeLayout: HomeLayout? = null,
     onNavigateToSettings: () -> Unit,
     // The account in use (null = none yet) and opening the account switcher.
     activeAccount: ProfileCard? = null,
@@ -398,7 +400,8 @@ internal fun HomeEditorialContent(
 
     // Edit mode: shell controller plus page-local Expressive motion specs, press, carry, and hit targets.
     // Rebuilt when reduced-motion changes.
-    val controller = editController ?: rememberStandaloneHomeEditController(HomeLayout(sections))
+    val resolvedLayout = remember(homeLayout, sections) { resolveHomeLayout(homeLayout, sections) }
+    val controller = editController ?: rememberStandaloneHomeEditController(resolvedLayout)
     val editReduced = rememberHomeEditReducedMotion()
     val currentEditReduced by rememberUpdatedState(editReduced)
     val specs = rememberHomeEditSpecs(editReduced)
@@ -598,6 +601,14 @@ internal fun HomeEditorialContent(
     // (24dp on landscape phones), using contentPadding so shelves bleed cleanly to the edge.
     val windowInfo = LocalYoinWindowInfo.current
     val isLandscapePhone = windowInfo.isCompactHeight
+    // Recently Played leaves out the albums Activities pictures as album cards, counted to the bento this width
+    // seats (YOI-53 item 6): a phone's shows 8 at most, and dropping every album among the widest bento's 20 emptied
+    // the shelf on a phone (hidden outside edit mode, "Nothing played lately" in it) while the foldable still had it.
+    val activityBentoEntries = homeActivityBentoEntries(unitsRecipe = !isLandscapePhone && windowInfo.feedUnits >= 3)
+    @Suppress("NAME_SHADOWING")
+    val recentlyPlayed = remember(recentlyPlayed, activities, activityBentoEntries) {
+        recentlyPlayed.notShownIn(activities, activityBentoEntries)
+    }
     // Margins follow the live width in the layout pass (HomeFeedFrame).
     val feedFrame = rememberHomeFeedFrame(feedFrameClass(windowInfo))
     val itemSpacing = if (isLandscapePhone) 10.dp else 18.dp
@@ -659,9 +670,9 @@ internal fun HomeEditorialContent(
     // stays under the finger while it does (HomePlateSpacingAnchor), from the
     // lift until the finger lifts, a carry starts or P comes to rest.
     if (plateLook.variant == HomePlateVariant.V1) {
-        LaunchedEffect(spacingAnchor, plateLook, controller, motion, listState, density, itemSpacing) {
+        LaunchedEffect(spacingAnchor, plateLook, controller, motion, engine, listState, density, itemSpacing) {
             snapshotFlow {
-                motion.heldSection?.takeIf { !motion.placeholdersAboveOpen && controller.progress.isAnimating }
+                motion.heldSection?.takeIf { !motion.placeholdersAboveOpen && !engine.isCarrying && controller.progress.isAnimating }
             }.collectLatest { held ->
                 if (held == null) return@collectLatest
                 spacingAnchor.hold(
@@ -850,7 +861,7 @@ internal fun HomeEditorialContent(
     // What the feed lays out (the draft's arrangement, or a drag's live one) is read in the feed's
     // own scope below: a drag step recomposes the feed, not this page (every lambda in it, the
     // sections' content first, would otherwise hand each cell a new instance).
-    val feedLayout = remember { mutableStateOf(HomeLayout(sections)) }
+    val feedLayout = remember { mutableStateOf(resolvedLayout) }
 
     // The Home layer the controller drives (plan C4); a layer that arrives
     // while editing (an Activity recreation, a new motion) starts its session.
@@ -1407,7 +1418,7 @@ internal fun HomeEditorialContent(
         // The vote's flag is read in its own scope (see editAnimating).
         HomeFrameRateVote(active = editAnimating, modifier = Modifier.fillMaxSize()) {
             // A drag renders its live arrangement in place of the draft's: the order and pairs it will write.
-            val drafted = controller.layoutToRender(HomeLayout(sections), twoColumn)
+            val drafted = controller.layoutToRender(resolvedLayout, twoColumn)
             val dragArrangement = engine.arrangement
             val liveLayout = remember(drafted, dragArrangement, twoColumn, feedUnseen) {
                 dragArrangement?.let { drafted.withDrag(it, twoColumn, feedUnseen) } ?: drafted
@@ -2302,6 +2313,10 @@ internal const val ActivityBentoUnitsXlEntries = 20
 private const val ActivityBentoPhoneEntries = 6
 private const val ActivityBentoPhoneXlEntries = 8
 
+/** The most entries the Activities bento seats from: the units recipe's XL (feed units ≥ 3), else the phone's XL. Pure. */
+internal fun homeActivityBentoEntries(unitsRecipe: Boolean): Int =
+    if (unitsRecipe) ActivityBentoUnitsXlEntries else ActivityBentoPhoneXlEntries
+
 /**
  * Maps two-column Activities [units] to a row preset: S, M, then XL at three
  * units so the extra card row fills the third unit cleanly.
@@ -2683,16 +2698,15 @@ internal fun rememberActivityCardColors(
         holdUntilResolved = true
     )
     return ActivityCardColors(
-        container = lerp(
-            MaterialTheme.colorScheme.surfaceContainerLow,
-            backdrop.baseColor,
-            0.30f,
-        ),
+        container = activityCardTint(MaterialTheme.colorScheme.surfaceContainerLow, backdrop.baseColor),
         content = MaterialTheme.colorScheme.onSurface,
         contentMuted = MaterialTheme.colorScheme.onSurfaceVariant,
         ink = if (isSystemInDarkTheme()) backdrop.accentColor else backdrop.baseColor,
     )
 }
+
+/** A cover-tinted card's container: the theme's low surface lerped 30% toward the cover's [base] tone. Pure. */
+internal fun activityCardTint(surface: Color, base: Color): Color = lerp(surface, base, 0.30f)
 
 // Every Activities card uses a cover-tinted container wash while the inner entity shape carries identity.
 @Composable
@@ -2941,18 +2955,18 @@ private fun ActivityPosterCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+            // Centred when it fits; a long one scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = entry.title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 17.sp,
                 ),
                 color = colors.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .width(IntrinsicSize.Max)
                     .seamFade(),
             )
             // Type and time as two plain lines, no separator dot (as on the small card).
@@ -3081,13 +3095,13 @@ private fun ActivityStripCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                // Scrolls rather than ending in "…" (YOI-71), hugging its text so the subtitle follows it.
+                MarqueeText(
                     text = entry.title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                    modifier = Modifier.weight(1f, fill = false).width(IntrinsicSize.Max),
                 )
                 if (entry.subtitle.isNotBlank()) {
                     Text(
@@ -3163,8 +3177,9 @@ internal fun RecentlyAddedSection(
     // (a column spring re-lays, never re-counts); two rows on a phone, four
     // (and albums stacked two high) on a foldable / tablet feed.
     val windowInfo = LocalYoinWindowInfo.current
-    // Two columns (HomeGridUnits.kt): three track rows a unit, filling the box exactly; one column of
-    // tracks in a half, two in a full row; the albums one unit tall, stacked one a unit.
+    // Two columns (HomeGridUnits.kt): three track rows a unit, filling the box exactly; two columns of
+    // tracks in a half (homeGridHalfTrackColumns), three or four in a full row; the albums one unit tall,
+    // stacked one a unit.
     val grid = LocalHomeGridHeight.current
     val gridUnits = grid?.units?.coerceIn(HomeSection.RecentlyAdded.unitRange)
     val half = LocalHomeColumn.current.half
@@ -3180,9 +3195,8 @@ internal fun RecentlyAddedSection(
         null
     }
     val maxColumns = when {
-        gridUnits != null -> homeGridTrackColumns(
-            frame.contentWidth.value.let { if (half) (it - HomeSpanTokens.ColumnGap.value) / 2f else it },
-        )
+        gridUnits != null && half -> homeGridHalfTrackColumns((frame.contentWidth.value - HomeSpanTokens.ColumnGap.value) / 2f)
+        gridUnits != null -> homeGridTrackColumns(frame.contentWidth.value)
         loneGrid != null -> loneGrid.columns
         else -> recentlyAddedTrackColumns(windowInfo.feedUnits, windowInfo.feedCoverColumns, singleRowShelf)
     }
@@ -3848,6 +3862,15 @@ internal fun homeFeedHasSomethingToReveal(
     rediscover.isNotEmpty() || recentlyPlayed.isNotEmpty() || playlists.isNotEmpty() ||
     memoryPill != null
 
+/**
+ * Keep the full [HomeLayout] (including `widePairs` and `isDefault`) when passed;
+ * callers that pass only [sections] still recover [HomeLayout.Default] instead of
+ * losing its two-column pair memory (which caused normal mode to render 1-column
+ * order and jump to [HomeLayout.WideDefault] on entering edit mode).
+ */
+internal fun resolveHomeLayout(homeLayout: HomeLayout?, sections: List<HomeSectionState>): HomeLayout =
+    homeLayout ?: if (sections == HomeLayout.Default.sections) HomeLayout.Default else HomeLayout(sections)
+
 internal fun dedupeActivitiesForHome(
     activities: List<ActivityEvent>,
 ): List<ActivityEvent> = activities.distinctBy(::homeActivityDedupKey)
@@ -3864,14 +3887,19 @@ internal fun selectHomeActivities(
 
 /**
  * The albums the Activities bento can show as an album card — its hero or a
- * supporting card — by raw id: the album entries among those the widest
- * bento seats from ([ActivityBentoUnitsXlEntries]; the ViewModel can't tell
- * the width, so it counts them all). Recently Played leaves these out. A
+ * supporting card — by raw id: the album entries among the [bentoEntries] it
+ * seats from at this width ([homeActivityBentoEntries]; the widest bento's
+ * [ActivityBentoUnitsXlEntries] when unknown). Recently Played leaves these
+ * out, in the feed, where the width is known (YOI-53: counted to the widest
+ * bento in the ViewModel, a phone dropped albums its bento never showed). A
  * song's play never earns a card, and a playlist's or an artist's card shows
  * that playlist or artist, not the album its play came from.
  */
-internal fun homeActivityAlbumCards(activities: List<ActivityEvent>): Set<String> = selectHomeActivities(activities)
-    .take(ActivityBentoUnitsXlEntries)
+internal fun homeActivityAlbumCards(
+    activities: List<ActivityEvent>,
+    bentoEntries: Int = ActivityBentoUnitsXlEntries,
+): Set<String> = selectHomeActivities(activities)
+    .take(bentoEntries)
     .filter { it.entityType == ActivityEntityType.ALBUM.name }
     .mapTo(HashSet()) { activity -> activityEntityRawId(activity, activity.entityId) }
 

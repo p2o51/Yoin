@@ -44,6 +44,24 @@ Concretely:
   fixed element across shell ⇄ detail. Everything else (translucent themes,
   content-only transforms, alpha-only window anims) exists to protect that.
 
+**The owner's rule (51, repeated many times; restated in YOI-65, 2026-12-08):
+while the finger is down, a surface only moves a small preview — about the
+first 20% of its motion. The rest plays only after release (commit). Cancel
+springs back.** Right references: the detail pages' AOSP pose (scale → 0.9),
+the Now Playing lyrics Expanded → Compact stage preview, the Memories
+swipe-up page. Never scrub a whole transition 1:1 with the gesture.
+
+> **YOI-65 (2026-12-08): this file was deleted in #500 and restored.** In the
+> gap, #510 (YOI-41, Navigation 3 "zoom" pages) made in-window Nav3 detail
+> pages the default and broke Pattern B: back from a page opened off Now
+> Playing slid the whole page right 1:1 with the finger, the shell bar's
+> pose went wrong after back, and the return flashed. #510 was reverted.
+> Detail pages are Activities again (Pattern B) unless the user turns on
+> #468's **Slide page transitions (Beta)** switch (default off). That switch
+> is outside this doctrine: its back follows the finger 1:1 all the way. Do
+> not make an in-window detail stack the default again without the owner
+> signing off on its back motion against this file.
+
 > **Doc precedence:** `AGENTS.md`'s back sections and the `AndroidManifest.xml`
 > detail-activity comment predate the current architecture (they still say
 > "pushed NavHost route", "no consuming back callback", `YoinBackSurface`).
@@ -373,12 +391,33 @@ Layered back, all gated on `expanded` (+ layout mode):
   complete layout cannot truncate. COMMIT calls `stepBackStage()` and the real
   reshape (detail 1→0) runs through the reconcile effect — the single settle
   owner — while the scale springs home. CANCEL just springs the scale back.
+- **The expanded page's back button (YOI-62, owner 2026-12-07)** — lyrics,
+  About and Note alike, and the two-column left page: the top bar's arrow
+  (pointing left) and the docked cover beside it are ONE back target (one
+  description, ≥48dp; the docked cover never enters Focus — the resting
+  cover still does, `stageCoverTap`). One controller in the host
+  (`collapseStage`) serves the arrow, the cover and system back: the arrow's
+  preview turn is `StageBackPreview.collapseArrow` — snapped from the eased
+  finger, but shown as only `StageBackArrowPreviewDepth` (0.2) of the left →
+  down turn (`stageBackArrowRotation`). On commit it HOLDS (it does not spring
+  home) and the detail spring turns the arrow the rest of the way down — the
+  angle is `dock × (1 − 0.2 × preview)`, so it only ever falls; it clears once
+  detail is 0. Cancel springs it home. A tap (or a progress-less back:
+  3-button / a11y) runs the preview turn on its own fast spring, then commits.
 - **Compact (or Wide) → dismiss**: progress drives a capped slide-down —
-  target = `progress × 1200px` through a spatial `animateFloatAsState` (the
-  "cap + chase" preview: partial travel, spring chasing the finger). It
+  target = `nowPlayingBackPreviewTravelPx(progress, windowHeight)` = progress ×
+  min(1200px, 20% of the window height) through a spatial
+  `animateFloatAsState` (the "cap + chase" preview: partial travel, spring
+  chasing the finger). The flat 1200px dropped the player ~45% of a tablet
+  and cut PAUSE off (YOI-65). It
   shares one visual channel with drag-to-dismiss via
   `dismissFraction = max(dragProgress, backProgress)` — one controller, per
   doctrine.
+- **Focus (the ink stage, YOI-47) → the resting player**: the gesture
+  holds Focus's own exit at `FocusBackScrubDepth` × eased progress
+  (`FocusInkHandoff.step(scrub = …)`); the depth is 0.2, the owner's 20%
+  rule (it shipped at 0.85 in 0.6.5 (43); fixed in YOI-65). Release runs the
+  rest of the exit; cancel settles back in.
 - Matching plain `BackHandler`s carry the same two-step semantics for
   button-back.
 
@@ -680,7 +719,7 @@ token.
 | Sheet back from a detail page (any host) | `ui/component/YoinModalBottomSheet.kt`, `ui/navigation/back/SheetWindowBack.kt` |
 | Predictive back inside a Compose Dialog's own window (Home's account switcher) | `ui/navigation/back/DialogWindowBack.kt` |
 | Detail column: stack, close handler, divider, layout, tiers, entries, routes, host mode | `ui/navigation/pane/DetailPaneHost.kt`, `PaneSplit.kt`, `DetailPaneEntries.kt`, `DetailPaneRoute.kt`, `ui/detail/DetailHostMode.kt` |
-| Adaptive principles (window / column / bar / NP chain) | `docs/adaptive-principles.md` |
+| Adaptive principles (window / column / bar / NP chain) | `docs/adaptive-principles.md` (deleted in #500; read it at `93faa3fca^1`) |
 | Memories / pull-up controller q (+ dp rule `settleDismiss` / `chooseDismissTarget`) | `ui/experience/RevealState.kt` |
 | Memories back (two levels), dismiss rules, retreat corners (+ `MemoriesBackMathTest`) | `ui/navigation/back/MemoriesBackHandler.kt` |
 | Memories diary controller p, gesture router, card ⇄ diary morph | `ui/memories/showcase/MemoriesDiaryState.kt`, `MemoriesGestures.kt`, `MemoriesMorph.kt` |

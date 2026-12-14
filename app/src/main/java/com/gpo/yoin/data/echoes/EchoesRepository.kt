@@ -1,5 +1,7 @@
 package com.gpo.yoin.data.echoes
 
+import com.gpo.yoin.data.inbox.InboxFind
+import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.memory.MemoryLedgerRows
@@ -40,6 +42,12 @@ class EchoesRepository(
         database.libraryAlbumDateDao().changes(),
         database.echoesDao().playChanges(),
     ) { a, b, c -> a + 31 * b + 961 * c }
+
+    /**
+     * The Inbox's finds on [date]'s month-day in past years ("N 年前的今天 · 你发现了", strings `inbox_echo_eyebrow`).
+     * Data only for now: [day] doesn't rank them in, as :shared's [YoinEchoes] has no kind for them yet.
+     */
+    suspend fun inboxFinds(date: LocalDate = today()): List<InboxFind> = InboxRepository(database).findsOn(date, zone())
 
     suspend fun day(date: LocalDate = today()): EchoesDay {
         val zone = zone()

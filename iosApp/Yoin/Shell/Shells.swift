@@ -214,6 +214,19 @@ struct MemoriesBarRetreat: ViewModifier {
     /// How far edit mode has the bar gone at P: out by P ½, back in from it.
     static func editHide(_ p: CGFloat) -> CGFloat { smoothstep(0, 0.5, min(max(p, 0), 1)) }
 
+    /// Opacity for the bottom safe-area bar during retreat. While lifting Memories (`0 < memoriesHide < 1`),
+    /// keeps a `0.02` floor so iOS's `.safeAreaBar` soft scroll-edge blur activates on the first pixel of
+    /// lifting (while Memories' opaque card still covers the blur band) instead of popping binary 0% -> 100%
+    /// once `1 - hide * 1.4` crosses zero.
+    static func retreatOpacity(hide: CGFloat, memoriesHide: CGFloat) -> Double {
+        let minOpacity: CGFloat = memoriesHide > 0 ? 0.02 : 0
+        return Double(max(minOpacity, 1 - hide * 1.4))
+    }
+
+    static func retreatOffsetY(hide: CGFloat, memoriesHide: CGFloat) -> CGFloat {
+        hide * (memoriesHide > 0 ? 140 : 120)
+    }
+
     func body(content: Content) -> some View {
         let memoriesHide = active ? min(1, max(0, 1 - presentation.fraction)) : 0
         let liveScrollHide = scrollHideController?.fraction ?? scrollHide
@@ -227,8 +240,8 @@ struct MemoriesBarRetreat: ViewModifier {
             Color.clear.frame(height: 0)
         } else {
             content
-                .offset(y: hide * 120)
-                .opacity(Double(max(0, 1 - hide * 1.4)))
+                .offset(y: Self.retreatOffsetY(hide: hide, memoriesHide: memoriesHide))
+                .opacity(Self.retreatOpacity(hide: hide, memoriesHide: memoriesHide))
                 .allowsHitTesting(hide < 0.5)
                 .animation(Yoin.standardDefaultSpatial, value: active)
         }
@@ -289,7 +302,7 @@ struct WorldRecede: ViewModifier {
             // the sheet's rise (SheetRise: its own presentation, dismissal and
             // drag). A separate spring here ran out of step with the sheet and
             // landed in one frame.
-            let underNP = layer == .shell && model.np.mounted
+            let underNP = layer == .shell && model.np.mounted && !model.np.warming
             let depth: CGFloat = switch layer {
             case .shell: underNP ? min(max(model.np.progress, 0), 1) : SheetRise.shared.progress
             case .nowPlaying: model.npExpanded ? SheetRise.shared.progress : 0

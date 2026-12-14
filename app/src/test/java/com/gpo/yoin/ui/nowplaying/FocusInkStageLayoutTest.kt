@@ -1,0 +1,131 @@
+package com.gpo.yoin.ui.nowplaying
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.data.repository.ActivityContext
+import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Focus v15 is the focus every layout hands over to (device check 2026-12-05: a near-square 673 × 800
+ * window still showed the old focus, its stage never engaged): the phone, the enlarged column
+ * (tablets in portrait, near-square windows, where the stage caps its cover at half the height so the
+ * lyrics keep their room) and the two columns all compose the stage when focused.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FocusInkStageLayoutTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp")
+    fun should_handFocusToTheStage_when_aPhone() {
+        setPlayer(411, 914, NowPlayingPresentation.Phone, enlarged = false)
+        rule.onNodeWithTag(FocusInkStageTag).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w673dp-h800dp")
+    fun should_handFocusToTheStage_when_aNearSquareWindow() {
+        setPlayer(673, 800, NowPlayingPresentation.Enlarged, enlarged = true)
+        rule.onNodeWithTag(FocusInkStageTag).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun should_handFocusToTheStage_when_aTabletInPortrait() {
+        setPlayer(800, 1280, NowPlayingPresentation.Enlarged, enlarged = true)
+        rule.onNodeWithTag(FocusInkStageTag).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun should_handFocusToTheStage_when_twoColumns() {
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, enlarged = false)
+        rule.onNodeWithTag(FocusInkStageTag).assertExists()
+    }
+
+    private fun setPlayer(width: Int, height: Int, presentation: NowPlayingPresentation, enlarged: Boolean) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Frame(width, height) {
+                NowPlayingScreen(
+                    uiState = playing(),
+                    positionMs = { 147_000L },
+                    bufferedMs = { 180_000L },
+                    hasAudioSpectrum = false,
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeek = {},
+                    onRatingChange = {},
+                    onToggleFavorite = {},
+                    onAddCurrentToPlaylist = {},
+                    onSkipToQueueItem = {},
+                    aboutUiState = AboutUiState.Ready(emptyList()),
+                    stageMode = NowPlayingStageMode.Immersive,
+                    detailPage = NowPlayingDetailPage.Lyrics,
+                    presentation = presentation,
+                    enlarged = if (enlarged) nowPlayingEnlargedSpec(width.dp) else null,
+                )
+            }
+        }
+        rule.mainClock.advanceTimeBy(3_000L)
+    }
+
+    @Composable
+    private fun Frame(width: Int, height: Int, content: @Composable () -> Unit) {
+        YoinTheme {
+            ProvidePreviewWindow(widthDp = width, heightDp = height) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(top = 24.dp, bottom = 16.dp),
+                ) { content() }
+            }
+        }
+    }
+
+    private fun playing() = NowPlayingUiState.Playing(
+        songTitle = "Goodnight, Tokyo",
+        artist = "The Meridians",
+        albumName = "Glass Orchard",
+        coverArtUrl = null,
+        isPlaying = true,
+        durationMs = 240_000L,
+        songId = "subsonic:1",
+        rating = 8.4f,
+        isStarred = true,
+        lyrics = listOf(
+            "Hold on to the afterglow", "Paper lanterns, carry me home", "I folded the evening into paper lanterns",
+            "Let them drift where the harbor meets the sky", "Every word a place where you and I",
+        ).mapIndexed { i, text -> LyricLine(startMs = i * 18_000L + 30_000L, text = text) },
+        showLyricsTranslation = false,
+        lyricsActionInFlight = null,
+        lyricsLoading = false,
+        queue = listOf(QueueItem("1", "Goodnight, Tokyo", "The Meridians", null)),
+        currentQueueIndex = 0,
+        playMode = PlayMode.RepeatAll,
+        albumId = "a1",
+        artistId = "ar1",
+        activityContext = ActivityContext.None,
+    )
+}

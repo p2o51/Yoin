@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Share to Yoin saves to the Inbox (YOI-46): the share target, its result sheet, and the Inbox's words for
+     shared playlists, artists and links not read yet. Draft for Rebecca (2026-12-06): wording not reviewed yet. -->
+<resources>
+    <!-- The share target's name in other apps' share sheets. Draft for Rebecca. -->
+    <string name="share_inbox_label">Save to Inbox</string>
+    <!-- The result sheet. Draft for Rebecca. -->
+    <string name="share_inbox_saving">Saving to Inbox…</string>
+    <string name="share_inbox_saved">Saved to Inbox</string>
+    <string name="share_inbox_already">Already in your Inbox</string>
+    <string name="share_inbox_where">Find it in Library › Inbox</string>
+    <string name="share_inbox_reading">Reading the link…</string>
+    <string name="share_inbox_match_later">Will match later</string>
+    <string name="share_inbox_open">Open in Yoin</string>
+    <string name="share_inbox_done">Done</string>
+    <string name="share_inbox_no_link">No music link found</string>
+    <string name="share_inbox_no_link_body">Only links from music apps can be saved to the Inbox.</string>
+    <string name="share_inbox_search">Search in Yoin</string>
+    <!-- The Inbox: kinds a shared link can be, and opening a shared entry. Draft for Rebecca. -->
+    <string name="inbox_kind_song">Song</string>
+    <string name="inbox_kind_playlist">Playlist</string>
+    <string name="inbox_kind_artist">Artist</string>
+    <string name="inbox_open_in_yoin">Open in Yoin</string>
+</resources>

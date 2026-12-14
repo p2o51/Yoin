@@ -30,7 +30,13 @@ class NowPlayingStageProgress internal constructor(
     // through 0.99 re-enters the CoverTransitionOverlay's visibility window,
     // briefly re-mounting a near-full-size cover on top (the flash bug).
     val detail: Float get() = detailAnim.value.coerceIn(0f, 1f)
-    val immersive: Float get() = immersiveAnim.value.coerceIn(0f, 1f)
+    val immersive: Float get() = (immersiveDriver?.invoke() ?: immersiveAnim.value).coerceIn(0f, 1f)
+
+    /**
+     * Focus v15: when the ink stage drives Focus, the immersive progress is its pose (one clock for the
+     * cover, the layout and the chrome; round 7c) rather than this spring.
+     */
+    var immersiveDriver: (() -> Float)? by mutableStateOf(null)
     val compact: Float get() = (1f - detailAnim.value).coerceIn(0f, 1f)
     val isGestureDriving: Boolean get() = gestureActive
 

@@ -3,6 +3,7 @@
 package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
+import com.gpo.yoin.symbols.YoinSymbols
 import androidx.compose.animation.animateColorAsState
 import com.gpo.yoin.ui.component.columnBarTrack
 import com.gpo.yoin.ui.component.ColumnBarLabel
@@ -121,56 +122,10 @@ internal val LocalNowPlayingSing = staticCompositionLocalOf<NowPlayingSingUi?> {
 internal fun singCapsuleWidth(iconSize: Dp): Dp = NowPlayingChrome.singCapsuleWidth(iconSize.value).dp
 
 /**
- * Yoin 1.5dp rounded-cap stroke microphone icons matching `yoin.mic` proportions on iOS and
- * `docs/icons/svg/` Luminous stroke weight.
+ * Slash-muted microphone glyph while `mic_off` has no dedicated symbol in `yoin-symbols` yet;
+ * plain microphone uses [YoinSymbols.Mic].
  */
 internal object SingIcons {
-    val Mic: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "YoinSingMic",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.5f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(12f, 3.2f)
-                arcTo(3f, 3f, 0f, false, true, 15f, 6.2f)
-                verticalLineTo(10f)
-                arcTo(3f, 3f, 0f, false, true, 9f, 10f)
-                verticalLineTo(6.2f)
-                arcTo(3f, 3f, 0f, false, true, 12f, 3.2f)
-                close()
-            }
-            path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.5f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(6.3f, 10.6f)
-                arcTo(5.7f, 5.7f, 0f, false, false, 17.7f, 10.6f)
-            }
-            path(
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.5f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(12f, 16.4f)
-                verticalLineTo(20.5f)
-            }
-        }.build()
-    }
-
     val MicOff: ImageVector by lazy {
         ImageVector.Builder(
             name = "YoinSingMicOff",
@@ -591,7 +546,7 @@ internal fun SingLyricsCapsuleKey(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = SingIcons.Mic,
+                        imageVector = YoinSymbols.Mic,
                         contentDescription = null,
                         tint = contentColor,
                         modifier = Modifier.size(18.dp),
@@ -611,7 +566,7 @@ internal fun SingLyricsCapsuleKey(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = SingIcons.Mic,
+                        imageVector = YoinSymbols.Mic,
                         contentDescription = null,
                         tint = onFillColor,
                         modifier = Modifier.size(18.dp),
@@ -828,7 +783,7 @@ internal fun SingVocalSlider(
                     },
             ) {
                 Icon(
-                    imageVector = SingIcons.Mic,
+                    imageVector = YoinSymbols.Mic,
                     contentDescription = null,
                     tint = color,
                     modifier = Modifier.size(20.dp),

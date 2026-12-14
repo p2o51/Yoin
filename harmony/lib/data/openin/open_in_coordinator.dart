@@ -368,15 +368,20 @@ final musicLinkHttpClientProvider = Provider<http.Client>((ref) {
   return client;
 });
 
-/// Reads music links without login. Apple Music's catalog needs Yoin's
-/// developer token, whose service an Apple Music account names
+/// Apple Music's public catalog read with Yoin's developer token alone (no
+/// Music User Token), whose service an Apple Music account names
 /// (docs/applemusic.md): the account in use if it is one, else the first.
-final musicLinkLookupProvider = Provider<MusicLinkLookup>((ref) {
-  final client = ref.watch(musicLinkHttpClientProvider);
-  final repo = ref.watch(profileRepositoryProvider);
-  AppleMusicApi? api;
-  String? apiEndpoint;
-  Future<Map<String, dynamic>?> catalog(List<String> segments) async {
+/// Open in Yoin reads links with it; Share elsewhere searches with it.
+final class AppleMusicCatalogReader {
+  AppleMusicCatalogReader(this._ref, this._client);
+
+  final Ref _ref;
+  final http.Client _client;
+  AppleMusicApi? _api;
+  String? _apiEndpoint;
+
+  Future<AppleMusicCredentials?> _credentials() async {
+    final repo = _ref.read(profileRepositoryProvider);
     final profiles = await repo.profiles();
     final active = (await repo.activeProfile())?.id;
     final apple = [
@@ -385,23 +390,47 @@ final musicLinkLookupProvider = Provider<MusicLinkLookup>((ref) {
     ];
     for (final profile in apple) {
       final credentials = await repo.credentials(profile.id);
-      if (credentials is! AppleMusicCredentials) continue;
-      if (api == null || apiEndpoint != credentials.endpoint) {
-        final tokens = AppleMusicDeveloperTokenProvider(credentials.endpoint, client: client);
-        apiEndpoint = credentials.endpoint;
-        api = AppleMusicApi(
-          developerToken: tokens.token,
-          // A catalog read never sends the user's token.
-          musicUserToken: () => null,
-          client: client,
-          timeout: MusicLinkResolver.defaultTimeout,
-          onDeveloperTokenRejected: tokens.invalidate,
-        );
-      }
-      return api!.resourcePage(segments, personal: false);
+      if (credentials is AppleMusicCredentials) return credentials;
     }
     return null;
   }
 
-  return MusicLinkResolver(client: client, appleMusicCatalog: catalog);
+  /// Whether an Apple Music account on this device names a token service.
+  Future<bool> available() async {
+    try {
+      return await _credentials() != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// One catalog request (`/v1/catalog/…`), or null when there is no token service.
+  Future<Map<String, dynamic>?> read(List<String> segments, {Map<String, String> query = const {}}) async {
+    final credentials = await _credentials();
+    if (credentials == null) return null;
+    if (_api == null || _apiEndpoint != credentials.endpoint) {
+      final tokens = AppleMusicDeveloperTokenProvider(credentials.endpoint, client: _client);
+      _apiEndpoint = credentials.endpoint;
+      _api = AppleMusicApi(
+        developerToken: tokens.token,
+        // A catalog read never sends the user's token.
+        musicUserToken: () => null,
+        client: _client,
+        timeout: MusicLinkResolver.defaultTimeout,
+        onDeveloperTokenRejected: tokens.invalidate,
+      );
+    }
+    return _api!.resourcePage(segments, personal: false, query: query);
+  }
+}
+
+final appleMusicCatalogReaderProvider = Provider<AppleMusicCatalogReader>(
+  (ref) => AppleMusicCatalogReader(ref, ref.watch(musicLinkHttpClientProvider)),
+);
+
+/// Reads music links without login; Apple Music's catalog through [appleMusicCatalogReaderProvider].
+final musicLinkLookupProvider = Provider<MusicLinkLookup>((ref) {
+  final client = ref.watch(musicLinkHttpClientProvider);
+  final catalog = ref.watch(appleMusicCatalogReaderProvider);
+  return MusicLinkResolver(client: client, appleMusicCatalog: (segments) => catalog.read(segments));
 });

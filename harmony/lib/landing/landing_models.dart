@@ -7,6 +7,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../data/model/media_id.dart';
+import '../data/openin/music_link.dart';
 import '../home/home_section.dart';
 
 /// The services the landing can connect, in the catalogue's order. Android
@@ -37,6 +38,9 @@ enum LandingStep {
 
   /// The screen's corner radius (ScreenCorners), right after the edge.
   corners,
+
+  /// "What do your friends listen on?" (0.6.4): the apps holding Share puts first (docs/share-elsewhere.md).
+  friends,
   ready;
 
   /// The service a connect step adds, else null.
@@ -66,6 +70,7 @@ List<LandingStep> landingSteps(Set<LandingService> picked, {required bool hasAcc
   if (hasAccount) LandingStep.home,
   LandingStep.edge,
   LandingStep.corners,
+  LandingStep.friends,
   LandingStep.ready,
 ];
 
@@ -79,6 +84,7 @@ final class LandingUiState {
     this.connected = const {},
     this.hasAccount = false,
     required this.layout,
+    this.friends = const [],
     this.finishing = false,
   });
 
@@ -101,6 +107,9 @@ final class LandingUiState {
   /// Home's sections as the Home step edits them.
   final HomeLayout layout;
 
+  /// The friends' music apps picked on [LandingStep.friends], in the order picked.
+  final List<MusicLinkService> friends;
+
   /// "Open Yoin" was pressed: the hand-off into the shell is running.
   final bool finishing;
 
@@ -118,6 +127,7 @@ final class LandingUiState {
     Set<LandingService>? connected,
     bool? hasAccount,
     HomeLayout? layout,
+    List<MusicLinkService>? friends,
     bool? finishing,
   }) => LandingUiState(
     mode: mode,
@@ -127,6 +137,7 @@ final class LandingUiState {
     connected: connected ?? this.connected,
     hasAccount: hasAccount ?? this.hasAccount,
     layout: layout ?? this.layout,
+    friends: friends ?? this.friends,
     finishing: finishing ?? this.finishing,
   );
 
@@ -184,6 +195,12 @@ LandingPrimary landingPrimaryFor(LandingUiState state) {
   if (step == LandingStep.ready) {
     return const LandingPrimary(LandingPrimaryLabel.openYoin, LandingPrimaryStyle.filled, arrow: true);
   }
+  // Nothing picked is fine: skip, and the panel keeps its own order.
+  if (step == LandingStep.friends) {
+    return state.friends.isNotEmpty
+        ? const LandingPrimary(LandingPrimaryLabel.next, LandingPrimaryStyle.filled)
+        : const LandingPrimary(LandingPrimaryLabel.skip, LandingPrimaryStyle.tonal);
+  }
   return const LandingPrimary(LandingPrimaryLabel.next, LandingPrimaryStyle.filled);
 }
 
@@ -197,7 +214,7 @@ LandingPrimaryAction landingPrimaryAction(LandingUiState state) {
 }
 
 /// Which of the mascot's lines a step shows (LandingScreen.kt bubbleLines).
-enum LandingLine { hello, pick, about, subsonic, appleMusic, home, edge, corners, ready, readyNone }
+enum LandingLine { hello, pick, about, subsonic, appleMusic, home, edge, corners, friends, ready, readyNone }
 
 LandingLine landingLineFor(LandingStep step, {required bool noAccounts}) => switch (step) {
   LandingStep.hello => LandingLine.hello,
@@ -208,5 +225,6 @@ LandingLine landingLineFor(LandingStep step, {required bool noAccounts}) => swit
   LandingStep.home => LandingLine.home,
   LandingStep.edge => LandingLine.edge,
   LandingStep.corners => LandingLine.corners,
+  LandingStep.friends => LandingLine.friends,
   LandingStep.ready => noAccounts ? LandingLine.readyNone : LandingLine.ready,
 };

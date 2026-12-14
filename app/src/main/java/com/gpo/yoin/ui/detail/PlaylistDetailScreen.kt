@@ -42,8 +42,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -112,11 +110,10 @@ import com.gpo.yoin.ui.component.BarExtraAction
 import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.StagedReveal
-import com.gpo.yoin.ui.component.YoinDropdownMenu
-import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.formatTotalDuration
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.rememberStagedReveal
@@ -169,12 +166,15 @@ fun PlaylistDetailScreen(
     onRename: (name: String) -> Unit = {},
     onDelete: () -> Unit = {},
     onShare: () -> Unit = {},
-    // "Back up" (docs/playlist-transfer.md §7): null hides the row; the row
-    // waits while [backingUp].
+    // "Cloud backup" (docs/playlist-transfer.md §7) in the ▾ menu: null hides
+    // the row; the row waits while [backingUp].
     onBackUp: (() -> Unit)? = null,
     backingUp: Boolean = false,
-    // Download / Remove download in the ⋮ menu; null leaves it out (Spotify, Apple Music).
+    // Download / Remove download in the ▾ menu; null leaves it out (Spotify, Apple Music).
     offline: OfflineToggle? = null,
+    // The ▾ menu's Rename / Delete dialogs. The shell's detail column hoists it:
+    // its bar is the shell's, which carries this page's rows ([PlaylistMenuRows]).
+    menuState: PlaylistPageMenuState = rememberPlaylistPageMenuState(),
     isPlaying: Boolean = false,
     onOpenNowPlaying: () -> Unit = {},
     nowPlayingOpen: Boolean = false,
@@ -223,10 +223,6 @@ fun PlaylistDetailScreen(
         }
     }
     val onSongLongClick: ((PlaylistSong) -> Unit)? = trackMenu?.let { { song -> menuSong = song } }
-    // Dialog states lifted here so they survive child recomposition (e.g.
-    // after a rename refreshes the Content).
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     // Header title/subtitle colours seeded from the cover (same MCU path as the
     // Album & Artist pages); animated so the resolve doesn't pop.
@@ -291,12 +287,10 @@ fun PlaylistDetailScreen(
     val titleRowTopPx = WindowInsets.topBars.getTop(density) +
         with(density) { PlaylistHeaderTopPadding.toPx() }
     val titleRowBottomPx = with(density) { PlaylistHeaderBottomPadding.toPx() }
-    val hasOverflow = content != null && (content.canWrite || onBackUp != null || offline != null)
-    // The stamp sits just before the overflow button when there is one (the
-    // Album's header has none), and the title gives up its room as the bar forms.
-    val stampEndInsetPx = with(density) { if (hasOverflow) PlaylistBarOverflowRoom.toPx() else 0f }
-    val titleEndRoom = AlbumBarStampSize + AlbumBarTitleGap +
-        if (hasOverflow) PlaylistBarStampOverflowGap else PlaylistBarStampEndRoom
+    // The header has no ⋮ (its actions are in the ▾ menu): header, stamp and
+    // title room are the Album's, and the title gives up its room as the bar forms.
+    val stampEndInsetPx = 0f
+    val titleEndRoom = AlbumBarStampSize + AlbumBarTitleGap
 
     ProvideYoinMotionRole(role = YoinMotionRole.Expressive) {
         // In-window predictive back (AOSP cross-activity math): the whole page
@@ -313,7 +307,7 @@ fun PlaylistDetailScreen(
         // side panel ranks first and would take the tap. In the shell's
         // detail column it pops the column's stack, as before.
         @Suppress("NAME_SHADOWING")
-        val onBackClick: () -> Unit = if (LocalDetailHostMode.current == DetailHostMode.Pane) {
+        val onBackClick: () -> Unit = if (LocalDetailHostMode.current != DetailHostMode.Window) {
             onBackClick
         } else {
             backCollapse::requestBack
@@ -512,13 +506,7 @@ fun PlaylistDetailScreen(
                                     playlistName = content?.playlistName.orEmpty(),
                                     owner = content?.owner,
                                     titleColor = titleColor,
-                                    canWrite = content?.canWrite == true,
                                     onBackClick = onBackClick,
-                                    onRename = { showRenameDialog = true },
-                                    onDelete = { showDeleteConfirm = true },
-                                    onBackUp = if (content != null) onBackUp else null,
-                                    backingUp = backingUp,
-                                    offline = if (content != null) offline else null,
                                     titleEndRoom = if (useBar) titleEndRoom else 0.dp,
                                     titleEndProgress = titleEndProgress,
                                     lift = titleLift,
@@ -534,7 +522,6 @@ fun PlaylistDetailScreen(
                                         PlaylistBarHeaderTwin(
                                             playlistName = content?.playlistName.orEmpty(),
                                             owner = content?.owner,
-                                            hasOverflow = hasOverflow,
                                             titleEndRoom = titleEndRoom,
                                             titleEndProgress = titleEndProgress,
                                             lift = titleLift,
@@ -650,26 +637,39 @@ fun PlaylistDetailScreen(
                         onClick = onShare,
                     ),
                 ),
+                // The page's own actions, after Shuffle play (owner 2026-12-07: no ⋮ in the header).
+                menuItems = { dismissMenu ->
+                    if (content != null) {
+                        PlaylistMenuRows(
+                            canWrite = content.canWrite,
+                            offline = offline,
+                            onBackUp = onBackUp,
+                            backingUp = backingUp,
+                            state = menuState,
+                            dismissMenu = dismissMenu,
+                        )
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
 
-    if (showRenameDialog && content != null) {
+    if (menuState.renaming && content != null) {
         RenamePlaylistDialog(
             initialName = content.playlistName,
-            onDismiss = { showRenameDialog = false },
+            onDismiss = { menuState.renaming = false },
             onConfirm = { newName ->
-                showRenameDialog = false
+                menuState.renaming = false
                 onRename(newName)
             },
         )
     }
 
-    if (showDeleteConfirm && content != null) {
+    if (menuState.confirmingDelete && content != null) {
         val haptics = rememberYoinHaptics()
         AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
+            onDismissRequest = { menuState.confirmingDelete = false },
             title = { Text(stringResource(R.string.detail_playlist_delete_title)) },
             text = {
                 // Spotify implements delete as unfollow-own, but the user-
@@ -681,7 +681,7 @@ fun PlaylistDetailScreen(
                 TextButton(
                     onClick = {
                         haptics.performReject()
-                        showDeleteConfirm = false
+                        menuState.confirmingDelete = false
                         onDelete()
                     },
                     colors = ButtonDefaults.textButtonColors(
@@ -691,7 +691,7 @@ fun PlaylistDetailScreen(
                 ) { Text(stringResource(R.string.detail_playlist_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }, modifier = Modifier.handPointer()) {
+                TextButton(onClick = { menuState.confirmingDelete = false }, modifier = Modifier.handPointer()) {
                     Text(stringResource(R.string.detail_playlist_cancel_delete))
                 }
             },
@@ -701,23 +701,15 @@ fun PlaylistDetailScreen(
 
 /**
  * The Album page's compact header, in playlist terms: back, title, owner, and
- * Playlist, plus the overflow: Rename/Delete when the current profile can
- * write this playlist (Spotify followed-but-not-owned playlists hide them
- * rather than showing disabled items), Back up ([onBackUp] non-null) and Download ([offline] non-null). No
- * rows, no overflow.
+ * Playlist. No ⋮: Download, Cloud backup, Rename and Delete are in the Play
+ * split's ▾ menu ([PlaylistMenuRows]), as an album's page actions are.
  */
 @Composable
 private fun PlaylistTopHeader(
     playlistName: String,
     owner: String?,
     titleColor: Color,
-    canWrite: Boolean,
     onBackClick: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    onBackUp: (() -> Unit)? = null,
-    backingUp: Boolean = false,
-    offline: OfflineToggle? = null,
     modifier: Modifier = Modifier,
     // The bar's stamp: the title gives up this much room at its end as the bar forms.
     titleEndRoom: Dp = 0.dp,
@@ -727,16 +719,14 @@ private fun PlaylistTopHeader(
     // The bar's white twin: drawn only, never touched (the real header sits below it).
     visualOnly: Boolean = false,
 ) {
-    val haptics = rememberYoinHaptics()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    var showOverflow by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .topBarsPadding()
             .padding(
                 start = 8.dp,
-                end = 4.dp,
+                end = 16.dp,
                 top = PlaylistHeaderTopPadding,
                 bottom = PlaylistHeaderBottomPadding,
             )
@@ -756,12 +746,13 @@ private fun PlaylistTopHeader(
         // Air between the button's touch halo and the title cluster (Album parity).
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f).albumBarTitleSettle(lift, rtl)) {
-            Text(
+            // A long name scrolls rather than ending in "…" (YOI-71); the white twin resizes with
+            // the header, so the two scroll in step.
+            MarqueeText(
                 text = playlistName,
                 style = MaterialTheme.typography.headlineSmall,
                 color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             )
             DetailMetaLine(
                 groups = buildList {
@@ -779,78 +770,6 @@ private fun PlaylistTopHeader(
                 layout(room, 0) {}
             },
         )
-        if (visualOnly) {
-            // Same footprint as the real button; disabled, so taps fall through to it.
-            if (canWrite) {
-                IconButton(
-                    onClick = {},
-                    enabled = false,
-                    colors = IconButtonDefaults.iconButtonColors(disabledContentColor = Color.White),
-                    modifier = Modifier.handPointer(enabled = false),
-                ) {
-                    Icon(imageVector = YoinSymbols.MoreVertical, contentDescription = null)
-                }
-            }
-        } else if (canWrite || onBackUp != null || offline != null) {
-            Box {
-                IconButton(
-                    onClick = {
-                        haptics.performTick()
-                        showOverflow = true
-                    },
-                    modifier = Modifier.handPointer(),
-                ) {
-                    Icon(
-                        imageVector = YoinSymbols.MoreVertical,
-                        contentDescription = stringResource(R.string.detail_playlist_cd_more),
-                    )
-                }
-                YoinDropdownMenu(
-                    expanded = showOverflow,
-                    onDismissRequest = { showOverflow = false },
-                ) {
-                    if (offline != null) {
-                        YoinDropdownMenuItem(
-                            text = offline.label,
-                            leadingIcon = { Icon(offline.icon, contentDescription = null) },
-                            onClick = {
-                                showOverflow = false
-                                offline.onClick()
-                            },
-                        )
-                    }
-                    if (onBackUp != null) {
-                        YoinDropdownMenuItem(
-                            text = stringResource(R.string.detail_playlist_backup_menu),
-                            leadingIcon = { Icon(YoinSymbols.Cloud, contentDescription = null) },
-                            enabled = !backingUp,
-                            onClick = {
-                                showOverflow = false
-                                onBackUp()
-                            },
-                        )
-                    }
-                    if (canWrite) {
-                        YoinDropdownMenuItem(
-                            text = stringResource(R.string.detail_playlist_rename),
-                            leadingIcon = { Icon(YoinSymbols.Edit, contentDescription = null) },
-                            onClick = {
-                                showOverflow = false
-                                onRename()
-                            },
-                        )
-                        YoinDropdownMenuItem(
-                            text = stringResource(R.string.detail_playlist_delete_menu),
-                            leadingIcon = { Icon(YoinSymbols.Delete, contentDescription = null) },
-                            onClick = {
-                                showOverflow = false
-                                onDelete()
-                            },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -863,7 +782,6 @@ private fun PlaylistTopHeader(
 private fun PlaylistBarHeaderTwin(
     playlistName: String,
     owner: String?,
-    hasOverflow: Boolean,
     titleEndRoom: Dp,
     titleEndProgress: () -> Float,
     modifier: Modifier = Modifier,
@@ -883,11 +801,7 @@ private fun PlaylistBarHeaderTwin(
             playlistName = playlistName,
             owner = owner,
             titleColor = onBar,
-            // Stands in for "has the overflow button" here.
-            canWrite = hasOverflow,
             onBackClick = {},
-            onRename = {},
-            onDelete = {},
             titleEndRoom = titleEndRoom,
             titleEndProgress = titleEndProgress,
             lift = lift,
@@ -909,14 +823,6 @@ private val PlaylistStampCorner = 4.dp
 private val PlaylistHeroRise = 20.dp
 private const val PlaylistHeroScaleFrom = 0.94f
 
-// The overflow button's footprint at the header's end (48dp + the row's 4dp end
-// padding): the stamp sits 4dp before it, so 40dp past the bar's own 16dp inset.
-private val PlaylistBarOverflowRoom = 40.dp
-private val PlaylistBarStampOverflowGap = 4.dp
-
-// Without the overflow button the stamp keeps the Album's 16dp end inset, 12dp
-// more than this header's own end padding.
-private val PlaylistBarStampEndRoom = 12.dp
 
 @Composable
 private fun RenamePlaylistDialog(
@@ -1339,9 +1245,10 @@ private fun PlaylistHeroDetails(
         Spacer(modifier = Modifier.height(28.dp))
         if (content.songs.isNotEmpty()) {
             // Flowing track titles — each title is its own clickable link that
-            // plays just that song. Intentionally NOT truncated: it flows down
-            // behind the toolbar and past the bottom safe area (Album parity);
-            // pull up for the full list.
+            // plays just that song. Not clipped: it flows down behind the
+            // toolbar and past the bottom safe area (Album parity); pull up for
+            // the full list. Only the first PlaylistHeroTitleCap titles are laid
+            // out, more than ever reach the bottom edge.
             Text(
                 text = buildPlaylistTrackTitles(
                     songs = content.songs,
@@ -1815,27 +1722,43 @@ private fun buildPlaylistTrackTitles(
 ): AnnotatedString {
     val primary = MaterialTheme.colorScheme.onSurface
     val variant = MaterialTheme.colorScheme.onSurfaceVariant
-    return buildAnnotatedString {
-        fun appendTitle(index: Int, song: PlaylistSong) {
-            val tone = if (flowingTitleUsesPrimaryTone(index)) primary else variant
-            withStyle(SpanStyle(color = tone)) { append(flowingTitle(song.title)) }
-        }
-        songs.forEachIndexed { index, song ->
-            if (index > 0) append(FlowingTitleGap)
-            if (onSongClick != null) {
-                withLink(
-                    LinkAnnotation.Clickable(
-                        tag = song.id,
-                        styles = PlaylistTitleLinkStyles,
-                        linkInteractionListener = { onSongClick(song.id) },
-                    ),
-                ) { appendTitle(index, song) }
-            } else {
-                appendTitle(index, song)
+    val clickable = onSongClick != null
+    val latestClick = rememberUpdatedState(onSongClick)
+    // Built once per list / tone / clickability, not on every frame of the pull-up (it reads `expand`).
+    return remember(songs, primary, variant, clickable) {
+        buildAnnotatedString {
+            fun appendTitle(index: Int, song: PlaylistSong) {
+                val tone = if (flowingTitleUsesPrimaryTone(index)) primary else variant
+                withStyle(SpanStyle(color = tone)) { append(flowingTitle(song.title)) }
+            }
+            // Only the head of the list: the titles flow past the bottom of the first screen anyway, and laying
+            // out every title of a 700-song playlist (each its own link) janked the hero (ticket 42dd1115).
+            playlistHeroTitles(songs).forEachIndexed { index, song ->
+                if (index > 0) append(FlowingTitleGap)
+                if (clickable) {
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            tag = song.id,
+                            styles = PlaylistTitleLinkStyles,
+                            linkInteractionListener = { latestClick.value?.invoke(song.id) },
+                        ),
+                    ) { appendTitle(index, song) }
+                } else {
+                    appendTitle(index, song)
+                }
             }
         }
     }
 }
+
+/**
+ * The most titles the hero's flowing text lays out. More than any screen shows before the text runs past its
+ * bottom edge (the widest layout fits a few dozen), so the cut is never seen; the full list is one pull up.
+ */
+internal const val PlaylistHeroTitleCap = 120
+
+/** The songs whose titles the hero lays out: the first [PlaylistHeroTitleCap]. */
+internal fun <T> playlistHeroTitles(songs: List<T>): List<T> = songs.take(PlaylistHeroTitleCap)
 
 @Preview(showBackground = true, backgroundColor = 0xFF1C1B1F)
 @Composable

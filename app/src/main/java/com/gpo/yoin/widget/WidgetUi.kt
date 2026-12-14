@@ -23,6 +23,7 @@ import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.inbox.InboxLaunch
 
 /** Google Sans Flex where the system ships it (Pixel); sans-serif elsewhere. */
 internal val WidgetFont = FontFamily("google-sans-flex")
@@ -78,6 +79,8 @@ internal object WidgetIntents {
     const val ACTION_OPEN_DETAIL = "com.gpo.yoin.widget.OPEN_DETAIL"
     const val ACTION_OPEN_MEMORY = "com.gpo.yoin.widget.OPEN_MEMORY"
     const val ACTION_OPEN_APP = "com.gpo.yoin.widget.OPEN_APP"
+    const val ACTION_OPEN_INBOX = "com.gpo.yoin.widget.OPEN_INBOX"
+    const val EXTRA_INBOX_WAY = "widget_inbox_way"
     const val EXTRA_ENTITY = "widget_entity"
     const val EXTRA_ID = "widget_id"
     const val EXTRA_SESSION = "widget_memory_session"
@@ -93,6 +96,13 @@ internal object WidgetIntents {
         Intent(ACTION_OPEN_MEMORY, Uri.parse("yoin-widget://memory/$sessionId"))
             .setComponent(ComponentName(context, MainActivity::class.java))
             .putExtra(EXTRA_SESSION, sessionId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** The Inbox widget's keys: Library's Inbox, its sheet opened on [launch]'s way in. */
+    fun openInbox(context: Context, launch: InboxLaunch): Intent =
+        Intent(ACTION_OPEN_INBOX, Uri.parse("yoin-widget://inbox/${launch.name}"))
+            .setComponent(ComponentName(context, MainActivity::class.java))
+            .putExtra(EXTRA_INBOX_WAY, launch.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     fun openApp(context: Context): Intent =

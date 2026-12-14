@@ -22,6 +22,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.local.SongAboutEntry
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.detail.AlbumAboutCard
 import com.gpo.yoin.ui.detail.ScrapPiece
 import com.gpo.yoin.ui.detail.rememberScrapbookColors
@@ -33,6 +35,7 @@ import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -55,8 +58,9 @@ class AboutMotionRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("AboutMotion")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w400dp-h560dp-notnight-xhdpi")
     @Test fun albumLightZh() = album("light")
 
@@ -72,6 +76,7 @@ class AboutMotionRenders {
     @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-xhdpi")
     @Test fun nowPlayingLightZh() = nowPlaying("light")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w400dp-h720dp-night-xhdpi")
     @Test fun nowPlayingDarkZh() = nowPlaying("dark")
 
@@ -187,7 +192,7 @@ class AboutMotionRenders {
 
     private fun outDir(): File? {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         return dir!!.also { it.mkdirs() }
     }
 
@@ -199,7 +204,9 @@ class AboutMotionRenders {
             rule.mainClock.advanceTimeBy(advanceMs)
             val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
             val name = "%s-%02d-%s.png".format(prefix, index++, moment)
-            File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // The golden is the settled reveal (the last frame); the frames on the way are review only.
+            val settled = moment == "reveal-800ms" || moment == "empty-800ms"
+            Goldens.saveRender(bitmap, File(dir, name), "AboutMotion/${name.removeSuffix(".png")}".takeIf { settled })
         }
 
         fun sequence(moment: String, vararg offsetsMs: Long) {

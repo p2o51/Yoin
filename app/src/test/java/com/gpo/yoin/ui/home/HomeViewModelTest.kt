@@ -1982,8 +1982,10 @@ class HomeViewModelTest {
         val viewModel = homeViewModel(repository, profile)
         advanceUntilIdle()
 
+        // The ViewModel keeps every recent play; the feed leaves out the album cards at its width (YOI-53).
         val content = viewModel.uiState.value as HomeUiState.Content
-        assertEquals(listOf("al-song", "al-other", "al-playlist"), content.recentlyPlayed.map { it.id.rawId })
+        val shown = content.recentlyPlayed.notShownIn(content.activities)
+        assertEquals(listOf("al-song", "al-other", "al-playlist"), shown.map { it.id.rawId })
     }
 
     @Test

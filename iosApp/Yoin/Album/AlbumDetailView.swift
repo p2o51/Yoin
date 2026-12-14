@@ -668,32 +668,22 @@ struct AlbumDetailView: View {
     }
 
     private func header(album: Album, playlist: PlaylistInfo?, white: Bool, w: CGFloat, stripBar: Bool, dark: Bool) -> some View {
-        // Playlists: the header glass takes the playlist's own container color,
-        // so it reads clean over the colorful page instead of a grey film.
-        // Light: primaryContainer + its ink; dark: a high container (the
-        // expressive dark primaryContainer is mid-tone) + the primary ink.
-        let tinted = playlist != nil && !white
-        let ink: Color = white ? .white : !tinted ? app.onSurface : dark ? s.primary : s.onPrimaryContainer
-        let glass: Glass = white ? .regular.tint(.white.opacity(0.18)).interactive()
-            : !tinted ? .regular.interactive()
-            : .regular.tint(dark ? s.surfaceContainerHighest.opacity(0.7) : s.primaryContainer.opacity(0.6)).interactive()
         return VStack(spacing: 0) {
             HStack(spacing: Tokens.detail.HEADER_TITLE_GAP.cg) {
                 // The ← itself is drawn once above both twins (AlbumBackButton).
                 Color.clear.frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 0) {
                     // The version as a tag after the name (Android AlbumHeader, #154).
+                    // A long name scrolls rather than ending in "…" (YOI-71, Android AlbumTopHeader's MarqueeText).
+                    // Both twins start together and resize together, so they scroll in step.
                     AlbumVersionTitle(album: album, scheme: s, onBar: white,
                                       explicitSize: Tokens.type.headlineSmall.size.cg) { name in
-                        Text(name)
-                            .lineLimit(1)
-                            .yoinRole(Tokens.type.headlineSmall)
-                            // Light Strip: over the feathered spectrum the cover's
-                            // primary is the strip's own hue, so it turns to body ink.
-                            .modifier(AlbumStripTitleInkModifier(motion: motion,
-                                                                 enabled: !white && stripBar && !dark,
-                                                                 primary: white ? .white : s.primary,
-                                                                 onSurface: app.onSurface))
+                        // Light Strip: over the feathered spectrum the cover's
+                        // primary is the strip's own hue, so it turns to body ink.
+                        AlbumStripTitle(name: name, motion: motion,
+                                        enabled: !white && stripBar && !dark,
+                                        primary: white ? .white : s.primary,
+                                        onSurface: app.onSurface)
                     }
                     // DetailMetaLine in bodyMedium, groups 12 apart, no separators:
                     // album [artist] [Album] [date]; playlist [owner] [Playlist].
@@ -726,49 +716,10 @@ struct AlbumDetailView: View {
                     }
                     .lineLimit(1)
                 }
-                // Pulled up, the title gives up the stamp + 12 (+ 4 before a playlist's ⋮).
-                .modifier(AlbumTitlePullPaddingModifier(motion: motion, hasPlaylistMenu: playlist != nil))
+                // Pulled up, the title gives up the stamp + 12. A playlist's actions are in the ▾ menu (YOI-54):
+                // no ⋮ here, so its title room is the album's.
+                .modifier(AlbumTitlePullPaddingModifier(motion: motion, hasPlaylistMenu: false))
                 Spacer(minLength: 0)
-                let editable = playlist.map { model.store.isReal ? PlaylistActions.shared.canEdit($0, store: model.store) : true } ?? false
-                // Any playlist of the account in use can be backed up, followed or not (Android onBackUp),
-                // except one whose songs Spotify refused (nothing to back up).
-                let canBackUp = playlist != nil && playlist?.tracksUnavailable != true
-                    && (!model.store.isReal || PlaylistBackups.shared.source(model.store) != nil)
-                if let playlist, editable || canBackUp || model.detailOfflineCollection != nil {
-                    // ⋮: Cloud backup (Data/Backup: read whole and saved; the toast's View opens the
-                    // backup), then Rename and Delete when the user can write it (Android canWrite;
-                    // followed playlists and Apple Music show only Cloud backup).
-                    Menu {
-                        if canBackUp {
-                            Button {
-                                if model.store.isReal { PlaylistBackups.shared.backUp(playlist, library: model.store) }
-                            } label: {
-                                Label { Text("Cloud backup") } icon: { Image("yoin.cloud") }
-                            }
-                            .disabled(PlaylistBackups.shared.backingUp.contains(playlist.id.rawId))
-                        }
-                        if let c = model.detailOfflineCollection { OfflineMenuButton(collection: c) }
-                        // A followed playlist can still be downloaded, not renamed or deleted.
-                        if editable {
-                            Button { PlaylistActions.shared.renaming = playlist } label: {
-                                Label { Text("Rename") } icon: { Image("yoin.edit") }
-                            }
-                            Button(role: .destructive) { PlaylistActions.shared.deleting = playlist } label: {
-                                Label { Text("Delete") } icon: { Image("yoin.delete") }
-                            }
-                        }
-                    } label: {
-                        YoinIcon("more_vertical", size: 22)
-                            .foregroundStyle(ink)
-                            .frame(width: 40, height: 40)
-                            .contentShape(.circle)
-                    }
-                    .buttonStyle(.plain).pointerHighlight()
-                    .yGlassEffect(glass, in: .circle)
-                    .frame(width: 48, height: 48)
-                    .accessibilityLabel("More actions")
-                    .padding(.trailing, -12)
-                }
             }
             .frame(height: 52)
             if playlist == nil {
@@ -980,7 +931,10 @@ struct AlbumDetailView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            FlowingTrackTitles(titles: album.tracks.map(\.title), primary: app.onSurface, variant: app.onSurfaceVariant,
+            // A playlist lays out only the head of its titles (Android #484): they run past the screen's foot
+            // anyway, and a long one (Liked Songs) janked the first screen. An album keeps them all, as Android's.
+            let titles = playlist == nil ? album.tracks.map(\.title) : playlistHeroTitles(album.tracks).map(\.title)
+            FlowingTrackTitles(titles: titles, primary: app.onSurface, variant: app.onSurfaceVariant,
                                onPick: motion.isPullLessHalf ? { i in
                                    // A song Apple won't stream never starts from here either (MusicKit would
                                    // drop it and play the next one without a word): the reason, as a toast,
@@ -1570,7 +1524,16 @@ struct AlbumDetailView: View {
                 switch axis {
                 case .horizontal:
                     guard playlist == nil else { return false }
-                    return !(motion.page <= 0.001 && d.x > 0)
+                    // On a standard-push album (no zoom source), let horizontal right swipes on
+                    // page 1 fall through to `interactiveContentPopGestureRecognizer`. On a
+                    // `.zoom` album, UIKit's content-swipe dismiss recognizer stalls until lift
+                    // and snaps non-interactively (desyncing NavigationStack's path), while the
+                    // leading-edge zoom pan (`shouldRequireFailureOf`) handles interactive back
+                    // swipes cleanly; absorb mid-screen right swipes on page 1 here instead.
+                    if motion.page <= 0.001 && d.x > 0 {
+                        return model.zoomSourceID(album.id) != nil
+                    }
+                    return true
                 case .vertical:
                     // The overview is one list: nothing to pull (Android composes no RevealState there).
                     guard motion.page <= 0.001, !isOverview(width) else { return false }
@@ -1779,19 +1742,19 @@ private struct AlbumTitlePullPaddingModifier: ViewModifier {
     }
 }
 
-private struct AlbumStripTitleInkModifier: ViewModifier {
+/// The header's name as a one-line marquee (`MarqueeText.card`) in headlineSmall, its ink following the strip.
+private struct AlbumStripTitle: View {
+    var name: String
     var motion: AlbumDetailMotionState
     var enabled: Bool
     var primary: Color
     var onSurface: Color
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if enabled {
-            let ink = primary.mix(with: onSurface, by: AlbumDetailView.smooth(motion.p, 0.4, 0.8), in: .perceptual)
-            content.foregroundStyle(ink)
-        } else {
-            content.foregroundStyle(primary)
-        }
+
+    var body: some View {
+        let ink = enabled
+            ? primary.mix(with: onSurface, by: AlbumDetailView.smooth(motion.p, 0.4, 0.8), in: .perceptual)
+            : primary
+        MarqueeText.card(name, role: Tokens.type.headlineSmall, color: ink)
     }
 }
 
@@ -2396,10 +2359,17 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     private func isAlbumEdge(_ g: UIGestureRecognizer) -> Bool { g.name == Self.albumEdgeName }
 
+    /// Whether the top controller uses a custom transition such as `.navigationTransition(.zoom)`.
+    /// UIKit drives those with its own interactive dismiss gestures (`ZoomInteractiveDismiss*`);
+    /// starting the navigation controller's parallax back swipes on top triggers a non-interactive
+    /// pop that neither follows the finger nor allows mid-drag cancellation.
+    private var hasPreferredTransition: Bool { topViewController?.preferredTransition != nil }
+
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if isAlbumEdge(gestureRecognizer) {
             return viewControllers.count > 1 && AlbumPopGate.blocksPop && AlbumPopGate.edgeDrag != nil
         }
+        if hasPreferredTransition { return false }
         return viewControllers.count > 1 && !AlbumPopGate.blocksPop
     }
 
@@ -2407,7 +2377,7 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
                                   shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         // Whichever edge swipe is live wins over the page's own drags.
         let live = isAlbumEdge(gestureRecognizer) ? AlbumPopGate.blocksPop
-            : gestureRecognizer === interactivePopGestureRecognizer && !AlbumPopGate.blocksPop
+            : gestureRecognizer === interactivePopGestureRecognizer && !AlbumPopGate.blocksPop && !hasPreferredTransition
         return live && viewControllers.count > 1 && other.view?.isDescendant(of: view) == true
     }
 }

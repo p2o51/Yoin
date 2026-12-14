@@ -264,11 +264,15 @@ class DemoSongSheet extends StatelessWidget {
     this.onRemoveFromPlaylist,
     this.footer,
     this.record = demoSongSheetRecord,
+    this.onShareLongPress,
   });
 
   final bool open;
   final VoidCallback onDismiss;
   final Track track;
+
+  /// Non-null: a hold on Share does this (Share elsewhere's panel), the sheet going down first.
+  final VoidCallback? onShareLongPress;
 
   /// The playing song's sheet: Favorite, Add to playlist and Share on top, Go to album below.
   final bool nowPlaying;
@@ -302,6 +306,7 @@ class DemoSongSheet extends StatelessWidget {
       icon: YoinSymbols.share,
       keepsOpen: false,
       onTap: none,
+      onLongPress: onShareLongPress,
     );
     final quick = nowPlaying
         ? [
@@ -361,6 +366,10 @@ class DemoSongSheet extends StatelessWidget {
         groups: groups,
         onQuick: (action) {
           if (!action.keepsOpen) onDismiss();
+        },
+        onLongPress: (hold) {
+          onDismiss();
+          hold();
         },
         onRow: (row) {
           if (row == downloadRow) {

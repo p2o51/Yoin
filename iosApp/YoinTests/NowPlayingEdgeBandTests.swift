@@ -11,8 +11,8 @@ final class NowPlayingEdgeBandTests: XCTestCase {
     }
 
     func test_should_holdThenRecede_when_bandAges() {
-        XCTAssertEqual(EdgeBandLife.at(1.9).fade, 1)
-        XCTAssertEqual(EdgeBandLife.at(5).fade, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(EdgeBandLife.at(1.1).fade, 1)
+        XCTAssertEqual(EdgeBandLife.at(2.1).fade, 0.5, accuracy: 1e-9)
         XCTAssertEqual(EdgeBandLife.at(EdgeBandLife.goneS).fade, 0)
     }
 

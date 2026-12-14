@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/media_id.dart';
+import 'package:yoin/data/shareelsewhere/friends_apps_store.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/profile/profile_repository.dart';
 import 'package:yoin/landing/landing_host.dart';
@@ -170,6 +171,10 @@ void main() {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
     }
+    // The friends' apps question (Magic sharing): nothing picked, Skip.
+    expect(find.text('What do your friends listen on?'), findsOneWidget);
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
     expect(find.text('All set.'), findsOneWidget);
     expect(find.text('ann @ music.test'), findsOneWidget);
     expect(find.text('In use'), findsOneWidget);
@@ -200,6 +205,19 @@ void main() {
     expect(find.text('28 dp'), findsOneWidget);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
+    // Magic sharing's two directions, the mascot asking which apps friends use; QQ Music picked turns Skip into Next.
+    expect(find.text('What do your friends listen on?'), findsOneWidget);
+    expect(find.text('Links you get'), findsOneWidget);
+    expect(find.text('Links you send'), findsOneWidget);
+    expect(find.text('Skip'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('friend-chip-QQMusic')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('friend-chip-QQMusic')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(store.values[FriendsAppsStore.appsKey], 'QQMusic');
+    expect(store.values[FriendsAppsStore.promptSeenKey], 'true');
     expect(find.text('No account yet.'), findsOneWidget);
     expect(find.text('No accounts connected'), findsOneWidget);
     await tester.tap(find.text('Open Yoin'));
@@ -211,6 +229,7 @@ void main() {
 
   testWidgets('should_runAgainAndCloseFromTheFirstStep_when_welcomeGuideRequested', (tester) async {
     store.values[KeyValueLandingStore.key] = 'true';
+    store.values[FriendsAppsStore.promptSeenKey] = 'true';
     await pumpApp(tester);
     await settle(tester);
     expect(find.text('Get started'), findsNothing);
@@ -247,6 +266,7 @@ void main() {
 
   testWidgets('should_returnToTheShellAndAskForARerun_when_welcomeGuideTapped', (tester) async {
     store.values[KeyValueLandingStore.key] = 'true';
+    store.values[FriendsAppsStore.promptSeenKey] = 'true';
     await pumpApp(tester, size: const Size(400, 1600));
     await settle(tester);
     appNavigatorKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
@@ -282,11 +302,13 @@ void main() {
     }
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
-    // Past the scroll edge and the screen corners.
+    // Past the scroll edge and the screen corners, and the friends' apps question.
     for (var i = 0; i < 2; i++) {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
     }
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open Yoin'));
     await settle(tester);
     expect(find.text('Open Yoin'), findsNothing);

@@ -15,13 +15,16 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A playlist restore's progress as an Android 16 Live Update (ui/settings/backup/RestoreLiveUpdate). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Inbox song recognition (ShazamKit / YOI-8, requested at runtime only on user tap). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi and Apple MusicKit's bundled
-         auth activities declare screenOrientation="portrait"; keep both optional so tablets,
-         desktop, Chromebook and Android XR devices remain eligible on Google Play. -->
+    <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi, RECORD_AUDIO implies
+         android.hardware.microphone, and Apple MusicKit's bundled auth activities declare
+         screenOrientation="portrait"; keep all three optional so tablets, desktop,
+         Chromebook and Android XR devices remain eligible on Google Play. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <queries>
@@ -109,6 +112,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_memory_info" />
         </receiver>
+        <receiver
+            android:name=".widget.InboxWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_inbox_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_inbox_info" />
+        </receiver>
         <!-- The media notification / lock screen player's tap: Yoin as it was, Now Playing open. -->
         <activity
             android:name=".player.OpenNowPlayingActivity"
@@ -172,6 +186,11 @@
             android:name=".ui.settings.SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <!-- The Inbox's capacity page (Library › Inbox: the full mark, the footnote link). Plain Activity
+             on purpose: native cross-Activity predictive back. -->
+        <activity
+            android:name=".ui.inbox.InboxCapacityActivity"
+            android:exported="false" />
         <!-- Settings' second level (add / manage a music service). Plain
              Activity on purpose: native cross-Activity predictive back. -->
         <activity
@@ -252,27 +271,36 @@
                 <data android:mimeType="application/json" />
             </intent-filter>
         </activity>
-        <!-- "Open in Yoin" in the share sheet (docs/open-in-yoin.md): shared text (a Spotify / Apple Music link, or
-             anything to search) handed to the shell. The alias is the exported, labelled entry; there is
-             deliberately no VIEW filter for open.spotify.com or music.apple.com, so Yoin never takes over links. -->
+        <!-- Share to Yoin (YOI-46, docs/open-in-yoin.md): text shared from any app is saved to the Inbox
+             ("Save for later", Readwise-style). A small sheet over the app it came from says so; Yoin itself
+             doesn't open. Its own task, out of Recents, finished with the sheet. There is deliberately no VIEW
+             filter for open.spotify.com or music.apple.com, so Yoin never takes over links. -->
         <activity
-            android:name=".ui.openin.OpenInShareActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@style/Theme.Yoin.WidgetTrampoline" />
-        <activity-alias
-            android:name=".OpenInYoin"
+            android:name=".ui.inbox.share.ShareToInboxActivity"
             android:exported="true"
-            android:label="@string/open_in_share_label"
-            android:targetActivity=".ui.openin.OpenInShareActivity">
+            android:label="@string/share_inbox_label"
+            android:theme="@style/Theme.Yoin.ShareSheet"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.sharetoinbox"
+            android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"
+            android:noHistory="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-        </activity-alias>
+            <!-- Inbox phase 2: audio files shared in (WeChat, Files), kept in the Inbox and playable at once. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+                <data android:mimeType="application/x-flac" />
+            </intent-filter>
+        </activity>
         <!-- The Spotoolfy recap (docs/spotoolfy-migration.md §6). Plain Activity: native cross-Activity
              predictive back to the landing or to Settings. -->
         <activity

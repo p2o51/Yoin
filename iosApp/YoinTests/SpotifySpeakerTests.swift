@@ -185,11 +185,53 @@ final class SpotifySpeakerTests: XCTestCase {
         XCTAssertFalse(KeepScreenOnObserver.shouldDisableIdleTimer(
             keepScreenOn: false, npExpanded: true, isPad: false, npPanel: false, isPlaying: true))
     }
+
+    func test_should_notSpinEndReads_when_speakerFreezesAtTrackEnd() async throws {
+        VanishedSpeakerStub.playerReadCount = 0
+        VanishedSpeakerStub.lastPlayerCachePolicy = nil
+        VanishedSpeakerStub.commandsNotFound = false
+        VanishedSpeakerStub.now = SpotifySource.PlayerNow(
+            deviceId: "sp1",
+            deviceName: "Living Room Back",
+            deviceType: "Speaker",
+            isPlaying: true,
+            trackURI: "spotify:track:\(a)",
+            progressMs: 207_861,
+            durationMs: 207_861,
+            trackName: "Frozen",
+            artistName: "Artist",
+            albumName: "Album"
+        )
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.protocolClasses = [VanishedSpeakerStub.self]
+        let isolatedSource = SpotifySource(api: SpotifyWebAPI(
+            token: { "tok" },
+            session: URLSession(configuration: cfg),
+            sleep: { _ in }
+        ))
+        spotify.adopt = { true }
+        spotify.control = nil
+        spotify.control = isolatedSource
+        spotify.watch()
+        try await waitUntil(3, "adopt frozen speaker") {
+            self.engine.externalTrack?.id == self.a && SpotifyPlayingDevice.shared.name == "Living Room Back"
+        }
+        XCTAssertEqual(VanishedSpeakerStub.lastPlayerCachePolicy, .reloadIgnoringLocalCacheData)
+        let afterAdopt = VanishedSpeakerStub.playerReadCount
+        // Wait past two full endRead cycles (0.4 s + 1.5 s) plus another 2.5 s; before the fix,
+        // armEndReads re-armed infinitely (~6-8 reads in 4.5 s). Now at most 2 rapid end reads
+        // + 1 normal 4 s poll should run.
+        try await Task.sleep(for: .seconds(4.5))
+        let delta = VanishedSpeakerStub.playerReadCount - afterAdopt
+        XCTAssertLessThanOrEqual(delta, 4, "armEndReads must not loop infinitely while speaker is frozen at track end (got \(delta) reads)")
+    }
 }
 
 private final class VanishedSpeakerStub: URLProtocol {
     nonisolated(unsafe) static var now: SpotifySource.PlayerNow?
     nonisolated(unsafe) static var commandsNotFound = false
+    nonisolated(unsafe) static var playerReadCount = 0
+    nonisolated(unsafe) static var lastPlayerCachePolicy: URLRequest.CachePolicy?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -200,6 +242,8 @@ private final class VanishedSpeakerStub: URLProtocol {
         let status: Int
         let body: String
         if method == "GET", url.path.hasSuffix("/me/player") {
+            Self.playerReadCount += 1
+            Self.lastPlayerCachePolicy = request.cachePolicy
             if let n = Self.now {
                 status = 200
                 body = #"""

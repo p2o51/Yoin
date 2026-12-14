@@ -251,6 +251,46 @@ object YoinMotion {
         visibilityThreshold = .005f,
     )
 
+    /** Song recognition's springs (YoinTokens.Motion.recognition*): critically damped and slow, on purpose. */
+    fun recognitionGatherSpring(): FiniteAnimationSpec<Float> = recognitionSpring(YoinTokens.Motion.recognitionGather)
+
+    fun recognitionCircleSpring(): FiniteAnimationSpec<Float> = recognitionSpring(YoinTokens.Motion.recognitionCircle)
+
+    fun recognitionSettleSpring(): FiniteAnimationSpec<Float> = recognitionSpring(YoinTokens.Motion.recognitionSettle)
+
+    fun <T> recognitionRowSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = spring(
+        dampingRatio = YoinTokens.Motion.recognitionRow.damping.toFloat(),
+        stiffness = YoinTokens.Motion.recognitionRow.stiffness.toFloat(),
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    /** A found cover breaking back into the sheet (重试): a little quicker than it gathered, still no bounce. */
+    fun recognitionUngatherSpring(): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = RecognitionUngatherStiffness,
+        visibilityThreshold = .002f,
+    )
+
+    /** The microphone's level, smoothed for the listening mark (critically damped: it never jitters). */
+    fun recognitionLevelSpring(stiffness: Float): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = stiffness,
+    )
+
+    /** Lazy list items' own default placement (Modifier.animateItem's), for a list that sometimes overrides it. */
+    fun <T> itemPlacementSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> = spring(
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    private const val RecognitionUngatherStiffness = 30f
+
+    private fun recognitionSpring(token: YoinTokens.Motion.Spring): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = token.damping.toFloat(),
+        stiffness = token.stiffness.toFloat(),
+        visibilityThreshold = .002f,
+    )
+
     @Composable
     fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = slowSpatialSpec()
 
@@ -553,4 +593,73 @@ object YoinMotion {
         durationMillis = BackMotionTokens.PostCommitDurationMs,
         easing = BackMotionTokens.EmphasizedEasing,
     )
+
+    private val nav3SlideSpring = spring<androidx.compose.ui.unit.IntOffset>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = 420f,
+    )
+
+    private val nav3DimFadeSpec = tween<Float>(durationMillis = 280)
+
+    /**
+     * Navigation 3 horizontal push: incoming detail page slides in full width from the
+     * trailing edge while the covered page shifts [underlayParallaxFraction] toward the
+     * leading edge and dims softly to [underlayDimAlpha].
+     */
+    fun nav3SlidePushTransform(
+        targetStackSize: Int,
+        underlayParallaxFraction: Float,
+        underlayDimAlpha: Float,
+    ): androidx.compose.animation.ContentTransform = androidx.compose.animation.ContentTransform(
+        targetContentEnter = composeSlideInHorizontally(animationSpec = nav3SlideSpring) { fullWidth -> fullWidth },
+        initialContentExit = composeSlideOutHorizontally(animationSpec = nav3SlideSpring) { fullWidth ->
+            -(fullWidth * underlayParallaxFraction).toInt()
+        } + composeFadeOut(animationSpec = nav3DimFadeSpec, targetAlpha = underlayDimAlpha),
+        targetContentZIndex = targetStackSize.coerceAtLeast(1).toFloat(),
+    )
+
+    /**
+     * Navigation 3 programmatic / button pop: leaving detail page slides out full width
+     * to the trailing edge while the revealed underlay returns from -[underlayParallaxFraction]
+     * and brightens back from [underlayDimAlpha] to 100%.
+     */
+    fun nav3SlidePopTransform(
+        targetStackSize: Int,
+        underlayParallaxFraction: Float,
+        underlayDimAlpha: Float,
+    ): androidx.compose.animation.ContentTransform = androidx.compose.animation.ContentTransform(
+        targetContentEnter = composeSlideInHorizontally(animationSpec = nav3SlideSpring) { fullWidth ->
+            -(fullWidth * underlayParallaxFraction).toInt()
+        } + composeFadeIn(animationSpec = nav3DimFadeSpec, initialAlpha = underlayDimAlpha),
+        initialContentExit = composeSlideOutHorizontally(animationSpec = nav3SlideSpring) { fullWidth -> fullWidth },
+        targetContentZIndex = targetStackSize.coerceAtLeast(1).toFloat(),
+    )
+
+    /**
+     * Navigation 3 predictive back: linear 1:1 seeked version of [nav3SlidePopTransform]
+     * so `SeekableTransitionState` tracks the finger directly from 0 -> 1, springs back
+     * cleanly on mid-drag cancel, and completes smoothly on commit.
+     */
+    fun nav3SlidePredictivePopTransform(
+        targetStackSize: Int,
+        underlayParallaxFraction: Float,
+        underlayDimAlpha: Float,
+        durationMillis: Int,
+    ): androidx.compose.animation.ContentTransform {
+        val linearSlide = tween<androidx.compose.ui.unit.IntOffset>(
+            durationMillis = durationMillis,
+            easing = androidx.compose.animation.core.LinearEasing,
+        )
+        val linearFade = tween<Float>(
+            durationMillis = durationMillis,
+            easing = androidx.compose.animation.core.LinearEasing,
+        )
+        return androidx.compose.animation.ContentTransform(
+            targetContentEnter = composeSlideInHorizontally(animationSpec = linearSlide) { fullWidth ->
+                -(fullWidth * underlayParallaxFraction).toInt()
+            } + composeFadeIn(animationSpec = linearFade, initialAlpha = underlayDimAlpha),
+            initialContentExit = composeSlideOutHorizontally(animationSpec = linearSlide) { fullWidth -> fullWidth },
+            targetContentZIndex = targetStackSize.coerceAtLeast(1).toFloat(),
+        )
+    }
 }

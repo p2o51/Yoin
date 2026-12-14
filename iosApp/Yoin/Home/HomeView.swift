@@ -150,6 +150,9 @@ struct HomeView: View {
             await model.store.loadPlaylists()
             await model.store.loadMadeForYou()
             await loadSpotifyMadeForYou()
+            #if DEBUG
+            if SpotifyRadiosDemo.isOn, !model.store.isReal { model.store.showMadeForYouDemo(SpotifyRadiosDemo.shelf()) }
+            #endif
             // The albums memories need (the pill, the marks, the deck), after a relaunch or a sync.
             await model.store.hydrateMemoryAlbums()
             // The ledger names songs from the album pages just loaded.
@@ -208,6 +211,13 @@ struct HomeView: View {
                 MemoryLedgerSource.shared.reload(model: model)
                 Task { await loadSpotifyMadeForYou() }
             }
+        }
+        // A radio Spotify started playing goes first among Made For You's radios (Android #483).
+        .onChange(of: SpotifyRadioShelf.shared.revision) {
+            guard model.store.spotify != nil, let account = model.profiles.activeId,
+                  let shelf = SpotifyRadioShelf.shared.current(account: account) else { return }
+            model.store.setSpotifyMadeForYou(shelf)
+            Task { await fillRadioCovers(account) }
         }
         // The memory ledger: read when Home shows, after an account change, and when Memories closes.
         .task(id: model.profiles.activeId) {
@@ -371,10 +381,6 @@ struct HomeView: View {
         // `-screen home-bottom` opens scrolled to the end (screenshots).
         .defaultScrollAnchor(LaunchConfig.screen == "home-bottom" ? .bottom : .top)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        // Behind a pull into Memories Home is scaled, and the bottom edge
-        // effect then drew as an opaque band under the bar, cutting the feed
-        // off with a hard edge. It sits out while Memories is up.
-        .scrollEdgeEffectHidden(memories.mounted, for: .bottom)
         .onScrollGeometryChange(for: HomeFeedScrollMetrics.self) {
             HomeFeedScrollMetrics(
                 y: $0.contentOffset.y + $0.contentInsets.top,
@@ -569,13 +575,34 @@ struct HomeView: View {
         }
     }
 
+    /// Spotify's Made For You through App Remote's content API: the account's own playlists, then its radios
+    /// (Android #483: the one Spotify plays now, those played before, then Recommended Stations). Only while the
+    /// shelf is on: off, Made For You reads nothing from Spotify.
     private func loadSpotifyMadeForYou() async {
-        guard model.store.spotify != nil, !Platform.current.isMac, SpotifyRemote.shared.isConnected else { return }
+        guard model.store.spotify != nil, !Platform.current.isMac, SpotifyRemote.shared.isConnected,
+              let account = model.profiles.activeId,
+              HomeLayoutStore.shared.layout(model.store.homeScope).shownSections.contains(.madeForYou) else { return }
         let containers = await SpotifyRemote.shared.fetchMadeForYouContainers()
-        let items = SpotifySource.madeForYouItems(from: containers)
-        if !items.isEmpty {
-            model.store.setSpotifyMadeForYou(items)
+        guard !containers.isEmpty, model.profiles.activeId == account else { return }
+        let own = SpotifySource.madeForYouItems(from: containers)
+        let shelf = SpotifyRadioShelf.shared.read(account: account, own: own, containers: containers)
+        guard !shelf.isEmpty else { return }
+        model.store.setSpotifyMadeForYou(shelf)
+        await fillRadioCovers(account)
+    }
+
+    /// A radio Spotify gave no cover for (one heard playing) takes its first song's (Android `firstSongCover`).
+    private func fillRadioCovers(_ account: String) async {
+        let bare = model.store.madeForYou.filter { SpotifyRadios.isRadioId($0.id.rawId) && $0.palette.cover == nil }
+        guard !bare.isEmpty else { return }
+        var covers: [String: String] = [:]
+        for radio in bare.prefix(SpotifyRadios.homeMax) {
+            let songs = await SpotifyRemote.shared.fetchContentChildren(SpotifyRadios.playlistURIPrefix + radio.id.rawId)
+            if let image = songs?.lazy.compactMap(\.imageIdentifier).first { covers[radio.id.rawId] = image }
         }
+        guard !covers.isEmpty, model.profiles.activeId == account,
+              let shelf = SpotifyRadioShelf.shared.covered(covers, account: account) else { return }
+        model.store.setSpotifyMadeForYou(shelf)
     }
 
     /// The account in use's lyric cards, the next to show first (Android nextToShow, up to four).
@@ -1321,7 +1348,11 @@ private struct HeroCard: View {
                     .zoomSource(album.id, entry.entity == .album ? zoomNS : nil, tile: tile)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(timeAgo).homeType(Tokens.type.labelSmall).foregroundStyle(muted)
-                    Text(album.title).homeType(Tokens.type.titleLarge, .semibold).foregroundStyle(s.onSurface)
+                    // One line that scrolls when it doesn't fit (Android ActivityHeroCard's MarqueeText).
+                    HomeCardTitle(text: album.title, size: Tokens.type.titleLarge.size.cg,
+                                  lineHeight: Tokens.type.titleLarge.lineHeight.cg,
+                                  font: .gsf(Tokens.type.titleLarge.size.cg, .semibold),
+                                  tracking: Tokens.type.titleLarge.letterSpacing.cg, color: s.onSurface)
                     Text(entry.kindLine).homeType(Tokens.type.bodySmall).foregroundStyle(muted)
                     if !meta.isEmpty {
                         MetaLine(groups: meta, color: muted)
@@ -1411,7 +1442,11 @@ private struct WideCard: View {
                     .zoomSource(album.id, entry.entity == .album ? zoomNS : nil, tile: tile)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(timeAgo).homeType(Tokens.type.labelSmall).foregroundStyle(s.onSurfaceVariant)
-                    Text(album.title).homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(s.onSurface)
+                    // Android ActivityWideCard: the title scrolls when it doesn't fit.
+                    HomeCardTitle(text: album.title, size: Tokens.type.titleMedium.size.cg,
+                                  lineHeight: Tokens.type.titleMedium.lineHeight.cg,
+                                  font: .gsf(Tokens.type.titleMedium.size.cg, .semibold),
+                                  tracking: Tokens.type.titleMedium.letterSpacing.cg, color: s.onSurface)
                     Text(entry.kindLine).homeType(Tokens.type.bodySmall).foregroundStyle(s.onSurfaceVariant)
                 }
                 .lineLimit(1)
@@ -1443,7 +1478,12 @@ private struct StripCard: View {
         ) {
             HStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    Text(album.title).homeType(Tokens.type.bodyMedium, .semibold).foregroundStyle(s.onSurface)
+                    // Android ActivityStripCard: the title scrolls rather than ending in "…" (YOI-71).
+                    HomeCardTitle(text: album.title, size: Tokens.type.bodyMedium.size.cg,
+                                  lineHeight: Tokens.type.bodyMedium.lineHeight.cg,
+                                  font: .gsf(Tokens.type.bodyMedium.size.cg, .semibold),
+                                  tracking: Tokens.type.bodyMedium.letterSpacing.cg, color: s.onSurface)
+                        .layoutPriority(1)
                     Text(entry.kindLine).homeType(Tokens.type.bodyMedium).foregroundStyle(s.onSurface.opacity(0.6))
                 }
                 Spacer(minLength: 0)
@@ -1552,7 +1592,7 @@ private struct JBICell: View {
                 },
                 onPrimaryTap: { jbiTap { model.open(album, tile: tile) } }
             ) {
-                AlbumItem(album: album, size: size, subtitle: album.kindLine) {
+                AlbumItem(album: album, size: size, subtitle: album.kindLine, marquee: true) {
                     // albumMemoryMarkInk: palette base, accent in dark mode.
                     if let mark { MemoryMarkView(mark: mark, ink: cardInk(album.palette, dark: colorScheme == .dark), bg: s.background) }
                 }
@@ -1600,10 +1640,8 @@ private struct JBICell: View {
         return VStack(alignment: .leading, spacing: 5) {
             EntityBackdrop(entity: entity, palette: palette, seed: seed, size: size, stroke: s.primary)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(YoinFont.font(size: 16, YoinFont.Axes(weight: 600, round: 100)))
-                    .homeLine(16, 22)
-                    .foregroundStyle(s.onSurface)
+                // Scrolls rather than ending in "…" (YOI-71, Android WidgetCoverCaption).
+                HomeCardTitle(text: title, size: 16, lineHeight: 22, color: s.onSurface)
                 Text(subtitle)
                     .homeType(Tokens.type.bodySmall)
                     .foregroundStyle(s.onSurfaceVariant)
@@ -1651,7 +1689,7 @@ struct AlbumItem<Mark: View>: View {
     var gap: CGFloat = 5
     /// Under the title: the artist, or a mixed list's "Album · Artist".
     var subtitle: String? = nil
-    /// A shelf card's title scrolls when it doesn't fit ([HomeCardTitle]); Jump Back In's stays cut.
+    /// A shelf card's or Jump Back In's title scrolls when it doesn't fit ([HomeCardTitle], YOI-71: no "…").
     var marquee = false
     @ViewBuilder var mark: () -> Mark
 
@@ -1710,8 +1748,8 @@ struct HomeCardTitle: View {
     var color: Color
 
     var body: some View {
-        MarqueeText(text: text, font: font ?? YoinFont.font(size: size, YoinFont.Axes(weight: 600, round: 100)),
-                    color: color, paused: edit?.isEditing == true)
+        MarqueeText.card(text, font: font ?? YoinFont.font(size: size, YoinFont.Axes(weight: 600, round: 100)),
+                         color: color, paused: edit?.isEditing == true)
             .tracking(tracking)
             .homeLine(size, lineHeight)
     }
@@ -1740,10 +1778,8 @@ private struct SignalCard: View {
             EntityBackdrop(entity: .album, palette: album.palette, seed: album.seed, size: cover,
                            stroke: s.primary)
             VStack(alignment: .leading, spacing: 0) {
-                Text(signal.title)
-                    .font(YoinFont.font(size: 16, YoinFont.Axes(weight: 600, round: 100)))
-                    .homeLine(16, 22)
-                    .foregroundStyle(s.onSurface)
+                // Scrolls rather than ending in "…" (YOI-71, Android WidgetCoverCaption).
+                HomeCardTitle(text: signal.title, size: 16, lineHeight: 22, color: s.onSurface)
                 Text(signal.kind == .ratedAlbum ? album.kindLine : signal.subtitle)
                     .homeType(Tokens.type.bodySmall).foregroundStyle(s.onSurfaceVariant)
             }

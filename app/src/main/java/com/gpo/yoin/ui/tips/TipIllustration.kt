@@ -59,6 +59,7 @@ internal fun TipIllustration(
         contentAlignment = Alignment.Center,
     ) {
         when (tip) {
+            HomeBubbleTip.Inbox -> InboxDemo(playing)
             HomeBubbleTip.MagicSharing -> MagicSharingDemo(playing)
             HomeBubbleTip.LibraryCollection -> LibraryCollectionDemo(playing)
             HomeBubbleTip.SearchByLink -> SearchByLinkDemo(playing)

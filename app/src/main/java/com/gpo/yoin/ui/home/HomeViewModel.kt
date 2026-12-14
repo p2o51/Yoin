@@ -425,7 +425,12 @@ class HomeViewModel(
                         contentScopeKey = scopeKey
                     }
                     is HomeInitialPaint.Snapshot -> {
-                        emit(initial.content, profileId, perfSrc = "snapshot")
+                        val snapshot = initial.content
+                        emit(
+                            snapshot.copy(awaitingLaunchMemory = snapshot.memoryCard() != null),
+                            profileId,
+                            perfSrc = "snapshot",
+                        )
                         contentScopeKey = initial.scopeKey
                     }
                     HomeInitialPaint.SourcelessSeed -> {
@@ -476,7 +481,7 @@ class HomeViewModel(
                 val detail = e.message
                 emit(
                     HomeUiState.Error(
-                        message = detail ?: "Failed to load home content",
+                        message = detail ?: "Failed to load home content", // i18n-allow: diagnostic/test field; UI renders messageText
                         messageText = detail?.let(UiText::Raw) ?: UiText.Res(R.string.home_error_load_failed),
                     ),
                     profileId,

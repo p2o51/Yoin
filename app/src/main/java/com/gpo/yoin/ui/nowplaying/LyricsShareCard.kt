@@ -517,6 +517,7 @@ private fun ButtonGroupScope.LyricsShareFormatButton(
             containerColor = container,
             contentColor = content,
         ),
+        elevation = null,
     ) {
         Text(
             text = label,

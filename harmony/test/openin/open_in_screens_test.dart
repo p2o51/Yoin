@@ -274,9 +274,11 @@ void main() {
       expect(find.text('Magic links & sharing'), findsWidgets);
       expect(find.text('Detect music links in clipboard'), findsOneWidget);
       expect(find.text('Supported apps'), findsOneWidget);
-      await tester.dragUntilVisible(find.text('Deezer'), find.byType(Scrollable).first, const Offset(0, -200));
+      // Deezer's switch row (the friends' apps group below names it too).
+      final deezer = find.descendant(of: find.byKey(const ValueKey('link-service-Deezer')), matching: find.text('Deezer'));
+      await tester.dragUntilVisible(deezer, find.byType(Scrollable).first, const Offset(0, -200));
       await settle(tester, 5);
-      await tester.tap(find.text('Deezer'), warnIfMissed: true);
+      await tester.tap(deezer, warnIfMissed: true);
       await settle(tester, 5);
 
       expect(c.read(openInSettingsProvider).isServiceEnabled(MusicLinkService.deezer), isFalse);

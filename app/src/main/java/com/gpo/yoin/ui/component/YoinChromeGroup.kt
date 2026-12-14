@@ -68,6 +68,8 @@ fun YoinChromeGroup(
     // The pill's title and artist travel with its cover (PillMorph.CoverAndText);
     // the edge capsule's upright pill only ever shares its cover.
     morphPillText: Boolean = true,
+    // The window's playback keys for the centred bar's pill; the capsules never carry them.
+    transport: BarTransport? = LocalBarTransport.current,
 ) {
     // The Play split's colours arrive as TARGETS (a page's cover palette, the
     // theme stand-in while a column page is still building): they animate
@@ -156,6 +158,7 @@ fun YoinChromeGroup(
             paneProgress = paneProgress,
             editPose = editPose,
             editing = editing,
+            transport = transport,
             // Its own height plus spare covers the nav-bar inset the scaffold
             // carries internally.
             modifier = modifier.graphicsLayer {

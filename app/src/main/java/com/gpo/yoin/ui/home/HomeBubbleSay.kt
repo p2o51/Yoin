@@ -49,6 +49,8 @@ internal enum class HomeBubbleTip(
     private val minSdk: Int = 0,
     @StringRes val oneColumnText: Int? = null,
 ) {
+    // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
+    Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
     // 2026-12-03: the Library redo (#436) and Magic sharing (#438); their copy is a draft pending review.
     MagicSharing(R.string.home_tip_magic_sharing_title, R.string.home_tip_magic_sharing, day(2026, 12, 3), { YoinSymbols.Share }),
     LibraryCollection(R.string.home_tip_library_collection_title, R.string.home_tip_library_collection, day(2026, 12, 3), { YoinSymbols.Library }),

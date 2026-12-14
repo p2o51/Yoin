@@ -18,6 +18,42 @@
           }
         }
       }
+    },
+    "NSCameraUsageDescription": {
+      "comment": "The Inbox's Scan album barcode (iOS parity of Android #472; Android's scanner needs no permission). Copy reviewed by Rebecca (#497).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin uses the camera to read an album's barcode for your Inbox."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 使用相机扫描专辑条码，以加入收件箱。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "The Inbox's Identify song (iOS parity of Android #488). New copy: needs Rebecca's review.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin listens to identify the song playing nearby for your Inbox. ShazamKit matches a signature of the sound; the audio isn't saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 会听一听身边正在放的歌，识别后加入收件箱。ShazamKit 只用声音的特征来匹配，录音不会被保存。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

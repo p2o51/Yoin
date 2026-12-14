@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_motion_nav3_transitions_title">页面横向位移转场（实验性）</string>
+    <string name="settings_motion_nav3_transitions_summary">专辑、歌手与歌单页在主窗口内横向推入，支持跟手滑动返回和中途取消</string>
+</resources>
