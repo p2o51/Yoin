@@ -265,6 +265,18 @@ void main() {
     expect((requests.single as OpenInSearchLibrary).query, 'Blinding Lights The Weeknd');
   });
 
+  test('should_letARebuiltHostListenAgain_when_theShellsChromeIsBuiltTwice', () async {
+    // A HarmonyOS PC window's caption turning on rebuilds the app's chrome, so the Open in host listens a second
+    // time; a single-subscription stream threw "already been listened to" and grey-screened the app (12-15).
+    final again = <OpenInRequest>[];
+    final sub = coordinator().requests.listen(again.add);
+    await addNav();
+    await coordinator().offerShared('Blinding Lights The Weeknd');
+    await settle();
+    expect((again.single as OpenInSearchLibrary).query, 'Blinding Lights The Weeknd');
+    await sub.cancel();
+  });
+
   test('should_searchTheRestOfTheText_when_sharedShortLinkLeadsNowhere', () async {
     await addNav();
     await coordinator().offerShared('Mr. Brightside - The Killers https://spotify.link/ZbMi8QkTZDb');
