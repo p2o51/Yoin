@@ -10,6 +10,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -28,12 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.ShareToInbox
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.openin.OpenInWay
@@ -43,7 +46,12 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.inbox.InboxTextListActions
+import com.gpo.yoin.ui.inbox.InboxTextListContent
+import com.gpo.yoin.ui.inbox.InboxTextListDraft
+import com.gpo.yoin.ui.inbox.InboxTextSongUi
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
+import com.gpo.yoin.ui.inbox.textListDraft
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +103,7 @@ class ShareToInboxActivity : ComponentActivity() {
                         state = state,
                         onOpen = { shown -> open(shown) },
                         onFinished = { finish() },
+                        onKeepText = ::keepText,
                     )
                 }
             }
@@ -102,6 +111,20 @@ class ShareToInboxActivity : ComponentActivity() {
     }
 
     private var opening = false
+
+    /**
+     * Shared text that reads as a song list (#yoin:#120): its ticked songs kept as one playlist entry, then matched
+     * in each account in the background (the app's scope: the sheet is already leaving).
+     */
+    private fun keepText(draft: InboxTextListDraft, name: String, artistLine: String) {
+        val tracks = draft.songs.filter { it.picked }.map { InboxPlaylistTrack(title = it.title, artists = listOfNotNull(it.artist)) }
+        if (tracks.isEmpty()) return
+        val container = (application as YoinApplication).container
+        container.backgroundScope.launch {
+            val kept = container.inboxCoordinator.repository.keepTextPlaylist(name = name, artistLine = artistLine, tracks = tracks)
+            container.inboxPlaylistMatcher.enqueue(kept.entry.id)
+        }
+    }
 
     /**
      * 在 Yoin 中打开: a kept link through Open in Yoin's routing for kept links ([Dependencies.openKept]). What opens
@@ -221,8 +244,12 @@ internal fun ShareToInboxHost(
     state: StateFlow<ShareToInboxState>,
     onOpen: (ShareToInboxState) -> Unit,
     onFinished: () -> Unit,
+    onKeepText: (InboxTextListDraft, name: String, artistLine: String) -> Unit = { _, _, _ -> },
 ) {
     val shown by state.collectAsState()
+    // Text with no link that reads as a song list (#yoin:#120): its confirm page, which waits for the listener.
+    val noLinkText = (shown as? ShareToInboxState.NoLink)?.text
+    var textList by remember(noLinkText) { mutableStateOf(noLinkText?.let(::textListDraft)) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
@@ -233,7 +260,7 @@ internal fun ShareToInboxHost(
         }
     }
     var touches by remember { mutableIntStateOf(0) }
-    LeaveWhenIdle(shown = shown, touches = touches, leave = leave)
+    if (textList == null) LeaveWhenIdle(shown = shown, touches = touches, leave = leave)
     val reduced = rememberReducedMotion()
     YoinModalBottomSheet(
         onDismissRequest = onFinished,
@@ -241,6 +268,26 @@ internal fun ShareToInboxHost(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
     ) {
+        val draft = textList
+        if (draft != null) {
+            fun change(songs: (List<InboxTextSongUi>) -> List<InboxTextSongUi>) {
+                textList = draft.copy(songs = songs(draft.songs))
+            }
+            InboxTextListContent(
+                draft = draft,
+                actions = InboxTextListActions(
+                    toggle = { i -> change { l -> l.mapIndexed { j, s -> if (j == i) s.copy(picked = !s.picked) else s } } },
+                    swap = { i -> change { l -> l.mapIndexed { j, s -> if (j == i) s.swappedSong() else s } } },
+                    swapAll = { change { l -> l.map { it.swappedSong() } } },
+                    save = { name, artistLine ->
+                        onKeepText(draft, name, artistLine)
+                        leave()
+                    },
+                ),
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp),
+            )
+            return@YoinModalBottomSheet
+        }
         ShareToInboxSheetContent(
             state = shown,
             onOpen = { onOpen(shown) },
@@ -305,3 +352,5 @@ private fun rememberReducedMotion(): Boolean {
 
 /** A fixed state, for previews, renders and tests. */
 internal fun fixedShareState(state: ShareToInboxState): StateFlow<ShareToInboxState> = MutableStateFlow(state)
+
+private fun InboxTextSongUi.swappedSong() = if (artist == null) this else copy(title = artist, artist = title)

@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -218,6 +220,9 @@ class InboxRepository(
      * key they make. When that key is already another entry's (the same song searched before, or shared from
      * another service), the two become one ([mergeInto]) and no second row is left.
      */
+    private fun isShortLink(url: String?): Boolean =
+        url?.let(YoinMusicLinkParser::parse)?.kind == YoinMusicLinkKind.ShortLink
+
     suspend fun fillLink(id: String, draft: InboxDraft): InboxLinkFilled? = database.withTransaction {
         val row = dao.byId(id) ?: return@withTransaction null
         val key = InboxDedupe.key(draft.kind, draft.title, draft.artist)
@@ -232,6 +237,9 @@ class InboxRepository(
                 artworkUrl = draft.artworkUrl ?: row.artworkUrl,
                 isrc = draft.isrc ?: row.isrc,
                 durationSec = draft.durationSec ?: row.durationSec,
+                // A short link (a NetEase / QQ Music share code) is kept as what it led to, so the entry knows it's a
+                // playlist whose songs Yoin reads (keepsSongs) and opens that, not the short link again.
+                linkUrl = if (isShortLink(row.linkUrl)) draft.linkUrl ?: row.linkUrl else row.linkUrl,
                 dedupeKey = key,
                 updatedAt = clock(),
             ),
@@ -297,6 +305,46 @@ class InboxRepository(
     suspend fun savePlaylist(entryId: String, playlist: SharedPlaylist) = database.withTransaction {
         if (dao.byId(entryId) == null) return@withTransaction
         dao.upsertPlaylist(InboxPlaylistCodec.toRow(entryId, playlist, clock()))
+    }
+
+    /**
+     * A song list split from text (#yoin:#120): a new playlist entry named [name] on top, its songs kept with it,
+     * never merged into another entry (two lists can share a name: [dedupeKey] is the entry's own). [artistLine] is
+     * the row's second line (the first artists of the list). The cap applies as for any add.
+     */
+    suspend fun keepTextPlaylist(
+        name: String,
+        artistLine: String,
+        tracks: List<InboxPlaylistTrack>,
+    ): InboxLinkKept = database.withTransaction {
+        val now = clock()
+        val id = newId()
+        val row = InboxEntryRow(
+            id = id,
+            kind = InboxKind.Playlist.token,
+            title = name.trim(),
+            artist = artistLine.trim(),
+            album = null,
+            artworkUrl = null,
+            coverKey = null,
+            coverProfileId = null,
+            isrc = null,
+            upc = null,
+            durationSec = null,
+            origin = InboxOrigin.Text.token,
+            originService = null,
+            originProvider = null,
+            originId = null,
+            dedupeKey = "text|$id",
+            state = InboxEntryRow.STATE_INBOX,
+            addedAt = now,
+            listedAt = now,
+            updatedAt = now,
+            linkUrl = null,
+        )
+        dao.upsert(row)
+        dao.upsertPlaylist(InboxPlaylistCodec.textRow(id, tracks, now))
+        InboxLinkKept(entry = row.toEntry(), created = true, wasListed = false, evicted = evictOverflow(now))
     }
 
     /** The songs kept with [entryId]; null when none are (not a NetEase / QQ Music playlist, or not read yet). */

@@ -39,7 +39,7 @@ struct InboxPasted: Equatable {
 @MainActor
 @Observable
 final class InboxSheetModel {
-    enum Mode: Equatable { case pick, link, barcode, identify }
+    enum Mode: Equatable { case pick, link, barcode, identify, textList }
     enum Barcode: Equatable {
         case idle, scanning, looking(String), found(String, InboxHit), none(String)
     }
@@ -50,12 +50,18 @@ final class InboxSheetModel {
     private(set) var pasteProblem: InboxPasteProblem?
     private(set) var pasted: InboxPasted?
     var barcode: Barcode = .idle
+    /// What `.textList` confirms: pasted text with no music link that reads as a song list (#yoin:#120).
+    var textList: InboxTextListDraft?
 
     @ObservationIgnored private var pasteTask: Task<Void, Never>?
     @ObservationIgnored private var barcodeTask: Task<Void, Never>?
     @ObservationIgnored var lookup: @Sendable (String) async throws -> BarcodeRelease?
     /// Share to Yoin's pipeline (`ShareToInbox.keep`): a pasted link goes in as a shared one.
     @ObservationIgnored var keep: @MainActor (String) -> ShareToInbox.Kept
+    /// Keeps a confirmed text list (`InboxCoordinator.keepTextPlaylist`): name, artist line, the ticked songs.
+    @ObservationIgnored var keepText: @MainActor (String, String, [InboxPlaylistTrack]) -> Void = { name, artists, tracks in
+        InboxCoordinator.shared.keepTextPlaylist(name: name, artistLine: artists, tracks: tracks)
+    }
 
     init(lookup: @escaping @Sendable (String) async throws -> BarcodeRelease? = { code in
         try await MusicBrainzBarcodeClient.shared.release(code)
@@ -67,8 +73,8 @@ final class InboxSheetModel {
     /// 粘贴链接 (YOI-63, Android `pasteLink`): [text] is what the clipboard held (read on the tap; nil when it held
     /// nothing) or what was pasted into the field ([fromField]). A music link in it goes into the Inbox exactly as
     /// sharing it in does (kept first, then read; a playlist is one entry; the same item again is "Already in your
-    /// Inbox") and the sheet shows the receipt, which follows the read. No link: the field opens (or stays) and
-    /// says why.
+    /// Inbox") and the sheet shows the receipt, which follows the read. No link, but text that reads as a song list
+    /// (#yoin:#120): the confirm page (`.textList`). Neither: the field opens (or stays) and says why.
     func paste(_ text: String?, fromField: Bool = false) {
         pasteTask?.cancel()
         let pastedText = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,6 +86,13 @@ final class InboxSheetModel {
         }
         let kept = keep(pastedText)
         guard case let .saved(entryId, again) = kept.outcome, let link = kept.link else {
+            if let list = InboxTextListDraft.parse(pastedText) {
+                textList = list
+                pasteField = false
+                pasteProblem = nil
+                mode = .textList
+                return
+            }
             pasteField = true
             pasteProblem = noLink
             return
@@ -96,6 +109,15 @@ final class InboxSheetModel {
             shown.reading = false
             pasted = shown
         }
+    }
+
+    /// Keeps the confirm page's ticked songs as one playlist entry named [name]; false when none is ticked.
+    @discardableResult
+    func keepTextList(name: String, artistLine: String) -> Bool {
+        guard let tracks = textList?.tracks, !tracks.isEmpty else { return false }
+        keepText(name, artistLine, tracks)
+        textList = nil
+        return true
     }
 
     /// Typing in the paste field: what it said about the last paste goes.
@@ -261,6 +283,15 @@ struct InboxAddSheet: View {
                 pick.transition(.opacity)
             case .link:
                 receipt.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            case .textList:
+                if sheet.textList != nil {
+                    InboxTextListView(draft: Binding(get: { sheet.textList ?? InboxTextListDraft(name: nil, songs: []) },
+                                                     set: { sheet.textList = $0 }),
+                                      scheme: scheme) { name, artistLine in
+                        if sheet.keepTextList(name: name, artistLine: artistLine) { dismiss() }
+                    }
+                    .transition(.opacity)
+                }
             case .barcode:
                 title
                 ScrollView {
