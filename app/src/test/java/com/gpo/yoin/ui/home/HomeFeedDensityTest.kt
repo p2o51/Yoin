@@ -679,4 +679,31 @@ class HomeFeedDensityTest {
         // The landscape phone (two rows, wide content) seats 4 × 2.
         assertEquals(RecentlyAddedLoneGrid(4, 2), recentlyAddedLoneGrid(coverColumns = 7, trackCount = 16, maxRows = 2))
     }
+
+    @Test
+    fun should_widenTheNewestCard_3to2_when_inTheDesktopShell() {
+        // Owner 2026-12-04 (bar v3 round, as the Mac app): 2/5 for the second when its title fits…
+        assertEquals(400, activitiesSecondWidth(avail = 1000, natural = 300))
+        // …wider to show its title whole…
+        assertEquals(460, activitiesSecondWidth(avail = 1000, natural = 460))
+        // …but never past half the row.
+        assertEquals(500, activitiesSecondWidth(avail = 1000, natural = 900))
+    }
+
+    @Test
+    fun should_seatTwoCardsInRowOne_when_theBentoIsInTheDesktopShell() {
+        for (units in 3..8) {
+            val spec = activityBentoSpec(feedUnits = units, isCompactHeight = false, seed = 7).forDesktopShell()
+            assertTrue(spec.desktopFirstRow)
+            val row1 = activityUnitSlots(spec, hasHero = true, supportingCount = 20).filter { it.row == 0 }
+            assertEquals(listOf(SlotKind.Hero, SlotKind.Wide), row1.map { it.kind })
+        }
+        // No hero: the newest supporting card takes the wide slot.
+        val noHero = activityBentoSpec(feedUnits = 4, isCompactHeight = false, seed = 0, hasHero = false).forDesktopShell()
+        val row1 = activityUnitSlots(noHero, hasHero = false, supportingCount = 20).filter { it.row == 0 }
+        assertEquals(listOf(0, 1), row1.map { it.entryIndex })
+        // The phone recipes are untouched.
+        val phone = activityBentoSpec(feedUnits = 2, isCompactHeight = false, seed = 0)
+        assertEquals(phone, phone.forDesktopShell())
+    }
 }

@@ -46,9 +46,17 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Wear OS 7.1+: the phone's Yoin media session bridged to the watch opens Yoin's player here
+                 (system surfaces such as its media chip) instead of Google's Media Controls. docs/wear.md,
+                 "表盘上的 Yoin 入口". The Yoin chip (PhoneChip) opens the player through ACTION_OPEN_PLAYER. -->
+            <intent-filter>
+                <action android:name="com.google.wear.services.media.action.REMOTE_MEDIA_ACTIVITY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
-        <!-- What the phone publishes changed: refresh the tile. -->
+        <!-- What the phone publishes changed: refresh the tile, and the Yoin chip on the watch face. The phone
+             with Yoin coming or going (its capability) also moves the chip. -->
         <service
             android:name=".data.WearDataListenerService"
             android:exported="true">
@@ -57,6 +65,13 @@
                 <data
                     android:host="*"
                     android:pathPrefix="/yoin/"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" />
+                <data
+                    android:host="*"
+                    android:path="/yoin_phone_app"
                     android:scheme="wear" />
             </intent-filter>
         </service>
