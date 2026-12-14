@@ -29,6 +29,10 @@ struct FocusInkLayout: Equatable, Sendable {
     var bleedSwirl: Float = 1
     /// How much the pool's ink tears the cover's dissolving edge (0: its own noise alone).
     var flowTear: Float = 0
+    /// The pool's readable zone: 0 by height (the phone), 1 by distance from the cover ([general]); eased between.
+    var layK: Float? = nil
+
+    var effectiveLayK: Float { layK ?? (general ? 1 : 0) }
 
     /// The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise.
     static func phone(_ widthDp: Float, _ heightDp: Float) -> FocusInkLayout {
@@ -174,6 +178,69 @@ let focusControlsDim: Float = 0.82
 let focusTitleRunOn: Float = 16
 /// Where the song's last line rests above the window's bottom (points): clear of the long fade's faintest part.
 let focusEndTail: Float = 56
+
+/// The floating cover's dissolve (Android FloatingFeather / FloatingSideFeather, YOI-47): shallower than the
+/// lyric layouts' one or two dissolving edges so with all four running the picture keeps half its width clear.
+let focusFloatingFeather: Float = 0.8
+let focusFloatingSideFeather: Float = 1
+/// How long a lyrics fetch may take before Focus eases into the centred composition (Android FocusLyricsLoadingHoldMs).
+let focusLyricsLoadingHoldSec: Double = 1.2
+/// Duration of the shift between the centred no-lyrics composition and the lyric layout (Android FocusLyricsShiftMs).
+let focusLyricsShiftSec: Double = 0.8
+
+/// YOI-47 (Android focusLyricsLaidTarget): 1 lays Focus out around its lyrics, 0 is the centred no-lyrics composition.
+func focusLyricsLaidTarget(hasLines: Bool, loading: Bool, loadingHeld: Bool, last: Float) -> Float {
+    if hasLines { return 1 }
+    if !loading { return 0 }
+    if loadingHeld { return 0 }
+    return last
+}
+
+/// [a] eased toward [b] by [t] (point rects, x y w h).
+func focusLerpRect(_ a: [Float], _ b: [Float], _ t: Float) -> [Float] {
+    let k = min(max(t, 0), 1)
+    return (0..<4).map { a[$0] + (b[$0] - a[$0]) * k }
+}
+
+/// YOI-47 (Android focusFloatingLayout): a song without lyrics (or none yet) is the centred composition — the cover
+/// floats centred in the window with every edge dissolving into the pool. [k] 0..1 eases [base] into it.
+func focusFloatingLayout(_ base: FocusInkLayout, _ k: Float) -> FocusInkLayout {
+    if k <= 0 { return base }
+    let t = min(max(k, 0), 1)
+    func l(_ a: Float, _ b: Float) -> Float { a + (b - a) * t }
+    var out = base
+    out.edges = (0..<4).map { l(base.edges[$0], 1) }
+    out.far = (0..<4).map { l(base.far[$0], 0) }
+    out.general = true
+    out.layK = l(base.effectiveLayK, 1)
+    out.sideFeather = l(base.sideFeather, focusFloatingSideFeather)
+    out.readable = l(base.readable, focusArtFirstReadable)
+    out.bottomFeather = l(base.bottomFeather, focusFloatingFeather)
+    out.bleedWobble = l(base.bleedWobble, 1)
+    out.bleedReach = l(base.bleedReach, 1)
+    out.bleedSwirl = l(base.bleedSwirl, 1)
+    out.flowTear = l(base.flowTear, 0)
+    return out
+}
+
+/// Centred floating cover rect (points, x y w h) for Focus without lyrics: keeps clear of the top bar and the
+/// title/controls band so all four dissolving edges breathe in the ink pool.
+func focusFloatingCover(
+    widthDp: Float,
+    heightDp: Float,
+    controlsTopDp: Float,
+    titleTopDp: Float,
+    twoColumn: Bool
+) -> [Float] {
+    let topInset: Float = twoColumn ? 48 : 64
+    let lowerBound = !controlsTopDp.isNaN ? controlsTopDp : (!titleTopDp.isNaN ? titleTopDp : heightDp * 0.72)
+    let roomH = max(140, lowerBound - topInset - 28)
+    let maxW = twoColumn ? min(widthDp * 0.46, 440) : min(widthDp * 0.78, 420)
+    let side = max(120, min(maxW, roomH * (twoColumn ? 0.76 : 0.72)))
+    let x = (widthDp - side) * 0.5
+    let y = topInset + (roomH - side) * 0.48
+    return [x, y, side, side]
+}
 
 /// The cover pass's reach (points, x y w h): the cover's rect grown past each dissolving edge.
 func focusCoverReach(_ cover: [Float], _ layout: FocusInkLayout, _ fadeDepth: Float, _ melt: Float) -> [Float] {

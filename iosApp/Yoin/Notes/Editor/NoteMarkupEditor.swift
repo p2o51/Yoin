@@ -35,6 +35,15 @@ struct NoteMarkupEditor: View {
                     prompt.font(.gsf(size)).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+            .sheet(isPresented: Binding(get: { model.searchSheetOpen },
+                                        set: { if !$0 { model.closeSearchSheet() } })) {
+                MentionSearchSheet(model: model, scheme: scheme) {
+                    focused?.wrappedValue = true
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .ySolidSheet(scheme.surfaceContainerLow)
+            }
     }
 }
 
@@ -312,11 +321,27 @@ struct MentionPopup: View {
         let rows = model.rows
         let all = rows.all
         VStack(alignment: .leading, spacing: 0) {
-            Text("Mention")
-                .yoinRole(Tokens.type.labelLarge)
-                .foregroundStyle(s.onSurfaceVariant)
-                .padding(.horizontal, 16)
-                .frame(height: 36)
+            HStack(spacing: 8) {
+                Text("Mention")
+                    .yoinRole(Tokens.type.labelLarge)
+                    .foregroundStyle(s.onSurfaceVariant)
+                Spacer(minLength: 0)
+                Button { model.openSearchSheet() } label: {
+                    HStack(spacing: 5) {
+                        YoinIcon("open_in_full", size: 15)
+                        Text(String(localized: "notes_mention_expand", defaultValue: "Search all"))
+                            .yoinRole(Tokens.type.labelLarge)
+                    }
+                    .foregroundStyle(s.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .frame(height: 36)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -446,6 +471,107 @@ private struct MentionPopupRow: View {
         case .track: String(localized: "Song: \(row.title)")
         case .album: String(localized: "Album: \(row.title)")
         default: String(localized: "Artist: \(row.title)")
+        }
+    }
+}
+
+/// Android `MentionSearchSheet`: full-height search sheet opened from the @ popup's "Search all" button;
+/// picking a row inserts it at the saved `@` trigger and returns focus to the note editor.
+private struct MentionSearchSheet: View {
+    var model: NoteEditorModel
+    var scheme: CoverScheme
+    var onPicked: () -> Void
+
+    @State private var query = ""
+    @State private var rows = MentionRows.empty
+    @State private var loading = true
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                YoinIcon("search", size: 20)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                TextField(
+                    "",
+                    text: $query,
+                    prompt: Text(String(localized: "notes_mention_search_hint", defaultValue: "Search your library"))
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                )
+                .font(.gsf(Tokens.type.bodyLarge.size.cg))
+                .foregroundStyle(scheme.onSurface)
+                .focused($fieldFocused)
+                .submitLabel(.search)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        YoinIcon("close", size: 18)
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Clear"))
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 48)
+            .background(scheme.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 8)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows.order, id: \.self) { kind in
+                        let list = rows.of(kind)
+                        if !list.isEmpty {
+                            Text(MentionPopup.sectionLabel(kind))
+                                .yoinRole(Tokens.type.titleSmall)
+                                .foregroundStyle(scheme.primary)
+                                .padding(.leading, 24)
+                                .padding(.top, 16)
+                                .padding(.bottom, 4)
+                            ForEach(list) { row in
+                                MentionPopupRow(row: row, query: query, highlighted: false, scheme: scheme) {
+                                    model.pickFromSearchSheet(row)
+                                    onPicked()
+                                }
+                                .padding(.horizontal, 8)
+                            }
+                        }
+                    }
+                    if rows.isEmpty {
+                        Text(loading ? String(localized: "Searching…")
+                             : String(localized: "notes.mention.empty", defaultValue: "No results"))
+                            .yoinRole(Tokens.type.bodyLarge)
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                            .padding(24)
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(scheme.surfaceContainerLow)
+        .onAppear {
+            query = model.searchSheetInitialQuery
+            Task {
+                try? await Task.sleep(for: .milliseconds(120))
+                fieldFocused = true
+            }
+        }
+        .task(id: query) {
+            loading = true
+            if !query.isEmpty {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled else { return }
+            }
+            let found = await model.source.rows(query: query, limit: NoteEditorModel.sheetRowsPerKind)
+            guard !Task.isCancelled else { return }
+            rows = found
+            loading = false
         }
     }
 }

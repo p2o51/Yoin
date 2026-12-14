@@ -52,6 +52,7 @@ struct HomeEchoesSection: View {
     var cell: HomeCell
 
     @State private var page: String?
+    @State private var pagerX: CGFloat = 0
 
     private var editing: Bool { edit?.isEditing == true }
 
@@ -172,6 +173,13 @@ struct HomeEchoesSection: View {
         .scrollPosition(id: $page, anchor: .leading)
         .scrollDisabled(editing || cards.count < 2)
         .scrollClipDisabled(bleed > 0)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in
+            pagerX = x
+        }
+        .modifier(HomeShelfTideEdge(
+            leading: cell.grid && cards.count > 1 && pagerX > 1,
+            trailing: cell.grid && cards.count > 1 && pagerX < max(0, CGFloat(cards.count - 1) * (width + 12) - 1)
+        ))
         .padding(.horizontal, -bleed)
     }
 

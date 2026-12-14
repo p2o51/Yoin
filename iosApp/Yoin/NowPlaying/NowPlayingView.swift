@@ -181,6 +181,8 @@ struct NowPlayingView: View, Equatable {
     @State private var focusMockClock: FocusInkMockClock?
     /// YOI-47: a double tap on the Focus cover only ever likes (FocusLikeGate).
     @State private var focusLikeGate = FocusLikeGate()
+    /// YOI-84 (Android FavoriteButton onLongClick): holding the heart opens Saved in instead of toggling.
+    @State private var heartLongPressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// VoiceOver / Switch Control send no touches to wake the lyric tools: they never step away then (Android #334).
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -1979,12 +1981,31 @@ struct NowPlayingView: View, Equatable {
         }
     }
 
+    private var canAddCurrentToPlaylist: Bool {
+        demo == nil && temporary == nil && PlaylistActions.shared.canAddToPlaylist(model.store)
+    }
+
+    private func openAddToPlaylistFromHeart() {
+        guard canAddCurrentToPlaylist else { return }
+        heartLongPressed = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let current = model.playback
+        PlaylistActions.shared.requestAdd([PlaylistEntry(album: current.album, track: current.track)])
+    }
+
     private var favoriteHeart: some View {
         let favorite = isFavorite
+        let canAdd = canAddCurrentToPlaylist
         // The liked heart borrows PAUSE's accent surface, or (World) keeps
         // its own in-flow tonal surface.
         let surface = favorite && lab.extra("heartLikedAccent") > 0.5 ? "transportPrimary" : "heart"
-        return Button { toggleFavorite() } label: {
+        return Button {
+            if heartLongPressed {
+                heartLongPressed = false
+                return
+            }
+            toggleFavorite()
+        } label: {
             YoinIcon(heartIcon(favorite), size: 24)
                 // Android FavoriteButton: liked = onTertiary heart on a
                 // tertiary circle, else onTertiaryContainer on
@@ -2000,6 +2021,16 @@ struct NowPlayingView: View, Equatable {
                 .contentShape(.circle)
         }
         .buttonStyle(PressReport { touch("heart", $0) })
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onChanged { _ in
+                    if heartLongPressed { heartLongPressed = false }
+                }
+                .onEnded { _ in
+                    openAddToPlaylistFromHeart()
+                },
+            including: canAdd ? .all : .none
+        )
         .glowAnchor(.heart, glow)
         .modifier(HeartSurface(world: heartLifts, lifted: ratingHeld, rest: heartSurfaceTint,
                                surface: surface, scheme: scheme, brand: brand,
@@ -2007,6 +2038,9 @@ struct NowPlayingView: View, Equatable {
         .scaleEffect(heartLifts && ratingHeld ? RatingLift.scale : 1)
         .animation(Yoin.effects, value: favorite)
         .accessibilityLabel(heartLabel(favorite))
+        .accessibilityAction(named: Text("Add to playlist")) {
+            if canAdd { openAddToPlaylistFromHeart() }
+        }
     }
 
     /// World (liftInFlow, tonal heart): the heart rises into glass with the
@@ -3217,7 +3251,16 @@ struct NowPlayingView: View, Equatable {
         let key = currentNoteKey
         let notes = EmptyDemo.on("notes") ? [] : NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
         if notes.isEmpty {
-            NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false) { startWriting() }
+            let trackBacklinks: [NoteBacklink] = EmptyDemo.on("notes") || demo != nil ? []
+                : NoteBacklinks.currentTrack(provider: key.provider, id: key.rawId,
+                                             title: model.playback.track.title,
+                                             artist: model.playback.track.artist,
+                                             album: model.playback.album.title)
+            NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false,
+                             backlinks: trackBacklinks,
+                             onOpenBacklink: { link in
+                                 NoteMentions.navigate(ScrapBacklinkCard.target(link.source, provider: key.provider))
+                             }) { startWriting() }
                 .frame(height: clear)
         } else {
             PlaybackPosition(live: npMorph?.mounted != false) { position, _ in
