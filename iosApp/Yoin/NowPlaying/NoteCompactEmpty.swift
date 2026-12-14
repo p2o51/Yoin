@@ -2,14 +2,14 @@ import SwiftUI
 
 /// Android `NoteCompactEmpty` (prototype scenario 1): the collapsed Note pane with no notes yet. The Stroke doodle
 /// draws itself beside a 写笔记 button that carries the live playhead (the moment a note would be filed at); the
-/// doodle only where the button keeps one line beside it (≥ 380 pt wide and tall enough for the doodle).
-///
-/// Not ported: Android's quiet "Mentioned in a note on …" line under the button needs song-level backlinks, which iOS
-/// doesn't have yet (`NoteBacklinks` is album-level).
+/// doodle only where the button keeps one line beside it (≥ 380 pt wide and tall enough for the doodle). Under the
+/// button, when the song is mentioned elsewhere, one quiet line says where (the newest place, and how many more).
 struct NoteCompactEmpty: View {
     var scheme: CoverScheme
     /// False while the player is folded away: the stamp stops following the playhead.
     var live = true
+    var backlinks: [NoteBacklink] = []
+    var onOpenBacklink: ((NoteBacklink) -> Void)? = nil
     var onWrite: () -> Void
 
     var body: some View {
@@ -22,10 +22,71 @@ struct NoteCompactEmpty: View {
                     DoodleView(marks: NoteDoodle.stroke.marks, scheme: scheme, drawKey: "noteCompactEmpty")
                         .frame(width: doodleWidth, height: doodleHeight)
                 }
-                NoteWriteButton(scheme: scheme, live: live, action: onWrite)
+                VStack(alignment: .leading, spacing: 10) {
+                    NoteWriteButton(scheme: scheme, live: live, action: onWrite)
+                    if let first = backlinks.first {
+                        NoteCompactMentionedHint(first: first, more: backlinks.count - 1, scheme: scheme) {
+                            onOpenBacklink?(first)
+                        }
+                    }
+                }
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .leading)
         }
+    }
+}
+
+/// Android `MentionedHint` in `NoteCompactEmpty.kt`: quiet one- or two-line link to the newest backlink mentioning
+/// the current song.
+private struct NoteCompactMentionedHint: View {
+    var first: NoteBacklink
+    var more: Int
+    var scheme: CoverScheme
+    var action: () -> Void
+
+    var body: some View {
+        let (name, kind): (String, String) = switch first.source {
+        case .songNote(_, _, let title, _, _, _, _):
+            (title, String(localized: "notes_source_note", defaultValue: "note"))
+        case .albumNote(_, _, let albumName, _):
+            (albumName, String(localized: "notes_source_album_note", defaultValue: "album note"))
+        case .review(_, let albumName, _):
+            (albumName ?? "", String(localized: "notes_source_review", defaultValue: "review"))
+        }
+        let text: String = if more > 0 {
+            String(format: String(localized: "notes_mentioned_in_more",
+                                  defaultValue: "Mentioned in a %2$@ on %1$@, and %3$lld more"),
+                   name, kind, Int64(more))
+        } else {
+            String(format: String(localized: "notes_mentioned_in",
+                                  defaultValue: "Mentioned in a %2$@ on %1$@"),
+                   name, kind)
+        }
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 8) {
+                Group {
+                    if let palette = ScrapBacklinkCard.palette(first.source) {
+                        CoverArt(palette: palette, cornerRadius: 0)
+                    } else {
+                        scheme.surfaceContainerHighest.overlay {
+                            YoinIcon("at", size: 12)
+                                .foregroundStyle(scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                .frame(width: 20, height: 20)
+                .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
+                Text(text)
+                    .yoinRole(Tokens.type.labelMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: 260, alignment: .leading)
+            .padding(.vertical, 2)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

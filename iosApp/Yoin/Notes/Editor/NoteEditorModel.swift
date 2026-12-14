@@ -27,6 +27,13 @@ final class NoteEditorModel {
     var highlighted = 0
     private(set) var rows = MentionRows.empty
     private(set) var loading = false
+    /// Full-height "Search all" sheet opened from the @ popup (Android MentionSearchSheet).
+    var searchSheetOpen = false
+    private(set) var searchSheetInitialQuery = ""
+    @ObservationIgnored private var searchSheetTrigger: MentionTrigger?
+
+    /// Android SheetRowsPerKind.
+    static let sheetRowsPerKind = 12
 
     /// The `@` the reader dismissed (Esc, a tap away): the popup stays shut until another `@`.
     @ObservationIgnored private var dismissedAt: Int?
@@ -69,8 +76,8 @@ final class NoteEditorModel {
         return t
     }
 
-    /// The popup shows: an `@` is being typed in the focused field.
-    var popupOpen: Bool { focused && trigger != nil }
+    /// The popup shows: an `@` is being typed in the focused field (hidden while the full search sheet is up).
+    var popupOpen: Bool { focused && trigger != nil && !searchSheetOpen }
 
     /// What Return picks while the popup is open (its highlighted row, the top one unless moved).
     var enterPick: YoinNoteMention? {
@@ -147,6 +154,33 @@ final class NoteEditorModel {
                                                        trigger: trigger, mention: mention)
         if let edit { commit(edit) }
         highlighted = 0
+    }
+
+    /// Opens the full-height MentionSearchSheet seeded with the current `@` query.
+    func openSearchSheet() {
+        searchSheetTrigger = trigger
+        searchSheetInitialQuery = trigger?.query ?? ""
+        searchSheetOpen = true
+    }
+
+    /// Inserts [row] picked from MentionSearchSheet at the saved `@` trigger and closes the sheet.
+    func pickFromSearchSheet(_ row: MentionRow) {
+        guard let mention = row.mention else {
+            closeSearchSheet()
+            return
+        }
+        let activeTrigger = searchSheetTrigger ?? trigger
+        let edit = YoinNoteEditor.shared.insertMention(text: text, selectionStart: Int32(selection.location),
+                                                       selectionEnd: Int32(selection.location + selection.length),
+                                                       trigger: activeTrigger, mention: mention)
+        if let edit { commit(edit) }
+        highlighted = 0
+        closeSearchSheet()
+    }
+
+    func closeSearchSheet() {
+        searchSheetOpen = false
+        searchSheetTrigger = nil
     }
 
     /// The formatting row's [tool] at the selection.

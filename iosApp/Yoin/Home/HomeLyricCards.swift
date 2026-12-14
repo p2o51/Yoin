@@ -57,7 +57,7 @@ struct HomeLyricCardsSection: View {
             // A full row pages too, whole cards (Android pagedFull).
             let paged = HomeCell(density: cell.density, units: cell.units, half: true, height: cell.height)
             HomeGridShelf(title: HomeSection.lyricHighlight.title, cell: paged, cardWidth: width, cards: cards.count, minGap: 14) { _ in
-                ForEach(cards) { card($0, s, height: height).frame(width: width, height: height) }
+                ForEach(cards) { backdropCard($0, s, units: min(max(units, 1), 2), width: width, height: height) }
             }
         }
     }
@@ -79,6 +79,88 @@ struct HomeLyricCardsSection: View {
                 .padding(.horizontal, -margin)
             }
         }
+    }
+
+    /// Two-column wide card (YOI-53 option A, Android LyricBackdropCard): full-height square cover at the trailing
+    /// edge washed into the card's tint so words read cleanly on any cover, eyebrow at top, large lyric, song at foot.
+    private func backdropCard(_ c: LyricHighlightRow, _ s: CoverScheme, units: Int, width: CGFloat, height: CGFloat) -> some View {
+        let spec = LyricBackdropSpec.forUnits(units)
+        let tint = s.surfaceContainerLow.mix(with: BackdropColors(palette(c)).base, by: 0.14, in: .perceptual)
+        let pad = spec.padding
+        let textMaxW = max(80, min(0.78 * max(width - 2 * pad, 0), 420))
+        let coverStart = max(0, width - height)
+        let textEnd = pad + textMaxW
+        let stops = LyricBackdropSpec.scrimStops(width: width, coverStart: coverStart, textEnd: textEnd)
+        let kind = c.isUserPick ? LyricHighlightSelector.Bucket.user : kinds[c.id]
+        let eyebrow = kind.flatMap(Self.label)
+        return Button { homeTap(edit) { if let demo { demo.onPlay(c) } else { model.playFromLine(c) } } } label: {
+            ZStack(alignment: .leading) {
+                tint
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    CoverArt(palette: palette(c), cornerRadius: 0)
+                        .frame(width: height, height: height)
+                        .clipped()
+                }
+                LinearGradient(
+                    stops: stops.map { .init(color: tint.opacity($0.1), location: $0.0) },
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                VStack(alignment: .leading, spacing: units <= 1 ? 6 : 10) {
+                    if let eyebrow {
+                        Text(eyebrow)
+                            .homeType(Tokens.type.labelSmall)
+                            .foregroundStyle(s.onSurfaceVariant)
+                            .lineLimit(1)
+                    }
+                    Text(c.text ?? "")
+                        .font(.gsf(spec.maxSize, .medium))
+                        .lineSpacing(spec.maxSize * 0.28)
+                        .foregroundStyle(s.onSurface)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(spec.maxLines)
+                        .minimumScaleFactor(spec.minSize / spec.maxSize)
+                        .frame(maxWidth: textMaxW, alignment: .leading)
+                    Spacer(minLength: 0)
+                    if spec.songOnOneLine {
+                        HStack(spacing: 6) {
+                            HomeCardTitle(text: c.title, size: Tokens.type.labelLarge.size.cg,
+                                          lineHeight: Tokens.type.labelLarge.lineHeight.cg,
+                                          font: .gsf(Tokens.type.labelLarge.size.cg, .semibold),
+                                          tracking: Tokens.type.labelLarge.letterSpacing.cg, color: s.onSurface)
+                            if !c.artist.isEmpty {
+                                Text("· \(c.artist)")
+                                    .homeType(Tokens.type.labelMedium)
+                                    .foregroundStyle(s.onSurfaceVariant)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: textMaxW, alignment: .leading)
+                    } else {
+                        VStack(alignment: .leading, spacing: 1) {
+                            HomeCardTitle(text: c.title, size: Tokens.type.labelLarge.size.cg,
+                                          lineHeight: Tokens.type.labelLarge.lineHeight.cg,
+                                          font: .gsf(Tokens.type.labelLarge.size.cg, .semibold),
+                                          tracking: Tokens.type.labelLarge.letterSpacing.cg, color: s.onSurface)
+                            if !c.artist.isEmpty {
+                                Text(c.artist)
+                                    .homeType(Tokens.type.labelMedium)
+                                    .foregroundStyle(s.onSurfaceVariant)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: textMaxW, alignment: .leading)
+                    }
+                }
+                .padding(pad)
+            }
+            .frame(width: width, height: height, alignment: .leading)
+            .clipShape(.rect(cornerRadius: 28, style: .continuous))
+            .contentShape(.rect(cornerRadius: 28))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityHint(Text("Play from this line"))
     }
 
     private func card(_ c: LyricHighlightRow, _ s: CoverScheme, height: CGFloat? = nil) -> some View {
@@ -237,5 +319,35 @@ extension AppModel {
                      durationSec: Int(c.durationMs / 1000), rating: nil)
         // Settings IA v4 (#yoin:485b61d3): tapping a lyric card on Home plays the song from the beginning.
         play([PlaylistEntry(album: album, track: track)], startSec: 0)
+    }
+}
+
+/// Android `LyricBackdropSpec` / `lyricBackdropScrim` (YOI-53 option A): two-column wide lyric card layout numbers.
+struct LyricBackdropSpec: Equatable {
+    var padding: CGFloat
+    var maxSize: CGFloat
+    var minSize: CGFloat
+    var maxLines: Int
+    var songOnOneLine: Bool
+
+    static let textScrim: Double = 0.90
+    static let endScrim: Double = 0.30
+
+    static func forUnits(_ units: Int) -> LyricBackdropSpec {
+        if units <= 1 {
+            LyricBackdropSpec(padding: 16, maxSize: 20, minSize: 15, maxLines: 3, songOnOneLine: true)
+        } else {
+            LyricBackdropSpec(padding: 24, maxSize: 28, minSize: 18, maxLines: 6, songOnOneLine: false)
+        }
+    }
+
+    static func scrimStops(width: CGFloat, coverStart: CGFloat, textEnd: CGFloat) -> [(CGFloat, Double)] {
+        guard width > 0 else { return [(0, 1), (1, 1)] }
+        let text = min(max(textEnd / width, 0), 1)
+        let cover = min(max(coverStart / width, 0), 1)
+        if cover >= text {
+            return [(0, 1), (cover, 1), (1, endScrim)]
+        }
+        return [(0, 1), (cover, 1), (text, textScrim), (1, endScrim)]
     }
 }

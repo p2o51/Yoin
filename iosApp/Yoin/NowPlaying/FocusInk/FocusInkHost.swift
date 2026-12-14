@@ -69,6 +69,8 @@ final class FocusInkHost {
     @ObservationIgnored var controlsShown: Float = 1
     /// The controls have stepped away at ease (any layout): the first tap only brings them back.
     @ObservationIgnored var controlsAway = false
+    /// YOI-47: 0..1 share of the lyric layout (1 = lyrics, 0 = centred no-lyrics composition).
+    var lyricsLaid: Float = 1
     /// The song and its clock.
     @ObservationIgnored var song: FocusInkSong?
     @ObservationIgnored var coverSource: (@MainActor () async -> CGImage?)?
