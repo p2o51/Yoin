@@ -406,6 +406,53 @@ class InboxTemporarySourceTest {
         assertNull(repository.original(kept.entryId))
     }
 
+    /** Codex review on #559: a copy goes whichever way its entry left, without the Inbox page being opened. */
+    @Test
+    fun should_deleteTheCopy_when_itsEntryLeaves_withoutTheInboxOpen() = runBlocking {
+        val files = InboxAudioFiles(
+            dir = File(folder.root, "inbox-audio"),
+            repository = repository,
+            tags = { InboxAudioTags() },
+            clock = { now.get() },
+            sweepDelayMs = 50,
+        )
+        val watcher = files.watch(scope)
+        val kept = files.import(audio("b.flac"), appName = "微信") as InboxAudioFiles.Imported.Kept
+        val copy = File(repository.original(kept.entryId)!!.filePath!!)
+        withTimeout(5_000) { while (repository.originals.first().isEmpty()) kotlinx.coroutines.delay(10) }
+
+        // It leaves (as Add to library or a roll-off would), and its Undo has had its time.
+        repository.archive(kept.entryId)
+        now.addAndGet(InboxAudioFiles.GRACE_MS + 1)
+        withTimeout(5_000) { while (copy.exists()) kotlinx.coroutines.delay(20) }
+        assertNull(repository.original(kept.entryId))
+        watcher.cancelAndJoin()
+    }
+
+    /** Codex review on #559: another share with the same title and artist replaces the songs, so old matches go. */
+    @Test
+    fun should_dropPlaylistMatches_when_aShareReplacesTheSongs() = runBlocking {
+        val draft = InboxDraft(kind = InboxKind.Playlist, title = "给你的歌", artist = "林间", origin = InboxOrigin.Shared, linkUrl = PLAYLIST_URL)
+        fun original(entryId: String, at: Long) = InboxOriginal(
+            entryId = entryId, type = InboxOriginal.Type.NavidromeShare, pageUrl = PLAYLIST_URL, tracks = emptyList(), coverUrl = null,
+            downloadable = false, format = null, appName = null, filePath = null, sizeBytes = null, expired = false, readAt = at,
+        )
+        val first = repository.keepWithOriginal(draft, ::original, songs = listOf(InboxPlaylistTrack("One"), InboxPlaylistTrack("Two")))
+        repository.savePlaylistMatch(
+            InboxPlaylistMatch(first.entryId, "p1", "subsonic", checkedCount = 2, totalTracks = 2, tracks = emptyList(), completed = true, updatedAt = 0),
+        )
+
+        // The same songs again: the matches stay.
+        repository.keepWithOriginal(draft, ::original, songs = listOf(InboxPlaylistTrack("One"), InboxPlaylistTrack("Two")))
+        assertNotNull(repository.playlistMatch(first.entryId, "p1"))
+
+        // Other songs under the same name: the old matches go, to be matched again.
+        val second = repository.keepWithOriginal(draft, ::original, songs = listOf(InboxPlaylistTrack("Three")))
+        assertEquals(first.entryId, second.entryId)
+        assertNull(repository.playlistMatch(first.entryId, "p1"))
+        assertEquals(listOf("Three"), repository.playlist(first.entryId)?.tracks?.map { it.title })
+    }
+
     @Test
     fun should_keepTheCopy_when_theArchiveIsUndone() = runBlocking {
         val files = files()

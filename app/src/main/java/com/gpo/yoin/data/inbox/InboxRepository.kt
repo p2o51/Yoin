@@ -463,7 +463,7 @@ class InboxRepository(
         val result = add(draft)
         val now = clock()
         dao.upsertOriginal(InboxOriginalCodec.toRow(original(result.entryId, now)))
-        songs?.let { dao.upsertPlaylist(InboxPlaylistCodec.originalRow(result.entryId, it, now)) }
+        songs?.let { replaceOriginalSongs(result.entryId, it, now) }
         result
     }
 
@@ -477,8 +477,19 @@ class InboxRepository(
         val filled = fillLink(id, draft) ?: return@withTransaction null
         val now = clock()
         dao.upsertOriginal(InboxOriginalCodec.toRow(original(filled.entryId, now)))
-        songs?.let { dao.upsertPlaylist(InboxPlaylistCodec.originalRow(filled.entryId, it, now)) }
+        songs?.let { replaceOriginalSongs(filled.entryId, it, now) }
         filled
+    }
+
+    /**
+     * Keeps [songs] as [entryId]'s playlist. When they differ from the songs it had (another share with the same
+     * title and artist line joined this entry), each account's matches are dropped: they're by position, so the old
+     * ones would play and save the previous share's songs, and matching (enqueued after) only fills what's unchecked.
+     */
+    private suspend fun replaceOriginalSongs(entryId: String, songs: List<InboxPlaylistTrack>, now: Long) {
+        val before = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow)?.tracks
+        if (before != null && before != songs) dao.deletePlaylistMatches(entryId)
+        dao.upsertPlaylist(InboxPlaylistCodec.originalRow(entryId, songs, now))
     }
 
     /** A share read again: its tracks (fresh tokens) and cover, and it plays again. */
