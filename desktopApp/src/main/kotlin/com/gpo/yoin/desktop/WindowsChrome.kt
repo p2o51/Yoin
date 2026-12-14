@@ -30,6 +30,22 @@ object WindowsChrome {
         fun DwmSetWindowAttribute(hwnd: Pointer, attribute: Int, value: IntByReference, size: Int): Int
     }
 
+    // uxtheme's SetWindowThemeAttribute(WTA_NONCLIENT) flags.
+    private const val WTA_NONCLIENT = 1
+    private const val WTNCA_NODRAWCAPTION = 0x1
+    private const val WTNCA_NODRAWICON = 0x2
+
+    @Suppress("FunctionName")
+    private interface UxTheme : StdCallLibrary {
+        fun SetWindowThemeAttribute(hwnd: Pointer, attribute: Int, options: Pointer, size: Int): Int
+    }
+
+    private val uxTheme: UxTheme? by lazy {
+        if (!DesktopOs.isWindows) return@lazy null
+        runCatching { Native.load("uxtheme", UxTheme::class.java) }
+            .onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "uxtheme not loaded", it) }.getOrNull()
+    }
+
     private val dwm: Dwm? by lazy {
         if (!DesktopOs.isWindows) return@lazy null
         runCatching { Native.load("dwmapi", Dwm::class.java) }
@@ -56,7 +72,24 @@ object WindowsChrome {
             set(DWMWA_CAPTION_COLOR, colorRef(caption))
             set(DWMWA_BORDER_COLOR, colorRef(caption))
             set(DWMWA_TEXT_COLOR, colorRef(text))
+            hideCaptionIconAndTitle(hwnd)
         }.onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "title bar colour not set", it) }
+    }
+
+    /**
+     * 51 (YOI-75): no icon and no "Yoin" at the title bar's left, like Windows' own Settings. Only the drawing goes:
+     * the window keeps its icon for the taskbar and Alt+Tab, its title for those and screen readers, and its system
+     * menu (Alt+Space).
+     */
+    private fun hideCaptionIconAndTitle(hwnd: Pointer) {
+        val api = uxTheme ?: return
+        val mask = WTNCA_NODRAWCAPTION or WTNCA_NODRAWICON
+        val options = com.sun.jna.Memory(8).apply {
+            setInt(0, mask) // dwFlags
+            setInt(4, mask) // dwMask
+        }
+        val hr = api.SetWindowThemeAttribute(hwnd, WTA_NONCLIENT, options, 8)
+        if (hr != 0) com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "caption icon/title not hidden: 0x${hr.toUInt().toString(16)}", null)
     }
 
     /** The Swing menu bar under the title bar in the same colours, without its bottom line. */

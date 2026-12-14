@@ -1,5 +1,9 @@
 package com.gpo.yoin.desktop.shell
 
+import androidx.compose.runtime.LaunchedEffect
+
+import androidx.compose.ui.graphics.luminance
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -88,6 +92,8 @@ import com.gpo.yoin.desktop.app.latencyTarget
 @Composable
 fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
     val bridge = LocalTitleBar.current
+    val dark = MaterialTheme.colorScheme.surfaceContainer.luminance() < 0.5f
+    LaunchedEffect(bridge, dark) { bridge?.setControlsDark(dark) }
     Box(modifier.fillMaxWidth().height(ShellLayout.TOP_ROW.dp)) {
         // The chrome under everything: drag / zoom where nothing else takes the press.
         Box(Modifier.fillMaxSize().dragRegion(bridge))
@@ -109,7 +115,7 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             SearchBox(app, m)
         }
         Row(
-            Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+            Modifier.align(Alignment.CenterEnd).padding(end = 16.dp + (bridge?.rightInset ?: 0f).dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {

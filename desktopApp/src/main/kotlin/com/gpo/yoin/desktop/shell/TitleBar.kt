@@ -25,21 +25,39 @@ import java.awt.Window
  */
 class TitleBarBridge(private val window: Window) {
     private val titleBar: WindowDecorations.CustomTitleBar? = runCatching {
-        // Windows keeps its own title bar for now (the JBR one would put the caption buttons over the row's icons).
-        if (!com.gpo.yoin.desktop.DesktopOs.isMac || !JBR.isWindowDecorationsSupported()) return@runCatching null
+        // The Mac, and Windows too (51, YOI-75: one row, like the Mac, with the system's own minimise / maximise /
+        // close at the end; the row leaves them [rightInset]). Elsewhere, or on a JDK without JBR's API, the system
+        // title bar stays.
+        val os = com.gpo.yoin.desktop.DesktopOs
+        if (!(os.isMac || os.isWindows) || !JBR.isWindowDecorationsSupported()) return@runCatching null
         val deco = JBR.getWindowDecorations()
         val tb = deco.createCustomTitleBar()
         tb.height = ShellLayout.TOP_ROW
-        // Keep the system's title text out of the row; the traffic lights stay.
+        // Keep the system's title text out of the row; the traffic lights (Windows: caption buttons) stay.
         tb.putProperty("controls.visible", true)
         (window as? Frame)?.let { deco.setCustomTitleBar(it, tb) }
         tb
-    }.getOrNull()
+    }.onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "custom title bar not set", it) }.getOrNull()
+        .also {
+            com.gpo.yoin.desktop.app.CrashLog.info(
+                "chrome",
+                if (it != null) "title bar: one row (JBR), insets ${it.leftInset}/${it.rightInset}" else "title bar: system (${System.getProperty("java.vm.vendor")})",
+            )
+        }
 
     val isNative: Boolean get() = titleBar != null
 
     /** The traffic lights' width (left inset), for the row's leading space; none off the Mac. */
     val leftInset: Float get() = titleBar?.leftInset?.takeIf { it > 0f } ?: if (com.gpo.yoin.desktop.DesktopOs.isMac) 78f else 0f
+
+    /** The space the system's caption buttons take at the row's end (Windows); none on the Mac. */
+    val rightInset: Float get() = titleBar?.rightInset?.takeIf { it > 0f } ?: 0f
+
+    /** Windows: the caption buttons' dark look for a dark row. */
+    fun setControlsDark(dark: Boolean) {
+        if (!com.gpo.yoin.desktop.DesktopOs.isWindows) return
+        titleBar?.putProperty("controls.dark", dark)
+    }
 
     /** Called from pointer handlers of the row's empty parts: the press belongs to the window. */
     fun passToSystem() {

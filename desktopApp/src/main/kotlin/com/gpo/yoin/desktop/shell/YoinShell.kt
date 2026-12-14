@@ -72,7 +72,7 @@ fun YoinShell(app: YoinApp) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        val m = ShellLayout.compute(maxWidth.value, app.railExpanded, app.panelOpen)
+        val m = ShellLayout.compute(maxWidth.value, app.railExpanded, app.panelOpen, titleEndInset = LocalTitleBar.current?.rightInset ?: 0f)
         val railW by animateDpAsState(m.railWidth.dp, YoinMotion.spatialSpring())
         Column(Modifier.fillMaxSize()) {
             TitleRow(app, m)
