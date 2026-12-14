@@ -1,6 +1,7 @@
 package com.gpo.yoin.wear
 
 import com.gpo.yoin.data.local.SongNote
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.player.ConnectionPhase
@@ -15,6 +16,8 @@ import com.gpo.yoin.ui.settings.ProfileCard
 
 /** What the phone knows about the playing track beyond [PlaybackState]: its rating, heart and cover. */
 internal data class TrackExtras(
+    /** The track these describe: right after a skip they still describe the one before. */
+    val trackId: MediaId,
     val rating: Float?,
     val favorite: Boolean,
     val canFavorite: Boolean,
@@ -51,6 +54,8 @@ internal object WearSnapshots {
             volume = volume.level,
             maxVolume = volume.max,
         )
+        // The playing state moves to the next song before its rating, heart and cover are read.
+        val extras = extras?.takeIf { it.trackId == track.id }
         val usable = hasUsableId(track) && profileId != null
         val connecting = state.currentTrack == null || state.connectionPhase == ConnectionPhase.Connecting
         val durationMs = state.duration.takeIf { it > 0L } ?: ((track.durationSec ?: 0) * 1_000L)
