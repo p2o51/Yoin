@@ -518,7 +518,7 @@ struct HomeView: View {
     private func gridRecentlyAdded(_ feed: HomeFeed, _ cell: HomeCell, units: Int) -> some View {
         let u = min(max(units, 1), 2)
         let tiles = feed.recentTracks
-        let columns = HomeGrid.trackColumns(width: cell.width)
+        let columns = cell.half ? HomeGrid.halfTrackColumns(width: cell.width) : HomeGrid.trackColumns(width: cell.width)
         let rows = HomeGrid.trackRows(units: u)
         let rowHeight = HomeGrid.trackRowHeight(units: u)
         let shownTracks = Array(tiles.prefix(columns * rows))

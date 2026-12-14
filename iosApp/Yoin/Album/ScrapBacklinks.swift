@@ -126,7 +126,7 @@ struct ScrapBacklinkCard: View {
 
     /// The source's cover: the mock's mesh, the loaded album's, else a play's stored cover.
     @MainActor
-    private static func palette(_ source: BacklinkSource) -> CoverPalette? {
+    static func palette(_ source: BacklinkSource) -> CoverPalette? {
         let store = AppModel.shared.store
         if !store.isReal {
             let id = source.albumId ?? {

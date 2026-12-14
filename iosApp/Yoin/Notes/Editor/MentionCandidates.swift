@@ -149,8 +149,9 @@ struct AccountMentionRows: MentionRowSource {
         let ranked = MentionRanking.rank(q, MentionRows(
             tracks: (recents + found.tracks).filter { seen.insert($0.id).inserted },
             albums: found.albums, artists: found.artists), romanizer: romanizer)
-        return MentionRows(tracks: Array(ranked.tracks.prefix(limit)), albums: Array(ranked.albums.prefix(limit / 2 + 1)),
-                           artists: Array(ranked.artists.prefix(limit / 2 + 1)), order: ranked.order)
+        let secondaryCap = limit >= NoteEditorModel.sheetRowsPerKind ? limit : (limit / 2 + 1)
+        return MentionRows(tracks: Array(ranked.tracks.prefix(limit)), albums: Array(ranked.albums.prefix(secondaryCap)),
+                           artists: Array(ranked.artists.prefix(secondaryCap)), order: ranked.order)
     }
 
     private func currentRows() -> MentionRows {
