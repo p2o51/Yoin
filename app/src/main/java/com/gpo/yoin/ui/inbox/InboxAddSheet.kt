@@ -513,10 +513,13 @@ private fun PasteLink(
                     when (said) {
                         InboxPasteProblem.ClipboardHasNoLink -> R.string.inbox_sheet_paste_clipboard_empty
                         InboxPasteProblem.NoLink -> R.string.inbox_sheet_paste_no_link
+                        InboxPasteProblem.OwnServer -> R.string.share_inbox_own_server_body
+                        InboxPasteProblem.NeedsPublicShare -> R.string.share_inbox_needs_public
+                        InboxPasteProblem.ShareExpired -> R.string.share_inbox_share_expired
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (said == InboxPasteProblem.NoLink) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (said != InboxPasteProblem.ClipboardHasNoLink) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .padding(start = 16.dp, end = 16.dp, top = 6.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },

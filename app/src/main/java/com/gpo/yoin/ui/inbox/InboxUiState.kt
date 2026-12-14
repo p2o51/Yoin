@@ -8,6 +8,7 @@ import com.gpo.yoin.data.inbox.InboxItem
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
@@ -69,6 +70,36 @@ data class InboxPlaylistAccountUi(
     val savingPlaylist: Boolean = false,
 )
 
+/**
+ * The audio an entry carries itself (Inbox phase 2), as its row shows it: a Navidrome share ([from]: its server) or
+ * a file ([from]: the app it came from, null when unknown; [format] "FLAC").
+ */
+@Immutable
+data class InboxOriginalUi(
+    val type: InboxOriginal.Type,
+    val from: String?,
+    val format: String?,
+    val trackCount: Int,
+    val downloadable: Boolean,
+    val expired: Boolean,
+    val playable: Boolean,
+)
+
+/** Whether a row's entry is what plays now: its cover shows the playing or paused mark. */
+enum class InboxPlayState { Idle, Playing, Paused }
+
+/**
+ * What plays now, as the Inbox needs it: the entry a temporary track plays from ([entryId]), else the track's own
+ * id ([provider] and [rawId], a matched own-account version).
+ */
+@Immutable
+data class InboxNowPlaying(
+    val entryId: String?,
+    val provider: String?,
+    val rawId: String?,
+    val isPlaying: Boolean,
+)
+
 @Immutable
 data class InboxRowUi(
     val id: String,
@@ -96,7 +127,24 @@ data class InboxRowUi(
     val playlistProgress: InboxPlaylistProgressUi? = null,
     /** Per-account auto-match rows when this entry is a shared NetEase / QQ Music playlist. */
     val playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
+    /** Audio of its own (a Navidrome share, a file shared in): it plays before it is kept anywhere. */
+    val original: InboxOriginalUi? = null,
+    /** It is what plays now. */
+    val playState: InboxPlayState = InboxPlayState.Idle,
 ) {
+    /** A tap on its cover plays it: its own audio, else the version the account in use has. */
+    val canPlay: Boolean
+        get() = original?.playable == true || (canAddHere && (kind == InboxKind.Song || kind == InboxKind.Album)) ||
+            playState != InboxPlayState.Idle
+
+    /** One of the accounts found it: there is a library to keep it in (收到我的资料库 lists it). */
+    val hasDestination: Boolean
+        get() = accounts.any { it.state is InboxAccountState.Found } || playlistAccounts.any { it.foundCount > 0 }
+
+    /** Its own audio is several songs (an album or a playlist shared): ▶ opens their list. */
+    val opensTrackList: Boolean
+        get() = (original?.trackCount ?: 0) > 1
+
     /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
     val canAddHere: Boolean
         get() = accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
@@ -171,6 +219,15 @@ enum class InboxPasteProblem {
 
     /** The text pasted into the field has no music link Yoin reads (or its service is turned off). */
     NoLink,
+
+    /** A share on the listener's own server: in their library already (Inbox phase 2). */
+    OwnServer,
+
+    /** A link into a Navidrome web app: it needs a login, a public share link plays. */
+    NeedsPublicShare,
+
+    /** A Navidrome share that is gone. */
+    ShareExpired,
 }
 
 /** 听歌识曲 in the "+" sheet: asking for the microphone, listening, and what it found. */
@@ -291,6 +348,8 @@ internal fun inboxRows(
     activePlaylistMatch: InboxPlaylistMatchProgress? = null,
     pendingPlaylistIds: Set<String> = emptySet(),
     savingPlaylistKeys: Set<InboxSearchKey> = emptySet(),
+    originals: Map<String, InboxOriginal> = emptyMap(),
+    nowPlaying: InboxNowPlaying? = null,
     coverUrl: (InboxEntry) -> String?,
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
@@ -337,6 +396,8 @@ internal fun inboxRows(
             artistId = ownArtistId(item.entry),
             playlistProgress = progressUi,
             playlistAccounts = playlistAccountRows,
+            original = originals[item.entry.id]?.let(::originalUi),
+            playState = playStateOf(item, activeProfileId, nowPlaying),
             // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
             accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]
@@ -356,5 +417,36 @@ internal fun inboxRows(
                 )
             },
         )
+    }
+}
+
+internal fun originalUi(original: InboxOriginal): InboxOriginalUi = InboxOriginalUi(
+    type = original.type,
+    from = when (original.type) {
+        InboxOriginal.Type.NavidromeShare -> original.host
+        InboxOriginal.Type.File -> original.appName
+    },
+    format = original.format?.uppercase(java.util.Locale.ROOT),
+    trackCount = original.tracks.size,
+    downloadable = original.downloadable,
+    expired = original.expired,
+    playable = original.playable,
+)
+
+/** Whether [item] is what plays now: its own audio, or the version its active account found. */
+private fun playStateOf(item: InboxItem, activeProfileId: String?, nowPlaying: InboxNowPlaying?): InboxPlayState {
+    nowPlaying ?: return InboxPlayState.Idle
+    val here = if (nowPlaying.entryId != null) {
+        nowPlaying.entryId == item.entry.id
+    } else {
+        val match = item.matches[activeProfileId]
+        val found = match?.state as? InboxMatch.State.Found
+        item.entry.kind == InboxKind.Song && found != null && match.provider == nowPlaying.provider &&
+            found.mediaId == nowPlaying.rawId
+    }
+    return when {
+        !here -> InboxPlayState.Idle
+        nowPlaying.isPlaying -> InboxPlayState.Playing
+        else -> InboxPlayState.Paused
     }
 }

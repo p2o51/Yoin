@@ -329,6 +329,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             onOpen = viewModel::open,
             onPlayPlaylist = viewModel::playPlaylist,
             onSavePlaylist = viewModel::savePlaylist,
+            actions = com.gpo.yoin.ui.inbox.rememberInboxOriginalActions(viewModel),
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
