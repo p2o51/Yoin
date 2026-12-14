@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import YoinShared
 
 /// "Transfer Memories", one step at a time (Android TransferViewModel, prototype s5–s7):
@@ -21,11 +22,13 @@ final class TransferFlowModel {
         var id: String
         var source: YoinTransferSource
         var account: TransferAccount
+        var counts: CloudScopeCounts? = nil
         var cloudOnly: Bool
+        var isBackup: Bool = false
         var fromDevice: String?
         var hint: String?
 
-        static func == (a: Account, b: Account) -> Bool { a.id == b.id }
+        static func == (a: Account, b: Account) -> Bool { a.id == b.id && a.counts == b.counts }
     }
 
     /// Where a transfer starts (Android TransferArgs): a source or target the entry already knows.
@@ -39,6 +42,11 @@ final class TransferFlowModel {
     /// The step Back closes the flow from (the first one the entry didn't preset).
     private(set) var firstStep: Step = .source
     private(set) var accounts: [Account] = []
+    private(set) var parsedBackup: ParsedBackup?
+    private(set) var backupFileName: String?
+    private(set) var backupAccounts: [Account] = []
+    private(set) var backupError: Portability.ReadFailure?
+    private(set) var loadingBackup = false
     private(set) var sourceKey: String?
     private(set) var targetKey: String?
     /// The plan before matching: what would be copied, what was copied before, what needs matching.
@@ -68,7 +76,8 @@ final class TransferFlowModel {
         self.sync = sync
     }
 
-    var source: Account? { accounts.first { $0.id == sourceKey } }
+    var sources: [Account] { accounts + backupAccounts }
+    var source: Account? { sources.first { $0.id == sourceKey } }
     var target: Account? { accounts.first { $0.id == targetKey } }
     /// Profiles on this device other than the source.
     var targets: [Account] { accounts.filter { $0.account.localProfileId != nil && $0.id != sourceKey } }
@@ -98,6 +107,7 @@ final class TransferFlowModel {
 
     static func localKey(_ profileId: String) -> String { "local:\(profileId)" }
     static func cloudKey(_ scope: String) -> String { "cloud:\(scope)" }
+    static func backupKey(_ scope: String) -> String { "backup:\(scope)" }
 
     /// The pair's kind from the providers alone (Android transferKindOf), for the target list's badge.
     static func kind(_ source: TransferAccount, _ target: TransferAccount) -> Kind {
@@ -113,12 +123,20 @@ final class TransferFlowModel {
         guard step == .loading, job == nil else { return }
         job = Task {
             defer { job = nil }
-            let sources = (try? await sync.withBackup { try await $0.transferSources() }) ?? []
+            let fetched: [(YoinTransferSource, CloudScopeCounts?)] = (try? await sync.withBackup { facade in
+                let raw = try await facade.transferSources()
+                var out: [(YoinTransferSource, CloudScopeCounts?)] = []
+                for s in raw {
+                    let counts = (try? await facade.memoryItems(source: s, backup: nil)).map(CloudScopeCounts.of)
+                    out.append((s, counts))
+                }
+                return out
+            }) ?? []
             let cloudRows = Dictionary(sync.state.cloudOnlyAccounts.map { ($0.syncProfileId, $0) }, uniquingKeysWith: { a, _ in a })
-            var list = sources.map { s -> Account in
+            var list = fetched.map { s, counts -> Account in
                 let cloud = s.kind == .cloudAccount ? cloudRows[s.account.scope] : nil
                 let key = s.kind == .localProfile ? Self.localKey(s.account.localProfileId ?? "") : Self.cloudKey(s.account.scope)
-                return Account(id: key, source: s, account: s.account, cloudOnly: s.kind == .cloudAccount,
+                return Account(id: key, source: s, account: s.account, counts: counts, cloudOnly: s.kind == .cloudAccount,
                                fromDevice: cloud?.fromDeviceName, hint: cloud?.hint)
             }
             if let scope = args.sourceCloudScope, !list.contains(where: { $0.id == Self.cloudKey(scope) }) {
@@ -126,7 +144,7 @@ final class TransferFlowModel {
                 let account = TransferAccount(scope: scope, provider: row?.provider ?? "unknown", displayName: row?.displayName ?? scope,
                                               serverKey: nil, localProfileId: nil)
                 list.append(Account(id: Self.cloudKey(scope), source: YoinTransferSource(kind: .cloudAccount, account: account),
-                                    account: account, cloudOnly: true, fromDevice: nil, hint: nil))
+                                    account: account, counts: nil, cloudOnly: true, fromDevice: nil, hint: nil))
             }
             accounts = list
             let preset = args.sourceProfileId.map(Self.localKey) ?? args.sourceCloudScope.map(Self.cloudKey)
@@ -147,14 +165,92 @@ final class TransferFlowModel {
     func reloadAccounts() {
         guard step == .source || step == .target else { return }
         Task {
-            guard let sources = try? await sync.withBackup({ try await $0.transferSources() }) else { return }
+            guard let fetched: [(YoinTransferSource, CloudScopeCounts?)] = try? await sync.withBackup({ facade in
+                let raw = try await facade.transferSources()
+                var out: [(YoinTransferSource, CloudScopeCounts?)] = []
+                for s in raw where s.kind == .localProfile {
+                    let counts = (try? await facade.memoryItems(source: s, backup: nil)).map(CloudScopeCounts.of)
+                    out.append((s, counts))
+                }
+                return out
+            }) else { return }
             let known = Set(accounts.map(\.id))
-            for s in sources where s.kind == .localProfile {
+            for (s, counts) in fetched {
                 let key = Self.localKey(s.account.localProfileId ?? "")
                 if !known.contains(key) {
-                    accounts.append(Account(id: key, source: s, account: s.account, cloudOnly: false, fromDevice: nil, hint: nil))
+                    accounts.append(Account(id: key, source: s, account: s.account, counts: counts, cloudOnly: false, fromDevice: nil, hint: nil))
                 }
             }
+        }
+    }
+
+    /// Loads an exported `.zip` backup file so any account inside it can be chosen as the transfer source.
+    func loadBackupFile(_ url: URL) {
+        guard step == .source else { return }
+        loadingBackup = true
+        backupError = nil
+        let name = url.lastPathComponent
+        Task {
+            switch await Portability.readBackup(fileAt: url, sync: sync) {
+            case .failure(let err):
+                loadingBackup = false
+                backupError = err
+            case .success(let parsed):
+                await applyParsedBackup(parsed, fileName: name)
+            }
+        }
+    }
+
+    /// Parses raw `.zip` backup bytes as transfer sources (also used by unit tests).
+    func loadBackupData(_ data: Data, fileName: String) async {
+        loadingBackup = true
+        backupError = nil
+        do {
+            let outcome = try await sync.withBackup { facade -> Result<ParsedBackup, Portability.ReadFailure> in
+                Portability.read(data, with: facade)
+            }
+            switch outcome {
+            case .failure(let err):
+                loadingBackup = false
+                backupError = err
+            case .success(let parsed):
+                await applyParsedBackup(parsed, fileName: fileName)
+            }
+        } catch {
+            loadingBackup = false
+            backupError = .unreadable
+        }
+    }
+
+    private func applyParsedBackup(_ parsed: ParsedBackup, fileName: String) async {
+        let loaded: [Account] = (try? await sync.withBackup { facade in
+            let raw = facade.transferSourcesOf(backup: parsed)
+            var out: [Account] = []
+            for s in raw {
+                let counts = (try? await facade.memoryItems(source: s, backup: parsed)).map(CloudScopeCounts.of)
+                out.append(Account(
+                    id: Self.backupKey(s.account.scope),
+                    source: s,
+                    account: s.account,
+                    counts: counts,
+                    cloudOnly: false,
+                    isBackup: true,
+                    fromDevice: nil,
+                    hint: fileName
+                ))
+            }
+            return out
+        }) ?? []
+        parsedBackup = parsed
+        backupFileName = fileName
+        backupAccounts = loaded
+        loadingBackup = false
+        if let current = sourceKey, current.hasPrefix("backup:"), !loaded.contains(where: { $0.id == current }) {
+            sourceKey = nil
+        }
+        if loaded.count == 1 {
+            sourceKey = loaded[0].id
+            draft = nil
         }
     }
 
@@ -214,13 +310,14 @@ final class TransferFlowModel {
 
     private func loadDraft() {
         guard let source, let targetId = target?.account.localProfileId else { return }
+        let backup = source.isBackup ? parsedBackup : nil
         job?.cancel()
         draft = nil
         draftLoading = true
         job = Task {
             do {
                 let plan = try await sync.withBackup { facade -> YoinTransferPlan in
-                    let items = try await facade.memoryItems(source: source.source, backup: nil)
+                    let items = try await facade.memoryItems(source: source.source, backup: backup)
                     let to = try await facade.transferAccountOf(profileId: targetId)
                     return try await facade.planTransfer(source: source.account, items: items, target: to)
                 }
@@ -320,7 +417,7 @@ final class TransferFlowModel {
 
     /// The done page's "remove the original's cloud data", after its confirmation.
     func cleanSource() {
-        guard let source, !cleaned, !cleaning, BackupFormat.shared.isSyncScope(scope: source.account.scope) else { return }
+        guard let source, !source.isBackup, !cleaned, !cleaning, BackupFormat.shared.isSyncScope(scope: source.account.scope) else { return }
         cleaning = true
         Task {
             let ok = await sync.removeAccountFromCloud(source.account.scope)
@@ -384,6 +481,7 @@ struct TransferFlowView: View {
     @State private var confirmCancel = false
     @State private var confirmClean = false
     @State private var addAccount = false
+    @State private var pickBackupFile = false
     @State private var filter = 0
     @State private var expanded: Int32?
 
@@ -419,6 +517,9 @@ struct TransferFlowView: View {
         .animation(Yoin.effects, value: model.notice)
         .task { model.load() }
         .navigationDestination(isPresented: $addAccount) { ServiceSetupView(request: ServiceSetupRequest()) }
+        .fileImporter(isPresented: $pickBackupFile, allowedContentTypes: [.zip, .data]) { result in
+            if case .success(let url) = result { model.loadBackupFile(url) }
+        }
         .onChange(of: app.profiles.profiles.map(\.id)) { _, _ in model.reloadAccounts() }
         .alert(SyncCopy.s("settings_xfer_cancel_title"), isPresented: $confirmCancel) {
             Button(SyncCopy.s("settings_xfer_cancel_keep"), role: .cancel) {}
@@ -553,11 +654,39 @@ struct TransferFlowView: View {
     }
 
     private var sourceStep: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            kit.headline(SyncCopy.s("settings_xfer_head_source"))
-            kit.group(SyncCopy.s("settings_xfer_source_group"), rows: model.accounts.map { a in
-                AnyView(accountPick(a, selected: model.sourceKey == a.id) { model.pickSource(a.id) })
-            })
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
+                kit.headline(SyncCopy.s("settings_xfer_head_source"))
+                if !model.accounts.isEmpty {
+                    kit.group(SyncCopy.s("settings_xfer_source_group"), rows: model.accounts.map { a in
+                        AnyView(accountPick(a, selected: model.sourceKey == a.id) { model.pickSource(a.id) })
+                    })
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                let backupRows: [AnyView] = model.backupAccounts.map { a in
+                    AnyView(accountPick(a, selected: model.sourceKey == a.id) { model.pickSource(a.id) })
+                } + [AnyView(Button { pickBackupFile = true } label: {
+                    kit.item(
+                        "folder",
+                        SyncCopy.s(model.backupAccounts.isEmpty ? "settings_xfer_backup_pick" : "settings_xfer_backup_change"),
+                        summary: model.backupFileName ?? SyncCopy.s("settings_xfer_backup_summary")
+                    ) {
+                        if model.loadingBackup {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            YoinIcon("chevron_right", size: 20).foregroundStyle(s.onSurfaceVariant)
+                        }
+                    }
+                    .contentShape(.rect)
+                }.buttonStyle(PressScale()).disabled(model.loadingBackup))]
+                kit.group(SyncCopy.s("settings_xfer_backup_group"), rows: backupRows)
+                if let err = model.backupError {
+                    kit.note("info", BackupFlowView.readFailureTitle(err))
+                } else if model.parsedBackup != nil, model.backupAccounts.isEmpty {
+                    kit.note("info", SyncCopy.s("settings_sync_no_data"))
+                }
+            }
         }
     }
 
@@ -566,8 +695,10 @@ struct TransferFlowView: View {
             VStack(alignment: .leading, spacing: 0) {
                 kit.headline(SyncCopy.s("settings_xfer_head_target"))
                 VStack(alignment: .leading, spacing: 28) {
+                    let sourceMeta = source.counts.map(CloudDataCopy.scopeStatGroups) ?? []
                     kit.group(nil, rows: [AnyView(Button { model.changeSource() } label: {
                         kit.item(BackupTexts.service(source.account.provider).glyph, SyncCopy.s("settings_xfer_from", source.account.displayName),
+                                 meta: sourceMeta,
                                  tone: BackupTexts.tone(source.account.provider, dark: colorScheme == .dark)) {
                             Text(SyncCopy.s("settings_xfer_change")).yoinRole(Tokens.type.labelLarge).foregroundStyle(s.primary)
                         }
@@ -590,7 +721,7 @@ struct TransferFlowView: View {
         }
     }
 
-    /// A radio row for an account: glyph, name (Cloud only / the pair's badge), service line.
+    /// A radio row for an account: glyph, name (Cloud only / Backup / the pair's badge), service line, item counts.
     private func accountPick(_ a: TransferFlowModel.Account, selected: Bool, badge: TransferFlowModel.Kind? = nil,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -599,7 +730,9 @@ struct TransferFlowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     SyncMetaFlow(spacing: 8, lineSpacing: 2) {
                         Text(a.account.displayName).yoinRole(Tokens.type.titleMedium).foregroundStyle(s.onSurface)
-                        if a.cloudOnly {
+                        if a.isBackup {
+                            kit.pill(SyncCopy.s("settings_xfer_backup_badge"), container: s.secondaryContainer, content: s.onSecondaryContainer)
+                        } else if a.cloudOnly {
                             kit.pill(SyncCopy.s("settings_sync_cloud_only"), container: s.secondaryContainer, content: s.onSecondaryContainer)
                         } else if let badge {
                             switch badge {
@@ -612,6 +745,16 @@ struct TransferFlowView: View {
                     let line = ImportReviewView.accountLine(provider: a.account.provider, name: a.account.displayName,
                                                             hint: a.hint, fromDevice: a.fromDevice)
                     if !line.isEmpty { kit.metaLine(line) }
+                    if let counts = a.counts {
+                        let stats = CloudDataCopy.scopeStatGroups(counts)
+                        if stats.isEmpty {
+                            Text(SyncCopy.s("settings_sync_no_data"))
+                                .yoinRole(Tokens.type.bodySmall)
+                                .foregroundStyle(s.onSurfaceVariant.opacity(0.6))
+                        } else {
+                            kit.metaLine(stats, style: Tokens.type.bodySmall)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 ZStack {
@@ -943,7 +1086,7 @@ struct TransferFlowView: View {
             let skipped = Int(result.skippedPreviously + result.kept.total)
             let left = Int(result.unmatched.total)
             let local = source.account.localProfileId != nil
-            let cleanable = model.cloudSyncOn && !model.cleaned && !model.cleaning
+            let cleanable = !source.isBackup && model.cloudSyncOn && !model.cleaned && !model.cleaning
                 && BackupFormat.shared.isSyncScope(scope: source.account.scope)
             VStack(alignment: .leading, spacing: 28) {
                 SyncOutcomeHero(app: s, icon: "check", title: SyncCopy.s("settings_xfer_done_title", target.account.displayName),

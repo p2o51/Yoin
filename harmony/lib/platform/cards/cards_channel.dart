@@ -1,6 +1,7 @@
 /// Yoin's HarmonyOS service cards over the `yoin/cards` method channel
 /// (ohos/entry/src/main/ets/yoin/cards/CardsPlugin.ets). Dart publishes what
-/// the Play card shows; the host calls back when a card is tapped.
+/// the Continue playing (继续播放) and Memories cards show; the host calls back when
+/// a card is tapped or one of its keys is pressed.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,68 @@ final class PlayCardItem {
       };
 }
 
+/// What the Continue playing card (继续播放) leads with: the song playing (or
+/// paused this session), else the song where the listener stopped.
+@immutable
+final class PlayCardHero {
+  const PlayCardHero({
+    required this.state,
+    required this.title,
+    required this.subtitle,
+    this.from,
+    required this.entity,
+    required this.id,
+    this.canSkip = false,
+    this.cover,
+    this.albumCover,
+  });
+
+  /// `resume`, `playing` or `paused`.
+  final String state;
+  final String title;
+  final String subtitle;
+
+  /// Resume only: the album / playlist it carries on in (the card says 从「…」继续播放).
+  final String? from;
+
+  /// The album / playlist it plays from (`album`, `playlist`; '' when none).
+  final String entity;
+
+  /// Its MediaId string; '' when none.
+  final String id;
+  final bool canSkip;
+  final Uint8List? cover;
+
+  /// The song's album cover (the 1×2 shows albums only, never a playlist).
+  final Uint8List? albumCover;
+
+  Map<String, Object?> toMap() => {
+        'state': state,
+        'title': title,
+        'subtitle': subtitle,
+        'from': from ?? '',
+        'albumCover': albumCover,
+        'entity': entity,
+        'id': id,
+        'canSkip': canSkip,
+        'cover': cover,
+      };
+}
+
+/// One memory's colours on the card, for one theme (#AARRGGBB strings).
+@immutable
+final class MemoryCardTone {
+  const MemoryCardTone({required this.bg, required this.ink, required this.sub, required this.chip, required this.chipInk});
+
+  final String bg;
+  final String ink;
+  final String sub;
+  final String chip;
+  final String chipInk;
+
+  Map<String, Object?> toMap() => {'bg': bg, 'ink': ink, 'sub': sub, 'chip': chip, 'chipInk': chipInk};
+}
+
 /// One memory on the Memory card (Android widget/WidgetData.kt MemoryItem),
 /// already worded: the card shows these strings as they come.
 @immutable
@@ -43,9 +106,21 @@ final class MemoryCardItem {
     this.score,
     this.lastHeard,
     this.cover,
+    this.title,
+    this.excerpt,
+    this.excerptSingle,
+    this.spotify = false,
+    this.heardRank,
+    this.light,
+    this.dark,
+    this.emblemLight,
+    this.emblemDark,
+    this.shuffleLight,
+    this.shuffleDark,
   });
 
-  /// The memory's stable id (what Memories opens on).
+  /// The memory's stable id (what Memories opens on). Items come in the
+  /// card's fixed daily order (memoryDailyOrder); the card picks the day's.
   final int sessionId;
   final String album;
   final String? artist;
@@ -57,6 +132,33 @@ final class MemoryCardItem {
   final String? lastHeard;
   final Uint8List? cover;
 
+  /// The memory's title (yours, else Yoin's), when there is one.
+  final String? title;
+
+  /// Whole sentences from your review (else a note) that fit the 4×4 card
+  /// (the first excerpt candidate that fits; never cut, never an ellipsis).
+  final String? excerpt;
+
+  /// The same for the 2×4 card's narrower, two-line room.
+  final String? excerptSingle;
+
+  /// Its place among the most recently heard (0 = newest) when it is on the
+  /// 4×4 card's timeline; null when it isn't.
+  final int? heardRank;
+
+  /// Spotify artwork: nothing is drawn over it (the emblem sits beside the cover).
+  final bool spotify;
+
+  /// The album's own colours, light and dark.
+  final MemoryCardTone? light;
+  final MemoryCardTone? dark;
+
+  /// The ScoreEmblem (唱片刻纹) and the Shuffle glyph drawn by Dart for each theme (PNG).
+  final Uint8List? emblemLight;
+  final Uint8List? emblemDark;
+  final Uint8List? shuffleLight;
+  final Uint8List? shuffleDark;
+
   Map<String, Object?> toMap() => {
         'session': '$sessionId',
         'album': album,
@@ -64,6 +166,17 @@ final class MemoryCardItem {
         'score': score ?? '',
         'lastHeard': lastHeard ?? '',
         'cover': cover,
+        'title': title ?? '',
+        'excerpt': excerpt ?? '',
+        'excerptSingle': excerptSingle ?? '',
+        'spotify': spotify,
+        'heardRank': heardRank ?? -1,
+        'light': light?.toMap(),
+        'dark': dark?.toMap(),
+        'emblemLight': emblemLight,
+        'emblemDark': emblemDark,
+        'shuffleLight': shuffleLight,
+        'shuffleDark': shuffleDark,
       };
 }
 
@@ -78,6 +191,8 @@ sealed class CardAction {
     return switch (map['kind']) {
       'open' when entity is String && id is String => CardOpen(entity, id),
       'play' when entity is String && id is String => CardPlay(entity, id),
+      'toggle' => CardToggle(entity is String ? entity : '', id is String ? id : ''),
+      'next' => const CardNext(),
       'app' => const CardOpenApp(),
       'memory' when id is String => CardOpenMemory(int.tryParse(id)),
       _ => null,
@@ -92,11 +207,27 @@ final class CardOpen extends CardAction {
   final String id;
 }
 
-/// Play an album / playlist from its first track (an artist opens its page).
+/// Continue playing's play: carry on where the listener stopped — the restored
+/// queue, else the saved resume point (WidgetResumePoint: the song, by id, at
+/// its second; the next song when it had all but ended) — else the album /
+/// playlist from its first track.
 final class CardPlay extends CardAction {
   const CardPlay(this.entity, this.id);
   final String entity;
   final String id;
+}
+
+/// Pause, or play again (Continue playing while something is loaded); with nothing
+/// loaded it resumes [entity] [id] as [CardPlay] does.
+final class CardToggle extends CardAction {
+  const CardToggle(this.entity, this.id);
+  final String entity;
+  final String id;
+}
+
+/// The next song.
+final class CardNext extends CardAction {
+  const CardNext();
 }
 
 /// Open Memories on one memory (the Memory card); null = just open Memories.
@@ -112,11 +243,13 @@ final class CardOpenApp extends CardAction {
 
 /// The host side of the service cards.
 abstract interface class CardsHost {
-  /// Replaces the Play card's content. [glyphLight] / [glyphDark] are the play
-  /// symbol rendered for each theme (the card cannot draw Yoin Symbols itself).
-  Future<void> publishPlay(List<PlayCardItem> items, {required Uint8List glyphLight, required Uint8List glyphDark});
+  /// Replaces the Continue playing card's content: the [hero] (null = nothing yet)
+  /// and the recent [items]. [glyphs] are Yoin Symbols rendered for each theme
+  /// (the card cannot draw the symbol font itself): `playLight`, `playDark`,
+  /// `pauseLight`, `pauseDark`, `nextLight`, `nextDark`.
+  Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs});
 
-  /// Replaces the Memory card's content (newest heard first).
+  /// Replaces the Memory card's content, in the fixed daily order (each card picks its memory of the day).
   Future<void> publishMemory(List<MemoryCardItem> items);
 
   /// Starts delivering card taps to [handler] (including one that cold-started the app).
@@ -138,11 +271,11 @@ final class ChannelCardsHost implements CardsHost {
   final MethodChannel _channel;
 
   @override
-  Future<void> publishPlay(List<PlayCardItem> items, {required Uint8List glyphLight, required Uint8List glyphDark}) =>
+  Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs}) =>
       _channel.invokeMethod<void>('publishPlay', {
         'items': [for (final item in items) item.toMap()],
-        'glyphLight': glyphLight,
-        'glyphDark': glyphDark,
+        'hero': hero?.toMap(),
+        'glyphs': glyphs,
       });
 
   @override
@@ -176,7 +309,7 @@ final class NoCardsHost implements CardsHost {
   const NoCardsHost();
 
   @override
-  Future<void> publishPlay(List<PlayCardItem> items, {required Uint8List glyphLight, required Uint8List glyphDark}) async {}
+  Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs}) async {}
 
   @override
   Future<void> publishMemory(List<MemoryCardItem> items) async {}

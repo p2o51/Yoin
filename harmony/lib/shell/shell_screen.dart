@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../desktop/desktop_history.dart';
+import '../desktop/desktop_layout.dart';
 import '../home/home_edit.dart';
 import '../home/home_screen.dart';
 import '../library/library_screen.dart';
@@ -183,10 +185,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
     // pages. The window, not the width beside a Now Playing side panel: the
     // panel never takes the column away (adaptive-principles §4).
     final window = NowPlayingHostWindowScope.of(context);
-    if (_pane.holdsColumn && (window.layoutMode != LayoutMode.wide || window.isCompactHeight)) {
+    // The desktop shell has no column either: its pages go into the stage.
+    final desktop = DesktopShellScope.of(context);
+    if (_pane.holdsColumn && (desktop || window.layoutMode != LayoutMode.wide || window.isCompactHeight)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final nav = appNavigatorKey.currentState;
-        if (nav != null && mounted) _pane.handOver(nav);
+        if (nav != null && mounted) _pane.handOver(nav, settings: const RouteSettings(name: detailRouteName));
       });
     }
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -194,9 +198,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
     } else {
       _uncovered.animateTo(top ? 1 : 0);
     }
+    // In the desktop shell the stage room's own tint is the pages' ground.
+    final Widget wash = desktop ? const SizedBox.shrink() : const _ShellWash();
     return Scaffold(
+      backgroundColor: desktop ? Colors.transparent : null,
       body: DetailPaneHost(
         controller: _pane,
+        desktopShell: desktop,
         shell: AnimatedBuilder(
           animation: _homeVisibility.animation,
           builder: (context, _) {
@@ -210,7 +218,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
                 // shifted: the capsules hide there.
                 _Page(
                   visibility: 1 - home,
-                  child: const ShellChromeBand(background: _ShellWash(), child: LibraryScreen()),
+                  child: ShellChromeBand(background: wash, child: const LibraryScreen()),
                 ),
                 _Page(
                   visibility: home,
@@ -219,7 +227,7 @@ class _ShellScreenState extends ConsumerState<ShellScreen> with TickerProviderSt
                     children: [
                       MemoriesHomeBehind(
                         reveal: _memories,
-                        child: const ShellChromeBand(background: _ShellWash(), child: HomeScreen()),
+                        child: ShellChromeBand(background: wash, child: const HomeScreen()),
                       ),
                       MemoriesLayer(reveal: _memories),
                     ],

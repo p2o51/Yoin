@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -438,13 +439,18 @@ internal fun BoxScope.ColumnBarLabel(
     fillContentColor: Color,
     atStart: Boolean = false,
     endPadding: Dp = ColumnBarLabelEndPadding,
+    ridesFill: Boolean = false,
     content: @Composable (Color) -> Unit,
 ) {
-    ColumnBarLabelLayer(isVertical, atStart = atStart, endPadding = endPadding) { content(trackContentColor) }
+    val rides = if (ridesFill && isVertical) fraction else null
+    ColumnBarLabelLayer(isVertical, atStart = atStart, endPadding = endPadding, ridesFill = rides) {
+        content(trackContentColor)
+    }
     ColumnBarLabelLayer(
         isVertical = isVertical,
         atStart = atStart,
         endPadding = endPadding,
+        ridesFill = rides,
         // The same label again: one is enough for TalkBack.
         modifier = Modifier.clearAndSetSemantics {}.drawWithContent {
             // Read in draw: the fill's spring redraws the split, no recomposition.
@@ -462,8 +468,15 @@ private fun BoxScope.ColumnBarLabelLayer(
     modifier: Modifier = Modifier,
     atStart: Boolean = false,
     endPadding: Dp = ColumnBarLabelEndPadding,
+    ridesFill: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
+    if (ridesFill != null) {
+        Box(modifier = Modifier.matchParentSize().then(modifier)) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.labelRidingFill(ridesFill)) { content() }
+        }
+        return
+    }
     Box(modifier = Modifier.matchParentSize().then(modifier)) {
         Box(
             contentAlignment = if (atStart) Alignment.CenterStart else Alignment.Center,
@@ -485,6 +498,20 @@ private fun BoxScope.ColumnBarLabelLayer(
                 ),
         ) { content() }
     }
+}
+
+/**
+ * A standing bar's number that rides the fill (the desktop bar's rising rating bar, prototype
+ * ratingBar): 12dp from the top until the fill reaches 80 %, then just inside the fill's top, so a
+ * high score is never cut by the fill's edge. Read in layout: the fill's spring moves it without
+ * recomposing.
+ */
+private fun Modifier.labelRidingFill(fraction: () -> Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val height = constraints.maxHeight
+    val f = fraction().coerceIn(0f, 1f)
+    val top = if (f >= 0.8f) ((1f - f) * height + 10.dp.toPx()).roundToInt() else 12.dp.roundToPx()
+    layout(constraints.maxWidth, height) { placeable.place((constraints.maxWidth - placeable.width) / 2, top) }
 }
 
 /** The fill's capsule in the bar's own coordinates at [fraction], or null when there is none. */

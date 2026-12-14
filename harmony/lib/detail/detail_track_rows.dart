@@ -114,6 +114,8 @@ class AlbumTrackRow extends ConsumerWidget {
     required this.onTap,
     this.onLongPress,
     this.showHeart = true,
+    this.onDoubleTap,
+    this.selected = false,
   });
 
   final Track track;
@@ -125,6 +127,12 @@ class AlbumTrackRow extends ConsumerWidget {
   final VoidCallback? onLongPress;
   final bool showHeart;
 
+  /// The desktop shell's album page: a click selects ([onTap]), a double click plays.
+  final VoidCallback? onDoubleTap;
+
+  /// The selected row (the desktop album page's song whose scrapbook is open beside the list).
+  final bool selected;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final play = ref.watch(trackPlayStateProvider(track.id));
@@ -135,9 +143,14 @@ class AlbumTrackRow extends ConsumerWidget {
     final duration = formatTrackDuration(track.durationSec);
     return DetailColorsBuilder(
       builder: (context, page) => Material(
-        type: MaterialType.transparency,
+        type: selected ? MaterialType.canvas : MaterialType.transparency,
+        color: selected ? colors.secondaryContainer.withValues(alpha: DetailTokens.selectedRowAlpha) : null,
+        shape: selected
+            ? RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(ShapeTokens.listRow))
+            : null,
         child: InkWell(
           onTap: onTap,
+          onDoubleTap: onDoubleTap,
           onLongPress: onLongPress,
           onSecondaryTap: onLongPress,
           customBorder: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(ShapeTokens.listRow)),

@@ -1,0 +1,473 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
+
+import '../app/providers.dart';
+import '../data/memory/memory_store.dart';
+import '../detail/detail_routes.dart';
+import '../detail/scrapbook_focus.dart';
+import '../nowplaying/about_logic.dart';
+import '../nowplaying/about_view_model.dart';
+import '../nowplaying/about_widgets.dart';
+import '../nowplaying/lyrics_view.dart';
+import '../nowplaying/note_controller.dart';
+import '../nowplaying/note_logic.dart';
+import '../nowplaying/note_page.dart';
+import '../nowplaying/note_write_bar.dart';
+import '../nowplaying/now_playing_background.dart';
+import '../nowplaying/now_playing_view_model.dart';
+import '../nowplaying/nowplaying_strings.dart';
+import '../nowplaying/playhead_clock.dart';
+import '../nowplaying/stage_tabs.dart';
+import '../playback/playback_controller.dart';
+import '../playback/playhead.dart';
+import '../settings/settings_screen.dart' show openSettings;
+import '../shell/shell_state.dart';
+import '../theme/motion.dart';
+import '../theme/playback_theme.dart';
+import '../theme/tokens.dart';
+import '../ui/component/ai_service_scope.dart';
+import '../ui/component/cover_art.dart';
+import 'desktop_strings.dart';
+
+/// The desktop shell's right panel (owner 2026-12-03; Android DesktopNowPlayingPanel): Now Playing's
+/// three pages and nothing else. The cover, score, heart, transport and the write row are the bar's;
+/// here are Lyrics, About and Note, each the expanded page Now Playing itself shows. The Note page
+/// keeps its write bar at the foot; the bar's Note key opens this page with the bar writing
+/// ([writeRequest] ticks once per press).
+class DesktopNowPlayingPanel extends ConsumerStatefulWidget {
+  const DesktopNowPlayingPanel({
+    super.key,
+    required this.page,
+    required this.onPageChange,
+    required this.onClose,
+    this.writeRequest = 0,
+  });
+
+  final NowPlayingDetailPage page;
+  final ValueChanged<NowPlayingDetailPage> onPageChange;
+  final VoidCallback onClose;
+  final int writeRequest;
+
+  @override
+  ConsumerState<DesktopNowPlayingPanel> createState() => _DesktopNowPlayingPanelState();
+}
+
+class _DesktopNowPlayingPanelState extends ConsumerState<DesktopNowPlayingPanel> with TickerProviderStateMixin {
+  /// The write bar's height; its slot grows with it.
+  late final SpringValue _barHeight;
+
+  void _onBarHeight(double height) {
+    if (!mounted) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _barHeight.snapTo(height);
+    } else {
+      _barHeight.animateTo(height);
+    }
+  }
+
+  /// The song's notes, the draft and delete-with-undo (one per panel, as one per player).
+  late final NowPlayingNotes _notes = NowPlayingNotes(
+    loadStore: () => ref.read(memoryStoreProvider.future),
+    positionMs: () => ref.read(playheadClockProvider).positionMs(),
+    nowMs: () => ref.read(playbackClockProvider).wallMs(),
+    seekTo: (ms) => ref.read(nowPlayingViewModelProvider.notifier).seekTo(ms),
+  );
+  MediaIdKey? _scheduled;
+  MemoryStore? _lastStore;
+
+  @override
+  void initState() {
+    super.initState();
+    _barHeight = SpringValue(vsync: this, initial: NowPlayingNoteTokens.barIdleHeight, spring: YoinSprings.defaultSpatial);
+    if (widget.writeRequest > 0) _write();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _opened(widget.page));
+  }
+
+  @override
+  void didUpdateWidget(DesktopNowPlayingPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.writeRequest != widget.writeRequest && widget.writeRequest > 0) _write();
+    if (oldWidget.page != widget.page) _opened(widget.page);
+  }
+
+  void _opened(NowPlayingDetailPage page) {
+    if (mounted && page == NowPlayingDetailPage.about) ref.read(nowPlayingAboutProvider.notifier).onAboutOpened();
+  }
+
+  /// The bar's Note key: the field takes the keyboard once the page is up.
+  void _write() {
+    _notes.requestWriting();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _notes.takePendingFocus();
+    });
+  }
+
+  void _syncNotes(NowPlayingUiState state) {
+    final track = state is NowPlayingContent ? state.track : null;
+    final key = (track?.id, track?.title);
+    if (key == _scheduled) return;
+    _scheduled = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _notes.setCurrent(track == null ? null : NoteTarget.of(track));
+    });
+  }
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    _barHeight.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(nowPlayingViewModelProvider);
+    _syncNotes(state);
+    ref.listen(memoryStoreProvider, (_, next) {
+      final store = next.value;
+      if (!next.hasValue || identical(store, _lastStore)) return;
+      final had = _lastStore != null;
+      _lastStore = store;
+      if (had) _notes.accountChanged();
+    });
+    final strings = DesktopStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final clock = ref.watch(playheadClockProvider);
+    final content = state is NowPlayingContent ? state : null;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(
+        start: DesktopShellTokens.panelStartPadding,
+        end: DesktopShellTokens.gap,
+        top: DesktopShellTokens.gap,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: DesktopShellTokens.panelTabRow,
+            child: Row(
+              children: [
+                // Now Playing's text tabs; a narrow panel scales them down rather than cutting them.
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: NowPlayingTextTabs(selected: widget.page, onSelect: widget.onPageChange),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: strings.close,
+                  onPressed: widget.onClose,
+                  icon: Icon(YoinSymbols.close, color: colors.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: DesktopShellTokens.panelEndInset),
+              child: content == null
+                  ? const SizedBox.shrink()
+                  : switch (widget.page) {
+                      NowPlayingDetailPage.lyrics => DesktopFollowingLyrics(state: content, clock: clock),
+                      NowPlayingDetailPage.about => _AboutPage(state: content),
+                      NowPlayingDetailPage.note => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: NotePage(notes: _notes, clock: clock),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: NowPlayingNoteTokens.barTopGap,
+                              bottom: DesktopShellTokens.panelBottomPadding,
+                            ),
+                            // The bar's slot springs to the bar's own height (it grows as it is written in).
+                            child: AnimatedBuilder(
+                              animation: _barHeight.animation,
+                              builder: (context, child) => SizedBox(height: _barHeight.value, child: child),
+                              child: NoteWriteBar(notes: _notes, clock: clock, onNaturalHeight: _onBarHeight),
+                            ),
+                          ),
+                        ],
+                      ),
+                    },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A song's identity and its title, the note bar's key (the song changes, or its title arrives).
+typedef MediaIdKey = (Object?, String?);
+
+/// Lyrics that follow the playhead, and pick it up again a few seconds after the reader scrolled away
+/// (Android FollowingLyrics).
+class DesktopFollowingLyrics extends StatefulWidget {
+  const DesktopFollowingLyrics({super.key, required this.state, required this.clock, this.horizontalInset = 0});
+
+  final NowPlayingContent state;
+  final PlayheadClock clock;
+  final double horizontalInset;
+
+  @override
+  State<DesktopFollowingLyrics> createState() => _DesktopFollowingLyricsState();
+}
+
+class _DesktopFollowingLyricsState extends State<DesktopFollowingLyrics> {
+  final ValueNotifier<bool> _follow = ValueNotifier(true);
+  Timer? _refollow;
+  double _top = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow.addListener(_onFollow);
+  }
+
+  void _onFollow() {
+    _refollow?.cancel();
+    if (_follow.value) return;
+    _refollow = Timer(const Duration(milliseconds: DesktopShellTokens.lyricsRefollowMs), () {
+      if (mounted) _follow.value = true;
+    });
+  }
+
+  @override
+  void didUpdateWidget(DesktopFollowingLyrics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.songKey != widget.state.songKey) _follow.value = true;
+  }
+
+  @override
+  void dispose() {
+    _refollow?.cancel();
+    _follow.dispose();
+    super.dispose();
+  }
+
+  /// The list's top on screen, for the lyric seat (read after layout).
+  void _measure() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !box.attached) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    if ((top - _top).abs() > 0.5) setState(() => _top = top);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _measure();
+    });
+    final state = widget.state;
+    return Consumer(
+      builder: (context, ref, _) => LyricsView(
+        mode: LyricsListMode.full,
+        showTranslation: state.showTranslation,
+        lyrics: state.lyrics,
+        songKey: state.songKey,
+        clock: widget.clock,
+        onSeek: ref.read(nowPlayingViewModelProvider.notifier).seekTo,
+        autoFollow: _follow,
+        upNext: state.upNext,
+        durationMs: state.durationMs,
+        windowTop: _top,
+        horizontalInset: widget.horizontalInset,
+      ),
+    );
+  }
+}
+
+/// The playing song's About, expanded (Now Playing's AboutFullscreenPane), with the rows' long-press
+/// sheet: Manage in Scrapbook (the album's page, on that row's editor) and Regenerate.
+class _AboutPage extends ConsumerWidget {
+  const _AboutPage({required this.state});
+
+  final NowPlayingContent state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final about = ref.watch(nowPlayingAboutProvider);
+    final vm = ref.read(nowPlayingAboutProvider.notifier);
+    final strings = NowPlayingStrings.of(context);
+    final say = ref.read(playbackControllerProvider.notifier).showMessage;
+    final track = state.track;
+    void onNavigator(void Function(BuildContext navigator) open) {
+      final navigator = appNavigatorKey.currentContext;
+      if (navigator != null) open(navigator);
+    }
+
+    return AboutPane(
+      state: about.about,
+      onRetry: vm.retry,
+      onOpenSettings: () => onNavigator(openSettings),
+      credits: state.lyricCredits,
+      facts: AboutSourceFacts.of(track),
+      actions: AboutEntryActions(
+        regenerating: about.regenerating,
+        canManage: () => track.albumId != null,
+        onManage: (entry) {
+          final albumId = track.albumId;
+          if (albumId == null || !(about.song?.owns(entry) ?? false)) return;
+          ref.read(scrapbookFocusRequestProvider.notifier).request(track.id, edit: entry.ref);
+          onNavigator((nav) => DetailRoutes.openAlbum(nav, albumId));
+        },
+        onRegenerate: (entry) async {
+          final ai = AiServiceScope.read(context);
+          final outcome = await vm.regenerate(entry);
+          switch (outcome) {
+            case AboutRegenerated():
+              say(
+                strings.aboutRegenerated,
+                actionLabel: strings.aboutUndo,
+                long: true,
+                onAction: () => unawaited(vm.undoRegenerate(outcome)),
+              );
+            case AboutRegenerateNothing():
+              say(strings.aiNothingNew(ai));
+            case AboutRegenerateKeyMissing():
+              say(strings.aiKeyMissing(ai));
+            case AboutRegenerateFailed():
+              say(strings.aiFailed(ai));
+            case null:
+              break;
+          }
+        },
+      ),
+    );
+  }
+}
+
+/// Full-window Focus (prototype V1, owner 2026-12-03; Android DesktopFocus): Now Playing's room (the
+/// focus field and its dots), the cover with the artist and title, and the lyrics beside it; without
+/// lyrics the cover stands alone, larger. The playback bar stays over the room and fades while the
+/// pointer rests (the frame does that).
+class DesktopFocus extends ConsumerWidget {
+  const DesktopFocus({super.key, required this.onExit, this.captionEndInset = 0, this.topInset = 0});
+
+  final VoidCallback onExit;
+
+  /// The window's own buttons at the top end, and the status bar / caption strip on top.
+  final double captionEndInset;
+  final double topInset;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(nowPlayingViewModelProvider);
+    final content = state is NowPlayingContent ? state : null;
+    final field = ref.watch(playbackThemeProvider.select((t) => t.field));
+    final clock = ref.watch(playheadClockProvider);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final strings = DesktopStrings.of(context);
+    final hasLyrics =
+        content != null &&
+        switch (content.lyrics) {
+          LyricsLoading() => true,
+          LyricsReady(:final sheet) => !sheet.isEmpty,
+        };
+    return Material(
+      color: colors.surface,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          NowPlayingBackground(
+            field: field,
+            focus: const AlwaysStoppedAnimation(1),
+            isPlaying: content?.isWavePlaying ?? false,
+            songProgress: () => ref.read(playheadClockProvider).progress(),
+            lyricColor: colors.primary,
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const bottomRoom = DesktopShellTokens.barHeight + DesktopShellTokens.gap * 3;
+              final side = hasLyrics
+                  ? math.min(
+                      constraints.maxWidth * DesktopShellTokens.focusCoverShareWithLyrics,
+                      constraints.maxHeight - bottomRoom - DesktopShellTokens.focusTitleReserveWithLyrics,
+                    )
+                  : math.min(
+                      constraints.maxWidth * DesktopShellTokens.focusCoverShareAlone,
+                      constraints.maxHeight - bottomRoom - DesktopShellTokens.focusTitleReserveAlone,
+                    );
+              final cover = math.max(DesktopShellTokens.focusCoverMin, side);
+              final identity = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: hasLyrics ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+                children: [
+                  CoverArt(
+                    cover: content?.track.coverArt,
+                    size: cover,
+                    radius: DesktopShellTokens.focusCoverRadius,
+                    requestSize: DesktopShellTokens.focusCoverRequest,
+                  ),
+                  const SizedBox(height: DesktopShellTokens.focusTitleGap),
+                  if (content != null) ...[
+                    SizedBox(
+                      width: cover,
+                      child: Text(
+                        content.track.artist ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: hasLyrics ? TextAlign.start : TextAlign.center,
+                        style: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                    SizedBox(
+                      width: cover,
+                      child: Text(
+                        content.track.title ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: hasLyrics ? TextAlign.start : TextAlign.center,
+                        style: theme.textTheme.headlineMedium!.copyWith(color: colors.onSurface),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+              return Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: DesktopShellTokens.focusStart,
+                  end: DesktopShellTokens.focusEnd,
+                  top: topInset + DesktopShellTokens.focusTop,
+                  bottom: bottomRoom,
+                ),
+                child: hasLyrics
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          identity,
+                          const SizedBox(width: DesktopShellTokens.focusColumnGap),
+                          Expanded(
+                            child: DesktopFollowingLyrics(state: content, clock: clock),
+                          ),
+                        ],
+                      )
+                    : Center(child: identity),
+              );
+            },
+          ),
+          PositionedDirectional(
+            top: topInset + DesktopShellTokens.focusExitTop,
+            end: captionEndInset + DesktopShellTokens.focusExitEnd,
+            child: IconButton(
+              tooltip: strings.exitFocus,
+              onPressed: onExit,
+              icon: Icon(YoinSymbols.fullscreenExit, color: colors.onSurface),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

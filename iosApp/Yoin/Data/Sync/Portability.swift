@@ -148,6 +148,20 @@ enum Portability {
         }
     }
 
+    /// Reads and validates a `.zip` backup file at [url] without planning an import (for Memories transfer source).
+    static func readBackup(fileAt url: URL, sync: CloudSync = .shared) async -> Result<ParsedBackup, ReadFailure> {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return .failure(.unreadable) }
+        do {
+            return try await sync.withBackup { facade -> Result<ParsedBackup, ReadFailure> in
+                read(data, with: facade)
+            }
+        } catch {
+            return .failure(.unreadable)
+        }
+    }
+
     /// Applies [plan] with [choices] (scope → where it goes); publishes what it wrote when sync is on.
     static func apply(_ plan: YoinImportPlan, choices: [String: YoinImportChoice], now: Date = Date(),
                       sync: CloudSync = .shared) async throws -> YoinImportResult {

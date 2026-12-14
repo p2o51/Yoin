@@ -59,6 +59,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 
 private val SeekTouchHeight = 18.dp
+private val BubbleAboveGap = 4.dp
 private val SeekWaveLength = 24.dp
 internal const val SeekWaveAmplitudeScale = 0.28f
 
@@ -120,6 +121,10 @@ fun WaveProgressBar(
     // The fraction under a finger on the bar while it presses or drags, null
     // once it lifts (Now Playing's background lights the spot).
     onScrubPreview: ((Float?) -> Unit)? = null,
+    // The desktop playback bar: the bar is only the wave's own height, and the
+    // scrub's time bubble floats above it (over the keys) instead of in a
+    // 22dp band reserved over the wave.
+    bubbleAbove: Boolean = false,
     // YOI-70 (51): while the bar is dragged, an oval × rides above the finger; slide up onto it and let go, and the
     // drag is called off (no seek; the preview goes back to the song's own time while the finger is on it). The ×
     // is drawn by the screen (nothing clips it there): [onCancelMark] gets its centre in root px and whether the
@@ -177,6 +182,7 @@ fun WaveProgressBar(
     }
     var trackWidthPx by remember { mutableIntStateOf(1) }
     var labelWidthPx by remember { mutableIntStateOf(0) }
+    var labelHeightPx by remember { mutableIntStateOf(0) }
     val latestOnCancelMark by rememberUpdatedState(onCancelMark)
     val density = LocalDensity.current
     LaunchedEffect(cancelMark) {
@@ -295,7 +301,7 @@ fun WaveProgressBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(if (bubbleAbove) SeekTouchHeight else 40.dp)
             .onGloballyPositioned { barRoot = it.positionInRoot() }
             // YOI-70: the finger's height, seen on the way in (the horizontal drag only reports sideways moves)
             .pointerInput(cancelMark) {
@@ -406,12 +412,15 @@ fun WaveProgressBar(
                 emphasized = onNote,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .onSizeChanged { labelWidthPx = it.width }
+                    .onSizeChanged {
+                        labelWidthPx = it.width
+                        labelHeightPx = it.height
+                    }
                     .offset {
                         val x = (trackWidthPx * activePreviewFraction) - (labelWidthPx / 2f)
                         IntOffset(
                             x = x.roundToInt().coerceIn(0, (trackWidthPx - labelWidthPx).coerceAtLeast(0)),
-                            y = 0,
+                            y = if (bubbleAbove) -labelHeightPx - BubbleAboveGap.roundToPx() else 0,
                         )
                     },
             )

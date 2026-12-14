@@ -40,9 +40,13 @@ class OpenInCard extends StatefulWidget {
     required this.onAccept,
     required this.onAcceptProfile,
     required this.onDismiss,
+    this.onAddToInbox,
   });
 
   final OpenInPrompt? prompt;
+
+  /// 加入收件箱 (the Inbox, docs/design.md › Inbox): keeps a song or album link instead of opening it; null hides it.
+  final void Function(OpenInPrompt prompt)? onAddToInbox;
   final VoidCallback onAccept;
   final void Function(String profileId) onAcceptProfile;
   final VoidCallback onDismiss;
@@ -116,6 +120,12 @@ class _OpenInCardState extends State<OpenInCard> {
                 YoinHaptics.click();
                 widget.onDismiss();
               },
+              onAddToInbox: widget.onAddToInbox == null || !openInCanAddToInbox(prompt)
+                  ? null
+                  : () {
+                      YoinHaptics.confirm();
+                      widget.onAddToInbox!(prompt);
+                    },
             ),
     );
   }
@@ -131,9 +141,13 @@ class OpenInCardBody extends StatelessWidget {
     required this.onDismiss,
     this.menuOpen = false,
     this.onMenuOpenChange,
+    this.onAddToInbox,
   });
 
   final OpenInPrompt prompt;
+
+  /// The card's 加入收件箱; null when the link can't be kept (a playlist, an artist, a title not read yet).
+  final VoidCallback? onAddToInbox;
   final VoidCallback onAccept;
   final void Function(String profileId) onAcceptProfile;
   final VoidCallback onDismiss;
@@ -228,6 +242,12 @@ class OpenInCardBody extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: OpenInCardTokens.rowGap),
+                  if (onAddToInbox != null)
+                    IconButton(
+                      tooltip: strings.addToInbox,
+                      onPressed: onAddToInbox,
+                      icon: Icon(YoinSymbols.watchLater, color: scheme.onSurfaceVariant),
+                    ),
                   _OpenSplitButton(
                     hit: hit,
                     searchLabel: hit ? null : strings.searchOn(strings.provider(current.provider)),
@@ -514,4 +534,12 @@ OpenInPrompt sampleOpenInPrompt({
             ),
           ],
   );
+}
+
+/// Whether [prompt] can go into the Inbox: a song or album whose title is known (Android OpenInInbox.canAdd).
+bool openInCanAddToInbox(OpenInPrompt prompt) {
+  final title = prompt.metadata?.title?.trim();
+  return title != null &&
+      title.isNotEmpty &&
+      (prompt.link.kind == MusicLinkKind.track || prompt.link.kind == MusicLinkKind.album);
 }
