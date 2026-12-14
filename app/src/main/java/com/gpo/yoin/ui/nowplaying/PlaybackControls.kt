@@ -316,6 +316,7 @@ internal fun PlaybackControls(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
+                        elevation = null,
                     ) {
                         // The word's box carries the pill's width (see
                         // pillSpatialSpec); the English word lays out at its
@@ -477,13 +478,22 @@ internal fun PlaybackControls(
                                     durationMs = durationMs,
                                     onSeek = { fraction ->
                                         waveGlow.release(fraction)
+                                        // YOI-70: the lyrics hold the seek's time until the player gets there
+                                        transportSignal?.scrubReleased((fraction * durationMs).toLong())
                                         onSeek(fraction)
                                     },
                                     isPlaying = isPlaying,
                                     noteAnchorsMs = noteAnchorsMs,
                                     animating = live,
                                     actedScrub = actedScrub,
-                                    onScrubPreview = waveGlow::scrub,
+                                    onScrubPreview = { fraction ->
+                                        waveGlow.scrub(fraction)
+                                        // YOI-70: the lyrics and times follow the finger (null: lifted, or on the ×)
+                                        transportSignal?.scrubPreview(fraction?.let { (it * durationMs).toLong() })
+                                    },
+                                    onCancelMark = { center, hot ->
+                                        transportSignal?.scrubMark = center?.let { ScrubMark(it, hot) }
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .trackGlowBounds(waveGlow.bounds),

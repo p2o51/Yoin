@@ -74,6 +74,8 @@ final class FocusInkHost {
     @ObservationIgnored var coverSource: (@MainActor () async -> CGImage?)?
     @ObservationIgnored var position: @MainActor () -> Double = { 0 }
     @ObservationIgnored var playing: @MainActor () -> Bool = { false }
+    /// YOI-70: counts the times `position` was moved by hand (a progress-bar drag's preview, its release, a cancel).
+    @ObservationIgnored var positionEpoch: @MainActor () -> Int = { 0 }
     /// Which way the last skip went (+1 next, −1 previous).
     @ObservationIgnored var skipDirection = 1
     @ObservationIgnored var transportTap: FocusInkTransportTap?

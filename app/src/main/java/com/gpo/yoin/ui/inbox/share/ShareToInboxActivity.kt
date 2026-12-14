@@ -10,6 +10,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -28,12 +29,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.YoinApplication
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.InboxAudioFiles
+import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.ShareToInbox
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.openin.OpenInWay
@@ -43,7 +50,12 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.inbox.InboxTextListActions
+import com.gpo.yoin.ui.inbox.InboxTextListContent
+import com.gpo.yoin.ui.inbox.InboxTextListDraft
+import com.gpo.yoin.ui.inbox.InboxTextSongUi
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
+import com.gpo.yoin.ui.inbox.textListDraft
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,9 +81,15 @@ class ShareToInboxActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableYoinEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val text = sharedText(intent)
+        val files = sharedFiles(intent)
+        val text = if (files.isEmpty()) sharedText(intent) else null
         // Brought back after the process went (the share was already kept then), or nothing to read: no sheet.
-        val state = model.session ?: if (savedInstanceState == null && text != null) model.start(text) else null
+        val state = model.session ?: when {
+            savedInstanceState != null -> null
+            text != null -> model.start(text)
+            files.isNotEmpty() -> model.startFiles(files.map(::sharedAudioOf), sourceAppName())
+            else -> null
+        }
         if (state == null) {
             finish()
             return
@@ -82,9 +100,46 @@ class ShareToInboxActivity : ComponentActivity() {
     // A second share while the sheet is still up (its own single task): that one is shown instead.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val text = sharedText(intent) ?: return
+        val files = sharedFiles(intent)
+        val text = if (files.isEmpty()) sharedText(intent) else null
+        if (text != null) {
+            setIntent(intent)
+            show(model.start(text, again = true))
+            return
+        }
+        if (files.isEmpty()) return
         setIntent(intent)
-        show(model.start(text, again = true))
+        show(model.startFiles(files.map(::sharedAudioOf), sourceAppName()))
+    }
+
+    /** A shared file as the Inbox reads it: its name, type and size from the provider, opened on demand. */
+    private fun sharedAudioOf(uri: Uri): InboxAudioFiles.SharedAudio {
+        val resolver = contentResolver
+        var name: String? = null
+        var size: Long? = null
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString)
+                    size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
+                }
+            }
+        }
+        return InboxAudioFiles.SharedAudio(
+            name = name ?: uri.lastPathSegment,
+            mimeType = runCatching { resolver.getType(uri) }.getOrNull() ?: intent?.type,
+            sizeBytes = size,
+            open = { resolver.openInputStream(uri) },
+        )
+    }
+
+    /** The app the files came from, as it names itself ("微信"); null for a file manager or when unknown. */
+    private fun sourceAppName(): String? {
+        val pkg = referrer?.takeIf { it.scheme == "android-app" }?.host ?: callingPackage ?: return null
+        if (pkg == packageName || pkg in FILE_MANAGERS) return null
+        return runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrNull()?.takeIf(String::isNotBlank)
     }
 
     private fun show(state: StateFlow<ShareToInboxState>) {
@@ -95,6 +150,7 @@ class ShareToInboxActivity : ComponentActivity() {
                         state = state,
                         onOpen = { shown -> open(shown) },
                         onFinished = { finish() },
+                        onKeepText = ::keepText,
                     )
                 }
             }
@@ -102,6 +158,20 @@ class ShareToInboxActivity : ComponentActivity() {
     }
 
     private var opening = false
+
+    /**
+     * Shared text that reads as a song list (#yoin:#120): its ticked songs kept as one playlist entry, then matched
+     * in each account in the background (the app's scope: the sheet is already leaving).
+     */
+    private fun keepText(draft: InboxTextListDraft, name: String, artistLine: String) {
+        val tracks = draft.songs.filter { it.picked }.map { InboxPlaylistTrack(title = it.title, artists = listOfNotNull(it.artist)) }
+        if (tracks.isEmpty()) return
+        val container = (application as YoinApplication).container
+        container.backgroundScope.launch {
+            val kept = container.inboxCoordinator.repository.keepTextPlaylist(name = name, artistLine = artistLine, tracks = tracks)
+            container.inboxPlaylistMatcher.enqueue(kept.entry.id)
+        }
+    }
 
     /**
      * 在 Yoin 中打开: a kept link through Open in Yoin's routing for kept links ([Dependencies.openKept]). What opens
@@ -114,9 +184,15 @@ class ShareToInboxActivity : ComponentActivity() {
         val hooks = dependencies()
         when (state) {
             is ShareToInboxState.Kept -> {
+                // Audio of its own (a Navidrome share, a file): no link Yoin opens; Yoin comes forward to it.
+                val link = state.link ?: run {
+                    MainActivity.bringForward(this)
+                    finish()
+                    return
+                }
                 opening = true
                 lifecycleScope.launch {
-                    val way = hooks.openKept(state.link, state.metadata)
+                    val way = hooks.openKept(link, state.metadata)
                     if (way !is OpenInWay.External) MainActivity.bringForward(this@ShareToInboxActivity)
                     openKeptElsewhere(way, state.entryId)
                     finish()
@@ -124,6 +200,10 @@ class ShareToInboxActivity : ComponentActivity() {
                 return
             }
             is ShareToInboxState.NoLink -> hooks.openText(state.text)
+            is ShareToInboxState.Refused -> {
+                finish()
+                return
+            }
             ShareToInboxState.Saving -> return
         }
         MainActivity.bringForward(this)
@@ -144,6 +224,9 @@ class ShareToInboxActivity : ComponentActivity() {
     /** What the sheet reaches: the app's share-to-Inbox and Open in Yoin; tests put fakes in. */
     internal class Dependencies(
         val share: (String) -> StateFlow<ShareToInboxState>,
+        val shareFiles: (List<InboxAudioFiles.SharedAudio>, String?) -> StateFlow<ShareToInboxState> = { _, _ ->
+            MutableStateFlow(ShareToInboxState.Refused("", ShareToInboxState.Refused.Reason.FileUnreadable))
+        },
         val openKept: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay,
         val openText: (String) -> Unit,
     )
@@ -169,6 +252,46 @@ class ShareToInboxActivity : ComponentActivity() {
 
         /** The longest the sheet waits for the link to be read before it counts as settled. */
         const val READ_WAIT_MS = 8_000L
+
+        /** File managers: a file shared from one says only "file", not the app's name. */
+        private val FILE_MANAGERS = setOf(
+            "com.google.android.documentsui",
+            "com.android.documentsui",
+            "com.google.android.apps.nbu.files",
+        )
+
+        /** Files shared in: none when the share is text (some apps add the link as a stream too). */
+        fun sharedFiles(intent: Intent?): List<Uri> =
+            if (intent?.type?.startsWith("text/") == true) emptyList() else sharedAudio(intent)
+
+        /** Streams shared in ([Intent.ACTION_SEND] or [Intent.ACTION_SEND_MULTIPLE]). */
+        fun sharedAudio(intent: Intent?): List<Uri> {
+            val send = intent?.takeIf { it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_SEND_MULTIPLE } ?: return emptyList()
+            val streams = buildList {
+                if (send.action == Intent.ACTION_SEND) {
+                    send.streamExtra()?.let(::add)
+                } else {
+                    addAll(send.streamExtras())
+                }
+                val clip = send.clipData
+                if (clip != null) for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(::add)
+            }
+            return streams.filter { it.scheme == "content" || it.scheme == "file" }.distinct()
+        }
+
+        private fun Intent.streamExtra(): Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+
+        private fun Intent.streamExtras(): List<Uri> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        }
 
         /**
          * The text shared, the subject after it: some apps put the title in one and the link in the other. The
@@ -199,6 +322,14 @@ class ShareToInboxActivity : ComponentActivity() {
             return share(text).also { session = it }
         }
 
+        /** Audio files shared in from [appName] (null: a file manager, or not known). */
+        fun startFiles(files: List<InboxAudioFiles.SharedAudio>, appName: String?): StateFlow<ShareToInboxState> {
+            testDependencies?.let { return it.shareFiles(files, appName).also { flow -> session = flow } }
+            val label = appName?.let { app.getString(R.string.inbox_original_file_from, it) }
+                ?: app.getString(R.string.inbox_original_file)
+            return app.container.shareToInbox.shareFiles(files, appName, label).also { session = it }
+        }
+
         companion object {
             val Factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -221,8 +352,12 @@ internal fun ShareToInboxHost(
     state: StateFlow<ShareToInboxState>,
     onOpen: (ShareToInboxState) -> Unit,
     onFinished: () -> Unit,
+    onKeepText: (InboxTextListDraft, name: String, artistLine: String) -> Unit = { _, _, _ -> },
 ) {
     val shown by state.collectAsState()
+    // Text with no link that reads as a song list (#yoin:#120): its confirm page, which waits for the listener.
+    val noLinkText = (shown as? ShareToInboxState.NoLink)?.text
+    var textList by remember(noLinkText) { mutableStateOf(noLinkText?.let(::textListDraft)) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
@@ -233,7 +368,7 @@ internal fun ShareToInboxHost(
         }
     }
     var touches by remember { mutableIntStateOf(0) }
-    LeaveWhenIdle(shown = shown, touches = touches, leave = leave)
+    if (textList == null) LeaveWhenIdle(shown = shown, touches = touches, leave = leave)
     val reduced = rememberReducedMotion()
     YoinModalBottomSheet(
         onDismissRequest = onFinished,
@@ -241,6 +376,26 @@ internal fun ShareToInboxHost(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
     ) {
+        val draft = textList
+        if (draft != null) {
+            fun change(songs: (List<InboxTextSongUi>) -> List<InboxTextSongUi>) {
+                textList = draft.copy(songs = songs(draft.songs))
+            }
+            InboxTextListContent(
+                draft = draft,
+                actions = InboxTextListActions(
+                    toggle = { i -> change { l -> l.mapIndexed { j, s -> if (j == i) s.copy(picked = !s.picked) else s } } },
+                    swap = { i -> change { l -> l.mapIndexed { j, s -> if (j == i) s.swappedSong() else s } } },
+                    swapAll = { change { l -> l.map { it.swappedSong() } } },
+                    save = { name, artistLine ->
+                        onKeepText(draft, name, artistLine)
+                        leave()
+                    },
+                ),
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp),
+            )
+            return@YoinModalBottomSheet
+        }
         ShareToInboxSheetContent(
             state = shown,
             onOpen = { onOpen(shown) },
@@ -276,11 +431,11 @@ internal fun LeaveWhenIdle(shown: ShareToInboxState, touches: Int, leave: () -> 
     }
     val settled = when (shown) {
         ShareToInboxState.Saving -> waitedOut
-        is ShareToInboxState.NoLink -> true
+        is ShareToInboxState.NoLink, is ShareToInboxState.Refused -> true
         is ShareToInboxState.Kept -> !shown.resolving || waitedOut
     }
     val accessibility = LocalAccessibilityManager.current
-    val idle = if (shown is ShareToInboxState.NoLink) ShareToInboxActivity.NO_LINK_DISMISS_MS else ShareToInboxActivity.IDLE_DISMISS_MS
+    val idle = if (shown is ShareToInboxState.NoLink || shown is ShareToInboxState.Refused) ShareToInboxActivity.NO_LINK_DISMISS_MS else ShareToInboxActivity.IDLE_DISMISS_MS
     val timeout = accessibility?.calculateRecommendedTimeoutMillis(
         idle,
         containsIcons = true,
@@ -305,3 +460,5 @@ private fun rememberReducedMotion(): Boolean {
 
 /** A fixed state, for previews, renders and tests. */
 internal fun fixedShareState(state: ShareToInboxState): StateFlow<ShareToInboxState> = MutableStateFlow(state)
+
+private fun InboxTextSongUi.swappedSong() = if (artist == null) this else copy(title = artist, artist = title)

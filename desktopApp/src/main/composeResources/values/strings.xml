@@ -502,6 +502,8 @@
     <string name="album_about_show_less">Show less</string>
     <string name="album_about_asked">Asked about it</string>
     <string name="album_about_from_phone">Written by Yoin on your phone, kept in sync.</string>
+    <string name="album_about_service_apple">Apple Music</string>
+    <string name="album_about_from_service">Apple Music's own notes on the album.</string>
     <string name="album_about_empty">The AI knew too little to write about this album. Generate it again on your phone.</string>
     <string name="album_released">Released %1$s</string>
     <string name="credit_label">Label</string>

@@ -360,6 +360,7 @@ private fun ButtonGroupScope.PillButton(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
         ),
+        elevation = null,
     ) {
         Icon(
             imageVector = icon,

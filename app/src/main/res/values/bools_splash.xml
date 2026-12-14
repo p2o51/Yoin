@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launch splash's system bar icons: dark on the light splash (values-night: light on dark). -->
+    <bool name="yoin_splash_light_bars">true</bool>
+</resources>

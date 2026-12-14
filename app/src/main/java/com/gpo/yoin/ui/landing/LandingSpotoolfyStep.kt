@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.landing
 
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.Context
 import android.net.Uri
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -510,7 +510,7 @@ private fun ImportCard(title: String, body: String?, onRecap: () -> Unit, onRepl
             )
         }
         Row(modifier = Modifier.padding(start = 22.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = onRecap, modifier = Modifier.handPointer()) { Text(stringResource(R.string.landing_spotoolfy_recap_again)) }
+            YoinFilledTonalButton(onClick = onRecap, modifier = Modifier.handPointer()) { Text(stringResource(R.string.landing_spotoolfy_recap_again)) }
             Spacer(Modifier.width(4.dp))
             TextButton(onClick = onReplace, modifier = Modifier.handPointer()) { Text(stringResource(R.string.landing_spotoolfy_replace)) }
         }

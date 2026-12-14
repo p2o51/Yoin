@@ -100,12 +100,14 @@ object DesktopMotionScheme : MotionScheme {
 @Composable
 fun yoinScrollbarStyle(): ScrollbarStyle {
     val ink = MaterialTheme.colorScheme.onSurface
-    return ScrollbarStyle(
-        minimalHeight = 32.dp,
-        thickness = 8.dp,
-        shape = CircleShape,
-        hoverDurationMillis = 0,
-        unhoverColor = ink.copy(alpha = 0.25f),
-        hoverColor = ink.copy(alpha = 0.50f),
-    )
+    return androidx.compose.runtime.remember(ink) {
+        ScrollbarStyle(
+            minimalHeight = 32.dp,
+            thickness = 8.dp,
+            shape = CircleShape,
+            hoverDurationMillis = 0,
+            unhoverColor = ink.copy(alpha = 0.25f),
+            hoverColor = ink.copy(alpha = 0.50f),
+        )
+    }
 }

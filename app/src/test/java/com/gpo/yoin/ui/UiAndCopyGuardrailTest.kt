@@ -200,6 +200,71 @@ class UiAndCopyGuardrailTest {
         )
     }
 
+    /**
+     * YOI-75: nothing casts a shadow because a pointer hovers it or a finger presses it. M3's
+     * filled and tonal buttons, toggle and split buttons and filter chips raise one on hover, and
+     * FABs lift further, unless the call says otherwise. Use YoinButton / YoinFilledTonalButton /
+     * YoinExtendedFloatingActionButton (no shadow, the press squeeze instead), or pass
+     * `elevation =` yourself (null, or a FAB's four values equal).
+     */
+    @Test
+    fun should_passElevation_when_usingMaterialControlsThatLiftOnHover() {
+        val root = resolveProjectRoot()
+        val appMain = root.resolve("app/src/main/java")
+        val wrappers = "app/src/main/java/com/gpo/yoin/ui/component/YoinButtons.kt"
+        val liftingNames = listOf(
+            "Button", "FilledTonalButton", "ElevatedButton",
+            "ToggleButton", "ElevatedToggleButton", "FilledTonalToggleButton",
+            "FloatingActionButton", "SmallFloatingActionButton", "MediumFloatingActionButton",
+            "LargeFloatingActionButton", "ExtendedFloatingActionButton", "SmallExtendedFloatingActionButton",
+            "MediumExtendedFloatingActionButton", "LargeExtendedFloatingActionButton",
+            "FilterChip", "ElevatedFilterChip", "ElevatedAssistChip", "ElevatedSuggestionChip", "ElevatedCard",
+        )
+        val liftingControl = Regex(
+            """(?<![\w.])(?:${liftingNames.joinToString("|")})\s*\(|""" +
+                """\bSplitButtonDefaults\.(?:Tonal|Elevated)?(?:Leading|Trailing)Button\s*\(""",
+        )
+        val violations = mutableListOf<String>()
+
+        walkKotlinFiles(appMain).forEach { file ->
+            val rel = file.rel(root)
+            if (rel == wrappers) return@forEach
+            // Comments out, line breaks kept so a match still has its line number.
+            val code = file.readLines().joinToString("\n") { line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("*") || trimmed.startsWith("/*") || trimmed.startsWith("import ")) {
+                    ""
+                } else {
+                    line.substringBefore("//")
+                }
+            }
+            liftingControl.findAll(code).forEach { match ->
+                val lineStart = code.lastIndexOf('\n', match.range.first) + 1
+                if ("fun " in code.substring(lineStart, match.range.first)) return@forEach
+                var depth = 1
+                var i = match.range.last + 1
+                while (depth > 0 && i < code.length) {
+                    when (code[i]) {
+                        '(' -> depth++
+                        ')' -> depth--
+                    }
+                    i++
+                }
+                val args = code.substring(match.range.last + 1, i)
+                if (!Regex("""\belevation\s*=""").containsMatchIn(args)) {
+                    val line = code.substring(0, match.range.first).count { it == '\n' } + 1
+                    violations += "$rel:$line: ${match.value.trimEnd('(').trim()} lifts a shadow on hover — " +
+                        "use the Yoin wrapper in YoinButtons.kt or pass elevation"
+                }
+            }
+        }
+
+        assertTrue(
+            "Hover / press shadow violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     @Test
     fun should_enforceBilingualParityAndForbiddenTerms_when_scanningStringResources() {
         val root = resolveProjectRoot()

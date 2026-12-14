@@ -370,6 +370,14 @@ data class StoreData(
         }
     }
 
+    /** Whether any legacy data or account-less note remains to be migrated when accounts change. */
+    internal fun hasPendingMigration(): Boolean =
+        !legacyScoresRestamped ||
+            legacyRatings.isNotEmpty() ||
+            settings.homeBlocks != DefaultHomeBlocks ||
+            notes.values.any { list -> list.any { it.accountId == null } } ||
+            albumNotes.values.any { list -> list.any { it.accountId == null } }
+
     /** [legacyRatings] and notes without an account moved under their service's account where there is one now. */
     fun migrated(): StoreData = restampedLegacyScores().migratedRatings().withNoteAccounts().migratedHomeBlocks()
 
@@ -513,7 +521,11 @@ class LocalStore(
     var readOnly: Boolean = false
         private set
 
-    private val _data = MutableStateFlow(load())
+    /** True while legacy ratings, home blocks or orphan notes may still wait for an account to migrate under. */
+    @Volatile
+    private var migrationPending: Boolean = true
+
+    private val _data = MutableStateFlow(load().also { migrationPending = it.hasPendingMigration() })
     val data: StateFlow<StoreData> = _data.asStateFlow()
 
     private val _saveError = MutableStateFlow<String?>(null)
@@ -542,7 +554,26 @@ class LocalStore(
         }
     }
 
-    fun update(block: (StoreData) -> StoreData) = _data.update { block(it).migrated() }
+    fun update(block: (StoreData) -> StoreData) = _data.update { prev ->
+        val next = block(prev)
+        if (next === prev) return@update prev
+        // YOI-61 phase 4: skip full note/rating/homeBlock migration scans on routine hot updates (libraryOpens,
+        // plays, settings, ratings, inbox) when nothing is pending and no migration-triggering field changed.
+        val mayNeedMigration = migrationPending ||
+            next.accounts !== prev.accounts ||
+            next.legacyRatings !== prev.legacyRatings ||
+            !next.legacyScoresRestamped ||
+            next.settings.homeBlocks !== prev.settings.homeBlocks ||
+            (next.notes !== prev.notes && next.notes.values.any { list -> list.any { it.accountId == null } }) ||
+            (next.albumNotes !== prev.albumNotes && next.albumNotes.values.any { list -> list.any { it.accountId == null } })
+        if (!mayNeedMigration) {
+            next
+        } else {
+            val migrated = next.migrated()
+            migrationPending = migrated.hasPendingMigration()
+            migrated
+        }
+    }
 
     /** Writes the store now; false when the write failed (also reported in [saveError]). */
     fun flush(): Boolean = save(_data.value)

@@ -749,6 +749,7 @@ private fun ReviewStep(state: TransferUiState, actions: TransferActions) {
                         .weight(1f)
                         .semantics { role = Role.Tab }
                         .handPointer(),
+                    elevation = null,
                 ) { Text("${label.first} ${label.second}", maxLines = 1, overflow = TextOverflow.Ellipsis) } // i18n-allow: sample data or a symbol around data
             }
         }

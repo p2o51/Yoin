@@ -43,9 +43,12 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.shared.release.YoinReleaseMarks
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.elasticPress
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import java.util.Locale
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
@@ -425,12 +428,12 @@ private fun MemoryRatedAlbumCard(
             kindTag = label,
         )
         Spacer(Modifier.height(6.dp))
-        Text(
+        // As Home's shelf cards: the name scrolls rather than ending in "…" (YOI-71).
+        MarqueeText(
             text = albumDisplayName(album.name, album.provider, type),
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
         )
         Text(
             text = album.artist,

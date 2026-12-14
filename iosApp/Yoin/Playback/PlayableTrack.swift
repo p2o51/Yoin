@@ -24,6 +24,9 @@ struct PlayableTrack: Identifiable, Hashable, Sendable {
     var formatTags: [String] = []
     /// Explicit or clean as the service marked the song (Track.contentRating): Now Playing's "E" after the title.
     var contentRating: ExplicitRating? = nil
+    /// A temporary track's origin as Now Playing's Inbox badge names it ("Navidrome 分享", "微信文件"; Inbox phase 2,
+    /// `isTemporary`); nil for every account's song.
+    var inboxFrom: String? = nil
 }
 
 /// A queue slot. The same track can sit in the queue twice, so lists and
