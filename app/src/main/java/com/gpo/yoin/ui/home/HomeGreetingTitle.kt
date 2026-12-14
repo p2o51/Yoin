@@ -25,9 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gpo.yoin.R
@@ -52,6 +57,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.smoothstep
 import com.gpo.yoin.ui.home.edit.HomeEditHeaderTitle
 import com.gpo.yoin.ui.home.edit.homeEditHeaderIcon
+import com.gpo.yoin.ui.launch.LaunchSplash
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -112,15 +118,22 @@ private object HomeIntroLatch {
 /** True while the cold-start bloom plays: the Memories bubble's mark waits for it. */
 internal val HomeIntroRunning = mutableStateOf(false)
 
-/** The intro's values, all 0 → 1. At rest (played, or reduced motion) everything is 1. */
+/**
+ * The intro's values, all 0 → 1. At rest (played, or reduced motion) everything is 1.
+ *
+ * [fromSplash]: the launch splash is still up and its mark will fly into this one (LaunchSplash). The
+ * arms start open, the mark unseen ([markHidden]) until the flown one lands on it; then the intro carries
+ * on from the open mark. If the splash goes another way, the intro plays its own bloom after all.
+ */
 @Stable
-internal class HomeIntro(atRest: Boolean) {
-    val arms = List(3) { Animatable(if (atRest) 1f else 0f) }
+internal class HomeIntro(atRest: Boolean, val fromSplash: Boolean = false) {
+    val arms = List(3) { Animatable(if (atRest || fromSplash) 1f else 0f) }
     val exit = Animatable(if (atRest) 1f else 0f)
     val fade = Animatable(if (atRest) 1f else 0f)
     val greeting = Animatable(if (atRest) 1f else 0f)
     val title = Animatable(if (atRest) 1f else 0f)
     var markShown by mutableStateOf(!atRest)
+    var markHidden by mutableStateOf(fromSplash)
 }
 
 // The bloom: each arm springs open a beat after the last, with a little overshoot.
@@ -130,6 +143,13 @@ private const val TitleAfterExitMs = 100L
 private const val GreetingAfterTitleMs = 80L
 private val BloomSpring = spring<Float>(dampingRatio = 0.55f, stiffness = 260f)
 
+// After the splash's mark lands here, the open mark holds this long before it spins away (the bloom
+// already happened on the splash; the bloom path holds about as long after its arms settle).
+private const val LandedHoldMs = 260L
+
+// The splash hands over within this (LaunchSplash.HoldLimitMs plus its flight); past it, bloom anyway.
+private const val SplashHandOffTimeoutMs = 4_000L
+
 // Home reports loading as motion pressure (AdaptiveReduced) and clears it a frame
 // after the feed arrives, so the header usually composes under it: wait this long
 // for it to clear before treating the profile as a real reduce-motion device.
@@ -138,7 +158,10 @@ private const val PressureClearTimeoutMs = 400L
 @Composable
 private fun rememberHomeIntro(): HomeIntro {
     val preview = LocalInspectionMode.current
-    val intro = remember { HomeIntro(atRest = HomeIntroLatch.played || preview) }
+    val intro = remember {
+        val atRest = HomeIntroLatch.played || preview
+        HomeIntro(atRest = atRest, fromSplash = !atRest && LaunchSplash.coversHome)
+    }
     val profile by rememberUpdatedState(LocalMotionProfile.current)
     val spatial = YoinMotion.defaultSpatialSpec<Float>()
     val effects = YoinMotion.defaultEffectsSpec<Float>()
@@ -162,6 +185,21 @@ private suspend fun playHomeIntro(
     effects: FiniteAnimationSpec<Float>,
 ) {
     run {
+        if (intro.fromSplash) {
+            val phase = withTimeoutOrNull(SplashHandOffTimeoutMs) {
+                snapshotFlow { LaunchSplash.phase }.first { it != LaunchSplash.Phase.Waiting }
+            }
+            if (phase == LaunchSplash.Phase.Landed) {
+                // The splash's bloom was this mark's: hold the open mark, then on to the title.
+                intro.markHidden = false
+                delay(LandedHoldMs)
+                playHomeIntroExit(intro, spatial, effects)
+                return
+            }
+            // No flight: the mark blooms here as ever, from closed.
+            intro.arms.forEach { it.snapTo(0f) }
+            intro.markHidden = false
+        }
         val full = withTimeoutOrNull(PressureClearTimeoutMs) {
             snapshotFlow { profile() }.first { it == MotionProfile.Full }
         }
@@ -179,15 +217,26 @@ private suspend fun playHomeIntro(
                 }
             }
             delay(ExitAtMs)
-            launch { intro.exit.animateTo(1f, spatial) }
-            launch { intro.fade.animateTo(1f, effects) }
-            delay(TitleAfterExitMs)
-            launch { intro.title.animateTo(1f, spatial) }
-            delay(GreetingAfterTitleMs)
-            intro.greeting.animateTo(1f, spatial)
+            playHomeIntroExit(intro, spatial, effects)
         }
-        intro.markShown = false
     }
+}
+
+/** The mark spins away and fades; "Home" rises in behind it, the greeting a beat later. */
+private suspend fun playHomeIntroExit(
+    intro: HomeIntro,
+    spatial: FiniteAnimationSpec<Float>,
+    effects: FiniteAnimationSpec<Float>,
+) {
+    coroutineScope {
+        launch { intro.exit.animateTo(1f, spatial) }
+        launch { intro.fade.animateTo(1f, effects) }
+        delay(TitleAfterExitMs)
+        launch { intro.title.animateTo(1f, spatial) }
+        delay(GreetingAfterTitleMs)
+        intro.greeting.animateTo(1f, spatial)
+    }
+    intro.markShown = false
 }
 
 /** A greeting that stands in for the time-of-day / on-device one: previews and review renders only. */
@@ -287,13 +336,33 @@ internal fun HomeGreetingTitle(
                 modifier = Modifier
                     .offset(x = (-2).dp)
                     .requiredSize(HomeIntroMarkSize)
+                    .then(
+                        if (intro.markHidden) {
+                            // Where the launch splash's mark lands, and in which colours (LaunchSplash).
+                            Modifier.onGloballyPositioned { coords ->
+                                LaunchSplash.reportMark(
+                                    LaunchSplash.MarkTarget(
+                                        box = Rect(coords.positionInWindow(), coords.size.toSize()),
+                                        armColors = listOf(scheme.tertiary, scheme.primary, scheme.secondary)
+                                            .map { it.toArgb() },
+                                        lineColor = Color.White.toArgb(),
+                                    ),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .graphicsLayer {
                         val e = intro.exit.value
                         translationX = -6.dp.toPx() * e
                         rotationZ = 70f * e
                         scaleX = 1f - 0.6f * e
                         scaleY = 1f - 0.6f * e
-                        alpha = 1f - intro.fade.value
+                        // Unseen until the splash's mark lands on it: read here, the landing redraws
+                        // this on the very next frame.
+                        val waiting = intro.markHidden && LaunchSplash.phase != LaunchSplash.Phase.Landed
+                        alpha = if (waiting) 0f else 1f - intro.fade.value
                     },
             )
         }
