@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -52,8 +53,12 @@ private val PIVOT = Offset(512f, 500f)
  *   0 → "first" arm  (role: tertiary), white centre line is an 8-wide stroke
  *   1 → "violet" arm (role: primary),  white centre line is a filled sliver
  *   2 → "navy" arm   (role: secondary), white centre line is a 5-wide stroke
+ *
+ * The launch splash draws the same paths (res/drawable/splash_yoin_mark.xml,
+ * generated from these) and so does its flight into Home's header
+ * ([com.gpo.yoin.ui.launch.SplashMarkFlightView]): change them together.
  */
-private val ARM_DEFS: List<Triple<String, String, Float>> = listOf(
+private val YoinMarkArmDefs: List<Triple<String, String, Float>> = listOf(
     Triple(
         "M172.678 401.921C149.97 396.319 99.5819 390.37 66.6847 432.804C32.9531 476.314 41.3602 538.563 85.4627 571.842C106.711 587.875 134.238 598.446 151.945 604.775C173.271 612.397 197.656 619.65 221.53 626.142C228.147 627.941 256.803 632.768 263.5 634.5C258.128 687.726 249.508 750.719 310.209 800.246C352.996 835.156 416.368 829.236 451.753 787.025C486.19 745.944 506.216 688.882 466.5 653.5C466.5 653.5 448.817 634.685 456.166 622.084C459.88 615.715 482.277 584.668 503.523 555.516C522.775 529.098 509.29 491.515 477.595 483.515L431.67 471.924L172.678 401.921Z",
         "M87 437C131.456 476.373 325.523 529.493 417 551.132C380.523 608.976 329.456 678.162 417 762",
@@ -118,7 +123,7 @@ fun YoinMark(
 
 // Parsed once per process; drawing never mutates the paths.
 private val YoinMarkArms: List<MarkArm> by lazy {
-    ARM_DEFS.map { (fillD, lineD, width) ->
+    YoinMarkArmDefs.map { (fillD, lineD, width) ->
         MarkArm(
             fill = PathParser().parsePathString(fillD).toPath(),
             line = PathParser().parsePathString(lineD).toPath(),
@@ -139,6 +144,21 @@ private fun DrawScope.drawMarkArm(arm: MarkArm, color: Color, lineColor: Color, 
         )
     } else {
         drawPath(arm.line, color = lineColor, alpha = alpha)
+    }
+}
+
+/**
+ * The arms as framework paths (fill, centre line, line width; 0 = the line is filled), in [YoinMark]'s
+ * order and 1024 view space: for drawing the mark outside Compose — the launch splash's flight into
+ * Home's header ([com.gpo.yoin.ui.launch.SplashMarkFlightView]). Copies, never the ones [YoinMark] draws.
+ */
+internal val YoinMarkFrameworkArms: List<Triple<android.graphics.Path, android.graphics.Path, Float>> by lazy {
+    YoinMarkArms.map { arm ->
+        Triple(
+            android.graphics.Path(arm.fill.asAndroidPath()),
+            android.graphics.Path(arm.line.asAndroidPath()),
+            if (arm.lineStroke) arm.lineWidth else 0f,
+        )
     }
 }
 

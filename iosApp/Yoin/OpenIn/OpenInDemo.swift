@@ -9,7 +9,7 @@ import SwiftUI
 /// - `paste`: the card before the clipboard is read ("Link in clipboard", the system Paste button).
 /// - `share-confirm`: the share extension's confirmation (YoinShare/ShareConfirmation.swift) over Home.
 /// - `nolink`: after a paste with no music link in it ("No music link found").
-/// - `settings`: Settings › Features and appearance › Music links.
+/// - `settings`: Settings › Smart assist › Magic links & sharing.
 @MainActor
 enum OpenInDemo {
     static var mode: String? { UserDefaults.standard.string(forKey: "openInDemo") }
@@ -29,7 +29,7 @@ enum OpenInDemo {
                 try? await Task.sleep(for: .milliseconds(1200))
                 withAnimation(Yoin.spatial) { model.openIn.offerPaste() }
             }
-        case "share-confirm":
+        case "share-confirm", "share-nolink":
             // The share extension's confirmation as it shows over the app it was shared from.
             model.openIn.demoShareConfirm = true
         case "nolink":

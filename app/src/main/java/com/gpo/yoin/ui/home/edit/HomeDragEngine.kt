@@ -412,7 +412,6 @@ internal class HomeDragEngine(
         arrangement = before
         dragging = dragged
         motion.carryActive = true
-        motion.placeholdersAboveOpen = true
         frameJob?.cancel()
         frameJob = scope.launch { runFrames() }
     }

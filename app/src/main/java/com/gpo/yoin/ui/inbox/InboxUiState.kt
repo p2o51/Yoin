@@ -1,0 +1,452 @@
+package com.gpo.yoin.ui.inbox
+
+import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.inbox.InboxCapacity
+import com.gpo.yoin.data.inbox.InboxDraft
+import com.gpo.yoin.data.inbox.InboxEntry
+import com.gpo.yoin.data.inbox.InboxItem
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxMatch
+import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
+import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistMatch
+import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxSearchKey
+import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.recognition.RecognitionError
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
+
+/** One account's line under an entry. */
+sealed interface InboxAccountState {
+    data class Found(
+        val title: String,
+        val detail: String?,
+        val year: Int?,
+        val trackCount: Int?,
+        val inLibrary: Boolean,
+    ) : InboxAccountState
+
+    data object NotFound : InboxAccountState
+
+    data object Searching : InboxAccountState
+}
+
+@Immutable
+data class InboxAccountUi(
+    val profileId: String,
+    val name: String,
+    /** [com.gpo.yoin.data.model.MediaId.PROVIDER_SPOTIFY] etc. */
+    val provider: String,
+    val isActive: Boolean,
+    val state: InboxAccountState,
+)
+
+/** Live auto-match progress shown beside a shared playlist row (M3E wavy ring + "32/64"). */
+@Immutable
+data class InboxPlaylistProgressUi(
+    val done: Int,
+    val total: Int,
+    val profileName: String,
+)
+
+/** One account's auto-match summary under an expanded shared playlist row ("Spotify · 找到 62/64"). */
+@Immutable
+data class InboxPlaylistAccountUi(
+    val profileId: String,
+    val name: String,
+    val provider: String,
+    val isActive: Boolean,
+    val foundCount: Int,
+    val totalCount: Int,
+    val checkedCount: Int,
+    val isMatching: Boolean,
+    val isQueued: Boolean,
+    val canSavePlaylist: Boolean,
+    val savingPlaylist: Boolean = false,
+)
+
+/**
+ * The audio an entry carries itself (Inbox phase 2), as its row shows it: a Navidrome share ([from]: its server) or
+ * a file ([from]: the app it came from, null when unknown; [format] "FLAC").
+ */
+@Immutable
+data class InboxOriginalUi(
+    val type: InboxOriginal.Type,
+    val from: String?,
+    val format: String?,
+    val trackCount: Int,
+    val downloadable: Boolean,
+    val expired: Boolean,
+    val playable: Boolean,
+)
+
+/** Whether a row's entry is what plays now: its cover shows the playing or paused mark. */
+enum class InboxPlayState { Idle, Playing, Paused }
+
+/**
+ * What plays now, as the Inbox needs it: the entry a temporary track plays from ([entryId]), else the track's own
+ * id ([provider] and [rawId], a matched own-account version).
+ */
+@Immutable
+data class InboxNowPlaying(
+    val entryId: String?,
+    val provider: String?,
+    val rawId: String?,
+    val isPlaying: Boolean,
+)
+
+@Immutable
+data class InboxRowUi(
+    val id: String,
+    val kind: InboxKind,
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val coverUrl: String?,
+    val origin: InboxOrigin,
+    val originService: String?,
+    val listedAt: Long,
+    /** The account in use first. Empty for an entry not looked for per account (a playlist, a link not read yet). */
+    val accounts: List<InboxAccountUi>,
+    /** The link it was shared from, when it was (opens it in Yoin). */
+    val linkUrl: String? = null,
+    /** Kept from a link not read yet: the row says "<service> link · Will match later". */
+    val pending: Boolean = false,
+    /**
+     * An artist put in from Yoin's menus whose service has no public link (a Navidrome artist): its id there
+     * ([com.gpo.yoin.data.model.MediaId] as a string), opened as Yoin's own artist page in the account it was
+     * added from (its one match, [InboxViewModel.open]).
+     */
+    val artistId: String? = null,
+    /** Live auto-match progress when this row is a shared playlist currently matching. */
+    val playlistProgress: InboxPlaylistProgressUi? = null,
+    /** Per-account auto-match rows when this entry is a shared NetEase / QQ Music playlist. */
+    val playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
+    /** Audio of its own (a Navidrome share, a file shared in): it plays before it is kept anywhere. */
+    val original: InboxOriginalUi? = null,
+    /** It is what plays now. */
+    val playState: InboxPlayState = InboxPlayState.Idle,
+) {
+    /** A tap on its cover plays it: its own audio, else the version the account in use has. */
+    val canPlay: Boolean
+        get() = original?.playable == true || (canAddHere && (kind == InboxKind.Song || kind == InboxKind.Album)) ||
+            playState != InboxPlayState.Idle
+
+    /** One of the accounts found it: there is a library to keep it in (收到我的资料库 lists it). */
+    val hasDestination: Boolean
+        get() = accounts.any { it.state is InboxAccountState.Found } || playlistAccounts.any { it.foundCount > 0 }
+
+    /** Its own audio is several songs (an album or a playlist shared): ▶ opens their list. */
+    val opensTrackList: Boolean
+        get() = (original?.trackCount ?: 0) > 1
+
+    /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
+    val canAddHere: Boolean
+        get() = accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
+
+    /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
+    val opensFromLink: Boolean
+        get() = linkUrl != null && accounts.isEmpty()
+
+    /** Opened at the row's end: from its link, or as Yoin's own artist page ([artistId]). */
+    val opensInYoin: Boolean
+        get() = opensFromLink || (artistId != null && accounts.isEmpty())
+}
+
+/** [entry]'s own artist page in Yoin: an artist from Yoin's menus with no link to open it by. */
+internal fun ownArtistId(entry: InboxEntry): String? {
+    if (entry.kind != InboxKind.Artist || entry.linkUrl != null) return null
+    val provider = entry.originProvider ?: return null
+    val id = entry.originId?.takeIf(String::isNotBlank) ?: return null
+    return MediaId(provider, id).toString()
+}
+
+@Immutable
+data class InboxUiState(
+    val rows: List<InboxRowUi> = emptyList(),
+    /** The cap in force; null for the unlimited Inbox (no footnote, never full). */
+    val limit: Int? = InboxCapacity.FREE_LIMIT,
+    val loaded: Boolean = false,
+    /** The unlimited Inbox's 已归档, newest archived first (no account lines); empty on the free Inbox. */
+    val archived: List<InboxRowUi> = emptyList(),
+    /** The free Inbox's one-time note after a first archive: archived items aren't kept. */
+    val archiveNote: Boolean = false,
+) {
+    /** Nothing listed and nothing archived: the empty doodle. */
+    val isEmpty: Boolean get() = rows.isEmpty() && archived.isEmpty()
+
+    /** What the rows count for ([InboxCapacity.weightOf]). */
+    val load: Int get() = rows.sumOf { InboxCapacity.weightOf(it.kind) }
+
+    /** At the cap: the next add rolls the oldest off. */
+    val full: Boolean get() = limit != null && load >= limit
+}
+
+/**
+ * Where the "+" sheet is: its ways in ([Pick]), a scanned barcode's album, 听歌识曲, or a pasted link kept in the
+ * Inbox ([Link]: the share sheet's receipt, YOI-63).
+ */
+enum class InboxSheetMode { Pick, Barcode, Recognize, Link, TextList }
+
+/**
+ * A song list split from pasted or shared text (#yoin:#120, Inbox phase 1), on the confirm page before it is kept:
+ * [name] the heading the text had (null: the page offers 文本歌单 · date), every song ticked to begin with.
+ */
+@Immutable
+data class InboxTextListDraft(
+    val name: String?,
+    val songs: List<InboxTextSongUi>,
+) {
+    val picked: Int get() = songs.count { it.picked }
+}
+
+@Immutable
+data class InboxTextSongUi(
+    val title: String,
+    val artist: String?,
+    val picked: Boolean = true,
+)
+
+/** Why the paste field opened, or what was wrong with what was pasted into it. */
+enum class InboxPasteProblem {
+    /** 粘贴链接 tapped with nothing on the clipboard Yoin reads as a music link. */
+    ClipboardHasNoLink,
+
+    /** The text pasted into the field has no music link Yoin reads (or its service is turned off). */
+    NoLink,
+
+    /** A share on the listener's own server: in their library already (Inbox phase 2). */
+    OwnServer,
+
+    /** A link into a Navidrome web app: it needs a login, a public share link plays. */
+    NeedsPublicShare,
+
+    /** A Navidrome share that is gone. */
+    ShareExpired,
+}
+
+/** 听歌识曲 in the "+" sheet: asking for the microphone, listening, and what it found. */
+sealed interface InboxRecognizeState {
+    data object Idle : InboxRecognizeState
+
+    /** Before Android asks: why Yoin wants the microphone, and that Apple matches the audio. */
+    data object Rationale : InboxRecognizeState
+
+    /** No microphone. [permanent]: Android won't ask again, so the way is the app's settings. */
+    data class Denied(val permanent: Boolean) : InboxRecognizeState
+
+    data object Listening : InboxRecognizeState
+
+    /** The microphone is closed: matching, then finding it in the account in use. */
+    data object Matching : InboxRecognizeState
+
+    /** Found, resolved to the account in use, not added: 重试 or 加入收件箱. */
+    data class Found(val hit: InboxHitUi) : InboxRecognizeState
+
+    /** 加入收件箱 pressed: the sheet sinks while [hit] flies into the list. */
+    data class Adding(val hit: InboxHitUi) : InboxRecognizeState
+
+    data object NoMatch : InboxRecognizeState
+
+    data class Failed(val reason: RecognitionError) : InboxRecognizeState
+}
+
+/** A barcode or recognition result in the sheet. */
+@Immutable
+data class InboxHitUi(
+    val key: String,
+    val kind: InboxKind,
+    val title: String,
+    val line: String,
+    val coverUrl: String?,
+    val inInbox: Boolean,
+    val draft: InboxDraft,
+)
+
+sealed interface InboxBarcodeState {
+    data object Idle : InboxBarcodeState
+
+    data class Looking(val code: String) : InboxBarcodeState
+
+    data class Found(val code: String, val hit: InboxHitUi) : InboxBarcodeState
+
+    data class None(val code: String) : InboxBarcodeState
+}
+
+@Immutable
+data class InboxSheetState(
+    val open: Boolean = false,
+    val mode: InboxSheetMode = InboxSheetMode.Pick,
+    /** 粘贴链接 has opened its field (the clipboard had no link); [pasteProblem] says why, null once typing. */
+    val pasteField: Boolean = false,
+    val pasteProblem: InboxPasteProblem? = null,
+    /** The pasted link, kept: what [InboxSheetMode.Link] shows (as sharing a link in does). */
+    val shared: ShareToInboxState? = null,
+    /** The services whose links Yoin reads now (the parser's, less those turned off in Magic links). */
+    val linkServices: List<YoinMusicLinkService> = YoinMusicLinkService.entries,
+    val barcode: InboxBarcodeState = InboxBarcodeState.Idle,
+    /** 识别歌曲 is offered: a recognizer is built in and a developer token is in hand. */
+    val canRecognize: Boolean = false,
+    val recognize: InboxRecognizeState = InboxRecognizeState.Idle,
+    /** Listening and the level has stayed near silence a while: 听不太清，靠近声音来源试试. */
+    val quietHint: Boolean = false,
+    /** What [InboxSheetMode.TextList] confirms: pasted text that reads as a song list. */
+    val textList: InboxTextListDraft? = null,
+)
+
+/** The moments 听歌识曲 marks with a haptic. */
+enum class InboxRecognizeEvent {
+    /** The microphone opened: a light tick. */
+    ListeningStarted,
+
+    /** A song found: a clear confirm, played as its cover completes. */
+    Found,
+
+    /** Nothing matched: a soft pluck, nothing like an error. */
+    NoMatch,
+
+    /** 加入收件箱: the song landed in its row, a tick. */
+    Landed,
+}
+
+/** A recognized song flying into the list: [entryId]'s row hides its cover until [landed], then shows its words. */
+@Immutable
+data class InboxLanding(val entryId: String, val hit: InboxHitUi, val landed: Boolean = false)
+
+/**
+ * The list as the page shows it: each entry with one line per account (the one in use first), an account it
+ * hasn't been looked for in yet — or is being looked for in now — reading as searching.
+ */
+/** An archived entry as a row of 已归档 (no account lines). */
+internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = InboxRowUi(
+    id = entry.id,
+    kind = entry.kind,
+    title = entry.title,
+    artist = entry.artist,
+    album = entry.album,
+    coverUrl = coverUrl,
+    origin = entry.origin,
+    originService = entry.originService,
+    listedAt = entry.listedAt,
+    accounts = emptyList(),
+    linkUrl = entry.linkUrl,
+    pending = entry.pending,
+    artistId = ownArtistId(entry),
+)
+
+internal fun inboxRows(
+    items: List<InboxItem>,
+    profiles: List<Profile>,
+    activeProfileId: String?,
+    searching: Set<InboxSearchKey>,
+    playlistMatches: Map<String, Map<String, InboxPlaylistMatch>> = emptyMap(),
+    activePlaylistMatch: InboxPlaylistMatchProgress? = null,
+    pendingPlaylistIds: Set<String> = emptySet(),
+    savingPlaylistKeys: Set<InboxSearchKey> = emptySet(),
+    originals: Map<String, InboxOriginal> = emptyMap(),
+    nowPlaying: InboxNowPlaying? = null,
+    coverUrl: (InboxEntry) -> String?,
+): List<InboxRowUi> {
+    val ordered = profiles.sortedByDescending { it.id == activeProfileId }
+    return items.map { item ->
+        val isSharedPlaylist = item.entry.keepsSongs
+        val entryPlaylistMatches = playlistMatches[item.entry.id].orEmpty()
+        val live = activePlaylistMatch?.takeIf { it.entryId == item.entry.id }
+        val progressUi = live?.let { InboxPlaylistProgressUi(it.done, it.total, it.profileName) }
+        val playlistAccountRows = if (!isSharedPlaylist || ordered.isEmpty()) {
+            emptyList()
+        } else {
+            ordered.map { profile ->
+                val match = entryPlaylistMatches[profile.id]
+                val isMatching = live?.profileId == profile.id
+                val isQueued = !isMatching && match == null && item.entry.id in pendingPlaylistIds
+                val canSave = Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(profile.provider).capabilities
+                InboxPlaylistAccountUi(
+                    profileId = profile.id,
+                    name = profile.displayName,
+                    provider = profile.provider,
+                    isActive = profile.id == activeProfileId,
+                    foundCount = match?.foundCount ?: 0,
+                    totalCount = if (isMatching) live.total else (match?.effectiveTotal ?: 0),
+                    checkedCount = if (isMatching) live.done else (match?.checkedCount ?: 0),
+                    isMatching = isMatching,
+                    isQueued = isQueued,
+                    canSavePlaylist = canSave,
+                    savingPlaylist = InboxSearchKey(item.entry.id, profile.id) in savingPlaylistKeys,
+                )
+            }
+        }
+        InboxRowUi(
+            id = item.entry.id,
+            kind = item.entry.kind,
+            title = item.entry.title,
+            artist = item.entry.artist,
+            album = item.entry.album,
+            coverUrl = coverUrl(item.entry),
+            origin = item.entry.origin,
+            originService = item.entry.originService,
+            listedAt = item.entry.listedAt,
+            linkUrl = item.entry.linkUrl,
+            pending = item.entry.pending,
+            artistId = ownArtistId(item.entry),
+            playlistProgress = progressUi,
+            playlistAccounts = playlistAccountRows,
+            original = originals[item.entry.id]?.let(::originalUi),
+            playState = playStateOf(item, activeProfileId, nowPlaying),
+            // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
+            accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
+                val match = item.matches[profile.id]
+                val state = when {
+                    InboxSearchKey(item.entry.id, profile.id) in searching || match == null -> InboxAccountState.Searching
+                    else -> when (val s = match.state) {
+                        is InboxMatch.State.Found -> InboxAccountState.Found(s.title, s.detail, s.year, s.trackCount, s.inLibrary)
+                        InboxMatch.State.NotFound -> InboxAccountState.NotFound
+                    }
+                }
+                InboxAccountUi(
+                    profileId = profile.id,
+                    name = profile.displayName,
+                    provider = profile.provider,
+                    isActive = profile.id == activeProfileId,
+                    state = state,
+                )
+            },
+        )
+    }
+}
+
+internal fun originalUi(original: InboxOriginal): InboxOriginalUi = InboxOriginalUi(
+    type = original.type,
+    from = when (original.type) {
+        InboxOriginal.Type.NavidromeShare -> original.host
+        InboxOriginal.Type.File -> original.appName
+    },
+    format = original.format?.uppercase(java.util.Locale.ROOT),
+    trackCount = original.tracks.size,
+    downloadable = original.downloadable,
+    expired = original.expired,
+    playable = original.playable,
+)
+
+/** Whether [item] is what plays now: its own audio, or the version its active account found. */
+private fun playStateOf(item: InboxItem, activeProfileId: String?, nowPlaying: InboxNowPlaying?): InboxPlayState {
+    nowPlaying ?: return InboxPlayState.Idle
+    val here = if (nowPlaying.entryId != null) {
+        nowPlaying.entryId == item.entry.id
+    } else {
+        val match = item.matches[activeProfileId]
+        val found = match?.state as? InboxMatch.State.Found
+        item.entry.kind == InboxKind.Song && found != null && match.provider == nowPlaying.provider &&
+            found.mediaId == nowPlaying.rawId
+    }
+    return when {
+        !here -> InboxPlayState.Idle
+        nowPlaying.isPlaying -> InboxPlayState.Playing
+        else -> InboxPlayState.Paused
+    }
+}

@@ -61,7 +61,7 @@ struct LandingView: View {
         self.session = session
         let reduced = UIAccessibility.isReduceMotionEnabled
         self.reduced = reduced
-        _flow = State(initialValue: LandingFlow(mode: session.mode))
+        _flow = State(initialValue: LandingFlow(mode: session.mode, friends: FriendsAppsStore.shared.friendsApps))
         _reveal = State(initialValue: session.fadesIn ? 0 : 1)
         // The mascot's entrance: the pill and the bubble come in once it lands.
         _pillIn = State(initialValue: reduced ? 1 : 0)
@@ -267,6 +267,10 @@ struct LandingView: View {
                                 importedLine: spotoolfy.writtenLine)
         case .appleMusic:
             LandingAppleScene(connected: flow.connected.contains(.appleMusic), scheme: scheme, reactions: reactions)
+        case .friends:
+            LandingFriendsScene(friends: flow.friends, scheme: scheme) { service in
+                withAnimation(Yoin.spatial) { flow.toggleFriend(service) }
+            }
         case .ready: LandingReadyScene(accounts: accounts, scheme: scheme)
         }
     }
@@ -400,6 +404,10 @@ struct LandingView: View {
         guard !finishing else { return }
         switch flow.step {
         case .ready: finish()
+        case .friends:
+            // Leaving the question forward: the picks are kept and it is never put again on its own.
+            if session.persists { FriendsAppsPrompt.leaveLandingStep(flow.friends, store: .shared) }
+            move(forward: true) { $0.next() }
         case .pick where flow.refusesPrimary(hasAccount: !accounts.isEmpty): refuse()
         case .spotoolfy:
             if flow.refusesPrimary(hasAccount: !accounts.isEmpty, spotoolfy: spotoolfy.state) {
@@ -489,6 +497,7 @@ struct LandingView: View {
     /// QA without touch input: `-landingAuto "wait:1800,next,pick:subsonic,…"` plays the steps through the
     /// same actions the pill, the tiles, the Connect button and the edge swipe call. Tokens: wait:<ms>,
     /// next, back, swipe (a scrubbed edge swipe that commits), peek (one that cancels), pick:<service>,
+    /// goto:<step> (straight to a step in the list), friend:<service storage name> (a friends' app chip),
     /// fill / fillbad (the Subsonic form from -landingURL / -landingUser / -landingPass; fillbad: a dead address), connect, tapmascot.
     private func runScript() async {
         let d = UserDefaults.standard
@@ -502,6 +511,14 @@ struct LandingView: View {
             case "back": goBack()
             case "tapmascot": ticks += 1; mascot.wave()
             case "pick": if let s = LandingService(rawValue: parts.count > 1 ? parts[1] : "") { toggle(s) }
+            case "goto":
+                if let s = LandingStep(rawValue: parts.count > 1 ? parts[1] : "") {
+                    move(forward: s.order > flow.step.order) { $0.goTo(s) }
+                }
+            case "friend":
+                if let s = OpenInLink.Service(storageName: parts.count > 1 ? parts[1] : "") {
+                    withAnimation(Yoin.spatial) { flow.toggleFriend(s) }
+                }
             case "fill", "fillbad":
                 // fillbad: an address nothing answers on.
                 subsonicForm.address = parts[0] == "fillbad" ? "http://127.0.0.1:9" : d.string(forKey: "landingURL") ?? ""
@@ -536,7 +553,10 @@ struct LandingView: View {
         finishing = true
         confirms += 1
         writeHomeLayouts()
-        if session.persists { DefaultsLandingStore().markDone() }
+        if session.persists {
+            DefaultsLandingStore().markDone()
+            FriendsAppsStore.shared.markPromptSeen()
+        }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         // Into Home: a re-run from Settings lands on Home, as a first run does (no animation beneath the landing).
         var quiet = Transaction()

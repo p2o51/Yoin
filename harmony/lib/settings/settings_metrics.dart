@@ -24,6 +24,10 @@ abstract final class SettingsMetrics {
   static const double pageBottom = 24;
   static const double sectionGap = 28;
 
+  // Smart assist's header (SmartAssistHeader): the doodle up to 340 wide, its caption 12 under it.
+  static const double assistHeaderMaxWidth = 340;
+  static const double assistHeaderGap = 12;
+
   // Large title (SettingsHeadline): 40 above, 36 below, 8 inside the rows' edge.
   static const double headlineTop = 40;
   static const double headlineBottom = 36;
@@ -210,7 +214,7 @@ abstract final class SettingsMetrics {
   static const double syncBrowserStampGap = 8;
   static const double syncDialogGap = 10; // RemoveFromCloudDialog's paragraphs
 
-  // Settings › AI features (AiSettingsPage.kt): blocks 20 apart, the tier cards (TierCard) 84 high,
+  // Settings › Smart assist › Online AI (AiSettingsPage.kt): blocks 20 apart, the tier cards (TierCard) 84 high,
   // 8 apart, their corner 22 at rest and 32 chosen, the label 18 in.
   static const double aiBlockGap = 20;
   static const double aiTierGap = 8;

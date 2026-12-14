@@ -7,6 +7,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.repository.FavoriteState
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.CastManager
 import com.gpo.yoin.player.ConnectionPhase
@@ -18,7 +19,9 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOf
@@ -31,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import com.gpo.yoin.data.model.LyricLine as SourceLyricLine
@@ -74,12 +78,17 @@ class NowPlayingViewModelUpNextTest {
         val viewModel: NowPlayingViewModel,
     )
 
-    private fun TestScope.fixture(initial: PlaybackState, configure: (YoinRepository) -> Unit): Fixture {
-        val playbackState = MutableStateFlow(initial)
+    private fun TestScope.fixture(
+        initial: PlaybackState,
+        lyricsLoader: LyricsLoadCoordinator? = null,
+        shared: Pair<MutableStateFlow<PlaybackState>, YoinRepository>? = null,
+        configure: (YoinRepository) -> Unit,
+    ): Fixture {
+        val playbackState = shared?.first ?: MutableStateFlow(initial)
         val playback = mockk<PlaybackManager>(relaxed = true)
         every { playback.playbackState } returns playbackState
         every { playback.currentActivityContext } returns MutableStateFlow<ActivityContext>(ActivityContext.None)
-        val repository = mockk<YoinRepository>(relaxed = true)
+        val repository = shared?.second ?: mockk<YoinRepository>(relaxed = true)
         every { repository.currentProfileIdFlow } returns MutableStateFlow<String?>("profile")
         every { repository.currentCapabilities() } returns emptySet()
         every { repository.favoriteOverrides } returns MutableStateFlow(emptyMap())
@@ -88,7 +97,12 @@ class NowPlayingViewModelUpNextTest {
         every { repository.observeLibraryMembership(any()) } returns flowOf(LibraryMembership.Unknown)
         every { repository.resolveCoverUrl(any()) } returns null
         configure(repository)
-        val viewModel = NowPlayingViewModel(playback, repository, mockk<CastManager>(relaxed = true))
+        val viewModel = NowPlayingViewModel(
+            playback,
+            repository,
+            mockk<CastManager>(relaxed = true),
+            lyricsLoader = lyricsLoader,
+        )
         backgroundScope.launch { viewModel.uiState.collect() }
         runCurrent()
         return Fixture(playbackState, repository, viewModel)
@@ -150,7 +164,8 @@ class NowPlayingViewModelUpNextTest {
         advanceTimeBy(4_001)
         runCurrent()
 
-        f.playback.value = playing(b, next = null, queue = listOf(a, b))
+        // Repeat off: nothing follows b (under repeat-all a would, and a's lyrics are known).
+        f.playback.value = playing(b, next = null, queue = listOf(a, b)).copy(repeatMode = Player.REPEAT_MODE_OFF)
         runCurrent()
 
         assertEquals(listOf("b1"), f.playingState.lyrics.map { it.text })
@@ -239,6 +254,102 @@ class NowPlayingViewModelUpNextTest {
         f.playback.value = playing(b, next = c).copy(position = 0L)
         runCurrent()
         assertEquals(NowPlayingPlayhead(b.id.toString(), 0L), f.viewModel.playhead.value)
+    }
+
+    @Test
+    fun should_prefetchTheNextTwoSongs_when_aSongStarts() = runTest {
+        val d = track("d")
+        val queue = listOf(a, b, c, d)
+        val f = fixture(playing(a, next = b, queue = queue).copy(upcoming = listOf(1, 2, 3))) { repo ->
+            coEvery { repo.getLoadedLyrics(a.id, any(), any(), any(), any(), any()) } returns synced("a1")
+            coEvery { repo.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) } returns synced("b1")
+            coEvery { repo.getLoadedLyrics(c.id, any(), any(), any(), any(), any()) } returns synced("c1")
+            coEvery { repo.getLoadedLyrics(d.id, any(), any(), any(), any(), any()) } returns synced("d1")
+        }
+        advanceTimeBy(4_001)
+        runCurrent()
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(b.id, any(), any(), any(), any(), askAi = false) }
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(c.id, any(), any(), any(), any(), askAi = false) }
+        coVerify(exactly = 0) { f.repository.getLoadedLyrics(d.id, any(), any(), any(), any(), any()) }
+
+        // b, then c start: both open on their lines with no lookup of their own.
+        f.playback.value = playing(b, next = c, queue = queue).copy(upcoming = listOf(2, 3))
+        runCurrent()
+        assertEquals(listOf("b1"), f.playingState.lyrics.map { it.text })
+        f.playback.value = playing(c, next = d, queue = queue).copy(upcoming = listOf(3))
+        runCurrent()
+        assertEquals(listOf("c1"), f.playingState.lyrics.map { it.text })
+        assertFalse(f.playingState.lyricsLoading)
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { f.repository.getLoadedLyrics(c.id, any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun should_lookUpEachSongOnce_when_twoNowPlayingModelsShareTheAppLoader() = runTest {
+        // The shell and a detail Activity each hold a NowPlayingViewModel; the Factory hands both
+        // the app's one loader (device QA 2026-12-07: every prefetch ran twice, one per model).
+        val loader = LyricsLoadCoordinator(
+            scope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher),
+            fetch = { request, askAi ->
+                sharedRepository.getLoadedLyrics(
+                    request.trackId,
+                    request.title,
+                    request.artist,
+                    request.durationMs,
+                    album = request.album,
+                    askAi = askAi,
+                )
+            },
+            log = {},
+        )
+        val playback = MutableStateFlow(playing(a, next = b).copy(upcoming = listOf(1, 2)))
+        val configure: (YoinRepository) -> Unit = { repo ->
+            coEvery { repo.getLoadedLyrics(a.id, any(), any(), any(), any(), any()) } returns synced("a1")
+            coEvery { repo.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) } returns synced("b1")
+            coEvery { repo.getLoadedLyrics(c.id, any(), any(), any(), any(), any()) } returns synced("c1")
+        }
+        val shell = fixture(playback.value, loader, playback to sharedRepository, configure)
+        // The second model subscribes a few ms later.
+        advanceTimeBy(15)
+        val detail = fixture(playback.value, loader, playback to sharedRepository, configure)
+        assertSame(loader, shell.viewModel.lyricsLoaderInUse)
+        assertSame(loader, detail.viewModel.lyricsLoaderInUse)
+
+        advanceTimeBy(4_001)
+        runCurrent()
+        coVerify(exactly = 1) { sharedRepository.getLoadedLyrics(a.id, any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { sharedRepository.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { sharedRepository.getLoadedLyrics(c.id, any(), any(), any(), any(), any()) }
+
+        playback.value = playing(b, next = c).copy(upcoming = listOf(2))
+        runCurrent()
+        assertEquals(listOf("b1"), shell.playingState.lyrics.map { it.text })
+        assertEquals(listOf("b1"), detail.playingState.lyrics.map { it.text })
+        coVerify(exactly = 1) { sharedRepository.getLoadedLyrics(b.id, any(), any(), any(), any(), any()) }
+    }
+
+    private val sharedRepository = mockk<YoinRepository>(relaxed = true)
+
+    @Test
+    fun should_pickPrefetchCandidates_when_theOrderIsKnown() {
+        val d = track("d")
+        val queue = listOf(a, b, c, d)
+        val base = playing(a, next = null, queue = queue).copy(upcoming = listOf(1, 2, 3))
+        assertEquals(listOf(b, c), base.lyricsPrefetchCandidates())
+        // Media3 resolves shuffle itself: its order is real.
+        assertEquals(
+            listOf(d, b),
+            base.copy(shuffleEnabled = true, nextTrack = d, upcoming = listOf(3, 1, 2)).lyricsPrefetchCandidates(),
+        )
+        // Spotify's shuffle order is a guess, except what the user queued.
+        assertEquals(
+            listOf(c),
+            base.copy(shuffleEnabled = true, upcoming = listOf(2, 1, 3), userQueued = setOf(2)).lyricsPrefetchCandidates(),
+        )
+        assertEquals(emptyList<Track>(), base.copy(shuffleEnabled = true).lyricsPrefetchCandidates())
+        assertEquals(emptyList<Track>(), base.copy(repeatMode = Player.REPEAT_MODE_ONE).lyricsPrefetchCandidates())
+        // Current track not where the queue says it is: don't guess.
+        assertEquals(emptyList<Track>(), base.copy(currentIndex = 2).lyricsPrefetchCandidates())
     }
 
     @Test

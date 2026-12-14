@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
+import com.gpo.yoin.ui.component.YoinRetrySymbol
 import android.content.Context
 import android.content.res.Resources
 import android.os.Build
@@ -37,12 +40,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -420,7 +421,7 @@ internal fun ShareSheet(
         }
     }
 
-    ModalBottomSheet(
+    YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetMaxWidth = if (wide) WideSheetMaxWidth else BottomSheetDefaults.SheetMaxWidth,
@@ -835,10 +836,9 @@ private fun ShareActions(
     val labelSizeSpec = YoinMotion.fastSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (canSave) {
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = onSave,
                 enabled = saveStatus != SaveStatus.Saving,
-                shape = YoinShapeTokens.Full,
                 modifier = Modifier
                     .weight(1f)
                     .height(56.dp)
@@ -857,7 +857,11 @@ private fun ShareActions(
                 ) { status ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (status == SaveStatus.Saved) YoinSymbols.DownloadDone else YoinSymbols.Download,
+                            imageVector = when (status) {
+                                SaveStatus.Saved -> YoinSymbols.DownloadDone
+                                SaveStatus.Failed -> YoinRetrySymbol
+                                else -> YoinSymbols.Download
+                            },
                             contentDescription = null,
                         )
                         Spacer(Modifier.width(8.dp))
@@ -874,10 +878,9 @@ private fun ShareActions(
                 }
             }
         }
-        Button(
+        YoinButton(
             onClick = onShare,
             enabled = !sharing,
-            shape = YoinShapeTokens.Full,
             modifier = Modifier
                 .weight(1f)
                 .height(56.dp)

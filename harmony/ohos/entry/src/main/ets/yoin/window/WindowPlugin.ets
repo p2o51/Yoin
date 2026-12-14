@@ -20,9 +20,16 @@ const DOMAIN = 0x5906;
 const TOAST_MS = 2000;
 
 /**
+ * The caption strip's height (vp; the system allows 37–112). The system centres its three buttons in it, so the
+ * desktop shell's 40 vp keys fit on the buttons' centre line (Dart `desktopTitleRow`).
+ */
+const DECOR_HEIGHT = 52;
+
+/**
  * The window's caption on 2in1 / free windows: the system title bar is hidden so the app's own ground runs to the
- * window's top edge, and only the system's three buttons stay, floating at the top right. Dart gets the caption
- * (`caption` → {active, height, buttonsLeft, buttonsWidth} in vp) to keep its content clear of the buttons and to
+ * window's top edge, and only the system's three buttons stay, floating at the top right, centred in a
+ * [DECOR_HEIGHT] strip. Dart gets the caption (`caption` → {active, height, buttonsRight, buttonsWidth, buttonsTop,
+ * buttonsHeight} in vp) to keep its content clear of the buttons, to centre its title row on theirs, and to
  * turn that strip into the window's drag handle (`startMoving`, and `toggleMaximize` on a double tap). A change of
  * the button area is pushed as `captionChanged`.
  */
@@ -40,6 +47,8 @@ export class YoinWindowHost {
     try {
       win.setWindowDecorVisible(false);
       YoinWindowHost.active = true;
+      YoinWindowHost.keepButtons(win);
+      YoinWindowHost.setDecorHeight(win);
       win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
       win.on('windowStatusChange', () => YoinWindowHost.notify());
       hilog.info(DOMAIN, TAG, 'caption: title bar hidden, buttons kept');
@@ -53,6 +62,30 @@ export class YoinWindowHost {
       hilog.warn(DOMAIN, TAG, 'caption setup failed: %{public}s', JSON.stringify(e));
     }
     YoinWindowHost.notify();
+  }
+
+  /**
+   * The minimise / maximise / close buttons in every window state, and the system's hover title bar if the window
+   * does go full screen some other way (its own maximise, a keyboard shortcut): never a window with no way back.
+   */
+  private static keepButtons(win: window.Window): void {
+    try {
+      win.setWindowTitleButtonVisible(true, true, true);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'setWindowTitleButtonVisible failed: %{public}s', JSON.stringify(e));
+    }
+    win.setTitleAndDockHoverShown(true, true).catch((e: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'setTitleAndDockHoverShown failed: %{public}d', e.code);
+    });
+  }
+
+  /** The caption strip [DECOR_HEIGHT] tall (the system default, ~37, is shorter than the shell's 40 vp keys). */
+  private static setDecorHeight(win: window.Window): void {
+    try {
+      win.setWindowDecorHeight(DECOR_HEIGHT);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'setWindowDecorHeight failed: %{public}s', JSON.stringify(e));
+    }
   }
 
   static onChange(listener: () => void): void {
@@ -77,9 +110,11 @@ export class YoinWindowHost {
         'height': Math.max(win.getWindowDecorHeight(), rect.top * 2 + rect.height),
         'buttonsRight': rect.right,
         'buttonsWidth': rect.width,
+        'buttonsTop': rect.top,
+        'buttonsHeight': rect.height,
       };
     } catch (e) {
-      return { 'active': true, 'height': 37, 'buttonsRight': 0, 'buttonsWidth': 160 };
+      return { 'active': true, 'height': DECOR_HEIGHT, 'buttonsRight': 0, 'buttonsWidth': 160 };
     }
   }
 
@@ -156,7 +191,11 @@ export class YoinWindowHost {
       if (status === window.WindowStatusType.MAXIMIZE || status === window.WindowStatusType.FULL_SCREEN) {
         win.recover().catch((e: BusinessError) => hilog.warn(DOMAIN, TAG, 'recover failed: %{public}d', e.code));
       } else {
-        win.maximize().catch((e: BusinessError) => hilog.warn(DOMAIN, TAG, 'maximize failed: %{public}d', e.code));
+        // EXIT_IMMERSIVE: a plain maximise that keeps the window buttons. The default (ENTER_IMMERSIVE) goes full
+        // screen with the buttons hidden and no way back but the system's own gesture (MateBook Pro S, 12-14, verified
+        // in the Compose experiment's docs/PC.md).
+        win.maximize(window.MaximizePresentation.EXIT_IMMERSIVE)
+          .catch((e: BusinessError) => hilog.warn(DOMAIN, TAG, 'maximize failed: %{public}d', e.code));
       }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'toggleMaximize failed: %{public}s', JSON.stringify(e));

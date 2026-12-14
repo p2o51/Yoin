@@ -5,6 +5,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.data.model.Lyrics as SourceLyrics
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
+import com.gpo.yoin.data.repository.LyricsRequest
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
@@ -45,6 +47,36 @@ internal fun PlaybackState.resolvedNextTrack(): Track? {
         ?: queue.firstOrNull().takeIf { repeatMode == Player.REPEAT_MODE_ALL }
     return next?.takeIf { it.id != current.id }
 }
+
+/**
+ * The queue items whose lyrics are worth fetching before they play, in play order: the resolved
+ * next track, then what follows it. Only order the backend actually knows: under shuffle without
+ * a backend-resolved next track (Spotify App Remote keeps its shuffle order to itself) only the
+ * songs the user queued up are certain, so only those count. Nothing under repeat-one.
+ */
+internal fun PlaybackState.lyricsPrefetchCandidates(limit: Int = LyricsLoadCoordinator.MAX_PREFETCH): List<Track> {
+    if (repeatMode == Player.REPEAT_MODE_ONE) return emptyList()
+    val current = currentTrack ?: return emptyList()
+    val queueMatches = queue.getOrNull(currentIndex)?.id == current.id
+    val ordered = when {
+        !queueMatches -> emptyList()
+        upcoming.isEmpty() -> emptyList()
+        !shuffleEnabled || nextTrack != null -> upcoming
+        else -> upcoming.takeWhile { it in userQueued }
+    }.mapNotNull(queue::getOrNull)
+    return (listOfNotNull(resolvedNextTrack()) + ordered)
+        .filter { it.id != current.id }
+        .distinctBy { it.id }
+        .take(limit)
+}
+
+internal fun Track.toLyricsRequest(): LyricsRequest = LyricsRequest(
+    trackId = id,
+    title = title,
+    artist = artist,
+    durationMs = durationSec?.times(1_000L),
+    album = album,
+)
 
 internal fun SourceLyrics.toUiLyrics(): List<LyricLine> = when (this) {
     is SourceLyrics.Synced -> lines.map { syncedLine ->

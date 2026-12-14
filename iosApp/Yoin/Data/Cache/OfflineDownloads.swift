@@ -565,23 +565,37 @@ extension OfflineDownloads {
     }
 
     /// The row's words for [status] (Android strings_offline): Download, Downloading n/m
-    /// (a tap cancels), Remove download; a failed one offers to try again.
+    /// (a tap cancels), Remove download; a failed one offers Retry download.
     static func rowLabel(_ status: Status) -> String {
         switch status {
         case .none: String(localized: "Download")
         case .downloading(let done, let total): String(localized: "Downloading \(done)/\(total)")
         case .downloaded: String(localized: "Remove download")
-        case .failed: String(localized: "Download again")
+        case .failed: String(localized: "Retry download")
         }
     }
 
+    /// The row's symbol: a failed download wears Retry's `replay` (Android YoinRetrySymbol).
     static func rowIcon(_ status: Status) -> String {
         switch status {
-        case .none, .failed: "download"
+        case .none: "download"
+        case .failed: "replay"
         case .downloading: "close"
         case .downloaded: "delete"
         }
     }
+
+    #if DEBUG
+    /// `-offlineDemo none|failed|downloaded`: a state for a mock song's Download row (screenshots).
+    static var demoStatus: Status? {
+        switch UserDefaults.standard.string(forKey: "offlineDemo") {
+        case "none": Status.none
+        case "failed": .failed
+        case "downloaded": .downloaded
+        default: nil
+        }
+    }
+    #endif
 
     /// The row's tap for [status].
     func rowTapped(_ status: Status, key: String, start: () -> Void) {

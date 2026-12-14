@@ -283,138 +283,6 @@ struct MiniPlayerMenuDemo: View {
     }
 }
 
-// MARK: - The page
-
-/// Library on the phone: the header, the filter row, the grid, the bar (Library selected). [searching]: Search
-/// is up over it, so Library's chips step out (LibraryView). [nowPlaying]: the bar's mini player. [pull]: how far
-/// the grid is pulled down (screen points); [refreshing]: the pull let go and the view reads again, the spinner
-/// under the chips as `.refreshable`'s is. [keys]: keycaps on a tray of their own that the bar sits on.
-struct DemoLibraryPage: View {
-    var scheme: CoverScheme
-    var searching = false
-    var nowPlaying: NowPlayingDemo? = nil
-    var onLibraryHold: (() -> Void)? = nil
-    var onPillHold: (() -> Void)? = nil
-    var pull: CGFloat = 0
-    var refreshing = false
-    var keys: AnyView? = nil
-    /// Library › Albums with its release-kind chips, held outside so a demo can act them out (LibraryView's
-    /// kindFilterRow); nil: Library as it opens, every kind of item under All.
-    var albumKind: Binding<ReleaseMarks.Filter>? = nil
-    @State private var filter: LibraryKind?
-
-    /// The phone's grid: three to a row, as Library lays a phone out (LibraryGrid).
-    static let columns = 3
-    /// The room the refresh spinner holds open above the grid while it reads (UIRefreshControl's), and how
-    /// far a pull goes before the spinner is all there.
-    static let refreshRoom: CGFloat = 60
-
-    var body: some View {
-        let cell = LibraryGrid.cell(width: DemoPhoneMetrics.screenWidth, columns: Self.columns)
-        let gutter = Tokens.library.GRID_GUTTER_H.cg
-        let drop = refreshing ? max(pull, Self.refreshRoom) : pull
-        ZStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: LibraryFilterRow.Style.current.isTrack ? 0 : -4) {
-                    header
-                    LibraryFilterRow(filter: albumKind == nil ? $filter : .constant(.albums), scheme: scheme, style: .current,
-                                     overContent: false)
-                        .opacity(searching ? 0 : 1)
-                        .animation(searching ? nil : Yoin.effects, value: searching)
-                }
-                .zIndex(1)
-                ZStack(alignment: .top) {
-                    if refreshing || pull > 0 {
-                        ProgressView()
-                            .controlSize(.regular)
-                            .tint(scheme.onSurfaceVariant)
-                            .frame(height: Self.refreshRoom)
-                            .opacity(refreshing ? 1 : Double(min(pull / Self.refreshRoom, 1)))
-                            .transition(.opacity)
-                    }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: gutter, alignment: .top), count: Self.columns),
-                              alignment: .leading, spacing: Tokens.library.GRID_GUTTER_V.cg) {
-                        Section {
-                            ForEach(shown, id: \.id) { item in
-                                LibraryGridCellFace(item: item, side: cell, scheme: scheme)
-                                    .transition(.opacity.animation(Yoin.effects))
-                            }
-                        } header: {
-                            if let albumKind { albumsHeader(albumKind) }
-                        }
-                    }
-                    .animation(Yoin.spatial, value: shown.map(\.id))
-                    .padding(.horizontal, 16)
-                    .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
-                    .offset(y: drop)
-                    .demoTarget("libraryGrid")
-                }
-            }
-            .padding(.top, DemoPhoneMetrics.statusBar)
-            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-            VStack(spacing: 14) {
-                if let keys { keys }
-                DemoShellBar(scheme: scheme, selected: .library, nowPlaying: nowPlaying,
-                             onLibraryHold: onLibraryHold, onPillHold: onPillHold)
-            }
-            .padding(.top, keys == nil ? 0 : 16)
-            .padding(.horizontal, 14)
-            .padding(.bottom, DemoHomeMetrics.barBottom)
-            .background {
-                if keys != nil {
-                    UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                        .fill(scheme.surfaceContainer)
-                }
-            }
-        }
-        .background(LinearGradient(colors: [scheme.surfaceContainer, scheme.background, scheme.surfaceContainerLow],
-                                   startPoint: .top, endPoint: .bottom))
-        .clipped()
-    }
-
-    /// The grid's items: Library's, or Albums' of the kind chosen.
-    private var shown: [LibraryItem] {
-        guard let kind = albumKind?.wrappedValue else { return TipDemo.libraryItems }
-        return TipDemo.kindShelf.filter { kind == .all || kind.accepts($0.album?.releaseType) }
-    }
-
-    /// Albums' header row (LibraryView: the sort row, then kindFilterRow's chips).
-    private func albumsHeader(_ kind: Binding<ReleaseMarks.Filter>) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text(LibrarySortOrder.recents.label).yoinRole(Tokens.type.labelLarge).foregroundStyle(scheme.onSurface)
-                YoinIcon("sort", size: 18).foregroundStyle(scheme.onSurfaceVariant)
-            }
-            .padding(.vertical, 10)
-            .frame(minHeight: 48)
-            let kinds = ReleaseMarks.offeredFilters(TipDemo.kindShelf.map { $0.album?.releaseType })
-            HStack(spacing: 8) {
-                ForEach(kinds, id: \.self) { k in
-                    LibraryKindChip(title: k.label, on: kind.wrappedValue == k, scheme: scheme) {
-                        withAnimation(Yoin.spatial) { kind.wrappedValue = k }
-                    }
-                    .demoTarget("kind.\(k.rawValue)")
-                }
-            }
-            .fixedSize()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 8)
-        }
-    }
-
-    /// LibraryView.header: the search pill and the account.
-    private var header: some View {
-        HStack(spacing: 8) {
-            LibrarySearchPillLabel()
-                .labSearchGlass(scheme: scheme, in: .capsule)
-            DemoAccountAvatar(profile: TipDemo.accounts[0], scheme: scheme)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, SearchView.headerTop)
-        .padding(.bottom, 4)
-    }
-}
-
 /// Search as it opens from Library (SearchView.header over its surface): the field where Library's pill is,
 /// the ✕ beside it, the result types under it; nothing below until there is a query. The surface fades in on
 /// the effects spring, the ✕ and the chips a beat behind it (fade through).
@@ -876,11 +744,46 @@ struct OpenInYoinDemo: View {
     var scheme: CoverScheme
     @State private var card = false
     @State private var opened = false
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            card = false
+            opened = false
+            try await DemoTiming.delay(900)
+            // The link was just copied: the card comes up.
+            withAnimation(Yoin.spatial) { card = true }
+            try await DemoTiming.delay(1_300)
+            try await finger.moveTo("openInAccept")
+            try await DemoTiming.delay(300)
+            try await finger.tap { DemoOpenInScene.open(card: $card, opened: $opened) }
+            try await finger.lift()
+            try await DemoTiming.delay(3_200)
+        }) {
+            DemoOpenInScene(scheme: scheme, card: $card, opened: $opened)
+        }
+    }
+}
+
+/// A friend's link come in (Android DemoOpenInScene): Library, the Open in Yoin card over it while [card], the album's
+/// page once [opened]. Open in Yoin's demo and Magic sharing's last step.
+struct DemoOpenInScene: View {
+    var scheme: CoverScheme
+    @Binding var card: Bool
+    @Binding var opened: Bool
     @State private var menuOpen = false
 
-    private let album = TipDemo.pageAlbum(0)
+    /// The album the link is for (Harbour Lights).
+    static let album = TipDemo.pageAlbum(0)
+
+    static func open(card: Binding<Bool>, opened: Binding<Bool>) {
+        withAnimation(Yoin.spatial) {
+            card.wrappedValue = false
+            opened.wrappedValue = true
+        }
+    }
 
     private var prompt: OpenInPrompt {
+        let album = Self.album
         let target: OpenInTarget = .hit(profileId: "demo-b", profileName: "Okto", service: .spotify)
         return OpenInPrompt(
             serial: 1,
@@ -897,75 +800,28 @@ struct OpenInYoinDemo: View {
         )
     }
 
-    private func open() {
-        withAnimation(Yoin.spatial) {
-            card = false
-            opened = true
-        }
-    }
-
     var body: some View {
-        DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            card = false
-            opened = false
-            try await DemoTiming.delay(900)
-            // The link was just copied: the card comes up.
-            withAnimation(Yoin.spatial) { card = true }
-            try await DemoTiming.delay(1_300)
-            try await finger.moveTo("openInAccept")
-            try await DemoTiming.delay(300)
-            try await finger.tap { open() }
-            try await finger.lift()
-            try await DemoTiming.delay(3_200)
-        }) {
-            GeometryReader { geo in
-                ZStack(alignment: .bottom) {
-                    DemoLibraryPage(scheme: scheme, searching: false)
-                    if card {
-                        // OpenInCardLayer's place: 16 in, 96 over the screen's foot (over the bar).
-                        OpenInCard(prompt: prompt, app: scheme, currentService: prompt.target.service.name,
-                                   menuOpen: $menuOpen, onAccept: open, onAcceptProfile: { _ in open() },
-                                   onPaste: { _ in }, onDismiss: { withAnimation(Yoin.spatial) { card = false } },
-                                   demoCover: album)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 96)
-                            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92))
-                                                        .combined(with: .opacity),
-                                                    removal: .move(edge: .bottom).combined(with: .opacity)))
-                    }
-                    if opened {
-                        DemoAlbumPage(album: album, demo: AlbumPageDemo(hero: true))
-                            .transition(.offset(x: geo.size.width / 3).combined(with: .opacity))
-                    }
+        let open = { Self.open(card: $card, opened: $opened) }
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                DemoLibraryPage(scheme: scheme, searching: false)
+                if card {
+                    // OpenInCardLayer's place: 16 in, 96 over the screen's foot (over the bar).
+                    OpenInCard(prompt: prompt, app: scheme, currentService: prompt.target.service.name,
+                               menuOpen: $menuOpen, onAccept: open, onAcceptProfile: { _ in open() },
+                               onPaste: { _ in }, onDismiss: { withAnimation(Yoin.spatial) { card = false } },
+                               demoCover: Self.album)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 96)
+                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92))
+                                                    .combined(with: .opacity),
+                                                removal: .move(edge: .bottom).combined(with: .opacity)))
+                }
+                if opened {
+                    DemoAlbumPage(album: Self.album, demo: AlbumPageDemo(hero: true))
+                        .transition(.offset(x: geo.size.width / 3).combined(with: .opacity))
                 }
             }
-        }
-    }
-}
-
-// MARK: - Filter by release type
-
-/// Filter by release type (Android LibraryKindFilterDemo): Library › Albums carries the kinds its albums are (All,
-/// Albums, Singles & EPs, Compilations). A tap on Singles & EPs leaves only those in the grid; another on Albums
-/// swaps them for the albums; All brings the shelf back.
-struct LibraryKindFilterDemo: View {
-    var playing: Bool
-    var scheme: CoverScheme
-    @State private var kind: ReleaseMarks.Filter = .all
-
-    var body: some View {
-        DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            kind = .all
-            for next in [ReleaseMarks.Filter.singlesAndEps, .albums, .all] {
-                try await DemoTiming.delay(next == .singlesAndEps ? 1_000 : 1_900)
-                try await finger.moveTo("kind.\(next.rawValue)")
-                try await DemoTiming.delay(250)
-                try await finger.tap { withAnimation(Yoin.spatial) { kind = next } }
-            }
-            try await finger.lift()
-            try await DemoTiming.delay(1_200)
-        }) {
-            DemoLibraryPage(scheme: scheme, albumKind: $kind)
         }
     }
 }

@@ -20,11 +20,12 @@ enum LandingService: String, CaseIterable, Sendable {
     }
 }
 
-/// Android LandingStep, minus Edge (no scroll-edge styles on iOS). Spotoolfy
-/// ("Using Spotoolfy?") comes right before Spotify's connect step; Home (the
-/// section toggles and order, saved per account) once an account exists.
+/// Android LandingStep, minus Edge and Corners (no scroll-edge styles or screen corners on iOS). Spotoolfy
+/// ("Using Spotoolfy?") comes right before Spotify's connect step; Home (the section toggles and order, saved
+/// per account) once an account exists; Friends ("What do your friends listen on?": the apps holding Share puts
+/// first, docs/share-elsewhere.md) right before Ready.
 enum LandingStep: String, CaseIterable, Sendable, Hashable {
-    case hello, pick, about, subsonic, spotoolfy, spotify, appleMusic, home, ready
+    case hello, pick, about, subsonic, spotoolfy, spotify, appleMusic, home, friends, ready
 
     var service: LandingService? {
         switch self {
@@ -62,6 +63,7 @@ func landingSteps(picked: Set<LandingService>, hasAccount: Bool = false) -> [Lan
         if let step = LandingStep.connect(service) { steps.append(step) }
     }
     if hasAccount { steps.append(.home) }
+    steps.append(.friends)
     steps.append(.ready)
     return steps
 }
@@ -84,8 +86,13 @@ struct LandingFlow: Equatable, Sendable {
     private(set) var connected: Set<LandingService> = []
     /// An account exists (one was added here, or a re-run): the Home step has a layout to write.
     private(set) var hasAccount = false
+    /// The friends' music apps picked on the Friends step, in the order picked (it starts from the saved ones).
+    private(set) var friends: [OpenInLink.Service] = []
 
-    init(mode: LandingMode) { self.mode = mode }
+    init(mode: LandingMode, friends: [OpenInLink.Service] = []) {
+        self.mode = mode
+        self.friends = friends
+    }
 
     var step: LandingStep { steps[min(max(index, 0), steps.count - 1)] }
     var canGoBack: Bool { index > 0 }
@@ -107,6 +114,11 @@ struct LandingFlow: Equatable, Sendable {
     }
 
     mutating func markConnected(_ service: LandingService) { connected.insert(service) }
+
+    /// A friends' app chip: picked last, or let go.
+    mutating func toggleFriend(_ service: OpenInLink.Service) {
+        friends = FriendsAppsPrompt.toggled(friends, service)
+    }
 
     /// The account list changed: Home joins or leaves the steps.
     mutating func setHasAccount(_ value: Bool) {
@@ -136,6 +148,10 @@ struct LandingFlow: Equatable, Sendable {
             let done = step.service.map(connected.contains) ?? false
             return done ? LandingPrimary(label: String(localized: "Next"), style: .filled) : LandingPrimary(label: String(localized: "Skip"), style: .tonal)
         case .ready: return LandingPrimary(label: String(localized: "Open Yoin"), style: .filled, arrow: true)
+        // Nothing picked is fine: skip, and Share elsewhere keeps its own order.
+        case .friends:
+            return friends.isEmpty ? LandingPrimary(label: String(localized: "Skip"), style: .tonal)
+                : LandingPrimary(label: String(localized: "Next"), style: .filled)
         case .about, .home: return LandingPrimary(label: String(localized: "Next"), style: .filled)
         }
     }
@@ -162,6 +178,8 @@ func landingBubble(_ step: LandingStep, noAccounts: Bool) -> (title: String, bod
     case .spotify: (String(localized: "Spotify wants an app ID from you."), String(localized: "I'll walk you through it."))
     case .appleMusic: (String(localized: "Apple Music needs your OK."), nil)
     case .home: (String(localized: "What goes on Home?"), nil)
+    case .friends: (String(localized: "What do your friends listen on?"),
+                    String(localized: "Pick as many as you like."))
     case .ready: noAccounts ? (String(localized: "No account yet."), String(localized: "You can add one anytime in Settings.")) : (String(localized: "All set."), nil)
     }
 }

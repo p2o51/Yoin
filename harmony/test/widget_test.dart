@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/shareelsewhere/friends_apps_store.dart';
 import 'package:yoin/home/home_screen.dart';
 import 'package:yoin/landing/landing_store.dart';
 import 'package:yoin/library/library_screen.dart';
@@ -18,8 +19,11 @@ double _pageOpacity(WidgetTester tester, Type page) => tester
 
 void main() {
   testWidgets('should_showLibrary_when_libraryHalfTapped', (tester) async {
-    // Past the first-run landing (test/landing/ covers it).
-    final store = InMemoryStore()..values[KeyValueLandingStore.key] = 'true';
+    // Past the first-run landing (test/landing/ covers it) and the one-time What's new page after it
+    // (test/shareelsewhere/ covers it).
+    final store = InMemoryStore()
+      ..values[KeyValueLandingStore.key] = 'true'
+      ..values[FriendsAppsStore.promptSeenKey] = 'true';
     await tester.pumpWidget(ProviderScope(
       overrides: [
         keyValueStoreProvider.overrideWithValue(store),

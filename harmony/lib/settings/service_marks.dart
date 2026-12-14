@@ -3,8 +3,8 @@
 /// rest of the icon set instead of pasting in brand artwork. Brand marks are
 /// artwork, not symbols (AGENTS.md), so they stay in the app, as Android's do.
 ///
-/// Only the services HarmonyOS ships are here: Apple Music. (Android's Spotify
-/// mark joins when a Spotify provider does.)
+/// Apple Music, the service HarmonyOS ships, and Spotify, whose links Settings ›
+/// Magic links & sharing lists (HarmonyOS has no Spotify account).
 library;
 
 import 'package:flutter/widgets.dart';
@@ -32,6 +32,13 @@ final class ServiceMark {
 
   /// The Yoin Symbols stroke on that grid (YoinSymbolStrokeWidth).
   static const double strokeWidth = 1.5;
+
+  /// Spotify: three arcs, widest on top, each leaning a little clockwise (no outer round).
+  static const spotify = ServiceMark('Spotify', [
+    MarkPath('M4.16 7.76 C9.2 6 15.6 6.48 19.92 9.12'),
+    MarkPath('M5.04 12.48 C9.28 11.2 14.64 11.52 18.32 13.68'),
+    MarkPath('M5.92 17.12 C9.52 16.16 13.52 16.48 16.72 18.08'),
+  ]);
 
   /// Apple Music: two eighth notes joined by a heavy slanted beam.
   static const appleMusic = ServiceMark('AppleMusic', [

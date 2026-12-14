@@ -10,6 +10,7 @@ import '../settings/appearance/appearance_strings.dart';
 import '../settings/apple_music_setup_view_model.dart';
 import '../settings/settings_view_model.dart';
 import '../settings/subsonic_setup_view_model.dart';
+import '../shareelsewhere/share_elsewhere_strings.dart';
 import '../shell/chrome_back.dart';
 import '../shell/desktop_shortcuts.dart' show isTypingIntoTextField;
 import '../shell/shell_state.dart';
@@ -478,6 +479,7 @@ class _LandingScreenState extends ConsumerState<LandingScreen>
     ),
     LandingStep.edge => ScrollEdgeScene(playing: _motion.to == LandingStep.edge, onSelect: _vm.setEdge),
     LandingStep.corners => const ScreenCornersScene(),
+    LandingStep.friends => FriendsScene(friends: state.friends, onToggle: _vm.toggleFriend, animate: !_reduced),
     LandingStep.ready => ReadyScene(accounts: accounts),
   };
 
@@ -490,6 +492,10 @@ class _LandingScreenState extends ConsumerState<LandingScreen>
     LandingLine.home => (strings.homeTitle, null),
     LandingLine.edge => (AppearanceStrings.of(context).landingEdgeTitle, null),
     LandingLine.corners => (AppearanceStrings.of(context).landingCornersTitle, null),
+    LandingLine.friends => (
+      ShareElsewhereStrings.of(context).friendsQuestion,
+      ShareElsewhereStrings.of(context).friendsLandingBody,
+    ),
     LandingLine.ready => (strings.readyTitle, null),
     LandingLine.readyNone => (strings.readyNoneTitle, strings.readyNoneBody),
   };

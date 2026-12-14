@@ -558,7 +558,7 @@ class _YoinBottomBarState extends State<YoinBottomBar> with TickerProviderStateM
                               alignment: AlignmentDirectional.centerStart,
                               minWidth: g.splitDetailWidth,
                               maxWidth: g.splitDetailWidth,
-                              child: _PlaySplit(
+                              child: BarPlaySplit(
                                 actions: actions,
                                 height: buttonHeight,
                                 shuffleInMenu: actions.onShuffle == null || promoted == 0,
@@ -590,7 +590,7 @@ class _YoinBottomBarState extends State<YoinBottomBar> with TickerProviderStateM
                           child: Row(
                             children: [
                               for (final extra in promotedExtras) ...[
-                                _BarExtraButton(
+                                BarExtraButton(
                                   icon: extra.icon,
                                   label: extra.label,
                                   size: buttonHeight,
@@ -598,6 +598,8 @@ class _YoinBottomBarState extends State<YoinBottomBar> with TickerProviderStateM
                                     YoinHaptics.click();
                                     extra.onTap();
                                   },
+                                  onLongPress: extra.onLongPress,
+                                  longPressLabel: extra.longPressLabel,
                                 ),
                                 const SizedBox(width: BarTokens.itemGap),
                               ],
@@ -665,7 +667,7 @@ class _YoinBottomBarState extends State<YoinBottomBar> with TickerProviderStateM
                                     const SizedBox(width: BarTokens.itemGap),
                                     SizedBox(
                                       width: BarTokens.splitWidth,
-                                      child: _PlaySplit(
+                                      child: BarPlaySplit(
                                         actions: actions,
                                         height: buttonHeight,
                                         shuffleInMenu: actions.onShuffle == null,
@@ -673,7 +675,7 @@ class _YoinBottomBarState extends State<YoinBottomBar> with TickerProviderStateM
                                     ),
                                     if (actions.onShuffle != null) ...[
                                       const SizedBox(width: BarTokens.itemGap),
-                                      _BarExtraButton(
+                                      BarExtraButton(
                                         icon: YoinSymbols.shuffle,
                                         label: npStrings.playMenuShuffle,
                                         size: buttonHeight,
@@ -901,8 +903,8 @@ class _BarIconLabel extends StatelessWidget {
 /// scheme resolves). ▾ opens the Play menu and folds over while it is open.
 /// The menu is Shuffle play + the page's own rows
 /// ([DetailPlayActions.menuItems]: Play next, Add to queue, Go to artist…).
-class _PlaySplit extends StatefulWidget {
-  const _PlaySplit({required this.actions, required this.height, this.shuffleInMenu = true, this.promotedOut = false});
+class BarPlaySplit extends StatefulWidget {
+  const BarPlaySplit({super.key, required this.actions, required this.height, this.shuffleInMenu = true, this.promotedOut = false});
 
   final DetailPlayActions actions;
   final double height;
@@ -926,10 +928,10 @@ class _PlaySplit extends StatefulWidget {
   final bool shuffleInMenu;
 
   @override
-  State<_PlaySplit> createState() => _PlaySplitState();
+  State<BarPlaySplit> createState() => BarPlaySplitState();
 }
 
-class _PlaySplitState extends State<_PlaySplit> with TickerProviderStateMixin {
+class BarPlaySplitState extends State<BarPlaySplit> with TickerProviderStateMixin {
   late final SpringValue _color = SpringValue(vsync: this, initial: 1, spring: YoinSprings.defaultEffects);
   bool _menuOpen = false;
 
@@ -941,7 +943,7 @@ class _PlaySplitState extends State<_PlaySplit> with TickerProviderStateMixin {
   Color? _toContent;
 
   @override
-  void didUpdateWidget(_PlaySplit oldWidget) {
+  void didUpdateWidget(BarPlaySplit oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.actions.playContainer != widget.actions.playContainer ||
         oldWidget.actions.playContent != widget.actions.playContent) {
@@ -1060,27 +1062,41 @@ class _PlaySplitState extends State<_PlaySplit> with TickerProviderStateMixin {
 /// A promoted page action as a round tonal button (YoinButtonGroup
 /// BarExtraButton: FilledTonalIconButton, surfaceContainerHighest /
 /// onSurfaceVariant, 22 dp glyph, the bar's button height square).
-class _BarExtraButton extends StatelessWidget {
-  const _BarExtraButton({required this.icon, required this.label, required this.size, required this.onTap});
+class BarExtraButton extends StatelessWidget {
+  const BarExtraButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.size,
+    required this.onTap,
+    this.onLongPress,
+    this.longPressLabel,
+  });
 
   final IconData icon;
   final String label;
   final double size;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return SizedBox.square(
       dimension: size,
-      child: ExpressiveSurfaceButton(
-        shapes: const InteractionShapes.fixed(CornerRadii.full),
-        height: size,
-        color: colors.surfaceContainerHighest,
-        contentColor: colors.onSurfaceVariant,
-        semanticLabel: label,
-        onTap: onTap,
-        child: Icon(icon, size: _extraIconSize, color: colors.onSurfaceVariant),
+      child: Semantics(
+        onLongPressHint: longPressLabel,
+        child: ExpressiveSurfaceButton(
+          shapes: const InteractionShapes.fixed(CornerRadii.full),
+          height: size,
+          color: colors.surfaceContainerHighest,
+          contentColor: colors.onSurfaceVariant,
+          semanticLabel: label,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Icon(icon, size: _extraIconSize, color: colors.onSurfaceVariant),
+        ),
       ),
     );
   }
@@ -1098,11 +1114,13 @@ const double _buttonIconSpacing = 8;
 /// A round button beside the Play split in the centred detail pose.
 @immutable
 final class _BarExtra {
-  const _BarExtra({required this.icon, required this.label, required this.onTap});
+  const _BarExtra({required this.icon, required this.label, required this.onTap, this.onLongPress, this.longPressLabel});
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 }
 
 /// Shuffle, then the page's promotable rows (YoinButtonGroup promotedExtras).
@@ -1112,6 +1130,13 @@ List<_BarExtra> _promotedExtras(DetailPlayActions? actions, String shuffleLabel)
     if (actions.onShuffle case final shuffle?)
       _BarExtra(icon: YoinSymbols.shuffle, label: shuffleLabel, onTap: shuffle),
     for (final item in actions.menuItems)
-      if (item.promotable) _BarExtra(icon: item.icon, label: item.label, onTap: item.onTap),
+      if (item.promotable)
+        _BarExtra(
+          icon: item.icon,
+          label: item.label,
+          onTap: item.onTap,
+          onLongPress: item.onLongPress,
+          longPressLabel: item.longPressLabel,
+        ),
   ];
 }

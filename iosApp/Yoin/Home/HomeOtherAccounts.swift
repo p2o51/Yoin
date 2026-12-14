@@ -191,11 +191,7 @@ struct OtherAccountsShelf: View {
             EntityBackdrop(entity: item.entity == .playlist ? .playlist : .album, palette: item.palette,
                            seed: item.entityId.count, size: size, stroke: scheme?.primary ?? Yoin.ink)
             VStack(alignment: .leading, spacing: 0) {
-                Text(item.title)
-                    .font(YoinFont.font(size: 12, YoinFont.Axes(weight: 600, round: 100)))
-                    .homeLine(12, 16)
-                    .foregroundStyle(scheme?.onSurface ?? Yoin.ink)
-                    .lineLimit(1)
+                HomeCardTitle(text: item.title, color: scheme?.onSurface ?? Yoin.ink)
                 Text(item.profileName).homeType(Tokens.type.labelSmall).lineLimit(1)
                     .foregroundStyle(scheme?.onSurfaceVariant ?? Yoin.inkVariant)
             }

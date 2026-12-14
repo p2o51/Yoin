@@ -52,8 +52,8 @@ enum DemoSheetMetrics {
     static let flashMs = 1_400
 }
 
-/// The song's sheet: the top row and rows the app's sheet lists for a song of an album or playlist, or for
-/// the playing one ([nowPlaying]: Favorite / Add to playlist / Share on top, Go to album below). [offline]:
+/// The song's sheet: the record row, the top row and rows the app's sheet lists for a song of an album or playlist,
+/// or for the playing one ([nowPlaying]: Favorite / Add to playlist / Share on top, Go to album below). [offline]:
 /// a Subsonic song's Download row, whose tap is told. Nothing here plays, queues, shares or opens a page:
 /// a row or Add to playlist sends the sheet down, as in the app.
 struct DemoSongSheet<Player: View>: View {
@@ -63,6 +63,8 @@ struct DemoSongSheet<Player: View>: View {
     /// The Download row's state (nil: no such row) and its tap.
     var offline: OfflineDownloads.Status? = nil
     var onOffline: () -> Void = {}
+    /// Share held (Share elsewhere's panel); nil: Share has no hold.
+    var onShareHold: (() -> Void)? = nil
     var onDismiss: () -> Void
     @ViewBuilder var player: () -> Player
 
@@ -80,12 +82,14 @@ struct DemoSongSheet<Player: View>: View {
 
     private var quick: [TrackMenuQuick] {
         DemoSongSheetRows.quick(nowPlaying: nowPlaying, favorite: favorite, done: done,
-                                onQueue: { flash($0) }, onFavorite: { withAnimation(Yoin.spatialFast) { favorite.toggle() } })
+                                onQueue: { flash($0) }, onFavorite: { withAnimation(Yoin.spatialFast) { favorite.toggle() } },
+                                onShareHold: onShareHold)
     }
 
     var body: some View {
         TrackMenuBody(track: track, scheme: scheme, quick: quick,
                       groups: DemoSongSheetRows.groups(nowPlaying: nowPlaying, offline: offline, onOffline: onOffline),
+                      record: DemoSongSheetRows.record(onOpenScrapbook: onDismiss),
                       onQuick: { q in
                           q.action()
                           if q.closes { onDismiss() }
@@ -111,9 +115,9 @@ struct DemoSongSheet<Player: View>: View {
 
 extension DemoSongSheet where Player == EmptyView {
     init(track: PlaylistEntry, scheme: CoverScheme, nowPlaying: Bool = false, offline: OfflineDownloads.Status? = nil,
-         onOffline: @escaping () -> Void = {}, onDismiss: @escaping () -> Void) {
+         onOffline: @escaping () -> Void = {}, onShareHold: (() -> Void)? = nil, onDismiss: @escaping () -> Void) {
         self.init(track: track, scheme: scheme, nowPlaying: nowPlaying, offline: offline, onOffline: onOffline,
-                  onDismiss: onDismiss) { EmptyView() }
+                  onShareHold: onShareHold, onDismiss: onDismiss) { EmptyView() }
     }
 }
 
@@ -126,11 +130,11 @@ enum DemoSongSheetRows {
 
     @MainActor
     static func quick(nowPlaying: Bool, favorite: Bool, done: Set<String> = [], onQueue: @escaping (String) -> Void = { _ in },
-                      onFavorite: @escaping () -> Void = {}) -> [TrackMenuQuick] {
+                      onFavorite: @escaping () -> Void = {}, onShareHold: (() -> Void)? = nil) -> [TrackMenuQuick] {
         let heart = TrackMenuQuick(id: "favorite",
                                    label: favorite ? String(localized: "Favorited") : String(localized: "Favorite"),
                                    icon: favorite ? "favorite_filled" : "favorite", checked: favorite, action: onFavorite)
-        let share = TrackMenuQuick(id: "share", label: String(localized: "Share"), icon: "share")
+        let share = TrackMenuQuick(id: "share", label: String(localized: "Share"), icon: "share", onHold: onShareHold)
         if nowPlaying {
             return [heart,
                     TrackMenuQuick(id: "playlist", label: String(localized: "Add to playlist"), icon: "playlist", closes: true),
@@ -142,6 +146,14 @@ enum DemoSongSheetRows {
         return [queue("next", String(localized: "Play next"), "skip_next"),
                 queue("queue", String(localized: "Add to queue"), "queue"),
                 heart, share]
+    }
+
+    /// The sheet's record row for the demo song (Android `DemoSongSheetRecord`, owner 2026-12-03): three notes, one
+    /// About, 8.6 on the bar, and the note button to its Scrapbook (it sends the sheet down, as a row does). A tap on
+    /// the bar moves it in the demo only; nothing is written.
+    static func record(onOpenScrapbook: @escaping () -> Void = {}) -> TrackMenuRecord {
+        TrackMenuRecord(songId: "tip-song-sheet", notes: 3, about: 1, rating: 8.6, onRatingCommit: { _ in },
+                        onOpenScrapbook: onOpenScrapbook, haptics: false)
     }
 
     @MainActor
@@ -156,7 +168,6 @@ enum DemoSongSheetRows {
         var go: [TrackMenuRow] = []
         // An album's own row has no Go to album (it is that album).
         if nowPlaying { go.append(TrackMenuRow(label: String(localized: "Go to album"), icon: "album")) }
-        go.append(TrackMenuRow(label: String(localized: "View in Scrapbook"), icon: "note"))
         go.append(TrackMenuRow(label: String(localized: "Go to artist"), icon: "artist"))
         return [queue, go].filter { !$0.isEmpty }
     }

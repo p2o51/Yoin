@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 import 'package:yoin/nowplaying/share_cards.dart';
 import 'package:yoin/nowplaying/share_content.dart';
 import 'package:yoin/nowplaying/share_sheet.dart';
@@ -273,6 +274,11 @@ void main() {
     await _tapAndWait(tester, const ValueKey('share-share'));
     expect(h.events, ['message']);
     expect(find.text('Try again'), findsOneWidget);
+    // Try again wears Retry's symbol, not the download glyph.
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('share-save')), matching: find.byIcon(YoinSymbols.replay)),
+      findsOneWidget,
+    );
   });
 
   testWidgets('should_notOpen_when_theSongHasNothingToShare', (tester) async {

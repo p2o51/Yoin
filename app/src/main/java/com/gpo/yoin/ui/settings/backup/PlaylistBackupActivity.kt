@@ -15,7 +15,8 @@ import com.gpo.yoin.enableYoinEdgeToEdge
 /**
  * One playlist backup, opened from Settings › Playlist backups
  * (docs/playlist-transfer.md §7): its songs, what couldn't be backed up, its
- * restores, Restore and Delete.
+ * restores, Restore and Delete. Also a shared NetEase / QQ Music playlist
+ * opened from the Inbox ([inboxPlaylistIntent], YOI-63).
  *
  * Back surface: full-screen destination without shared chrome → native
  * cross-Activity predictive back (Pattern A). No back code here: the top-bar
@@ -28,21 +29,34 @@ class PlaylistBackupActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableYoinEdgeToEdge()
         val backupId = intent.getStringExtra(EXTRA_BACKUP_ID)
-        if (backupId == null) {
+        val inboxEntryId = intent.getStringExtra(EXTRA_INBOX_ENTRY_ID)
+        if (backupId == null && inboxEntryId == null) {
             finish()
             return
         }
         val container = (application as YoinApplication).container
+        val progress = RestoreLiveUpdate(this@PlaylistBackupActivity)
         setContent {
             YoinActivityRoot {
-                val viewModel: PlaylistBackupViewModel = viewModel(
-                    factory = PlaylistBackupViewModel.Factory(container, backupId, RestoreLiveUpdate(this@PlaylistBackupActivity)),
-                )
-                PlaylistBackupRoute(
-                    viewModel = viewModel,
-                    onBackClick = { finish() },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (inboxEntryId != null) {
+                    val inboxViewModel: com.gpo.yoin.ui.inbox.InboxPlaylistViewModel = viewModel(
+                        factory = com.gpo.yoin.ui.inbox.InboxPlaylistViewModel.Factory(container, inboxEntryId),
+                    )
+                    com.gpo.yoin.ui.inbox.InboxPlaylistRoute(
+                        viewModel = inboxViewModel,
+                        onBackClick = { finish() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    val viewModel: PlaylistBackupViewModel = viewModel(
+                        factory = PlaylistBackupViewModel.Factory(container, checkNotNull(backupId), progress),
+                    )
+                    PlaylistBackupRoute(
+                        viewModel = viewModel,
+                        onBackClick = { finish() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -50,7 +64,16 @@ class PlaylistBackupActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_BACKUP_ID = "backup_id"
 
+        private const val EXTRA_INBOX_ENTRY_ID = "inbox_entry_id"
+
         fun intent(context: Context, backupId: String): Intent =
             Intent(context, PlaylistBackupActivity::class.java).putExtra(EXTRA_BACKUP_ID, backupId)
+
+        /**
+         * A NetEase / QQ Music playlist (or NetEase radio program) kept in the Inbox (YOI-63), on this page: its songs
+         * and Copy to an account (the restore sheet), nothing stored as a backup.
+         */
+        fun inboxPlaylistIntent(context: Context, entryId: String): Intent =
+            Intent(context, PlaylistBackupActivity::class.java).putExtra(EXTRA_INBOX_ENTRY_ID, entryId)
     }
 }

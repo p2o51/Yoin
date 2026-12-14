@@ -128,6 +128,9 @@ struct CloudSyncView: View {
     @State private var backupFlow: BackupFlowView.Mode?
     @State private var pickBackupFile = false
     @State private var transfer: TransferRoute?
+    @State private var cloudDataRoute: CloudDataRoute?
+    @State private var dataSummary: CloudDataSummary?
+    @State private var deviceFileCount: Int?
     /// A passing line after a flow closed (Android's snackbar): "Copy complete…".
     @State private var notice: String?
     /// The service setup an Add on a cloud-only account opened.
@@ -215,6 +218,19 @@ struct CloudSyncView: View {
         .navigationDestination(item: $transfer) { route in
             TransferFlowView(model: route.model) { line in show(line) }
         }
+        .navigationDestination(item: $cloudDataRoute) { route in
+            CloudDataDestinationView(route: route) { line in show(line) }
+        }
+        .task(id: "\(enabled)|\(state.lastSyncAt?.int64Value ?? 0)|\(state.devices.count)|\(state.accounts.count)") {
+            guard enabled else {
+                dataSummary = nil
+                deviceFileCount = nil
+                return
+            }
+            dataSummary = await sync.cloudDataSummary()
+            let files = await sync.cloudDeviceFiles()
+            deviceFileCount = files.reduce(0) { $0 + $1.files.count }
+        }
         // Android OpenDocument(zip, x-zip-compressed, octet-stream): zips, and files some providers label generically.
         .fileImporter(isPresented: $pickBackupFile, allowedContentTypes: [.zip, .data]) { result in
             if case .success(let url) = result { backupFlow = .importFile(url) }
@@ -293,20 +309,18 @@ struct CloudSyncView: View {
     #endif
 
     /// 备份与迁移 / 备份文件 (Android BackupGroup): download everything, import a backup, transfer Memories
-    /// (sync on only; off, the export is this device's data).
+    /// (works with Cloud sync on or off, including `.zip` backups and local accounts).
     private func backupGroup(on: Bool) -> some View {
-        var rows: [AnyView] = [
+        let rows: [AnyView] = [
             AnyView(entryRow("download", SyncCopy.s(on ? "settings_sync_export_title" : "settings_sync_export_title_local"),
                              SyncCopy.s("settings_sync_export_summary")) { backupFlow = .export }),
             AnyView(entryRow("folder", SyncCopy.s("settings_sync_import_title"), SyncCopy.s("settings_sync_import_summary")) {
                 pickBackupFile = true
             }),
-        ]
-        if on {
-            rows.append(AnyView(entryRow("forward", SyncCopy.s("settings_xfer_title"), SyncCopy.s("settings_xfer_summary")) {
+            AnyView(entryRow("forward", SyncCopy.s("settings_xfer_title"), SyncCopy.s("settings_xfer_summary")) {
                 transfer = TransferRoute(model: TransferFlowModel())
-            }))
-        }
+            }),
+        ]
         return group(SyncCopy.s(on ? "settings_sync_section_backup" : "settings_sync_section_backup_file")) { rows }
             .id("backupGroup")
     }
@@ -446,6 +460,7 @@ struct CloudSyncView: View {
                 state.cloudOnlyAccounts.map { a in AnyView(cloudOnlyRow(a)) }
             }
         }
+        cloudDataGroup
         if !state.devices.isEmpty {
             group(String(localized: "Devices")) {
                 state.devices.map { d in AnyView(deviceRow(d)) }
@@ -516,7 +531,7 @@ struct CloudSyncView: View {
             if CloudSyncDevices.canRemove(d) {
                 Menu {
                     Button(role: .destructive) { confirmRemoveDevice = d } label: {
-                        Label("Remove from sync", systemImage: "trash")
+                        Label { Text("Remove from sync") } icon: { YoinIcon("delete", size: 18) }
                     }
                 } label: {
                     YoinIcon("more_vertical", size: 22)
@@ -530,19 +545,81 @@ struct CloudSyncView: View {
         }
     }
 
+    private var cloudDataGroup: some View {
+        let filesSummary: String = {
+            var parts: [String] = []
+            if let count = deviceFileCount { parts.append(SyncCopy.plural("settings_sync_unit_files", count)) }
+            parts.append(SyncCopy.plural("settings_sync_unit_devices", state.devices.count))
+            return parts.joined(separator: " · ")
+        }()
+        let globalSummary: String = {
+            guard let g = dataSummary?.global else { return SyncCopy.s("settings_sync_global_summary") }
+            return [
+                SyncCopy.plural("settings_sync_unit_backups", g.playlistBackups),
+                SyncCopy.plural("settings_sync_unit_translations", g.translations),
+                SyncCopy.plural("settings_sync_unit_about", g.songAbout),
+            ].joined(separator: " · ")
+        }()
+        return group(SyncCopy.s("settings_sync_section_cloud_data")) {
+            [
+                AnyView(entryRow("storage", SyncCopy.s("settings_sync_all_files"), filesSummary) {
+                    cloudDataRoute = .files
+                }),
+                AnyView(entryRow("library", SyncCopy.s("settings_sync_global_data"), globalSummary) {
+                    cloudDataRoute = .global
+                }),
+            ]
+        }
+    }
+
     private func cloudOnlyRow(_ a: CloudAccountRow) -> some View {
-        HStack(spacing: 8) {
-            info(a.displayName.isEmpty ? a.provider : a.displayName,
-                 [a.hint, a.fromDeviceName.map { "from \($0)" }].compactMap { $0 }.joined(separator: "\n"))
-            Spacer(minLength: 0)
+        let name = a.displayName.isEmpty ? a.provider : a.displayName
+        let ref = CloudAccountRef(
+            syncProfileId: a.syncProfileId,
+            provider: a.provider,
+            displayName: name,
+            hint: a.hint,
+            fromDevice: a.fromDeviceName,
+            cloudOnly: true,
+            localProfileId: nil
+        )
+        let countsLine = formattedCountsLine(for: a.syncProfileId)
+        let subtitle = [a.hint, a.fromDeviceName.map { "from \($0)" }, countsLine].compactMap { $0 }.joined(separator: "\n")
+        return HStack(spacing: 8) {
+            Button { cloudDataRoute = .account(ref) } label: {
+                info(name, subtitle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
             if let service = ServiceSetupRouting.service(forProvider: a.provider) {
                 Button { setup = ServiceSetupRequest(service: service) } label: {
                     Text("Add").yoinRole(Tokens.type.labelLarge).foregroundStyle(app.primary)
-                        .frame(minWidth: 48, minHeight: 40)
+                        .frame(minWidth: 44, minHeight: 40)
                 }
                 .buttonStyle(PressScale())
-                .padding(.trailing, 8)
             }
+            Menu {
+                Button { cloudDataRoute = .account(ref) } label: {
+                    Label { Text(SyncCopy.s("settings_sync_view_cloud_data")) } icon: { YoinIcon("library", size: 18) }
+                }
+                Button {
+                    transfer = TransferRoute(model: TransferFlowModel(args: .init(sourceCloudScope: a.syncProfileId)))
+                } label: {
+                    Label { Text(SyncCopy.s("settings_xfer_title")) } icon: { YoinIcon("forward", size: 18) }
+                }
+                Button(role: .destructive) {
+                    confirmRemoveAccount = (a.syncProfileId, name)
+                } label: {
+                    Label { Text("Remove from cloud") } icon: { YoinIcon("delete", size: 18) }
+                }
+            } label: {
+                YoinIcon("more_vertical", size: 22)
+                    .foregroundStyle(app.onSurfaceVariant)
+                    .frame(width: 44, height: 48)
+                    .contentShape(.rect)
+            }
+            .padding(.trailing, 4)
         }
     }
 
@@ -572,25 +649,57 @@ struct CloudSyncView: View {
             buttons.append((String(localized: "Resume syncing"), { Task { await sync.resumeAccountSync(a.localProfileId) } }))
         default: label = ""
         }
+        let accountRef: CloudAccountRef? = a.syncProfileId.map { scope in
+            CloudAccountRef(
+                syncProfileId: scope,
+                provider: a.provider,
+                displayName: a.displayName,
+                hint: nil,
+                fromDevice: nil,
+                cloudOnly: false,
+                localProfileId: a.localProfileId
+            )
+        }
+        let countsLine = a.syncProfileId.flatMap { formattedCountsLine(for: $0) }
+        let noteLine = [waiting, countsLine].compactMap { $0 }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                info(a.displayName, label, note: waiting)
-                Spacer(minLength: 0)
-                if a.status is SyncAccountStatusSyncing, let scope = a.syncProfileId {
-                    Menu {
+                if let accountRef {
+                    Button { cloudDataRoute = .account(accountRef) } label: {
+                        info(a.displayName, label, note: noteLine.isEmpty ? nil : noteLine)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    info(a.displayName, label, note: noteLine.isEmpty ? nil : noteLine)
+                    Spacer(minLength: 0)
+                }
+                Menu {
+                    if let accountRef {
+                        Button { cloudDataRoute = .account(accountRef) } label: {
+                            Label { Text(SyncCopy.s("settings_sync_view_cloud_data")) } icon: { YoinIcon("library", size: 18) }
+                        }
+                    }
+                    Button {
+                        transfer = TransferRoute(model: TransferFlowModel(args: .init(sourceProfileId: a.localProfileId)))
+                    } label: {
+                        Label { Text(SyncCopy.s("settings_xfer_title")) } icon: { YoinIcon("forward", size: 18) }
+                    }
+                    if a.status is SyncAccountStatusSyncing, let scope = a.syncProfileId {
                         Button(role: .destructive) {
                             confirmRemoveAccount = (scope, a.displayName)
                         } label: {
-                            Label("Remove from cloud", systemImage: "trash")
+                            Label { Text("Remove from cloud") } icon: { YoinIcon("delete", size: 18) }
                         }
-                    } label: {
-                        YoinIcon("more_vertical", size: 22)
-                            .foregroundStyle(app.onSurfaceVariant)
-                            .frame(width: 48, height: 48)
-                            .contentShape(.rect)
                     }
-                    .padding(.trailing, 4)
+                } label: {
+                    YoinIcon("more_vertical", size: 22)
+                        .foregroundStyle(app.onSurfaceVariant)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.rect)
                 }
+                .padding(.trailing, 4)
             }
             if !buttons.isEmpty {
                 HStack(spacing: 16) {
@@ -605,6 +714,15 @@ struct CloudSyncView: View {
                 .padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
+    }
+
+    private func formattedCountsLine(for scope: String) -> String? {
+        guard let counts = dataSummary?.scopes[scope] else { return nil }
+        let parts = CloudDataCopy.scopeStatGroups(counts).map { g in
+            if let unit = g.1 { return "\(g.0) \(unit)" }
+            return g.0
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var whatSyncs: some View {

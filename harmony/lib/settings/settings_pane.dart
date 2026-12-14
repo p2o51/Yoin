@@ -14,6 +14,8 @@ sealed class SettingsPane {
     StreamQualityPane(:final profileId) ||
     DownloadsPane(:final profileId) ||
     VolumeLevelingPane(:final profileId) => AccountPane(profileId),
+    AssistLyricsPane() || AssistAboutPane() || AssistHomePane() || MusicLinksPane() => const SmartAssistPane(),
+    AiPane(:final from) => from ?? const SmartAssistPane(),
     AiTiersPane() || AiTryPane() => const AiPane(),
     ScrollEdgePane() || ScreenCornersPane() => const AppearancePane(),
     CloudSyncPane() || NeoDbPane() || PlaylistBackupsPane() => const SyncAndBackupsPane(),
@@ -148,16 +150,54 @@ final class PlaylistBackupPane extends SettingsPane {
   int get hashCode => Object.hash(11, backupId);
 }
 
-/// Settings › AI features (the service, its tier and key, Custom, the answer language).
-final class AiPane extends SettingsPane {
-  const AiPane();
+/// Settings › Features and appearance › Smart assist (SmartAssistPage.kt): what was AI features.
+final class SmartAssistPane extends SettingsPane {
+  const SmartAssistPane();
   @override
-  bool operator ==(Object other) => other is AiPane;
+  bool operator ==(Object other) => other is SmartAssistPane;
   @override
-  int get hashCode => 7;
+  int get hashCode => 20;
 }
 
-/// The AI tier page (AiTiers), opened from the AI page's ⓘ.
+/// Smart assist › Lyrics (AssistLyricsPageBody).
+final class AssistLyricsPane extends SettingsPane {
+  const AssistLyricsPane();
+  @override
+  bool operator ==(Object other) => other is AssistLyricsPane;
+  @override
+  int get hashCode => 21;
+}
+
+/// Smart assist › About and Ask (AssistAboutPageBody).
+final class AssistAboutPane extends SettingsPane {
+  const AssistAboutPane();
+  @override
+  bool operator ==(Object other) => other is AssistAboutPane;
+  @override
+  int get hashCode => 22;
+}
+
+/// Smart assist › Home and Memories (AssistHomePageBody).
+final class AssistHomePane extends SettingsPane {
+  const AssistHomePane();
+  @override
+  bool operator ==(Object other) => other is AssistHomePane;
+  @override
+  int get hashCode => 23;
+}
+
+/// Smart assist › Online AI (the service, its tier and key, Custom, the answer language), opened from Smart
+/// assist or from one of its pages ([from]: back returns there, as Android's page stack does).
+final class AiPane extends SettingsPane {
+  const AiPane({this.from});
+  final SettingsPane? from;
+  @override
+  bool operator ==(Object other) => other is AiPane && other.from == from;
+  @override
+  int get hashCode => Object.hash(7, from);
+}
+
+/// The AI tier page (AiTiers), opened from Online AI's ⓘ.
 final class AiTiersPane extends SettingsPane {
   const AiTiersPane();
   @override
@@ -166,13 +206,22 @@ final class AiTiersPane extends SettingsPane {
   int get hashCode => 8;
 }
 
-/// 「拿一首歌试试」 (AiTry), opened from the AI page.
+/// 「拿一首歌试试」 (AiTry), opened from Online AI.
 final class AiTryPane extends SettingsPane {
   const AiTryPane();
   @override
   bool operator ==(Object other) => other is AiTryPane;
   @override
   int get hashCode => 9;
+}
+
+/// Smart assist › Magic links & sharing (MusicLinksPage.kt).
+final class MusicLinksPane extends SettingsPane {
+  const MusicLinksPane();
+  @override
+  bool operator ==(Object other) => other is MusicLinksPane;
+  @override
+  int get hashCode => 24;
 }
 
 /// Settings › Appearance › Scroll edge (ScrollEdgePage.kt).

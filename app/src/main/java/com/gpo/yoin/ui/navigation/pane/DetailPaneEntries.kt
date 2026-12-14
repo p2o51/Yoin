@@ -40,6 +40,8 @@ import com.gpo.yoin.ui.detail.albumOfflineCollection
 import com.gpo.yoin.ui.detail.playlistOfflineCollection
 import com.gpo.yoin.ui.detail.rememberOfflineToggle
 import com.gpo.yoin.ui.detail.PlaylistDetailScreen
+import com.gpo.yoin.ui.detail.PlaylistMenuRows
+import com.gpo.yoin.ui.detail.rememberPlaylistPageMenuState
 import com.gpo.yoin.ui.detail.PlaylistDetailUiState
 import com.gpo.yoin.ui.detail.PlaylistDetailViewModel
 import com.gpo.yoin.ui.detail.TrackMenuHost
@@ -49,6 +51,8 @@ import com.gpo.yoin.ui.detail.hasQueueableSongs
 import com.gpo.yoin.ui.detail.playArtist
 import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
 import com.gpo.yoin.ui.detail.rememberDetailMenu
+import com.gpo.yoin.ui.detail.albumInboxAdd
+import com.gpo.yoin.ui.detail.artistInboxAdd
 import com.gpo.yoin.ui.detail.rememberDetailWebLink
 import com.gpo.yoin.ui.navigation.trackCoverArtId
 import com.gpo.yoin.ui.settings.SettingsActivity
@@ -171,6 +175,7 @@ internal fun AlbumPaneEntry(
             onMessage = onMessage,
         ),
         albumLink = albumLink,
+        onAddToInbox = albumInboxAdd(app.container, route.albumId),
     )
     val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
     val currentOnAddToPlaylist by rememberUpdatedState(onAddToPlaylist)
@@ -322,6 +327,7 @@ internal fun ArtistPaneEntry(
         tracks = { viewModel.getAllTracks() },
         onMessage = onMessage,
         onAddToPlaylist = null,
+        onAddToInbox = artistInboxAdd(app.container, route.artistId),
     )
     val share = {
         val title = content?.artistName ?: context.getString(R.string.shell_share_artist_fallback)
@@ -441,6 +447,20 @@ internal fun PlaylistPaneEntry(
         sharePlaylistLink(content?.playlistName ?: context.getString(R.string.shell_share_playlist_fallback))
     }
 
+    val offline = rememberOfflineToggle(
+        container = app.container,
+        collection = playlistOfflineCollection(
+            content,
+            viewModel.getPlaylistCoverArtKey()
+                ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull { CoverRef.toStorageKey(it.coverArt) },
+        ),
+        tracks = { viewModel.getPlaylistSongs() },
+        onMessage = onMessage,
+    )
+    val onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp }
+    // The page's ▾ rows ride on the shell's one bar; their dialogs stay with the page.
+    val menuState = rememberPlaylistPageMenuState()
+
     val scheme = rememberCoverColorScheme(content?.coverArtUrl) ?: MaterialTheme.colorScheme
     PublishPaneBarActions(
         registry = registry,
@@ -457,6 +477,18 @@ internal fun PlaylistPaneEntry(
                     onClick = share,
                 ),
             ),
+            menuItems = { dismissMenu ->
+                if (content != null) {
+                    PlaylistMenuRows(
+                        canWrite = content.canWrite,
+                        offline = offline,
+                        onBackUp = onBackUp,
+                        backingUp = backingUp,
+                        state = menuState,
+                        dismissMenu = dismissMenu,
+                    )
+                }
+            },
         ),
     )
 
@@ -474,18 +506,10 @@ internal fun PlaylistPaneEntry(
         onRetry = viewModel::retry,
         onRename = viewModel::rename,
         onDelete = viewModel::delete,
-        onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
+        onBackUp = onBackUp,
         backingUp = backingUp,
-        offline = rememberOfflineToggle(
-            container = app.container,
-            collection = playlistOfflineCollection(
-                content,
-                viewModel.getPlaylistCoverArtKey()
-                    ?: viewModel.getPlaylistSongs().firstNotNullOfOrNull { CoverRef.toStorageKey(it.coverArt) },
-            ),
-            tracks = { viewModel.getPlaylistSongs() },
-            onMessage = onMessage,
-        ),
+        offline = offline,
+        menuState = menuState,
         onShare = share,
         isPlaying = playback.isPlaying,
         notedSongIds = notedSongIds,

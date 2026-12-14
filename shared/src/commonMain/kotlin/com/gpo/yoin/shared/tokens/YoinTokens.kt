@@ -325,9 +325,13 @@ object YoinTokens {
         const val JBI_COLUMN_GAP = 12.0
         const val JBI_ROW_GAP = 16.0
 
-        /** Recently Added: track-tile cover, album-card cover, and the gap inside the track grid. */
+        /**
+         * Recently Added: track-tile cover, album-card cover, and the gap inside the track grid. The album-card cover is
+         * also the phone's shelf cover (Recently Played, Your Playlists, Made For You, Other Accounts), on Jump Back In's
+         * 3-column rhythm (Android `HomeShelfCoverPhone`, which doesn't read this token).
+         */
         const val RECENTLY_ADDED_TRACK_COVER = 52.0
-        const val RECENTLY_ADDED_ALBUM_COVER = 82.0
+        const val RECENTLY_ADDED_ALBUM_COVER = 108.0
         const val RECENTLY_ADDED_TILE_GAP = 8.0
 
         /** Rediscover card (RediscoverSection.kt): height, backdrop, padding, shelf gap. */
@@ -505,6 +509,20 @@ object YoinTokens {
 
         /** Artwork dissolve: critically damped, slow. */
         val artworkDissolve = Spring(1.0, 45.0)
+
+        // Song recognition (the Inbox's 听歌识曲, docs/design.md › Inbox): the cover's formation stays deliberate and
+        // critically damped, while filing into the Inbox uses a crisp underdamped spring (YOI-67, 2026-12-09).
+        /** The sheet's dots gathering into the found cover. */
+        val recognitionGather = Spring(1.0, 4.5)
+
+        /** The round shape growing from behind the cover, with the gather. */
+        val recognitionCircle = Spring(1.0, 5.0)
+
+        /** The found song flying into the Inbox list (snappy, tactile spring settle). */
+        val recognitionSettle = Spring(0.72, 320.0)
+
+        /** The Inbox rows making room for it. */
+        val recognitionRow = Spring(0.72, 360.0)
 
         /** Seam halftone flow settle (critically damped equivalent). */
         const val SEAM_FLOW_SETTLE_STIFFNESS = 90.0

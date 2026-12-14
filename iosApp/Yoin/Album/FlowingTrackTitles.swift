@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// The most titles a playlist's hero lays out (Android `PlaylistHeroTitleCap`, #484): more than any screen
+/// shows before the text runs past its bottom edge (the widest layout fits a few dozen), so the cut is never
+/// seen; the full list is one pull up. Laying out every title of a 755-song Liked Songs (each its own tap
+/// target and VoiceOver action) janked the hero's first screen.
+let playlistHeroTitleCap = 120
+
+/// The songs whose titles a playlist's hero lays out: the first `playlistHeroTitleCap` (Android
+/// `playlistHeroTitles`). An index into them is an index into the whole list.
+func playlistHeroTitles<T>(_ songs: [T]) -> [T] { Array(songs.prefix(playlistHeroTitleCap)) }
+
 /// The hero's track titles as one paragraph (Android buildAlbumTrackTitles): headlineMedium
 /// joined by a space, even = onSurface, odd = onSurfaceVariant, short titles (≤ 16 units,
 /// CJK = 2) glued so they wrap as one unit. Each title is its own link: a tap plays from that

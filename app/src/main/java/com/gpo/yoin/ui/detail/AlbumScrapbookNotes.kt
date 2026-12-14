@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +65,7 @@ import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.NoteMarkupText
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.formatNoteDate
 import com.gpo.yoin.ui.component.formatNotePosition
@@ -275,7 +275,7 @@ private fun StickyEditor(
         NoteFormatToolbar(state = editor, modifier = Modifier.horizontalScroll(rememberScrollState()))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.notes_sticky_cancel)) }
-            FilledTonalButton(onClick = { onSave(editor.text) }) { Text(stringResource(R.string.notes_sticky_save)) }
+            YoinFilledTonalButton(onClick = { onSave(editor.text) }) { Text(stringResource(R.string.notes_sticky_save)) }
         }
     }
 }
@@ -398,8 +398,8 @@ private fun BacklinkClipping(link: NoteBacklink, albumSeed: String, colors: Scra
             Icon(YoinSymbols.ChevronRight, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
         }
         Text(
-            // The marker: the tertiary container at half strength, as a highlighter over paper.
-            text = highlightMentions(link.snippet, link.marks, colors.ask.copy(alpha = 0.55f)),
+            // The marker: the tertiary container at half strength over light paper, its dark tone over dark.
+            text = highlightMentions(link.snippet, link.marks, colors.marker),
             style = userTextStyle(),
             color = colors.onReceipt,
             maxLines = 3,

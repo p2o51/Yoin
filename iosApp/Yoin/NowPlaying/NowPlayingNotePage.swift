@@ -387,9 +387,9 @@ struct NoteSortToggle: View {
     }
 }
 
-/// Android `NoteWriteBar` at rest: a 56 pt capsule docked under the Note
-/// page, the live playhead in its stamp and the field's placeholder. A tap
-/// opens the composer.
+/// Android `NoteWriteBar` at rest (`filledAtRest`, NP chrome option B, 2026-11-26): a 56 pt capsule filled in
+/// primary (the listener's own colour) docked under the Note page: the live playhead in its stamp (onPrimary on
+/// onPrimary 16 %), "Write a note" in onPrimary, the pen at its end. A tap opens the composer.
 struct NoteWriteBarCapsule: View {
     var scheme: CoverScheme
     var action: () -> Void
@@ -401,23 +401,48 @@ struct NoteWriteBarCapsule: View {
                     Text(NotesStore.formatPosition(Int64(position * 1000)))
                         .yoinRole(Tokens.type.labelLarge)
                         .monospacedDigit()
-                        .foregroundStyle(scheme.primary)
+                        .foregroundStyle(scheme.onPrimary)
                         .padding(.horizontal, 12)
                         .frame(height: 36)
-                        .background(scheme.primary.opacity(0.12), in: Capsule())
+                        .background(scheme.onPrimary.opacity(0.16), in: Capsule())
                 }
                 Text("Write a note")
                     .yoinRole(Tokens.type.bodyLarge)
-                    .foregroundStyle(scheme.onSurfaceVariant.opacity(0.8))
+                    .foregroundStyle(scheme.onPrimary)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
+                YoinIcon("edit", size: 20).foregroundStyle(scheme.onPrimary)
             }
             .padding(.leading, 10)
             .padding(.trailing, 14)
             .frame(height: NowPlayingExpanded.writeBar)
-            .background(scheme.surfaceContainerHigh.opacity(0.92), in: Capsule())
+            .background(scheme.primary, in: Capsule())
             .contentShape(.capsule)
         }
         .buttonStyle(PressScale())
         .accessibilityLabel("Write a note")
+    }
+}
+
+/// Android `PageShareButton`: Share as image for the page on show, a 56 pt tonal circle at the end of the About
+/// and Note pages' bottom row, greyed while the page has nothing to share.
+struct PageShareKey: View {
+    var scheme: CoverScheme
+    var enabled: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            YoinIcon("share", size: 22)
+                .foregroundStyle(enabled ? scheme.onSurface : scheme.onSurface.opacity(0.38))
+                .frame(width: NowPlayingExpanded.writeBar, height: NowPlayingExpanded.writeBar)
+                .background(scheme.surfaceContainerHigh.opacity(enabled ? 0.92 : 0.46), in: Circle())
+                .contentShape(.circle)
+        }
+        .buttonStyle(PressScale())
+        .disabled(!enabled)
+        .animation(Yoin.effects, value: enabled)
+        .accessibilityLabel(Text("Share as image"))
+        .accessibilityIdentifier("np.pageShare")
     }
 }

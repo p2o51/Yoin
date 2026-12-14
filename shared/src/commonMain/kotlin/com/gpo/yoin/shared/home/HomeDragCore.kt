@@ -98,12 +98,32 @@ class HomeDragCore(density: Float) {
     private var edgeGuardY = 0f
     private var edgeGuardMs = 0f
 
-    // The finger where the last decision was made (NaN: none yet), the arrangement (and side) before the
-    // last change, and the arrangement the dragged block was last placed in (the one the list laid out).
+    // The finger where the last decision was made (NaN: none yet), the arrangement (and side / stick)
+    // before the last change, and the arrangement the dragged block was last placed in (the one the list laid out).
     private var decidedX = Float.NaN
     private var decidedY = Float.NaN
-    private var beforeStep: Pair<DragArrangement, HomeDragLane?>? = null
+    private var beforeStep: StepSnapshot? = null
     private var laidOut: DragArrangement? = null
+
+    // Vertical stickiness envelope of a newly formed pair: dragging a full row DOWN onto a lower
+    // full row removes the row above and shifts the newly formed pair UP out from under the finger.
+    // Keeping the target row's vertical range in the pair's stickiness envelope until the finger
+    // catches up to the laid-out pair (or leaves it) prevents immediate unpairing onto the next row.
+    private var pairStickTop = Float.NaN
+    private var pairStickBottom = Float.NaN
+
+    private class StepSnapshot(
+        val arrangement: DragArrangement,
+        val side: HomeDragLane?,
+        val stickTop: Float,
+        val stickBottom: Float,
+    )
+
+    private class Decision(
+        val step: DragSideStep.Arrange?,
+        val stickTop: Float,
+        val stickBottom: Float,
+    )
 
     private var rowsFor: Pair<DragArrangement, Boolean>? = null
     private var rowsCache: List<HomeFeedRow> = emptyList()
@@ -144,6 +164,8 @@ class HomeDragCore(density: Float) {
         decidedY = Float.NaN
         beforeStep = null
         laidOut = null
+        pairStickTop = Float.NaN
+        pairStickBottom = Float.NaN
         side = lane.takeIf { it != HomeDragLane.Full }
         origin = before
         travel = 0f
@@ -182,16 +204,21 @@ class HomeDragCore(density: Float) {
         val k = dragRowIndexOf(dragged, rows)
         if (k < 0) return HomeDragFrame.None
         if (travel >= travelPx && dragLayoutFollows(view.visible.map { it.key }, rows, rows[k].first)) {
-            val step = decide(dragged, live, side, rows, k, view)
+            val decision = decide(dragged, live, side, pairStickTop, pairStickBottom, rows, k, view)
             decidedX = fingerX
             decidedY = fingerY
+            val step = decision.step
             if (step != null) {
-                beforeStep = live to side
+                beforeStep = StepSnapshot(live, side, pairStickTop, pairStickBottom)
                 arrangement = step.arrangement
                 side = step.side
+                pairStickTop = decision.stickTop
+                pairStickBottom = decision.stickBottom
                 travel = 0f
                 return HomeDragFrame.Step(step.arrangement, step.side)
             }
+            pairStickTop = decision.stickTop
+            pairStickBottom = decision.stickBottom
         }
         val edge = dragEdgeBand(edgePx, view.areaTop, view.areaBottom)
         if (edgeGuard != 0) {
@@ -218,6 +245,10 @@ class HomeDragCore(density: Float) {
     fun scrolled(consumedPx: Float) {
         val moved = abs(consumedPx)
         travel += moved
+        if (!pairStickTop.isNaN()) {
+            pairStickTop -= consumedPx
+            pairStickBottom -= consumedPx
+        }
         // At the list's end nothing moves: the finger pairs there as anywhere.
         edgeScrolling = moved > 0f
     }
@@ -247,6 +278,8 @@ class HomeDragCore(density: Float) {
         dragging = null
         arrangement = null
         side = null
+        pairStickTop = Float.NaN
+        pairStickBottom = Float.NaN
     }
 
     // A quick drag lets go within a frame or two of its last moves (moves batched with the up never reach a
@@ -257,14 +290,21 @@ class HomeDragCore(density: Float) {
         val live = arrangement ?: return
         if (fingerX == decidedX && fingerY == decidedY) return
         val prior = beforeStep
-        val (base, baseSide) = if (prior != null && laidOut != null && laidOut != live && laidOut == prior.first) prior else live to side
+        val usePrior = prior != null && laidOut != null && laidOut != live && laidOut == prior.arrangement
+        val base = if (usePrior) prior.arrangement else live
+        val baseSide = if (usePrior) prior.side else side
+        val baseStickTop = if (usePrior) prior.stickTop else pairStickTop
+        val baseStickBottom = if (usePrior) prior.stickBottom else pairStickBottom
         val rows = rowsOf(base, view.twoColumn)
         val k = dragRowIndexOf(dragged, rows)
         if (k < 0) return
         if (!dragLayoutFollows(view.visible.map { it.key }, rows, rows[k].first)) return
-        val step = decide(dragged, base, baseSide, rows, k, view)
+        val decision = decide(dragged, base, baseSide, baseStickTop, baseStickBottom, rows, k, view)
+        val step = decision.step
         arrangement = step?.arrangement ?: base
         side = if (step != null) step.side else baseSide
+        pairStickTop = decision.stickTop
+        pairStickBottom = decision.stickBottom
         decidedX = fingerX
         decidedY = fingerY
     }
@@ -273,29 +313,66 @@ class HomeDragCore(density: Float) {
         dragged: HomeSection,
         live: DragArrangement,
         side: HomeDragLane?,
+        stickTop: Float,
+        stickBottom: Float,
         rows: List<HomeFeedRow>,
         k: Int,
         view: HomeDragView,
-    ): DragSideStep.Arrange? {
+    ): Decision {
         val bands = view.visible.mapNotNull { item ->
             rows.firstOrNull { it.first == item.key }?.let { DragRowBand(it, item.top, item.bottom) }
         }
         if (view.twoColumn) {
+            var nextStickTop = stickTop
+            var nextStickBottom = stickBottom
+            val own = bands.firstOrNull { dragged in it.row.sections() }
+            val effectiveBands = if (side != null && own != null && !nextStickTop.isNaN()) {
+                if (fingerY >= own.top && fingerY <= own.bottom) {
+                    nextStickTop = Float.NaN
+                    nextStickBottom = Float.NaN
+                    bands
+                } else {
+                    bands.map { band ->
+                        if (band === own) {
+                            band.copy(top = minOf(band.top, nextStickTop), bottom = maxOf(band.bottom, nextStickBottom))
+                        } else {
+                            band
+                        }
+                    }
+                }
+            } else {
+                bands
+            }
             val rel = dragRel(fingerX, view.contentLeft, view.contentWidth)
             // While the edge scroll carries rows under the finger, it pairs with none of them.
-            val step = dragSideStep(live.ids, live.pairs, dragged, side, rel, fingerY, bands, bufferPx, pairing = !edgeScrolling)
+            val step = dragSideStep(live.ids, live.pairs, dragged, side, rel, fingerY, effectiveBands, bufferPx, pairing = !edgeScrolling)
             when (step) {
-                is DragSideStep.Arrange -> return step.takeIf { it.arrangement != live || it.side != side }
-                DragSideStep.Stay -> return null
+                is DragSideStep.Arrange -> {
+                    if (step.arrangement == live && step.side == side) {
+                        return Decision(null, nextStickTop, nextStickBottom)
+                    }
+                    val oldPartner = if (side != null) dragPartnerOf(live.pairs, dragged) else null
+                    val newPartner = if (step.side != null) dragPartnerOf(step.arrangement.pairs, dragged) else null
+                    if (step.side == null) {
+                        nextStickTop = Float.NaN
+                        nextStickBottom = Float.NaN
+                    } else if (newPartner != null && newPartner != oldPartner) {
+                        val targetBand = bands.firstOrNull { newPartner in it.row.sections() }
+                        nextStickTop = targetBand?.top ?: Float.NaN
+                        nextStickBottom = targetBand?.bottom ?: Float.NaN
+                    }
+                    return Decision(step, nextStickTop, nextStickBottom)
+                }
+                DragSideStep.Stay -> return Decision(null, nextStickTop, nextStickBottom)
                 DragSideStep.Vertical -> Unit
             }
         }
-        val slot = bands.firstOrNull { it.row == rows[k] } ?: return null
+        val slot = bands.firstOrNull { it.row == rows[k] } ?: return Decision(null, Float.NaN, Float.NaN)
         val prev = rows.getOrNull(k - 1)?.let { row -> bands.firstOrNull { it.row == row } }
         val next = rows.getOrNull(k + 1)?.let { row -> bands.firstOrNull { it.row == row } }
         val dir = dragSwapDir(fingerY - grabY, slot, prev, next)
-        if (dir == 0) return null
+        if (dir == 0) return Decision(null, Float.NaN, Float.NaN)
         val ids = dragSwapRow(live.ids, live.pairs, dragged, dir, view.twoColumn)
-        return DragSideStep.Arrange(DragArrangement(ids, live.pairs), side = null)
+        return Decision(DragSideStep.Arrange(DragArrangement(ids, live.pairs), side = null), Float.NaN, Float.NaN)
     }
 }

@@ -1,0 +1,339 @@
+{
+ "code": 200,
+ "program": {
+  "id": 3735550455,
+  "name": "Vol.6 Dank Sewers of Setagaya 阴暗潮湿的世田谷下水道",
+  "coverUrl": "https://p1.music.126.net/fsBs_Mo_APlFqkvO1_avAw==/109951174408132810.jpg",
+  "description": "把从日本旅程中滋生一些对昭和反拍音乐的幻想凝聚成实体就成了这一期电台，我希望每首歌都是把白日梦落在反拍律动上的那一刻，希望这一个小时可以让你抱着膝盖坐在潮湿的林间让意识纷飞。",
+  "duration": 4407336,
+  "radio": {
+   "id": 1209078634,
+   "name": "CUPNOODLE MUSIC RADIO"
+  },
+  "mainSong": {
+   "name": "Vol.6 Dank Sewers of Setagaya 阴暗潮湿的世田谷下水道",
+   "id": 3469793742,
+   "artists": [
+    {
+     "name": "imchuanchuan",
+     "id": 0
+    }
+   ],
+   "album": {
+    "name": null,
+    "id": 0
+   },
+   "duration": 4407336
+  },
+  "songs": [
+   {
+    "name": "メルティング・グリーン",
+    "id": 514051597,
+    "artists": [
+     {
+      "name": "SUBLIMINAL CALM",
+      "id": 12775237
+     }
+    ],
+    "album": {
+     "name": "SUBLIMINAL CALM",
+     "id": 36525554
+    },
+    "duration": 259453
+   },
+   {
+    "name": "Passage Brady",
+    "id": 1814035952,
+    "artists": [
+     {
+      "name": "POiSON GiRL FRiEND",
+      "id": 37627178
+     }
+    ],
+    "album": {
+     "name": "Love Me",
+     "id": 121995050
+    },
+    "duration": 389773
+   },
+   {
+    "name": "Paradise Lost",
+    "id": 22650754,
+    "artists": [
+     {
+      "name": "坂本龍一",
+      "id": 15289
+     }
+    ],
+    "album": {
+     "name": "音楽図鑑完璧盘",
+     "id": 2076876
+    },
+    "duration": 325000
+   },
+   {
+    "name": "ひこうき [デビュー・シングル / 1991.4.21]",
+    "id": 2685950393,
+    "artists": [
+     {
+      "name": "Fishmans",
+      "id": 19430
+     }
+    ],
+    "album": {
+     "name": "History Of Fishmans",
+     "id": 266267912
+    },
+    "duration": 364706
+   },
+   {
+    "name": "DISKO MUSHROOM",
+    "id": 2602176275,
+    "artists": [
+     {
+      "name": "Sunni Colón",
+      "id": 12364051
+     }
+    ],
+    "album": {
+     "name": "DISKO MUSHROOM",
+     "id": 240337168
+    },
+    "duration": 212000
+   },
+   {
+    "name": "tabooの上限",
+    "id": 22677945,
+    "artists": [
+     {
+      "name": "Hi-Posi",
+      "id": 16427
+     }
+    ],
+    "album": {
+     "name": "GLUON",
+     "id": 2080243
+    },
+    "duration": 244426
+   },
+   {
+    "name": "偷懒(Lazy)",
+    "id": 185871,
+    "artists": [
+     {
+      "name": "张震岳",
+      "id": 6453
+     }
+    ],
+    "album": {
+     "name": "Orange",
+     "id": 18891
+    },
+    "duration": 231897
+   },
+   {
+    "name": "BABY BLUE",
+    "id": 22733726,
+    "artists": [
+     {
+      "name": "Fishmans",
+      "id": 19430
+     }
+    ],
+    "album": {
+     "name": "Aloha Polydor",
+     "id": 2087362
+    },
+    "duration": 369160
+   },
+   {
+    "name": "POKKA POKKA",
+    "id": 22733744,
+    "artists": [
+     {
+      "name": "Fishmans",
+      "id": 19430
+     }
+    ],
+    "album": {
+     "name": "宇宙 日本 世田谷",
+     "id": 2087364
+    },
+    "duration": 244691
+   },
+   {
+    "name": "回忆",
+    "id": 230288,
+    "artists": [
+     {
+      "name": "范晓萱",
+      "id": 7662
+     }
+    ],
+    "album": {
+     "name": "绝世名伶",
+     "id": 23167
+    },
+    "duration": 290013
+   },
+   {
+    "name": "Smooth Operator",
+    "id": 19171515,
+    "artists": [
+     {
+      "name": "Sade",
+      "id": 74627
+     }
+    ],
+    "album": {
+     "name": "Diamond Life",
+     "id": 1757821
+    },
+    "duration": 298266
+   },
+   {
+    "name": "Communication (2012 Remaster)",
+    "id": 22824938,
+    "artists": [
+     {
+      "name": "八神純子",
+      "id": 18229
+     }
+    ],
+    "album": {
+     "name": "コミュニケーション (+3) [2012 Remaster]",
+     "id": 2098862
+    },
+    "duration": 302093
+   },
+   {
+    "name": "Ninjah (We Are Ninja)",
+    "id": 1296044683,
+    "artists": [
+     {
+      "name": "Fink",
+      "id": 33398
+     },
+     {
+      "name": "Frank Chickens",
+      "id": 0
+     }
+    ],
+    "album": {
+     "name": "Xen Cuts",
+     "id": 71989090
+    },
+    "duration": 315693
+   },
+   {
+    "name": "Life Mix",
+    "id": 230162,
+    "artists": [
+     {
+      "name": "范晓萱",
+      "id": 7662
+     }
+    ],
+    "album": {
+     "name": "福禄寿.序",
+     "id": 23159
+    },
+    "duration": 260127
+   },
+   {
+    "name": "747 Dub",
+    "id": 5198756,
+    "artists": [
+     {
+      "name": "砂原良徳",
+      "id": 15311
+     }
+    ],
+    "album": {
+     "name": "Tokyo - The ***, The City, The Music",
+     "id": 508578
+    },
+    "duration": 321828
+   },
+   {
+    "name": "Singer's No Star",
+    "id": 574316657,
+    "artists": [
+     {
+      "name": "Great Thunder",
+      "id": 844309
+     }
+    ],
+    "album": {
+     "name": "Groovy Kinda Love",
+     "id": 39765315
+    },
+    "duration": 209031
+   },
+   {
+    "name": "東京は夜の七時(スイート・レゲエ・カバー)/Crypto Room feat. Ray of Light(カバー)",
+    "id": 1317292702,
+    "artists": [
+     {
+      "name": "Crypto Room",
+      "id": 161019
+     },
+     {
+      "name": "Ray of Light",
+      "id": 30474046
+     }
+    ],
+    "album": {
+     "name": "LOVERS COVERS J-POP",
+     "id": 73881504
+    },
+    "duration": 306199
+   },
+   {
+    "name": "出路",
+    "id": 300380,
+    "artists": [
+     {
+      "name": "王菲",
+      "id": 9621
+     }
+    ],
+    "album": {
+     "name": "讨好自己",
+     "id": 29768
+    },
+    "duration": 240426
+   },
+   {
+    "name": "Moving On",
+    "id": 501251,
+    "artists": [
+     {
+      "name": "坂本龍一",
+      "id": 15289
+     }
+    ],
+    "album": {
+     "name": "Sweet Revenge",
+     "id": 47798
+    },
+    "duration": 341293
+   },
+   {
+    "name": "平和の大使",
+    "id": 1858082925,
+    "artists": [
+     {
+      "name": "betcover!!",
+      "id": 30986109
+     }
+    ],
+    "album": {
+     "name": "サンダーボルトチェーンソー",
+     "id": 129845261
+    },
+    "duration": 241475
+   }
+  ]
+ }
+}

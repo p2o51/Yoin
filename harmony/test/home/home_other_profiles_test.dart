@@ -166,15 +166,23 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Night Drive'), findsOneWidget);
+      // The title scrolls when it does not fit the card (two copies of it in the marquee), so the page never
+      // settles: step frames instead.
+      Future<void> settle() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      expect(find.text('Night Drive'), findsWidgets);
       expect(find.text('ben'), findsOneWidget);
       await tester.tap(find.byType(OtherProfileCard));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pumpAndSettle();
+      await settle();
       expect(find.text('Switch to ben?'), findsOneWidget);
       expect(find.text('Switch and play'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      await settle();
       expect(find.text('Switch to ben?'), findsNothing);
       // Cancelled: nothing switched, and the notice still counts as unseen.
       expect((await tester.runAsync(repo.activeProfile))!.id, isNot(other.id));

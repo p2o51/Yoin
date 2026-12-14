@@ -192,6 +192,7 @@ internal fun SpotifyPlaylistObject.toPlaylist(
     // editorial playlists carry an HTML fragment rather than plain text.
     comment = description?.let(::spotifyDescriptionToPlainText),
     ownedByMe = ownedByMe,
+    collaborative = collaborative == true,
 )
 
 /**

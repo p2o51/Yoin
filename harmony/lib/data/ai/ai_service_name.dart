@@ -1,5 +1,5 @@
-/// Whose words the generated text is, and who a question goes to: the AI service chosen in Settings ›
-/// AI features (Android ui/component/AiProviderName.kt; 51, 2026-11-25: "Ask Gemini" while DeepSeek
+/// Whose words the generated text is, and who a question goes to: the AI service chosen in Settings › Smart
+/// assist › Online AI (Android ui/component/AiProviderName.kt; 51, 2026-11-25: "Ask Gemini" while DeepSeek
 /// answers is wrong). Gemini and DeepSeek by name, Qwen as 千问 in Chinese, a Custom endpoint as plain
 /// "AI". On-device Gemini Nano copy is not this: it is always Gemini.
 library;

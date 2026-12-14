@@ -46,6 +46,64 @@ class ShareElsewhereParsingTest {
         assertEquals("https://y.qq.com/n/ryqq/singer/001Erp1x1jDOoQ", NetworkShareElsewhereSearcher.parseQq(singers, ShareKind.Artist).single().url)
     }
 
+    /** shc.y.qq.com's album answer keeps the old keys even with new_json=1 (captured 2026-12-07, trimmed). */
+    @Test
+    fun should_readOldFormatAlbums_when_shcAnswersAlbumSearch() {
+        val root = json(
+            """{"code":0,"data":{"album":{"curnum":1,"curpage":1,"list":[{"albumID":8220,"albumMID":"000MkMni19ClKG",
+            "albumName":"叶惠美","albumName_hilight":"<em>叶惠美</em>",
+            "albumPic":"http://y.gtimg.cn/music/photo_new/T002R180x180M000000MkMni19ClKG_5.jpg","publicTime":"2003-07-31",
+            "singerID":4558,"singerMID":"0025NhlN2yWrP4","singerName":"周杰伦",
+            "singer_list":[{"id":4558,"mid":"0025NhlN2yWrP4","name":"周杰伦"}],"song_count":11,"type":0}],"totalnum":47},
+            "keyword":"叶惠美","tab":8},"subcode":0}""",
+        )
+        val album = NetworkShareElsewhereSearcher.parseQq(root, ShareKind.Album).single()
+        assertEquals("叶惠美", album.title)
+        assertEquals("周杰伦", album.artist)
+        assertEquals(2003, album.year)
+        assertEquals(11, album.trackCount)
+        assertEquals("https://y.qq.com/n/ryqq/albumDetail/000MkMni19ClKG", album.url)
+        assertEquals("https://y.gtimg.cn/music/photo_new/T002R300x300M000000MkMni19ClKG.jpg", album.artworkUrl)
+    }
+
+    @Test
+    fun should_readOldFormatSongsAndNewFormatAlbums() {
+        val songs = json(
+            """{"data":{"song":{"list":[{"songmid":"0039MnYb0qxYhV","songname":"晴天","albummid":"000MkMni19ClKG",
+            "albumname":"叶惠美","interval":269,"singer":[{"name":"周杰伦"}]}]}}}""",
+        )
+        val song = NetworkShareElsewhereSearcher.parseQq(songs, ShareKind.Track).single()
+        assertEquals("晴天", song.title)
+        assertEquals("叶惠美", song.album)
+        assertEquals("https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV", song.url)
+        assertEquals("https://y.gtimg.cn/music/photo_new/T002R300x300M000000MkMni19ClKG.jpg", song.artworkUrl)
+        val albums = json(
+            """{"data":{"album":{"list":[{"mid":"000MkMni19ClKG","title":"叶惠美","singer":[{"name":"周杰伦"}],
+            "time_public":"2003-07-31"}]}}}""",
+        )
+        val album = NetworkShareElsewhereSearcher.parseQq(albums, ShareKind.Album).single()
+        assertEquals("周杰伦", album.artist)
+        assertEquals(2003, album.year)
+        assertEquals("https://y.qq.com/n/ryqq/albumDetail/000MkMni19ClKG", album.url)
+    }
+
+    /** The musicu.fcg gateway's singer answer (captured 2026-12-07, trimmed); 2001 is its "not now". */
+    @Test
+    fun should_readGatewaySingers_and_refuseGateway2001() {
+        val root = json(
+            """{"code":0,"ts":1796654156226,"req_1":{"code":0,"data":{"body":{"album":{"list":[]},"singer":{"list":[
+            {"albumNum":43,"singerID":4558,"singerMID":"0025NhlN2yWrP4","singerName":"周杰伦",
+            "singerName_hilight":"<em>周杰伦</em>","singerPic":"http://y.gtimg.cn/music/photo_new/T001R150x150M0000025NhlN2yWrP4_11.jpg",
+            "songNum":1012}]},"song":{"list":[]}},"meta":{}}}}""",
+        )
+        val singer = NetworkShareElsewhereSearcher.parseQqGateway(root, ShareKind.Artist)!!.single()
+        assertEquals("周杰伦", singer.title)
+        assertEquals("https://y.qq.com/n/ryqq/singer/0025NhlN2yWrP4", singer.url)
+        assertEquals(emptyList<ShareCandidate>(), NetworkShareElsewhereSearcher.parseQqGateway(root, ShareKind.Track))
+        val refused = json("""{"code":0,"req_1":{"code":2001,"data":{"body":{"singer":{"list":[]}}}}}""")
+        assertNull(NetworkShareElsewhereSearcher.parseQqGateway(refused, ShareKind.Artist))
+    }
+
     @Test
     fun should_readSongs_when_netEaseCloudSearchAnswers() {
         val root = json(

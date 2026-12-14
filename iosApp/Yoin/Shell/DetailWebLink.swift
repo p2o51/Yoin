@@ -2,10 +2,14 @@ import SwiftUI
 import UIKit
 import YoinShared
 
-/// What a public link points at (Android WebLinkKind); the raw value is the URL segment both Spotify and
-/// Apple Music use.
+/// What a public link points at (Android WebLinkKind); the raw value is Spotify's URL segment, and Apple
+/// Music's for everything but a song (`applePath`).
 enum WebLinkKind: String, Hashable, Sendable {
     case album, artist, playlist, track
+
+    /// The segment in an Apple Music page's URL: Apple's web pages call songs "song"
+    /// (music.apple.com/us/song/<id>); "track" is Spotify's word (Android #480).
+    var applePath: String { self == .track ? "song" : rawValue }
 }
 
 /// Public web links for Share and "Open in …" (Android MusicMetadata.webUrl, detailShareText, openInLabel).
@@ -26,7 +30,7 @@ enum WebLinks {
             // Catalog ids only (digits; "pl." for curated playlists): a library id has no public page.
             let catalog = raw.allSatisfy { $0.isASCII && $0.isNumber } || (kind == .playlist && raw.hasPrefix("pl."))
             guard catalog, let shop = appleStorefront, !shop.isEmpty else { return nil }
-            return URL(string: "https://music.apple.com/\(shop)/\(kind.rawValue)/\(raw)")
+            return URL(string: "https://music.apple.com/\(shop)/\(kind.applePath)/\(raw)")
         default:
             return nil
         }
@@ -98,21 +102,36 @@ final class DetailWebLinkState {
 struct DetailLinkMenuItems: View {
     var target: DetailLinkTarget?
     var link: DetailWebLinkState
+    /// False where the bar has Share as a button of its own (iPad's detail column, Android's promoted Share).
+    var includeShare = true
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let target, let url = link.url {
-            ShareLink(item: WebLinks.shareText(title: target.title, url: url)) { Text("Share") }
+            if includeShare {
+                ShareLink(item: WebLinks.shareText(title: target.title, url: url)) { Text("Share") }
+            }
             if let label = WebLinks.openInLabel(url) {
                 Button(label) { openURL(url) }
             }
-        } else if let target, SubsonicShareLinks.canShare(target.kind, target.id), let client = model.store.client {
-            Button("Share") {
-                SubsonicShareLinks.shared.share(target, client: client) { [model] in
-                    model.playlistInfo(target.id.rawId).entries.map(\.track.id.rawId)
-                }
-            }
+        } else if includeShare, let target, Self.canShare(target, link: link, model: model) {
+            Button("Share") { Self.share(target, link: link, model: model) }
+        }
+    }
+
+    /// The page can be shared: it has a public link, or its server makes share links.
+    static func canShare(_ target: DetailLinkTarget?, link: DetailWebLinkState, model: AppModel) -> Bool {
+        guard let target else { return false }
+        return link.url != nil || (SubsonicShareLinks.canShare(target.kind, target.id) && model.store.client != nil)
+    }
+
+    /// Share: the page's title and public link, or a share link its server makes (Android rememberDetailShare).
+    static func share(_ target: DetailLinkTarget, link: DetailWebLinkState, model: AppModel) {
+        if let url = link.url { return SystemShare.present(WebLinks.shareText(title: target.title, url: url)) }
+        guard SubsonicShareLinks.canShare(target.kind, target.id), let client = model.store.client else { return }
+        SubsonicShareLinks.shared.share(target, client: client) { [model] in
+            model.playlistInfo(target.id.rawId).entries.map(\.track.id.rawId)
         }
     }
 }

@@ -61,6 +61,13 @@ struct MemoriesView: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            // Never read `geo.safeAreaInsets.bottom` here: while `MemoriesPagePose` shifts the page
+            // upward by `-q * H` through the bottom safe-area band, SwiftUI expands `safeAreaInsets.bottom`
+            // by `+q * H` (then snaps it back once past the band), which pinned the bottom teaser/buttons
+            // stationary for the first ~96 pt of a swipe up before snapping them into motion.
+            let cardHeight = Self.cardHeight(geoHeight: geo.size.height,
+                                             containerHeight: presentation.containerHeight,
+                                             safeTop: geo.safeAreaInsets.top)
             ZStack(alignment: .top) {
                 MemoriesAurora(palettes: cardPalettes, pager: pagerModel, dark: dark)
                     .background(scheme.background)
@@ -78,7 +85,7 @@ struct MemoriesView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ForEach(visibleIndices, id: \.self) { i in
-                        page(i, size: geo.size)
+                        page(i, size: geo.size, cardHeight: cardHeight)
                             .frame(width: w)
                             // Neighbours slide past at the deck's pace; only ±1 is drawn.
                             .modifier(MemoriesPageOffsetModifier(pager: pagerModel, index: i, width: w, deckShift: deckShift))
@@ -230,7 +237,7 @@ struct MemoriesView: View {
     }
 
     @ViewBuilder
-    private func page(_ i: Int, size: CGSize) -> some View {
+    private func page(_ i: Int, size: CGSize, cardHeight: CGFloat) -> some View {
         let card = cards[i]
         if layout.isSpread {
             let cover = MemoriesLayouts.spreadCover(layout, room: self.size.height - layout.barHeight - 120)
@@ -240,7 +247,8 @@ struct MemoriesView: View {
                                onReview: { review(card, $0) },
                                leftGesture: pageGesture(zone: .card), horizontalPager: horizontalPager())
         } else {
-            MemoryPageView(card: card, index: i, deck: deck, pager: pagerModel, layout: layout, scheme: scheme, dark: dark, current: i == currentIndex,
+            MemoryPageView(card: card, index: i, deck: deck, pager: pagerModel, layout: layout, cardHeight: cardHeight,
+                           scheme: scheme, dark: dark, current: i == currentIndex,
                            onOpenAlbum: { open(card, from: $0) }, onTitle: { title(card, $0) },
                            onReview: { review(card, $0) },
                            horizontalPager: horizontalPager())
@@ -248,6 +256,12 @@ struct MemoriesView: View {
     }
 
     private var currentIndex: Int { pagerModel.currentIndex }
+
+    /// Fixed card height from the top safe area to the window's bottom edge, independent of
+    /// `geo.safeAreaInsets.bottom` (which shifts during upward `.offset(y:)` drags).
+    nonisolated static func cardHeight(geoHeight: CGFloat, containerHeight: CGFloat, safeTop: CGFloat) -> CGFloat {
+        max(geoHeight, containerHeight - safeTop)
+    }
 
     static var windowHeight: CGFloat {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

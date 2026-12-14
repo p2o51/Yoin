@@ -4,8 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/model/model.dart';
+import '../data/openin/music_link.dart';
+import '../data/openin/music_link_metadata.dart';
+import '../data/openin/open_in_coordinator.dart' show musicLinkLookupProvider;
+import '../data/openin/open_in_matcher.dart';
+import '../data/openin/open_in_routing.dart';
 import '../data/search/memory_search.dart';
 import '../data/search/search_filter.dart';
+import '../data/search/search_page.dart' show SearchPageBest;
 import '../data/source/music_source.dart';
 import 'library_search_memories.dart';
 
@@ -32,6 +38,28 @@ List<LibrarySearchFilter> searchFiltersFor(Set<Capability> capabilities, Library
 /// What a song row says after Add to library (Android LibraryActionFeedback).
 enum LibraryAddFeedback { added, pending, failed }
 
+/// A music link typed or pasted into the field became readable keywords
+/// (Android SearchLinkRewrite): the field shows [text] and the keyboard goes.
+final class SearchLinkRewrite {
+  const SearchLinkRewrite(this.serial, this.text);
+
+  final int serial;
+  final String text;
+}
+
+/// A link on the service being searched opens its page instead of searching
+/// (Android LibrarySearchNavigation): an album (a song's, for a song link),
+/// an artist or a playlist.
+enum SearchLinkTarget { album, artist, playlist }
+
+final class SearchLinkNavigation {
+  const SearchLinkNavigation(this.serial, this.target, this.id);
+
+  final int serial;
+  final SearchLinkTarget target;
+  final MediaId id;
+}
+
 /// Library search state, separate from the Library lists so typing never
 /// rebuilds them (Android search* fields of LibraryUiState).
 final class LibrarySearchState {
@@ -50,7 +78,31 @@ final class LibrarySearchState {
     this.searched = '',
     this.memories = MemorySearchMatches.empty,
     this.ledger = MemorySearchSnapshot.empty,
+    this.keyboardAway = false,
+    this.pinnedBest,
+    this.pinnedRelevantKeys = const {},
+    this.linkRewrite,
+    this.linkNavigation,
+    this.unresolvedUrl,
   });
+
+  /// Opened from a music link (Open in Yoin) already searching: the field
+  /// doesn't take focus, so the keyboard leaves the results in view.
+  final bool keyboardAway;
+
+  /// A music link's search: the item it names, pinned as the best result,
+  /// and the matches kept in All (OpenInMatcher.rankResults).
+  final SearchPageBest? pinnedBest;
+  final Set<String> pinnedRelevantKeys;
+
+  /// The last link the field turned into keywords.
+  final SearchLinkRewrite? linkRewrite;
+
+  /// The last link that opened a page instead.
+  final SearchLinkNavigation? linkNavigation;
+
+  /// A link nothing could be read off (Open in Yoin): the empty search offers it in the browser.
+  final String? unresolvedUrl;
 
   final String query;
 
@@ -113,6 +165,14 @@ final class LibrarySearchState {
     String? searched,
     MemorySearchMatches? memories,
     MemorySearchSnapshot? ledger,
+    bool? keyboardAway,
+    SearchPageBest? pinnedBest,
+    Set<String>? pinnedRelevantKeys,
+    bool clearPins = false,
+    SearchLinkRewrite? linkRewrite,
+    SearchLinkNavigation? linkNavigation,
+    String? unresolvedUrl,
+    bool clearUnresolvedUrl = false,
   }) => LibrarySearchState(
     query: query ?? this.query,
     results: clearResults ? null : (results ?? this.results),
@@ -128,6 +188,12 @@ final class LibrarySearchState {
     searched: searched ?? this.searched,
     memories: memories ?? this.memories,
     ledger: ledger ?? this.ledger,
+    keyboardAway: keyboardAway ?? this.keyboardAway,
+    pinnedBest: clearPins ? null : (pinnedBest ?? this.pinnedBest),
+    pinnedRelevantKeys: clearPins ? const {} : (pinnedRelevantKeys ?? this.pinnedRelevantKeys),
+    linkRewrite: linkRewrite ?? this.linkRewrite,
+    linkNavigation: linkNavigation ?? this.linkNavigation,
+    unresolvedUrl: clearUnresolvedUrl ? null : (unresolvedUrl ?? this.unresolvedUrl),
   );
 }
 
@@ -146,6 +212,10 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
   int _token = 0;
   String _lastSearched = '';
   int _generation = 0;
+  int _linkSerial = 0;
+
+  /// What a music link named, for the search of [query] it became: ranks its results (OpenInSearchHint).
+  ({String query, MusicLinkMetadata metadata})? _hint;
 
   @override
   LibrarySearchState build() {
@@ -159,6 +229,7 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
   void search(String query) {
     _timer?.cancel();
     final trimmed = query.trim();
+    if (_hint?.query != trimmed) _hint = null;
     if (trimmed.isEmpty) {
       _token++;
       _lastSearched = '';
@@ -169,12 +240,56 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
         clearError: true,
         searched: '',
         memories: MemorySearchMatches.empty,
+        clearPins: true,
       );
       return;
     }
-    state = state.copyWith(query: query);
+    state = state.copyWith(query: query, clearPins: _hint == null, clearUnresolvedUrl: true);
     if (trimmed == _lastSearched && state.error == null) return;
     _timer = Timer(debounce, () => _run(trimmed));
+  }
+
+  /// The keyboard's Search (Android submitSearch): at once, and a music link
+  /// anywhere in the text is read, not only a field holding just the link.
+  void submit(String query) {
+    _timer?.cancel();
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    state = state.copyWith(query: query);
+    unawaited(_run(trimmed, immediate: true));
+  }
+
+  /// Which opening of the search the state belongs to: an Open in Yoin
+  /// search starts a new one, so a search surface still leaving clears only its own.
+  int get session => _session;
+  int _session = 0;
+
+  /// [clear], unless the state has since been opened anew ([openWith]).
+  void clearSession(int session) {
+    if (session == _session) clear();
+  }
+
+  /// Search opened by Open in Yoin (Android openSearchShortcut): [query]
+  /// searched at once in the catalogue where the account has one, else its
+  /// library; [hint] ranks the results; an empty [query] with
+  /// [unresolvedUrl] offers the link in the browser. The keyboard stays away.
+  void openWith(String query, {MusicLinkMetadata? hint, String? unresolvedUrl}) {
+    _session++;
+    _timer?.cancel();
+    _token++;
+    _lastSearched = '';
+    final trimmed = query.trim();
+    _hint = hint != null && trimmed.isNotEmpty ? (query: trimmed, metadata: hint) : null;
+    final scope = state.canSearchCatalog ? LibrarySearchScope.catalog : LibrarySearchScope.library;
+    final next = LibrarySearchState(
+      capabilities: state.capabilities,
+      query: query,
+      scope: scope,
+      keyboardAway: trimmed.isNotEmpty,
+      unresolvedUrl: trimmed.isEmpty ? unresolvedUrl : null,
+    );
+    state = next.copyWith(filter: next.filters.contains(next.filter) ? next.filter : LibrarySearchFilter.all);
+    if (trimmed.isNotEmpty) unawaited(_run(trimmed, immediate: true));
   }
 
   /// The error state's Retry.
@@ -197,6 +312,8 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
       isSearching: false,
       clearError: true,
       memories: MemorySearchMatches.empty,
+      clearPins: true,
+      clearUnresolvedUrl: true,
     );
     state = next.copyWith(filter: next.filters.contains(next.filter) ? next.filter : LibrarySearchFilter.all);
     final query = state.query.trim();
@@ -208,35 +325,166 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     _timer?.cancel();
     _token++;
     _lastSearched = '';
+    _hint = null;
     state = LibrarySearchState(capabilities: state.capabilities);
   }
 
-  Future<void> _run(String query) async {
+  Future<void> _run(String query, {bool immediate = false}) async {
     if (query.isEmpty) return;
     final token = ++_token;
     _lastSearched = query;
     final scope = state.scope;
     state = state.copyWith(isSearching: true, clearError: true, searched: query, memories: MemorySearchMatches.empty);
+    if (await _handleMusicLink(query, immediate: immediate, token: token)) return;
+    if (!ref.mounted || token != _token) return;
     unawaited(_searchLedger(query, token));
     try {
       final source = await ref.read(activeSourceProvider.future);
       // No account: Search failed, not a connectivity line.
       if (source == null) throw StateError('No account');
-      final collection = source.libraryCollection;
-      // A service with a catalogue searches it only when asked; its library has a search of its own.
-      final results =
-          scope == LibrarySearchScope.library &&
-              source.capabilities.contains(Capability.catalogSearch) &&
-              collection != null
-          ? await collection.searchLibrary(query)
-          : await source.library.search(query);
+      final raw = await _searchIn(source, scope, query);
       if (!ref.mounted || token != _token) return;
-      state = state.copyWith(results: results, isSearching: false);
+      final hint = _hint?.query == query ? _hint!.metadata : null;
+      final codes = source.trackCodes;
+      String? isrcOf(Track t) => codes?.isrcOf(t.id);
+      var ranking = OpenInMatcher.rankResults(hint, raw, isrcOf: isrcOf);
+      // A link's song whose "title artist" met only covers: its title alone, on the catalogue (the
+      // artist written in another script on this storefront).
+      if (hint != null && ranking.pinnedBest == null && scope == LibrarySearchScope.catalog) {
+        final titleOnly = OpenInMatcher.titleKeyword(hint);
+        if (titleOnly != null && titleOnly.toLowerCase() != query.toLowerCase()) {
+          List<Track> extra;
+          try {
+            extra = (await _searchIn(source, scope, titleOnly)).tracks;
+          } catch (_) {
+            extra = const [];
+          }
+          if (!ref.mounted || token != _token) return;
+          if (extra.isNotEmpty) {
+            final seen = {for (final t in raw.tracks) t.id};
+            final merged = SearchResults(
+              tracks: [...raw.tracks, ...extra.where((t) => !seen.contains(t.id))],
+              albums: raw.albums,
+              artists: raw.artists,
+              playlists: raw.playlists,
+            );
+            ranking = OpenInMatcher.rankResults(hint, merged, isrcOf: isrcOf);
+          }
+        }
+      }
+      final results = ranking.results;
+      state = state.copyWith(
+        results: results,
+        isSearching: false,
+        pinnedBest: ranking.pinnedBest,
+        pinnedRelevantKeys: ranking.relevantKeys,
+        clearPins: ranking.pinnedBest == null && ranking.relevantKeys.isEmpty,
+      );
       if (scope == LibrarySearchScope.catalog) unawaited(_readMembership(source, results.tracks, token));
     } catch (error) {
       if (!ref.mounted || token != _token) return;
       _lastSearched = '';
       state = state.copyWith(isSearching: false, error: error, clearResults: true);
+    }
+  }
+
+  /// A service with a catalogue searches it only when asked; its library has a search of its own.
+  Future<SearchResults> _searchIn(MusicSource source, LibrarySearchScope scope, String query) {
+    final collection = source.libraryCollection;
+    return scope == LibrarySearchScope.library &&
+            source.capabilities.contains(Capability.catalogSearch) &&
+            collection != null
+        ? collection.searchLibrary(query)
+        : source.library.search(query);
+  }
+
+  /// A music link in the field (Android handleMusicLinkSearch): one on the
+  /// service being searched opens its page; any other becomes readable
+  /// keywords (what it names, else its URL slug), searched at once in the
+  /// catalogue where there is one. [immediate] (the keyboard's Search, Open
+  /// in Yoin) finds a link anywhere in the text. True when the link took the search over.
+  Future<bool> _handleMusicLink(String query, {required bool immediate, required int token}) async {
+    final parsed = MusicLinkParser.parse(query) ?? (immediate ? MusicLinkParser.findFirst(query) : null);
+    if (parsed == null) return false;
+    final lookup = ref.read(musicLinkLookupProvider);
+    MusicLink? resolved;
+    try {
+      resolved = await lookup.resolve(parsed);
+    } catch (_) {
+      resolved = null;
+    }
+    resolved ??= parsed.needsRedirectResolution ? null : parsed;
+    if (resolved == null) return false;
+    bool current() => ref.mounted && token == _token && state.query.trim() == query;
+    if (!current()) return true;
+    final source = await ref.read(activeSourceProvider.future);
+    if (!current()) return true;
+    final linkProvider = OpenInRouting.providerOf(resolved.service);
+    if (source != null && linkProvider != null && linkProvider == source.provider) {
+      final navigation = await _linkNavigation(source, linkProvider, resolved);
+      if (!current()) return true;
+      if (navigation != null) {
+        _hint = null;
+        _lastSearched = '';
+        state = state.copyWith(
+          query: '',
+          clearResults: true,
+          isSearching: false,
+          searched: '',
+          memories: MemorySearchMatches.empty,
+          clearPins: true,
+          linkNavigation: SearchLinkNavigation(++_linkSerial, navigation.$1, navigation.$2),
+        );
+        return true;
+      }
+    }
+    MusicLinkMetadata? metadata;
+    try {
+      metadata = await lookup.metadata(resolved);
+    } catch (_) {
+      metadata = null;
+    }
+    if (!current()) return true;
+    final keyword = OpenInMatcher.searchKeyword(metadata) ?? OpenInMatcher.offlineKeywordFromLink(resolved);
+    // Nothing to search for: the link's text is searched as it is.
+    if (keyword == null) return false;
+    final scope = state.scope == LibrarySearchScope.library && state.canSearchCatalog
+        ? LibrarySearchScope.catalog
+        : state.scope;
+    _hint = metadata == null ? null : (query: keyword, metadata: metadata);
+    final next = state.copyWith(
+      query: keyword,
+      scope: scope,
+      clearPins: true,
+      keyboardAway: true,
+      linkRewrite: keyword == query ? null : SearchLinkRewrite(++_linkSerial, keyword),
+    );
+    state = next.copyWith(filter: next.filters.contains(next.filter) ? next.filter : LibrarySearchFilter.all);
+    unawaited(_run(keyword));
+    return true;
+  }
+
+  /// The page a link on the service being searched opens: a song's album (Android resolveDirectSearchNavigation).
+  Future<(SearchLinkTarget, MediaId)?> _linkNavigation(MusicSource source, String provider, MusicLink link) async {
+    final id = MediaId(provider, link.id);
+    switch (link.kind) {
+      case MusicLinkKind.album:
+        return (SearchLinkTarget.album, id);
+      case MusicLinkKind.artist:
+        return (SearchLinkTarget.artist, id);
+      case MusicLinkKind.playlist:
+        return (SearchLinkTarget.playlist, id);
+      case MusicLinkKind.track:
+        Track? track;
+        try {
+          track = await source.trackLookup?.getTrack(id);
+        } catch (_) {
+          track = null;
+        }
+        final album = track?.albumId;
+        return album == null ? null : (SearchLinkTarget.album, album);
+      case MusicLinkKind.shortLink:
+        return null;
     }
   }
 

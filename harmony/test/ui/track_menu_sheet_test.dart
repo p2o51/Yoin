@@ -6,6 +6,8 @@ import 'package:yoin/data/source/music_source.dart';
 import 'package:yoin/detail/detail_share.dart';
 import 'package:yoin/detail/scrapbook_focus.dart';
 import 'package:yoin/platform/share/text_share.dart';
+import 'package:yoin/playback/local_ratings.dart';
+import 'package:yoin/ui/component/track_menu_record_row.dart';
 import 'package:yoin/ui/component/track_menu_sheet.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
@@ -38,6 +40,31 @@ class _FavoriteSource extends NowPlayingFakeSource implements MusicWriteActions 
 
   @override
   Future<void> setRating(MediaId trackId, int rating) async {}
+}
+
+/// The account's ratings without a store: a write shows at once.
+class _Ratings extends LocalRatings {
+  final List<String> writes = [];
+
+  @override
+  Map<MediaId, LocalRating> build() => const {};
+
+  @override
+  Future<void> setRating(MediaId id, double rating) async {
+    writes.add('${id.rawId}:$rating');
+    state = {
+      ...state,
+      id: LocalRating(
+        profileId: 'p',
+        songId: id.rawId,
+        provider: id.provider,
+        rating: rating,
+        serverRating: 0,
+        needsSync: false,
+        updatedAt: 0,
+      ),
+    };
+  }
 }
 
 final _song = Track(
@@ -127,6 +154,7 @@ void main() {
 
     late List<String> filed;
     late RecordingTextShare shared;
+    late _Ratings ratings;
 
     Future<void> pump(
       WidgetTester tester, {
@@ -138,6 +166,7 @@ void main() {
       VoidCallback? onRemoveFromPlaylist,
     }) async {
       filed = [];
+      ratings = _Ratings();
       shared = RecordingTextShare();
       DetailShare.resetForTest();
       controller = _QueueingController(playingState(nowPlayingTracks(2)).copyWith(entryIds: ['e0', 'e1']));
@@ -148,6 +177,7 @@ void main() {
           overrides: [
             ...nowPlayingOverrides(controller: controller, source: source ?? _FavoriteSource()),
             textShareProvider.overrideWithValue(shared),
+            localRatingsProvider.overrideWith(() => ratings),
           ],
           child: MaterialApp(
             home: Builder(
@@ -272,7 +302,9 @@ void main() {
     testWidgets('should_moveToScrapbookInPlace_when_sheetIsOnTheAlbumPage', (tester) async {
       final viewed = <MediaId>[];
       await pump(tester, onViewInScrapbook: viewed.add);
-      await tester.tap(find.text('View in Scrapbook'));
+      // The note button at the record row's end; the row is gone (owner 2026-12-03).
+      expect(find.text('View in Scrapbook'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('View in Scrapbook'));
       await tester.pumpAndSettle();
       expect(viewed, [MediaId.subsonic('s1')]);
       expect(visits, isEmpty);
@@ -281,10 +313,45 @@ void main() {
     testWidgets('should_openAlbumAtScrapbook_when_viewInScrapbookTappedElsewhere', (tester) async {
       await pump(tester, nowPlaying: true);
       final container = ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
-      await tester.tap(find.text('View in Scrapbook'));
+      await tester.tap(find.bySemanticsLabel('View in Scrapbook'));
       await tester.pumpAndSettle();
       expect(visits, ['album:al1']);
       expect(container.read(scrapbookFocusRequestProvider)?.songId, MediaId.subsonic('s1'));
+    });
+
+    testWidgets('should_putTheRecordRowAboveTheButtons_when_sheetOpens', (tester) async {
+      await pump(tester);
+      final bar = find.byKey(trackMenuRecordBarKey);
+      expect(bar, findsOneWidget);
+      expect(tester.getTopLeft(bar).dy, lessThan(tester.getTopLeft(find.text('Play next')).dy));
+      expect(tester.getTopLeft(bar).dy, greaterThan(tester.getTopLeft(find.text('Lantern')).dy));
+    });
+
+    testWidgets('should_rateTheSongAndStayOpen_when_theRecordBarIsTapped', (tester) async {
+      await pump(tester);
+      final bar = tester.getRect(find.byKey(trackMenuRecordBarKey));
+      await tester.tapAt(Offset(bar.left + bar.width * 0.62, bar.center.dy));
+      await tester.pumpAndSettle();
+      expect(ratings.writes, ['s1:6.2']);
+      expect(visits, isEmpty);
+      expect(find.text('Lantern'), findsOneWidget);
+    });
+
+    testWidgets('should_dragTheSheetAndLeaveTheScore_when_aVerticalSwipeStartsOnTheBar', (tester) async {
+      await pump(tester);
+      await tester.dragFrom(tester.getCenter(find.byKey(trackMenuRecordBarKey)), const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(ratings.writes, isEmpty);
+      expect(find.text('Lantern'), findsNothing);
+    });
+
+    testWidgets('should_leaveTheNoteButtonOut_when_theSongHasNoAlbumToOpen', (tester) async {
+      await pump(
+        tester,
+        track: Track(id: MediaId.subsonic('s3'), title: 'Loose', artist: 'Mono'),
+      );
+      expect(find.byKey(trackMenuRecordBarKey), findsOneWidget);
+      expect(find.bySemanticsLabel('View in Scrapbook'), findsNothing);
     });
 
     testWidgets('should_offerEachArtist_when_songNamesSeveral', (tester) async {

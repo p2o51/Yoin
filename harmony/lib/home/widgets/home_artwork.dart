@@ -113,7 +113,11 @@ class BackdropCover extends ConsumerWidget {
     this.explicit = false,
     this.kindTag,
     this.pressMorph = true,
+    this.bandOpacity,
   });
+
+  /// The band's marks fade with this (Library's grid ↔ list switch: gone in a list row); null = shown.
+  final Animation<double>? bandOpacity;
 
   /// The album's version, a word on the band; null = none.
   final String? version;
@@ -171,13 +175,16 @@ class BackdropCover extends ConsumerWidget {
                           : CustomPaint(painter: BackdropShapePainter(kind, base, kAlwaysDismissedAnimation)),
                     ),
                     if (version != null || explicit || kindTag != null)
-                      CoverBandBadges(
-                        coverFraction: HomeBackdropMetrics.artworkFraction,
-                        bandColor: base,
-                        kind: kindTag,
-                        version: version,
-                        explicit: explicit,
-                        stickerRoom: markAlbum != null || mark != null,
+                      _fadedBy(
+                        bandOpacity,
+                        CoverBandBadges(
+                          coverFraction: HomeBackdropMetrics.artworkFraction,
+                          bandColor: base,
+                          kind: kindTag,
+                          version: version,
+                          explicit: explicit,
+                          stickerRoom: markAlbum != null || mark != null,
+                        ),
                       ),
                   ],
                 ),
@@ -214,6 +221,9 @@ class BackdropCover extends ConsumerWidget {
     );
   }
 }
+
+Widget _fadedBy(Animation<double>? opacity, Widget child) =>
+    opacity == null ? child : FadeTransition(opacity: opacity, child: child);
 
 class _MorphingShape extends StatefulWidget {
   const _MorphingShape({required this.kind, required this.color});

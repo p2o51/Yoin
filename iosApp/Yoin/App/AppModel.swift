@@ -103,6 +103,9 @@ final class AppModel {
     var glassFlavor: GlassFlavor = .system
     /// The first-run landing / Welcome guide over the shell (Landing/LandingView.swift); nil = none.
     var landing: LandingSession?
+    /// The one-time 新功能 page (Magic links & sharing, the friends' apps question) over the shell
+    /// (ShareElsewhere/FriendsAppsPromptPage.swift); nil = none.
+    var friendsPrompt: FriendsPromptSession?
     /// Search surface open (from the bar's search circle).
     var searchActive = false
     /// What search grew out of: the bar's circle morphs into the field;
@@ -209,7 +212,8 @@ final class AppModel {
     static func album(for t: PlayableTrack, library: any MusicLibrary) -> Album {
         // A Spotify song with no album id (one Spotify plays on its own, an episode) is a song alone: its album's
         // title is no id, and Go to album / Scrapbook mustn't open an album made of it.
-        let key = t.albumId ?? (t.provider == SpotifyMapping.provider ? "song:\(t.id)" : t.album)
+        // An Inbox entry's own audio (a temporary track) is a song alone too: no album page of its own.
+        let key = t.albumId ?? (t.provider == SpotifyMapping.provider || t.isTemporary ? "song:\(t.id)" : t.album)
         let palette: CoverPalette
         if let url = t.coverURL {
             let ref = CoverRef(url: url)
@@ -241,6 +245,11 @@ final class AppModel {
             let al = MockLibrary.allAlbums[mockAlbum - 1]
             mock.album = al
             mock.track = al.tracks[min(2, al.tracks.count - 1)]
+        }
+        // `-npCoverFile <path>`: the mock song's cover is that image file (QA recordings with a real cover; nothing
+        // is bundled — Focus v15's captures use a photo cover with hard edges, as Android's do).
+        if let path = UserDefaults.standard.string(forKey: "npCoverFile"), FileManager.default.fileExists(atPath: path) {
+            mock.album.palette.cover = CoverRef(url: URL(fileURLWithPath: path))
         }
         #endif
         self.mockPlayback = mock
@@ -281,7 +290,7 @@ final class AppModel {
         glassFlavor = GlassFlavor(rawValue: LaunchConfig.glass) ?? .system
         switch LaunchConfig.baseScreen {
         case "library": section = .library
-        case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists",
+        case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists", "library-inbox",
              "library-favorites": section = .library
         case "album", "album-list", "album-mid", "album-scrapbook", "album-scrapbook-bottom":
             var album = library.albums()[0]
@@ -421,8 +430,9 @@ final class AppModel {
         SpotifyListeningBackfill.shared.start(model: self)
         Task { await profiles.fillSpotifyAvatars() }
         player.onScrobble = { track, submission, listenedSec in
-            // A podcast episode Spotify plays is no song: no play row.
-            guard !SpotifyEpisodes.isEpisode(track) else { return }
+            // A podcast episode Spotify plays is no song: no play row. An Inbox entry's own audio (a temporary track,
+            // Inbox phase 2) is never listening: no scrobble, no history, stats, recents or taste.
+            guard AppModel.countsAsListening(track, episode: SpotifyEpisodes.isEpisode(track)) else { return }
             store.scrobble(track, submission: submission)
             // Local play history (Data/History): a row when the song starts, marked once it counts with
             // the time really listened (a seek skips, it isn't listening).
@@ -433,6 +443,9 @@ final class AppModel {
         runProfilesScript()
         runSpotifyIssueDemo()
         OpenInDemo.launch(self)
+        // `-inboxDemoPlay <entry id>`: an Inbox entry's own audio plays at launch (Inbox phase 2 screenshots).
+        if InboxOriginalsDemo.playId != nil { Task { await InboxOriginalsDemo.playIfAsked(model: self) } }
+        ShareElsewhereDemo.launch(self)
         // `-landingReset YES`: forget that the landing was seen (QA of the first-run gate).
         if UserDefaults.standard.bool(forKey: "landingReset") { DefaultsLandingStore().reset() }
         #endif
@@ -440,6 +453,18 @@ final class AppModel {
         landing = LandingGate.atLaunch(store: DefaultsLandingStore(),
                                        hasAccount: !profiles.profiles.isEmpty || appleMusic.isAuthorized,
                                        launch: LaunchConfig.landingLaunch)
+        // After the update, once: the friends' apps question for a listener who went through the landing before
+        // it asked (an existing install was just marked through it above).
+        if FriendsAppsPrompt.atLaunch(landingDone: DefaultsLandingStore().isDone, landingShowing: landing != nil,
+                                      store: .shared, launch: LaunchConfig.landingLaunch) {
+            friendsPrompt = FriendsPromptSession(persists: true)
+        }
+        #if DEBUG
+        // `-friendsPrompt YES` (QA shots): the page over the shell, nothing recorded.
+        if UserDefaults.standard.bool(forKey: "friendsPrompt"), landing == nil {
+            friendsPrompt = FriendsPromptSession(persists: false)
+        }
+        #endif
     }
 
     /// Settings › About › Welcome guide.
@@ -873,6 +898,22 @@ final class AppModel {
                     startSec: startSec, paused: paused)
     }
 
+    /// Whether a song the engine plays is listening (a scrobble, a play row): not a podcast episode, not an Inbox
+    /// entry's own audio (a temporary track, Inbox phase 2: never history, stats, recents or taste).
+    nonisolated static func countsAsListening(_ track: PlayableTrack, episode: Bool) -> Bool {
+        !episode && !track.isTemporary
+    }
+
+    /// Plays an Inbox entry's own audio (Inbox phase 2, `InboxPlayback`): temporary tracks, from [startAt]. Not from
+    /// any page (Now Playing shows the Inbox badge instead); never recorded as listening (`PlayableTrack.isTemporary`).
+    func playTemporary(_ tracks: [PlayableTrack], startAt: Int = 0) {
+        guard !tracks.isEmpty else { return }
+        startGeneration += 1
+        playingFrom = nil
+        playbackSystem.spotifyOutput?.contextPlan = nil
+        player.play(queue: tracks, startAt: min(max(0, startAt), tracks.count - 1))
+    }
+
     /// The album or playlist page a Spotify queue starts from, as Spotify's own context (C-F1): this
     /// iPhone's Spotify then plays on through it while iOS suspends Yoin. Lists from Home, Library or
     /// Search have none.
@@ -1078,6 +1119,8 @@ final class AppModel {
         AccountScope.shared.spotify = nil
         SpotifyRemote.shared.token = nil
         SpotifyRemote.shared.bind(account: nil)
+        // Made For You's radios were this account's: none carry over to the next one (Rebecca, #495).
+        SpotifyRadioShelf.shared.bind(account: nil)
         playbackSystem.spotifyOutput?.control = nil
         if player.externalTrack != nil || player.currentTrack?.provider == SpotifyMapping.provider {
             player.stop()
@@ -1178,6 +1221,7 @@ extension AppModel {
         spotifySignIn = signIn
         // Another account never drives the Spotify app through the previous one's remote (N06).
         SpotifyRemote.shared.bind(account: p.id)
+        SpotifyRadioShelf.shared.bind(account: p.id)
         let profiles = profiles
         let id = p.id
         let provider = SpotifyTokenProvider(profileId: p.id, tokens: tokens, onRefreshed: { fresh in

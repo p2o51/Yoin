@@ -8,7 +8,6 @@ import '../nowplaying/haptics.dart';
 import '../theme/motion.dart';
 import '../ui/component/expressive_text_field.dart';
 import '../ui/component/keep_in_view_above_keyboard.dart';
-import '../ui/component/meta_line.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'ai_settings_view_model.dart';
@@ -22,47 +21,8 @@ import 'settings_rows.dart';
 import 'settings_strings.dart';
 import 'subsonic_setup_screen.dart' show SecretTextField;
 
-/// Settings › Features › AI features (Android GeminiItem): the service and
-/// tier (Custom: its model) in use, or what it's for until a key is set;
-/// opens [AiSettingsScreen] (in the right pane on a wide window).
-class AiSettingsRow extends ConsumerWidget {
-  const AiSettingsRow({super.key, this.trailing, this.onOpen});
-
-  final Widget? trailing;
-
-  /// The list-detail's opener; null pushes the page.
-  final VoidCallback? onOpen;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final strings = SettingsStrings.of(context);
-    final ai = ref.watch(aiSettingsProvider).value ?? const AiSettings();
-    final colors = Theme.of(context).colorScheme;
-    // Beside the service: Custom's model, the tier where the service has two, nothing for one tier.
-    final detail = switch (ai.provider) {
-      AiProvider.custom => ai.modelId,
-      final p when p.tiers.length > 1 => strings.aiTier(ai.activeTier),
-      _ => null,
-    };
-    return SettingsItem(
-      icon: YoinSymbols.sparkle,
-      title: strings.aiTitle,
-      summary: ai.isReady ? null : strings.aiSummaryEmpty(ai.provider),
-      summaryContent: ai.isReady
-          ? MetaLine(
-              groups: [MetaPlain(strings.aiProvider(ai.provider)), if (detail != null) MetaMuted(detail)],
-              style: Theme.of(context).textTheme.bodyMedium,
-              color: colors.onSurfaceVariant,
-            )
-          : null,
-      trailing: trailing,
-      onTap: onOpen ?? () => Navigator.of(context).push(YoinPushRoute<void>(builder: (_) => const AiSettingsScreen())),
-    );
-  }
-}
-
-/// Settings › AI features (Android AiSettingsPage, AI settings v2): a
-/// service row, the tradeoff chart with 「换个角度」, two tier cards and the
+/// Settings › Smart assist › Online AI (Android AiSettingsPage, AI settings
+/// v2; was AI features): a service row, the tradeoff chart with 「换个角度」, two tier cards and the
 /// key. Custom swaps the tiers for its endpoint, model, thinking and search.
 /// Details live on the tier page (ⓘ), the debug run on 「拿一首歌试试」. Every
 /// change is kept at once.
@@ -78,8 +38,10 @@ class AiSettingsScreen extends ConsumerWidget {
     final models = ref.watch(aiModelListProvider);
     final openLink = ref.read(aiLinkOpenerProvider);
     return SettingsSubPage(
-      title: strings.aiTitlePage,
+      title: strings.assistOnlineAiTitle,
       inPane: inPane,
+      // Opened from Smart assist (or one of its pages): back returns there.
+      paneBack: inPane,
       children: [
         AiSettingsBody(
           settings: settings,
@@ -1024,12 +986,13 @@ class AiLanguageRow extends StatelessWidget {
     title: SettingsStrings.of(context).aiAnswerLanguage,
     value: language,
     options: AiLanguages.supported,
-    label: (option) => option,
+    // Kept in English, shown in the app's language (Android answerLanguageName).
+    label: SettingsStrings.of(context).answerLanguageName,
     onPick: onPick,
   );
 }
 
-/// Opens the AI page: in the wide window's right pane, else pushed.
+/// Opens Online AI: in the wide window's right pane, else pushed.
 void openAiSettings(BuildContext context) {
   final openInPane = SettingsPaneScope.maybeOf(context);
   if (openInPane != null) {

@@ -1,0 +1,168 @@
+import SwiftUI
+import YoinShared
+
+/// Debug: `-inboxDemo YES|few|empty|unlimited|originals` (with `-screen library-inbox`; `originals`: see
+/// InboxOriginalsDemo) fills a memory-only Inbox from the mock
+/// library and two made-up accounts, so the list, its per-account lines, the full mark and the footnote show
+/// signed out. `-inboxSheetDemo pick|barcode|identify` opens the "+" sheet (`paste`: a Spotify playlist link pasted, the
+/// receipt; `pastefield`: an empty clipboard, the field; `pastebad`: text with no link in the field), `-inboxExpand YES`
+/// opens the first row's account lines, `-inboxCapacityDemo YES` the capacity page; `-inboxSheetDemo pastelist` pastes a
+/// song list (the text list's confirm page), `-inboxSeedTextList YES` keeps one in the device's Inbox (once), matched in
+/// the real accounts, `-inboxSongsPageDemo YES` opens the first kept playlist's songs page. Release builds never read them.
+@MainActor
+enum InboxDemo {
+    static var mode: String? {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "inboxDemo")
+        #else
+        nil
+        #endif
+    }
+
+    static var sheet: String? {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "inboxSheetDemo")
+        #else
+        nil
+        #endif
+    }
+
+    /// The paste `-inboxSheetDemo` makes on opening the sheet, as if off the clipboard (or typed into the field).
+    static var paste: (text: String?, fromField: Bool)? {
+        switch sheet {
+        case "paste": ("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=demo", false)
+        case "pastefield": (nil, false)
+        case "pastebad": ("see you at the show tonight", true)
+        case "pastelist": (demoList, false)
+        default: nil
+        }
+    }
+
+    /// A list as a friend might send it (Inbox phase 1's demo).
+    static let demoList = """
+        周末循环歌单：
+        1. 晴天 - 周杰伦
+        2. 红豆 - 王菲
+        3. Creep - Radiohead
+        4. 夜航星 - 不才
+        5. Bohemian Rhapsody - Queen
+        """
+
+    /// `-inboxSeedTextList YES`: the demo list kept as a text playlist, once (screenshots of the row and its page).
+    static func seedTextList() {
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "inboxSeedTextList"),
+              !InboxStore.shared.items.contains(where: { $0.entry.origin == .text }),
+              let draft = InboxTextListDraft.parse(demoList) else { return }
+        InboxCoordinator.shared.keepTextPlaylist(name: draft.name ?? InboxTextListDraft.fallbackName(),
+                                                 artistLine: draft.artistLine, tracks: draft.tracks)
+        #endif
+    }
+
+    static var expandFirst: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "inboxExpand")
+        #else
+        false
+        #endif
+    }
+
+    static var capacity: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "inboxCapacityDemo")
+        #else
+        false
+        #endif
+    }
+
+    static let accounts = [
+        InboxAccount(id: "demo-navidrome", provider: MediaRef.companion.PROVIDER_SUBSONIC, name: "Navidrome"),
+        InboxAccount(id: "demo-spotify", provider: SpotifyMapping.provider, name: "Spotify"),
+    ]
+
+    /// A memory-only store holding the demo's entries; nil outside the demo.
+    static func store() -> InboxStore? {
+        guard let mode else { return nil }
+        let defaults = UserDefaults(suiteName: "inbox-demo") ?? .standard
+        defaults.removePersistentDomain(forName: "inbox-demo")
+        var entitlement = InboxEntitlement(defaults: defaults)
+        if mode == "unlimited" { entitlement.mode = .unlimited }
+        let store = InboxStore(fileURL: nil, entitlement: entitlement)
+        store.replace(with: book(mode))
+        return store
+    }
+
+    /// The demo's two accounts and answers: found in Navidrome, found or not in Spotify by turns.
+    static func install(_ c: InboxCoordinator) {
+        guard mode != nil else { return }
+        c.accounts = { accounts }
+        c.activeId = { accounts[0].id }
+        c.find = { entry, account in
+            try? await Task.sleep(for: .milliseconds(900))
+            let found = account.provider == MediaRef.companion.PROVIDER_SUBSONIC || entry.title.count % 2 == 0
+            return InboxFound(match: InboxMatch(provider: account.provider, state: found
+                ? .found(mediaId: "demo-\(entry.id)", title: entry.title, detail: entry.album ?? entry.artist,
+                         year: entry.kind == .album ? 2024 : nil, trackCount: entry.kind == .album ? 9 : nil)
+                : .notFound))
+        }
+        c.write = { _, _, _, _ in try? await Task.sleep(for: .milliseconds(400)) }
+    }
+
+    static func book(_ mode: String) -> InboxBook {
+        guard mode != "empty" else { return InboxBook() }
+        // `originals` (Inbox phase 2): a few rows, and the entries with audio of their own on top.
+        if mode == "originals" {
+            var book = book("few")
+            InboxOriginalsDemo.add(to: &book, accounts: accounts)
+            return book
+        }
+        let albums = MockLibrary.allAlbums
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let origins: [(InboxOrigin, String?)] = [(.searched, nil), (.link, "Spotify"), (.scanned, nil), (.shared, "QQ 音乐"),
+                                                 (.added, nil), (.link, "Apple Music")]
+        let count = mode == "few" ? 3 : InboxCapacity.freeLimit
+        var book = InboxBook()
+        let ages: [Int64] = [3, 47, 180, 1_500, 2_900, 5_000, 9_000, 12_000, 20_000, 30_000]
+        for i in 0..<count {
+            let album = albums[i % albums.count]
+            let song = i % 3 != 2
+            let title = song ? album.tracks[i % album.tracks.count].title : album.title
+            let (origin, service) = origins[i % origins.count]
+            let at = now - ages[i % ages.count] * 60_000
+            let id = "demo-\(i)"
+            book.entries[id] = InboxEntry(
+                id: id, kind: song ? .song : .album, title: title, artist: album.artist,
+                album: song ? album.title : nil, artworkUrl: nil, coverKey: nil, coverProfileId: nil, isrc: nil, upc: nil,
+                durationSec: nil, origin: origin, originService: service, originProvider: "mock", originId: album.id.rawId,
+                dedupeKey: InboxDedupe.key(song ? .song : .album, title, album.artist), state: .inbox,
+                addedAt: at, listedAt: at, updatedAt: at)
+            var matches: [String: InboxMatch] = [
+                accounts[0].id: InboxMatch(provider: accounts[0].provider, state: .found(
+                    mediaId: "demo-\(i)", title: title, detail: song ? album.title : album.artist,
+                    year: song ? nil : album.year, trackCount: song ? nil : album.tracks.count, inLibrary: i == 4)),
+            ]
+            if i % 4 != 1 {
+                matches[accounts[1].id] = InboxMatch(provider: accounts[1].provider, state: i % 4 == 3 ? .notFound : .found(
+                    mediaId: "sp-\(i)", title: title, detail: song ? album.title : album.artist,
+                    year: song ? nil : album.year, trackCount: song ? nil : album.tracks.count))
+            }
+            book.matches[id] = matches
+        }
+        if mode == "unlimited", let first = albums.last {
+            let at = now - 90_000_000
+            book.entries["demo-archived"] = InboxEntry(
+                id: "demo-archived", kind: .album, title: first.title, artist: first.artist, album: nil, artworkUrl: nil,
+                coverKey: nil, coverProfileId: nil, isrc: nil, upc: nil, durationSec: nil, origin: .searched,
+                originService: nil, originProvider: "mock", originId: first.id.rawId,
+                dedupeKey: InboxDedupe.key(.album, first.title, first.artist), state: .archived,
+                addedAt: at, listedAt: at, updatedAt: at)
+        }
+        return book
+    }
+
+    /// The mock album's own palette for a demo entry (its mesh cover).
+    static func palette(_ entry: InboxEntry) -> CoverPalette? {
+        guard mode != nil, entry.originProvider == "mock", let id = entry.originId else { return nil }
+        return MockLibrary.allAlbums.first { $0.id.rawId == id }?.palette
+    }
+}

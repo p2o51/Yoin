@@ -25,6 +25,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -75,6 +76,48 @@ class YoinRepositoryLyricsCacheTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    // ── Shared loader (YOI-48) ───────────────────────────────────────────────
+
+    private fun TestScope.loader(repository: YoinRepository) = LyricsLoadCoordinator(
+        scope = backgroundScope,
+        fetch = { request, askAi ->
+            repository.getLoadedLyrics(request.trackId, request.title, request.artist, request.durationMs, askAi = askAi)
+        },
+        log = {},
+    ).also { repository.addLyricsReplacedListener(it::forget) }
+
+    @Test
+    fun should_prefetchWithoutAskingProviders_when_roomAlreadyHoldsTheLyrics() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        repository.getLoadedLyrics(spotifyTrack, "Track", "Artist")
+        assertEquals(1, qq.searches)
+        val loader = loader(repository)
+
+        loader.prefetch(listOf(LyricsRequest(spotifyTrack, "Track", "Artist", null)), current = null)
+        // Room answers on its own thread: wait for the prefetch to land.
+        loader.memory.first { it.isNotEmpty() }
+        val shown = loader.load(LyricsRequest(spotifyTrack, "Track", "Artist", null), askAi = true)
+
+        assertEquals("a Room hit is no network call", 1, qq.searches)
+        assertEquals(LyricsLoadCoordinator.Source.Memory, shown.source)
+        assertEquals("qq", shown.loaded?.providerName)
+    }
+
+    @Test
+    fun should_dropTheSharedCopy_when_lyricsAreAppliedByHand() = runTest {
+        val repository = repository(sourceId = MediaId.PROVIDER_SPOTIFY)
+        val loader = loader(repository)
+        loader.prefetch(listOf(LyricsRequest(spotifyTrack, "Track", "Artist", null)), current = null)
+        loader.memory.first { it.isNotEmpty() }
+        assertEquals("qq", loader.peek(spotifyTrack)?.providerName)
+
+        repository.applyLyrics(spotifyTrack, "[00:01.00]typed placeholder").getOrThrow()
+
+        assertEquals(null, loader.peek(spotifyTrack))
+        val reloaded = loader.load(LyricsRequest(spotifyTrack, "Track", "Artist", null), askAi = true)
+        assertEquals("manual", reloaded.loaded?.providerName)
     }
 
     // ── TTL ──────────────────────────────────────────────────────────────────

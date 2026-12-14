@@ -32,6 +32,8 @@ import 'sync/cloud_sync_host.dart';
 import 'window/display_corners.dart';
 import 'window/window_caption.dart';
 import 'window/window_controls.dart';
+import 'openin/open_in_host.dart';
+import 'inbox/inbox_host.dart';
 import 'windows/windows_platform.dart';
 
 /// Which host the app runs on.
@@ -67,6 +69,8 @@ final class YoinPlatform {
     required this.audio,
     required this.volumeKeys,
     required this.systemMotion,
+    this.openInHost = const NoOpenInHost(),
+    this.inboxHost = const NoInboxHost(),
   });
 
   final YoinHost host;
@@ -149,6 +153,13 @@ final class YoinPlatform {
   /// hand-off from one (OHOS 应用接续, `yoin/continue_on`; Windows: none).
   final ContinueOnHost continueOnHost;
 
+  /// Open in Yoin: text shared to Yoin and the clipboard's Paste button
+  /// (`yoin/open_in`; Windows: none).
+  final OpenInHost openInHost;
+
+  /// The Inbox's album barcode scanner (`yoin/inbox`, Scan Kit; Windows: none, typed digits).
+  final InboxHost inboxHost;
+
   /// The window's fold status, crease and side cutouts: Tabletop and where the
   /// landscape Button Group stands (OHOS `yoin/posture` → @ohos.display fold
   /// status / crease region + the window's cutout avoid area; Windows: flat).
@@ -194,6 +205,8 @@ final class YoinPlatform {
     backgroundTransfer: ChannelBackgroundTransferHost(),
     castHost: ChannelCastHost(),
     continueOnHost: ChannelContinueOnHost(),
+    openInHost: ChannelOpenInHost(),
+    inboxHost: const ChannelInboxHost(),
     displayPosture: ChannelDisplayPostureHost(),
     audio: ChannelAudioHost(),
     volumeKeys: ChannelVolumeKeyHost(),

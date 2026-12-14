@@ -7,7 +7,8 @@ import UIKit
  * only gets to 0.0"). An empty bar is not rated; 0.0 is a score (dragging to the bottom gives 0.0).
  *
  * Holding the rating bar (a 220 ms still press, or a drag past touch slop; a tap never) arms the target: the heart
- * under the bar withdraws into a clear button (circle → rounded square in errorContainer, a trash can turning in).
+ * under the bar withdraws into a clear button (circle → rounded square in surfaceContainerHighest, a trash can in
+ * onSurfaceVariant turning in: holding the bar isn't a warning yet, owner 12.1).
  * With the finger over it (12 pt slop; the bar itself is never the button) it swells 14 %, fills with error and
  * turns into a scalloped 9-sided cookie; the bar previews empty and its number fades; a haptic on the way in and
  * out. Lifting there clears (`clearRating`, synced as a clear, with Undo); lifting elsewhere saves the value under
@@ -53,6 +54,24 @@ enum RatingClear {
     static let buttonSize: CGFloat = 44
     /// How much the button swells under the finger.
     static let overSwell: CGFloat = 0.14
+
+    /// The button's colours (Android RatingClearFaces): the heart's, then neutral while the bar is only held
+    /// (surfaceContainerHighest, the trash can onSurfaceVariant), red only with the finger over it (error, onError).
+    struct Faces: Equatable {
+        var heart: Color
+        var armedFill: Color
+        var overFill: Color
+        var armedInk: Color
+        var overInk: Color
+
+        init(_ scheme: CoverScheme, starred: Bool) {
+            heart = starred ? scheme.tertiary : scheme.tertiaryContainer
+            armedFill = scheme.surfaceContainerHighest
+            overFill = scheme.error
+            armedInk = scheme.onSurfaceVariant
+            overInk = scheme.onError
+        }
+    }
 
     /// Whether a press arms: held still for the delay, or moved past touch slop.
     static func arms(moved: CGFloat, heldFor seconds: TimeInterval) -> Bool {
@@ -120,10 +139,10 @@ private struct RatingClearSlotBody<Content: View>: View {
             content()
                 .modifier(RatingClearWithdraw(progress: armed, reduced: reduceMotion))
                 .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: target.armed)
-            RatingClearFace(armed: armed, over: over, morphs: !reduceMotion,
-                            heart: starred ? scheme.tertiary : scheme.tertiaryContainer,
-                            armedFill: scheme.errorContainer, overFill: scheme.error,
-                            armedInk: scheme.onErrorContainer, overInk: scheme.onError)
+            let faces = RatingClear.Faces(scheme, starred: starred)
+            RatingClearFace(armed: armed, over: over, morphs: !reduceMotion, heart: faces.heart,
+                            armedFill: faces.armedFill, overFill: faces.overFill,
+                            armedInk: faces.armedInk, overInk: faces.overInk)
                 .frame(width: RatingClear.buttonSize, height: RatingClear.buttonSize)
                 .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: target.armed)
                 .animation(reduceMotion ? Yoin.effects : Yoin.spatialFast, value: target.over)
@@ -155,8 +174,8 @@ private struct RatingClearWithdraw: ViewModifier, @preconcurrency Animatable {
 }
 
 /// The clear button itself, drawn from the two springs: the shape (circle → rounded square → cookie), its colour
-/// (the heart's → errorContainer → error, mixed perceptually so green → red has no muddy midpoint) and the trash
-/// can (growing and turning in, onErrorContainer → onError). Nothing at all while not armed.
+/// (the heart's → surfaceContainerHighest → error, mixed perceptually so the swing has no muddy midpoint) and the
+/// trash can (growing and turning in, onSurfaceVariant → onError). Nothing at all while not armed.
 private struct RatingClearFace: View, @preconcurrency Animatable {
     var armed: CGFloat
     var over: CGFloat

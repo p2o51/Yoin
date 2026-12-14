@@ -77,6 +77,26 @@ void main() {
     );
   }
 
+  group('RatingClearFaces', () {
+    test('should_stayNeutralWhileHeld_andTurnErrorOnlyOverTheButton', () {
+      for (final brightness in Brightness.values) {
+        final scheme = ColorScheme.fromSeed(seedColor: Colors.teal, brightness: brightness);
+        final faces = RatingClearFaces.of(scheme, hasHeart: true, starred: false);
+        // Armed (the bar only held): a neutral button, no red yet.
+        expect(faces.armed, scheme.surfaceContainerHighest);
+        expect(faces.armedIcon, scheme.onSurfaceVariant);
+        expect(faces.armed, isNot(scheme.errorContainer));
+        // Over it: error.
+        expect(faces.over, scheme.error);
+        expect(faces.overIcon, scheme.onError);
+        // At rest it starts from the heart's own colour.
+        expect(faces.heart, scheme.tertiaryContainer);
+        expect(RatingClearFaces.of(scheme, hasHeart: true, starred: true).heart, scheme.tertiary);
+        expect(RatingClearFaces.of(scheme, hasHeart: false, starred: false).heart.a, 0);
+      }
+    });
+  });
+
   group('ratingClearHit', () {
     test('should_hitWithinSlopAndMissOutside_when_boundsSet', () {
       expect(ratingClearHit(null, const Offset(50, 50)), isFalse);

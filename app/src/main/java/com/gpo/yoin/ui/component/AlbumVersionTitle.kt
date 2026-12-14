@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.model.albumNameWithoutVersion
@@ -41,6 +42,8 @@ import kotlin.math.min
  * after it, not at the far end). [nameEllipsizes]: the name is cut with an
  * ellipsis when it doesn't fit, so the tag follows the ellipsis; false for a
  * title that scrolls (MarqueeText) and so fills the width it is given.
+ * [tagOnBar]: the tag in white, for over the album page's spectrum bar
+ * ([AlbumVersionTag]'s onBar); [tagGap] the room before the tag and the badge.
  */
 @Composable
 fun AlbumVersionTitle(
@@ -52,6 +55,8 @@ fun AlbumVersionTitle(
     nameEllipsizes: Boolean = true,
     /** The release is marked explicit: the [ExplicitBadge] follows the name (and its tag), never cut. */
     explicit: Boolean = false,
+    tagOnBar: Boolean = false,
+    tagGap: Dp = TagGap,
     title: @Composable (text: String, modifier: Modifier) -> Unit,
 ) {
     val tag = version?.trim()?.takeIf(String::isNotEmpty)
@@ -71,11 +76,11 @@ fun AlbumVersionTitle(
         modifier = if (explicit) modifier.explicitTitleSemantics() else modifier,
         content = {
             title(shown, Modifier)
-            AlbumVersionTag(version = tag, style = tagStyle)
+            AlbumVersionTag(version = tag, style = tagStyle, onBar = tagOnBar)
             if (explicit) ExplicitBadge(textStyle = titleStyle, describe = false)
         },
     ) { measurables, outer ->
-        val gap = TagGap.roundToPx()
+        val gap = tagGap.roundToPx()
         // +1: the measured width is rounded down; a pixel less would ellipsize or scroll.
         val natural = measurer.measure(shown, titleStyle, maxLines = 1, softWrap = false).size.width + 1
         // The badge is never cut: the name and its tag share what it leaves. But the name wins: where the

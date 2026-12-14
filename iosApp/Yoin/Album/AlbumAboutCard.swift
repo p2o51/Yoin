@@ -8,7 +8,9 @@ import YoinShared
  *
  * Colours (51, 2026-11-25): what the listener writes is primary; AI and objective text is tertiary. On the card
  * every mark (✦, "About", "Read all", the dots) is in the card's own ink, onTertiaryContainer: the tertiary mark
- * is too faint on a cover's tertiaryContainer (Android device check, dark theme).
+ * is too faint on a cover's tertiaryContainer (Android device check, dark theme). In a dark theme whose tertiary
+ * container is bright, the card, the Ask cards, the tags and the sheet take the calm roles (`AlbumAboutRoles`,
+ * Android `albumAboutRoles`, owner 12.1).
  */
 
 /// The paragraph lines the paper shows; the rest is a tap away (owner: 3–4, so the page doesn't grow).
@@ -61,7 +63,7 @@ struct AlbumAboutParagraphCard: View {
     @State private var overflowing = false
 
     var body: some View {
-        let ink = scheme.onTertiaryContainer
+        let ink = scheme.about.content
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
@@ -100,7 +102,7 @@ struct AlbumAboutParagraphCard: View {
             }
             .padding(.leading, 16).padding(.trailing, 16).padding(.top, 12).padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(scheme.tertiaryContainer, in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
+            .background(scheme.about.container, in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
             .contentShape(.rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
         }
         .buttonStyle(.plain).pointerHighlight()
@@ -145,10 +147,10 @@ struct AlbumAboutEmptyMark: View {
     var body: some View {
         Button(action: onOpen) {
             YoinIcon("sparkle", size: 20)
-                .foregroundStyle(scheme.tertiary)
+                .foregroundStyle(scheme.about.mark)
                 .frame(width: AlbumAboutLayout.emptyMark, height: AlbumAboutLayout.emptyMark)
                 .overlay {
-                    Circle().strokeBorder(scheme.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
+                    Circle().strokeBorder(scheme.about.mark, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
                 }
                 .contentShape(.circle)
         }

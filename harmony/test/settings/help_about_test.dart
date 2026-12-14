@@ -119,16 +119,17 @@ void main() {
   });
 
   group('licenses', () {
-    test('should_listFontFirstThenPackagesByName_when_loaded', () async {
+    test('should_listFontAndLogosFirstThenPackagesByName_when_loaded', () async {
       final entries = Stream<LicenseEntry>.fromIterable([
         const LicenseEntryWithLineBreaks(['zeta'], 'Copyright Z\n\nZ terms'),
         const LicenseEntryWithLineBreaks(['alpha', 'zeta'], 'Copyright A'),
       ]);
       final components = await loadOssComponents(entries: entries);
-      expect(components.map((c) => c.name), ['Google Sans Flex', 'alpha', 'zeta']);
+      expect(components.map((c) => c.name), ['Google Sans Flex', simpleIconsName, 'alpha', 'zeta']);
       expect(components.first.text, contains('SIL Open Font License'));
-      expect(components[2].summary, 'Copyright Z');
-      expect(components[2].text, contains('Copyright A'));
+      expect(components[1].text, contains('CC0 1.0 Universal'));
+      expect(components[3].summary, 'Copyright Z');
+      expect(components[3].text, contains('Copyright A'));
     });
 
     test('should_matchPubspecVersion_when_shown', () {

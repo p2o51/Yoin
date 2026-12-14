@@ -148,6 +148,20 @@ enum Portability {
         }
     }
 
+    /// Reads and validates a `.zip` backup file at [url] without planning an import (for Memories transfer source).
+    static func readBackup(fileAt url: URL, sync: CloudSync = .shared) async -> Result<ParsedBackup, ReadFailure> {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return .failure(.unreadable) }
+        do {
+            return try await sync.withBackup { facade -> Result<ParsedBackup, ReadFailure> in
+                read(data, with: facade)
+            }
+        } catch {
+            return .failure(.unreadable)
+        }
+    }
+
     /// Applies [plan] with [choices] (scope → where it goes); publishes what it wrote when sync is on.
     static func apply(_ plan: YoinImportPlan, choices: [String: YoinImportChoice], now: Date = Date(),
                       sync: CloudSync = .shared) async throws -> YoinImportResult {
@@ -213,6 +227,9 @@ struct CatalogAlbum: Hashable, Sendable {
 @MainActor
 protocol MemoryCatalog: AnyObject {
     func searchTracks(_ query: String) async -> [CatalogTrack]
+    /// [searchTracks] that throws what the service threw (offline, signed out, rate limited) instead of finding
+    /// nothing, for callers that must not record a failed search as "not found" (the Inbox's playlist matching).
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack]
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]]
     func searchAlbums(_ query: String) async -> [CatalogAlbum]
     /// The source song as its own service describes it (ISRC included), when the source is on this device.
@@ -221,6 +238,7 @@ protocol MemoryCatalog: AnyObject {
 }
 
 extension MemoryCatalog {
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] { await searchTracks(query) }
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]] { [:] }
     func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { nil }
     func close() {}

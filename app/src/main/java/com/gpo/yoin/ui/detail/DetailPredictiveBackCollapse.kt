@@ -189,9 +189,10 @@ fun rememberDetailBackCollapse(
         (context.applicationContext as YoinApplication).container.experienceSessionStore
     }
 
-    // The shell's detail column owns its own back (DetailPaneHost); a page
-    // composed there must not register a consuming handler.
-    val paneHosted = LocalDetailHostMode.current == DetailHostMode.Pane
+    // The shell's detail column (Pane) and Nav3 full-screen stack (Nav3) own their
+    // own predictive back through NavDisplay; pages composed there must not register
+    // a competing consuming handler.
+    val windowHosted = LocalDetailHostMode.current == DetailHostMode.Window
     // The window this page's back reveals (stamped at launch), whose frozen
     // animations must restart before any of it is seen.
     val beneathWindow = remember(context) {
@@ -238,7 +239,7 @@ fun rememberDetailBackCollapse(
     }
     SideEffect {
         state.buttonBack = {
-            if (!paneHosted && !state.committed) {
+            if (windowHosted && !state.committed) {
                 scope.launch {
                     // Joins a running cancel settle first, like a button back.
                     operationGuard.beginOperation()
@@ -255,7 +256,7 @@ fun rememberDetailBackCollapse(
         onDispose { store.windowBeneathRevealed.compareAndSet(beneathWindow, null) }
     }
 
-    PredictiveBackHandler(enabled = !paneHosted) { events ->
+    PredictiveBackHandler(enabled = windowHosted) { events ->
         if (state.committed) {
             events.collect { }
             return@PredictiveBackHandler

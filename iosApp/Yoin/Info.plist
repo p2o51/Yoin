@@ -22,6 +22,24 @@
 				<string>public.json</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Audio file</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.mp3</string>
+				<string>public.mpeg-4-audio</string>
+				<string>public.aac-audio</string>
+				<string>com.microsoft.waveform-audio</string>
+				<string>org.xiph.flac</string>
+				<string>public.aiff-audio</string>
+				<string>com.apple.coreaudio-format</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -75,8 +93,12 @@
 	</dict>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Yoin plays and shows your Apple Music library.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Yoin uses the camera to read an album's barcode for your Inbox.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Yoin streams music from servers on your local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Yoin listens to identify the song playing nearby for your Inbox. ShazamKit matches a signature of the sound; the audio isn't saved.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Yoin saves your lyric, About, and note images to your photo library.</string>
 	<key>NSSupportsLiveActivities</key>

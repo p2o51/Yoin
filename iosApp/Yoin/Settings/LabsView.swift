@@ -116,8 +116,9 @@ enum LabsCopy {
     }
 }
 
-/// Settings › Features › Yoin Labs (Android LabsPage, #189): what's experimental, the on-device model's
-/// state, and the Lyric Cards switch. Off stops the model at once; kept lines stay.
+/// Yoin Labs (Android LabsPage, #189): what's experimental, the on-device model's state, and the Lyric Cards
+/// switch. Off stops the model at once; kept lines stay. Its parts live on Smart assist's pages since 2026-12-02;
+/// the page stays for `-screen labs`, the `labs` route and the tip's demo phone.
 struct LabsView: View {
     private let processor = LyricHighlightProcessor.shared
     private let store = LyricHighlightStore.shared
@@ -151,41 +152,6 @@ struct LabsView: View {
     }
 }
 
-/// Merged single-group Experimental features section at the bottom of Settings › AI features (v4).
-struct LabsSection: View {
-    var app: CoverScheme
-    var row: Color
-
-    private let processor = LyricHighlightProcessor.shared
-    private let store = LyricHighlightStore.shared
-    @Environment(\.openURL) private var openURL
-
-    private var greetingsBinding: Binding<Bool> {
-        Binding(get: { store.greetingsEnabled },
-                set: { on in withAnimation(Yoin.effects) { processor.setGreetingsEnabled(on) } })
-    }
-
-    private var followUpsBinding: Binding<Bool> {
-        Binding(get: { store.aboutFollowUpsEnabled },
-                set: { on in withAnimation(Yoin.effects) { processor.setAboutFollowUpsEnabled(on) } })
-    }
-
-    var body: some View {
-        LabsBody(status: processor.status,
-                 optedIn: Binding(get: { store.optedIn },
-                                  set: { on in withAnimation(Yoin.effects) { processor.setOptedIn(on) } }),
-                 solidSurfaces: nil,
-                 greetings: greetingsBinding, followUps: followUpsBinding,
-                 showIntro: false,
-                 app: app, row: row,
-                 onOpenSettings: {
-                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                 },
-                 onCheckAgain: { withAnimation(Yoin.effects) { _ = processor.checkNow() } })
-            .onAppear { processor.checkNow() }
-    }
-}
-
 /// The Labs page's body (Android LabsPageBody), over what it is given: the tip page's demo phone shows it
 /// with a model that is ready and a switch of its own.
 struct LabsBody: View {
@@ -202,7 +168,6 @@ struct LabsBody: View {
     var row: Color
     var onOpenSettings: () -> Void
     var onCheckAgain: () -> Void
-    private var singController: SingModelLabsController { SingModelLabsController.shared }
 
     var body: some View {
         if showIntro {
@@ -219,12 +184,11 @@ struct LabsBody: View {
             let followUpsIndex = greetingsIndex + (greetings == nil ? 0 : 1)
             let solidIndex = followUpsIndex + (followUps == nil ? 0 : 1)
             VStack(spacing: 2) {
-                modelSegment
+                OnDeviceModelRow(status: status, app: app, onOpenSettings: onOpenSettings, onCheckAgain: onCheckAgain)
                     .background(row, in: CloudSyncView.segment(0, count))
                 if showSingModel {
-                    singModelSegment
+                    LyraSingRow(app: app)
                         .background(row, in: CloudSyncView.segment(1, count))
-                        .onAppear { singController.refresh() }
                 }
                 lyricsSegment
                     .background(row, in: CloudSyncView.segment(lyricsIndex, count))
@@ -244,90 +208,6 @@ struct LabsBody: View {
                 }
             }
         }
-    }
-
-    private var singModelSegment: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Lyra Sing").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
-                    Text(singStatusText)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(singStatusIsError ? app.error : app.onSurfaceVariant)
-                        .contentTransition(.opacity)
-                }
-                Spacer()
-            }
-            if case .downloading(let progress) = singController.status {
-                ProgressView(value: progress)
-                    .tint(app.primary)
-            }
-            HStack(spacing: 10) {
-                switch singController.status {
-                case .notDownloaded, .failed:
-                    actionButton(String(localized: "Download model"), prominent: true) {
-                        singController.downloadNow()
-                    }
-                case .ready:
-                    actionButton(String(localized: "Remove model"), prominent: false) {
-                        singController.removeModel()
-                    }
-                case .checking, .downloading:
-                    ProgressView()
-                }
-            }
-            Text(singController.optimizationLine)
-                .yoinRole(Tokens.type.bodySmall)
-                .foregroundStyle(app.onSurfaceVariant)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var singStatusIsError: Bool {
-        if case .failed = singController.status { return true }
-        return false
-    }
-
-    private var singStatusText: String {
-        switch singController.status {
-        case .checking:
-            return String(localized: "Checking…")
-        case .notDownloaded:
-            let est = SingModelLabsController.formatBytes(SingModelAsset.expectedZipBytes)
-            return String(localized: "Not downloaded (\(est))")
-        case .downloading(let p):
-            let pct = Int((p * 100).rounded())
-            return String(localized: "Downloading… \(pct)%")
-        case .ready(let bytes):
-            let size = SingModelLabsController.formatBytes(bytes)
-            return String(localized: "Ready on this device (\(size))")
-        case .failed(let msg):
-            return String(localized: "Download failed: \(msg)")
-        }
-    }
-
-    private var modelSegment: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Apple Intelligence").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
-                    Text(LabsCopy.status(status)).yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.onSurfaceVariant).contentTransition(.opacity)
-                }
-                Spacer()
-            }
-            HStack(spacing: 10) {
-                if status == .notEnabled || status == .notReady {
-                    actionButton(String(localized: "Open Settings"), prominent: true, action: onOpenSettings)
-                }
-                actionButton(String(localized: "Check again"), prominent: false, action: onCheckAgain)
-            }
-            Text("Managed and downloaded by the system. Yoin reads lyrics on this device only while open, offline.")
-                .yoinRole(Tokens.type.bodySmall).foregroundStyle(app.onSurfaceVariant)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var lyricsSegment: some View {
@@ -378,10 +258,126 @@ struct LabsBody: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Crisp Material capsule inside the opaque `row` card: Liquid Glass `.buttonStyle(.glass)`
-    /// is meant for floating chrome, and on an opaque light card its refraction/vibrancy lens
-    /// smears small CJK labels ("重新检查").
-    private func actionButton(_ title: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).yoinRole(Tokens.type.labelLarge).foregroundStyle(app.primary).padding(.horizontal, 8)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+    }
+}
+
+/// Apple Intelligence on this device (Android NanoStatusItem, with Apple Intelligence where Android has Gemini
+/// Nano): its state, Open Settings while it is off or still preparing, Check again, and who manages the model.
+/// Yoin Labs and Smart assist › On-device models.
+struct OnDeviceModelRow: View {
+    var status: OnDeviceModelStatus?
+    var app: CoverScheme
+    var onOpenSettings: () -> Void
+    var onCheckAgain: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Apple Intelligence").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                    Text(LabsCopy.status(status)).yoinRole(Tokens.type.bodyMedium)
+                        .foregroundStyle(app.onSurfaceVariant).contentTransition(.opacity)
+                }
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                if status == .notEnabled || status == .notReady {
+                    LabsActionButton(title: String(localized: "Open Settings"), prominent: true, app: app, action: onOpenSettings)
+                }
+                LabsActionButton(title: String(localized: "Check again"), prominent: false, app: app, action: onCheckAgain)
+            }
+            Text("Managed and downloaded by the system. Yoin reads lyrics on this device only while open, offline.")
+                .yoinRole(Tokens.type.bodySmall).foregroundStyle(app.onSurfaceVariant)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Lyra Sing's on-device model (Android LyraSingLabsRow): its state and size, download or remove. Yoin Labs, and
+/// Smart assist's Lyrics and On-device models pages.
+struct LyraSingRow: View {
+    var app: CoverScheme
+    private var singController: SingModelLabsController { SingModelLabsController.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Lyra Sing").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                    Text(singStatusText)
+                        .yoinRole(Tokens.type.bodyMedium)
+                        .foregroundStyle(singStatusIsError ? app.error : app.onSurfaceVariant)
+                        .contentTransition(.opacity)
+                }
+                Spacer()
+            }
+            if case .downloading(let progress) = singController.status {
+                ProgressView(value: progress)
+                    .tint(app.primary)
+            }
+            HStack(spacing: 10) {
+                switch singController.status {
+                case .notDownloaded, .failed:
+                    LabsActionButton(title: String(localized: "Download model"), prominent: true, app: app) {
+                        singController.downloadNow()
+                    }
+                case .ready:
+                    LabsActionButton(title: String(localized: "Remove model"), prominent: false, app: app) {
+                        singController.removeModel()
+                    }
+                case .checking, .downloading:
+                    ProgressView()
+                }
+            }
+            Text(singController.optimizationLine)
+                .yoinRole(Tokens.type.bodySmall)
+                .foregroundStyle(app.onSurfaceVariant)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { singController.refresh() }
+    }
+
+    private var singStatusIsError: Bool {
+        if case .failed = singController.status { return true }
+        return false
+    }
+
+    private var singStatusText: String {
+        switch singController.status {
+        case .checking:
+            return String(localized: "Checking…")
+        case .notDownloaded:
+            let est = SingModelLabsController.formatBytes(SingModelAsset.expectedZipBytes)
+            return String(localized: "Not downloaded (\(est))")
+        case .downloading(let p):
+            let pct = Int((p * 100).rounded())
+            return String(localized: "Downloading… \(pct)%")
+        case .ready(let bytes):
+            let size = SingModelLabsController.formatBytes(bytes)
+            return String(localized: "Ready on this device (\(size))")
+        case .failed(let msg):
+            return String(localized: "Download failed: \(msg)")
+        }
+    }
+}
+
+/// Crisp Material capsule inside the opaque `row` card: Liquid Glass `.buttonStyle(.glass)` is meant for floating
+/// chrome, and on an opaque light card its refraction/vibrancy lens smears small CJK labels ("重新检查").
+struct LabsActionButton: View {
+    var title: String
+    var prominent: Bool
+    var app: CoverScheme
+    var action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Text(title)
                 .yoinRole(Tokens.type.labelLarge)
@@ -392,13 +388,5 @@ struct LabsBody: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(PressScale())
-    }
-
-    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).yoinRole(Tokens.type.labelLarge).foregroundStyle(app.primary).padding(.horizontal, 8)
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
     }
 }

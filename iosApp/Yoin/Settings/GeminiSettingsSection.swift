@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Features › AI features (Android `AiSettingsPage`).
+/// Settings › Smart assist › Online AI (Android `AiSettingsPage`).
 /// Hosts AI v2 (`AiSettingsView`) when entered as its own page (`page == true`) and preserves the
 /// Pixel collapsible summary row when embedded in a flat list (`page == false`).
 struct GeminiSettingsSection: View {

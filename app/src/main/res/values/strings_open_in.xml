@@ -6,6 +6,8 @@
 
     <!-- Clipboard / share prompt (docs/open-in-yoin.md). -->
     <string name="open_in_open">Open</string>
+    <string name="open_in_from_clipboard">From clipboard</string>
+    <string name="open_in_from_share">Shared link</string>
     <!-- Main line until the link's title is read; %1$s = Spotify / Apple Music. -->
     <string name="open_in_link_in_clipboard">%1$s link in clipboard</string>
     <string name="open_in_link_shared">Shared %1$s link</string>

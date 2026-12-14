@@ -139,9 +139,9 @@ fun rememberDetailEnterIntro(
 ): DetailEnterIntroState {
     // Previews render the settled end state directly (no enter animation).
     val inspectionMode = LocalInspectionMode.current
-    val paneHosted = LocalDetailHostMode.current == DetailHostMode.Pane
-    var played by rememberSaveable { mutableStateOf(inspectionMode || paneHosted) }
-    val state = remember { DetailEnterIntroState(played, mountedEarly = paneHosted && !inspectionMode) }
+    val inlineHosted = LocalDetailHostMode.current != DetailHostMode.Window
+    var played by rememberSaveable { mutableStateOf(inspectionMode || inlineHosted) }
+    val state = remember { DetailEnterIntroState(played, mountedEarly = inlineHosted && !inspectionMode) }
     val context = LocalContext.current
     val store = remember(context) {
         (context.applicationContext as YoinApplication).container.experienceSessionStore

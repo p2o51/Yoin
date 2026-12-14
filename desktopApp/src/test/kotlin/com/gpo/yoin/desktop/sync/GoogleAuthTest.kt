@@ -1,0 +1,147 @@
+package com.gpo.yoin.desktop.sync
+
+import com.gpo.yoin.desktop.data.InMemorySecretStore
+import com.gpo.yoin.shared.sync.SyncTransportException
+import java.net.URI
+import java.net.URLDecoder
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Test
+
+class GoogleAuthTest {
+    private val google = FakeGoogleServer()
+    private val oauth = GoogleOAuthClient(tokenUrl = "${google.base}/token", authorizeBase = "${google.base}/authorize")
+
+    @After
+    fun tearDown() = google.close()
+
+    /** Signs in the way the browser and macOS would: follow the authorize URL, hand the redirect back. */
+    private fun browserFor(signIn: () -> GoogleSignIn, rewrite: (String) -> String = { it }): (String) -> Unit = { url ->
+        Thread { signIn().handleCallback(rewrite(FakeGoogleServer.follow(url))) }.start()
+    }
+
+    @Test
+    fun should_askForDriveAppDataOnlyWithPkce_when_buildingTheAuthorizeUrl() {
+        val url = URI(oauth.authorizeUrl("challenge-123", "state-xyz"))
+        val q = url.rawQuery.split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
+        assertEquals(GoogleAuthConfig.CLIENT_ID, q["client_id"])
+        assertEquals("com.googleusercontent.apps.747031130557-jc008vcot35888b7aj057fptkhd8lnkt:/oauthredirect", q["redirect_uri"])
+        assertEquals("https://www.googleapis.com/auth/drive.appdata", q["scope"])
+        assertEquals("S256", q["code_challenge_method"])
+        assertEquals("challenge-123", q["code_challenge"])
+        assertEquals("state-xyz", q["state"])
+        assertEquals("code", q["response_type"])
+        assertFalse("client_secret" in q)
+    }
+
+    @Test
+    fun should_parseOnlyGooglesRedirect_when_aUrlArrives() {
+        val code = GoogleCallback.parse("${GoogleAuthConfig.REDIRECT_URI}?state=s1&code=4%2F0Abc&scope=x")
+        assertEquals(GoogleCallback.Code("4/0Abc", "s1"), code)
+        assertEquals(GoogleCallback.Error("access_denied", "s2"), GoogleCallback.parse("${GoogleAuthConfig.REDIRECT_URI}?error=access_denied&state=s2"))
+        assertNull(GoogleCallback.parse("yoin://auth/spotify/callback?code=a&state=b"))
+        assertNull(GoogleCallback.parse("https://example.com/oauthredirect?code=a"))
+    }
+
+    @Test
+    fun should_signInAndKeepOnlyTheRefreshToken_when_theBrowserComesBack(): Unit = runBlocking {
+        val secrets = InMemorySecretStore()
+        lateinit var signIn: GoogleSignIn
+        signIn = GoogleSignIn(oauth, browserFor({ signIn }))
+        val r = signIn.signIn(timeoutMs = 10_000)
+        assertIs<GoogleSignIn.Result.Success>(r)
+        val tokens = GoogleTokens(secrets, oauth)
+        assertTrue(tokens.signedIn(r.tokens))
+        val kept = secrets.get(GoogleAuthConfig.SECRET_ACCOUNT)!!
+        assertTrue("rt-1" in kept)
+        assertFalse(r.tokens.accessToken in kept, "the access token stays in memory")
+        assertEquals(r.tokens.accessToken, tokens.token(), "fresh access token used without a refresh")
+        assertEquals(0, google.refreshes.get())
+    }
+
+    @Test
+    fun should_fail_when_theStateDoesNotMatch(): Unit = runBlocking {
+        lateinit var signIn: GoogleSignIn
+        signIn = GoogleSignIn(oauth, browserFor({ signIn }) { it.replace(Regex("state=[^&]+"), "state=forged") })
+        val r = signIn.signIn(timeoutMs = 10_000)
+        assertIs<GoogleSignIn.Result.Failed>(r)
+    }
+
+    @Test
+    fun should_fail_when_driveAccessIsUnticked(): Unit = runBlocking {
+        google.grantDrive = false
+        lateinit var signIn: GoogleSignIn
+        signIn = GoogleSignIn(oauth, browserFor({ signIn }))
+        val r = signIn.signIn(timeoutMs = 10_000)
+        assertEquals(GoogleSignIn.Result.Failed("Google didn't allow Drive access."), r)
+    }
+
+    @Test
+    fun should_beCancelled_when_theUserCancelsOrDeclines(): Unit = runBlocking {
+        val signIn = GoogleSignIn(oauth) {}
+        val pending = async { signIn.signIn(timeoutMs = 10_000) }
+        while (!signIn.inProgress) delay(10)
+        signIn.handleCallback("${GoogleAuthConfig.REDIRECT_URI}?error=access_denied&state=x")
+        assertEquals(GoogleSignIn.Result.Cancelled, pending.await())
+    }
+
+    @Test
+    fun should_refresh_when_theAccessTokenExpiredOrWasRejected(): Unit = runBlocking {
+        val secrets = InMemorySecretStore()
+        var now = 1_000_000L
+        val tokens = GoogleTokens(secrets, oauth) { now }
+        // A sign-in whose access token is already about to expire.
+        tokens.signedIn(GoogleTokenResponse("at-old", expiresInSec = 30, refreshToken = "rt-1", scope = GoogleAuthConfig.SCOPE_DRIVE_APPDATA))
+        val fresh = tokens.token()
+        assertEquals(1, google.refreshes.get())
+        assertEquals(fresh, tokens.token(), "cached until it nears expiry")
+        tokens.invalidate(fresh) // Drive said 401
+        val again = tokens.token()
+        assertEquals(2, google.refreshes.get())
+        assertTrue(again != fresh)
+        now += 3_600_000
+        tokens.token()
+        assertEquals(3, google.refreshes.get())
+    }
+
+    @Test
+    fun should_keepTheRotatedRefreshToken_when_googleRotatesIt(): Unit = runBlocking {
+        google.returnRefreshOnRefresh = true
+        val secrets = InMemorySecretStore()
+        val tokens = GoogleTokens(secrets, oauth)
+        tokens.signedIn(GoogleTokenResponse("at-old", expiresInSec = 0, refreshToken = "rt-1"))
+        tokens.token()
+        assertEquals("rt-2", GoogleSecret.decode(secrets.get(GoogleAuthConfig.SECRET_ACCOUNT))!!.refreshToken)
+        tokens.invalidate(tokens.token())
+        tokens.token()
+        assertEquals(2, google.refreshes.get(), "the rotated token works")
+    }
+
+    @Test
+    fun should_forgetTheSignIn_when_googleRevokedIt(): Unit = runBlocking {
+        val secrets = InMemorySecretStore()
+        val tokens = GoogleTokens(secrets, oauth)
+        tokens.signedIn(GoogleTokenResponse("at-old", expiresInSec = 0, refreshToken = "rt-1"))
+        google.revoked = true
+        assertFailsWith<SyncTransportException.Unauthorized> { tokens.token() }
+        assertNull(secrets.get(GoogleAuthConfig.SECRET_ACCOUNT))
+        assertFalse(tokens.signedIn)
+    }
+
+    @Test
+    fun should_reportNetwork_when_googleCantBeReached(): Unit = runBlocking {
+        val tokens = GoogleTokens(InMemorySecretStore(), GoogleOAuthClient(tokenUrl = "http://127.0.0.1:1/token"))
+        tokens.signedIn(GoogleTokenResponse("at", expiresInSec = 0, refreshToken = "rt"))
+        assertFailsWith<SyncTransportException.Network> { tokens.token() }
+        assertNotNull(tokens.refreshToken(), "a network failure keeps the sign-in")
+    }
+}

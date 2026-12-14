@@ -1,12 +1,12 @@
 package com.gpo.yoin.ui.settings
 
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -324,7 +324,7 @@ internal fun NanoStatusItem(nano: NanoStatus?, reason: String?, onDownload: () -
         summaryDetail = reason?.takeIf { nano == NanoStatus.UNAVAILABLE },
         trailing = {
             when (nano) {
-                NanoStatus.DOWNLOADABLE -> FilledTonalButton(onClick = {
+                NanoStatus.DOWNLOADABLE -> YoinFilledTonalButton(onClick = {
                     haptics.performContextClick()
                     onDownload()
                 }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.labs_nano_download)) }

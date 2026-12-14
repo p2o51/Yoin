@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.common.asString
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +32,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -348,7 +348,7 @@ private fun AboutNotice(text: String?) {
 /** "Generate with <service>" (the song sheet's empty About offers the same), for an album About that came back empty. */
 @Composable
 private fun GenerateAbout(colors: ScrapbookColors, onGenerate: () -> Unit) {
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = onGenerate,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.about, contentColor = colors.onAbout),
         modifier = Modifier
@@ -365,7 +365,7 @@ private fun GenerateAbout(colors: ScrapbookColors, onGenerate: () -> Unit) {
 
 @Composable
 private fun RegenerateButton(colors: ScrapbookColors, enabled: Boolean, onClick: () -> Unit) {
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.filledTonalButtonColors(

@@ -570,6 +570,9 @@ abstract final class NowPlayingAboutTokens {
 }
 
 abstract final class DetailTokens {
+  /// The desktop album page's selected row: secondaryContainer at this alpha. Dart-only.
+  static const double selectedRowAlpha = 0.6;
+
   /// The page title → its version tag, and the tag (or title) → the Explicit "E" (AlbumTopHeader, 8dp).
   static const double titleTrailingGap = 8;
 
@@ -838,9 +841,11 @@ abstract final class HomeTokens {
   static const double jbiColumnGap = 12;
   static const double jbiRowGap = 16;
 
-  /// Recently Added: track-tile cover, album-card cover, and the gap inside the track grid.
+  /// Recently Added: track-tile cover, album-card cover (every phone shelf's card: Recently Added's albums,
+  /// Recently Played, Your Playlists, Made For You, Other accounts; 108 since Android #434, in step with Jump
+  /// Back In's three columns), and the gap inside the track grid.
   static const double recentlyAddedTrackCover = 52;
-  static const double recentlyAddedAlbumCover = 82;
+  static const double recentlyAddedAlbumCover = 108;
   static const double recentlyAddedTileGap = 8;
 
   /// Rediscover card (RediscoverSection.kt): height, backdrop, padding, shelf gap.
@@ -1280,6 +1285,23 @@ abstract final class LibraryTokens {
   /// LibrarySortRow: the press area bleeds this far past the label (padded, then pulled back).
   static const double sortRowPressBleed = 8;
 
+  /// The grid / list switch (LibraryLayoutToggle): its 20 mark in a 48 button whose padding reaches
+  /// this far into the page margin, so the mark's edge sits on the page's.
+  static const double layoutToggleIcon = 20;
+  static const double layoutTogglePressBleed = 14;
+
+  /// The collection as rows (LibraryCollection.kt, LibraryMorphCell.kt): the row's artwork (and height),
+  /// artwork → text, text → the end marks, the gap between rows, and past Compact the narrowest row
+  /// (rows sit side by side).
+  static const double listThumb = 56;
+  static const double listTextGap = 12;
+  static const double listTrailingGap = 8;
+  static const double listRowGap = 12;
+  static const double listMinWidth = 320;
+
+  /// A view's loading / empty line in the collection: never shorter than this.
+  static const double statusMinHeight = 160;
+
   /// SongListItem: padding (h / v), the Thumb cover, cover → text.
   static const double rowPaddingH = 16;
 
@@ -1573,6 +1595,20 @@ abstract final class SheetTokens {
   static const double trackMenuPaddingH = 16;
   static const double trackMenuRowPaddingH = 20;
   static const double trackMenuIconGap = 16;
+
+  /// TrackMenuRecordHeight: the record row's bar across, and its note button (Now Playing's 48, smaller).
+  static const double trackMenuRecordHeight = 40;
+
+  /// The record row's bar → note button (TrackMenuRecordRow's spacedBy).
+  static const double trackMenuRecordGap = 8;
+
+  /// TrackMenuRecordScoreEndPadding: the score's room from the bar's end, inside the 20 end cap's straight part.
+  static const double trackMenuRecordScoreEndPadding = 16;
+
+  /// A lying bar's start words (ColumnBarLabelLayer atStart): in from the start, and stopping this far before the
+  /// end, where the number sits (StartLabelEndReserve).
+  static const double trackMenuRecordStartPadding = 16;
+  static const double trackMenuRecordStartEndReserve = 64;
 
   /// Settings-style segmented group: outer corner, inner corner.
   static const double segmentOuterCorner = 20;
@@ -1868,6 +1904,335 @@ abstract final class DesktopInputTokens {
   static const double focusRingCorner = 12;
 
   static const int seekStepMs = 5000;
+}
+
+/// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,
+/// DesktopRail.kt, AlbumDesktopOverview.kt, HomeMemoryDeck.kt; prototype V1 "tinted rooms", owner
+/// 2026-12-03): the title row, three rounded rooms over a full-width playback bar, and full-window Focus.
+/// Android-only constants so far (not in `:shared` YoinTokens.kt).
+abstract final class DesktopShellTokens {
+  /// The smallest window the shell takes; anything narrower or shorter is the touch shell.
+  static const double minWidth = 960;
+  static const double minHeight = 600;
+
+  /// Between the rooms, and from the rooms to the window's edges.
+  static const double gap = 8;
+
+  /// The title row without a caption bar: this far from the top, this tall.
+  static const double stripTop = 6;
+  static const double stripHeight = 44;
+
+  /// The rooms start this far below the title row.
+  static const double roomsGap = 6;
+
+  static const double railWidth = 76;
+
+  /// The rail opened into a list (Ctrl+B): covers with their names.
+  static const double railExpandedWidth = 280;
+  static const double panelWidth = 360;
+  static const double panelMinWidth = 280;
+
+  /// The narrowest the stage gets beside the panel (the panel narrows first).
+  static const double stageMinWidth = 560;
+  static const double roomCorner = 20;
+
+  /// The playback bar, bar v3e (owner 2026-12-04, YOI-18; the prototype's dkBar3, as the Mac and Android
+  /// apps): a room [barCover] + 16 tall. Left: Now Playing's two rows ([barRow1] over [barRow2]) and the
+  /// volume; right, from the window's edge in: the panel's arrow and the cover, the title, the score ring
+  /// over the heart, then Note, Devices, Queue and Focus ([toolSize] each, no gap).
+  static const double barHeight = barCover + 16;
+  static const double barStartPadding = 14;
+  static const double barEndPadding = 6;
+  static const double barRow1 = 38;
+  static const double barRow2 = 26;
+
+  /// PLAY / PAUSE: a [barPlaySize] circle while paused, a [barPlayPillWidth] pill while playing (the width
+  /// springs); the glyph, and the state layer's alphas under the pointer and while pressed.
+  static const double barPlaySize = 36;
+  static const double barPlayPillWidth = 60;
+  static const double barPlayIcon = 20;
+  static const double barHoverAlpha = 0.08;
+  static const double barPressAlpha = 0.14;
+
+  /// PREVIOUS / NEXT / the speaker: plain glyphs in a round [barPlainKey] box (PREVIOUS as short as its
+  /// row), [barKeyGap] after the play key and after PREVIOUS.
+  static const double barPlainKey = 36;
+  static const double barKeyIcon = 20;
+  static const double barKeyGap = 2;
+
+  /// The play-mode key in its plain form at the first row's end (a bare glyph, a dot under it when lit).
+  static const double barPlayMode = 32;
+  static const double barPlayModeSplit = 72;
+  static const double barPlayModeIcon = 20;
+
+  /// The times either side of the wave: their least widths and gaps, the length's trailing inset.
+  static const double barTimeStartMin = 34;
+  static const double barTimeEndMin = 30;
+  static const double barTimeStartGap = 6;
+  static const double barTimeEndGap = 8;
+  static const double barTimeTrail = 2;
+  static const double barTimeSize = 12;
+
+  /// The transport column around the wave: PREVIOUS, the two times and their gaps.
+  static const double barTransportExtra =
+      barPlainKey + barKeyGap + barTimeStartMin + barTimeStartGap + barTimeEndGap + barTimeEndMin + barTimeTrail;
+
+  /// The wave: this share of the window, clamped.
+  static const double barWaveFraction = 0.2;
+  static const double barWaveMin = 200;
+  static const double barWaveMax = 340;
+
+  /// The volume: its lead, the speaker, and with room a slim slider (track, knob radius, its height).
+  static const double barVolumeLead = 22;
+  static const double barVolumeSlider = 96;
+  static const double barVolumeSliderGap = 2;
+  static const double barVolumeSliderHeight = 24;
+  static const double barVolumeTrack = 4;
+  static const double barVolumeKnob = 6;
+  static const double barVolumeTrackAlpha = 0.14;
+  static const double barVolumeKey = barVolumeLead + barPlainKey;
+  static const double barVolumeWithSlider = barVolumeKey + barVolumeSliderGap + barVolumeSlider;
+
+  /// The least room between the volume and the tools.
+  static const double barSpacerMin = 12;
+
+  /// The title and artist (right-aligned): their margins, widest, and the least they keep before the volume
+  /// slider gives way; their sizes and line heights.
+  static const double barTitleMargin = 12;
+  static const double barTitleMax = 240;
+  static const double barTitleMin = 120;
+  static const double barTitleSize = 15;
+  static const double barTitleLine = 21;
+  static const double barArtistSize = 13;
+  static const double barArtistLine = 18;
+  static const double barTitleRadius = 6;
+
+  /// The cover and the panel's arrow at the far right: the press shape, the cover's corner and hover lift,
+  /// the arrow's column, glyph and hover nudge.
+  static const double barCoverKeyRadius = 10;
+  static const double barCoverRadius = 8;
+  static const double barCoverHover = 1.04;
+  static const double barArrowWidth = 22;
+  static const double barArrowIcon = 18;
+  static const double barArrowNudge = 2;
+  static const int barCoverRequest = 168;
+
+  /// The bar's Focus key's glyph (a little under the other tools', as on the Mac).
+  static const double barFocusIcon = 20;
+
+  /// The ring-over-heart column's lead.
+  static const double barRateLead = 12;
+
+  /// The song's side without the title: the rate column, the title's margins, the cover and its arrow.
+  static const double barSongFixed = barRateLead + heart + barTitleMargin * 2 + barCover + barArrowWidth;
+
+  /// The title row's and the bar's round keys, and the gap between the bar's tools.
+  static const double toolSize = 40;
+  static const double toolGap = 6;
+  static const double toolIconSize = 22;
+
+  /// The search field: this share of the row, at most [searchMaxWidth]; narrower than [searchMinWidth], a round key.
+  static const double searchFraction = 0.32;
+  static const double searchMaxWidth = 460;
+  static const double searchMinWidth = 220;
+
+  /// The search field's insides: padding, glyph, the Ctrl K key caps.
+  static const double searchStartPadding = 14;
+  static const double searchEndPadding = 8;
+  static const double searchIcon = 20;
+  static const double searchIconGap = 10;
+  static const double keyCap = 22;
+  static const double keyCapPadding = 6;
+  static const double keyCapRadius = 6;
+  static const double keyCapGap = 4;
+
+  /// Before the account in the title row; a disabled key's ink.
+  static const double accountGap = 2;
+  static const double disabledAlpha = 0.32;
+
+  /// Below this row width the title row drops the greeting.
+  static const double greetingMinRowWidth = 1100;
+  static const double greetingMaxWidth = 200;
+
+  /// A caption with no button rect reported keeps room for three window buttons.
+  static const double captionButtonsFallback = 140;
+
+  /// The bar's cover.
+  static const double barCover = 56;
+
+  /// The heart (round-backed; its ground while not liked) and the score ring stacked [ringGap] above it,
+  /// the same size; the heart's glyph; while held its face shrinks to [heartHeldScale] and gains a ring.
+  static const double heart = 28;
+  static const double ring = 28;
+  static const double ringGap = 4;
+  static const double heartIcon = 16;
+  static const double heartGroundAlpha = 0.10;
+  static const double heartHeldScale = 0.9;
+  static const double heartHeldRing = 2;
+  static const double heartHeldRingAlpha = 0.45;
+
+  /// The ring's track and arc (fractions of a 32 box, the prototype's viewBox), its track alpha, the dashed
+  /// ring of an unrated song, the number.
+  static const double ringStrokeFraction = 2.5 / 32;
+  static const double ringInsetFraction = 1.5 / 32;
+  static const double ringTrackAlpha = 0.16;
+  static const double ringDashStroke = 1.5;
+  static const double ringDash = 3;
+  static const double ringNumberSize = 10.5;
+  static const double ringNumberTracking = -0.2;
+
+  /// The ring as the clear button: its error tint while armed, the swell with the pointer on it, the bin.
+  static const double ringClearTint = 0.22;
+  static const double ringClearSwell = 0.14;
+  static const double ringClearIcon = 16;
+  static const double ringClearFromScale = 0.6;
+  static const double ringClearFromTurn = -30;
+
+  /// Hold the ring to rate (the prototype's dkRateHit, the Mac's RateHold; bar v3f, YOI-43): the hold (also
+  /// the heart's long-press to Add to playlist), the rising bar ([rateBarGap] above the ring), the slop around
+  /// the clear button (the ring), beside the bar and under its foot. Geometry in logical pixels from the
+  /// ring's unscaled top-left corner.
+  static const int rateHoldMs = 320;
+  static const double rateBarGap = 16;
+  static const double rateBarHeight = 168;
+  static const double rateBarWidth = 48;
+  static const double rateClearSlop = 4;
+  static const double rateBarSideSlop = 28;
+  static const double rateBarFootSlop = 6;
+
+  /// The rising bar's shadow, its number riding the fill (from [rateRideFrom] of the way up), its label
+  /// [rateLabelGap] above it.
+  static const double rateBarShadowBlur = 18;
+  static const double rateBarShadowY = 10;
+  static const double rateBarShadowAlpha = 0.26;
+  static const double rateBarFromScale = 0.6;
+  static const double rateNumberTop = 12;
+  static const double rateNumberRideInset = 10;
+  static const double rateRideFrom = 0.8;
+  static const double rateLabelGap = 6;
+  static const double rateLabelPaddingH = 8;
+  static const double rateLabelPaddingV = 3;
+  static const double rateLabelRadius = 8;
+
+  /// How long the bar's Undo stays (the Mac's and Android's 5 s).
+  static const int undoSnackbarMs = 5000;
+
+  /// Home edit mode's bar keys.
+  static const double editIcon = 20;
+  static const double editGap = 12;
+
+  /// The rail's rows (collapsed / as a list), its covers, and the hover lift.
+  static const double railRow = 54;
+  static const double railRowExpanded = 60;
+  static const double railCover = 48;
+  static const double railHoverLift = 1.06;
+  static const double railCoverInset = 14;
+  static const double railKeyEnd = 10;
+  static const double railBottomPadding = 24;
+  static const double railCoverRadius = 8;
+  static const int railCoverRequest = 144;
+  static const double railNameGap = 14;
+  static const double railDot = 12;
+  static const double railDotRing = 2;
+  static const double railDotOffset = 4;
+  static const double railMarkInset = 3;
+  static const double railMarkWidth = 4;
+  static const int railLimit = 40;
+
+  /// Focus: the bar fades after the pointer rests this long; the lyrics follow again this long after a scroll.
+  static const int focusIdleMs = 4000;
+  static const int lyricsRefollowMs = 4000;
+  static const double focusEnterScale = 0.96;
+  static const double focusBarScrimAlpha = 0.72;
+
+  /// The album page: the scrapbook beside the list (a little over half, kept readable), the list never
+  /// narrower than [albumListMinWidth]; the hero stacks under [albumHeroRowMinWidth].
+  static const double scrapbookFraction = 0.54;
+  static const double scrapbookMin = 340;
+  static const double scrapbookMax = 640;
+  static const double scrapbookFloor = 280;
+  static const double albumListMinWidth = 340;
+  static const double albumHeroRowMinWidth = 520;
+  static const double albumCover = 200;
+  static const double albumCoverStacked = 160;
+  static const double albumCoverRadius = 16;
+  static const int albumCoverRequest = 600;
+  static const double albumBlocksMaxWidth = 460;
+  static const double albumHeroGap = 16;
+  static const double albumHeroRowGap = 24;
+  static const double albumHeroBottom = 20;
+
+  /// The album page's list insets, its header (room left at the end for the page's Play ▾ / Shuffle),
+  /// the count line, and the hint under the list.
+  static const double albumListStart = 24;
+  static const double albumListEnd = 16;
+  static const double albumListTop = 8;
+  static const double albumHeaderEnd = 200;
+  static const double albumHeaderBottom = 16;
+  static const double albumHeaderBackGap = 8;
+  static const double albumCountInset = 8;
+  static const double albumCountBottom = 10;
+  static const double albumHintTop = 4;
+  static const double albumHintBottom = 16;
+
+  /// The scrapbook's room beside the list: its inset, ground alpha, close key.
+  static const double scrapbookInset = 12;
+  static const double scrapbookAlpha = 0.6;
+  static const double scrapbookCloseInset = 10;
+  static const double scrapbookCloseIcon = 18;
+
+  /// The right panel's insets and its tab row.
+  static const double panelStartPadding = 20;
+  static const double panelEndInset = 12;
+  static const double panelBottomPadding = 16;
+  static const double panelTabRow = 48;
+
+  /// Focus: the cover (its share of the window and the height kept for the titles, with or without
+  /// lyrics; never under [focusCoverMin]), the frame's insets, the gap to the lyrics, the exit key.
+  static const double focusCoverShareWithLyrics = 0.36;
+  static const double focusCoverShareAlone = 0.5;
+  static const double focusTitleReserveWithLyrics = 180;
+  static const double focusTitleReserveAlone = 160;
+  static const double focusCoverMin = 120;
+  static const double focusCoverRadius = 28;
+  static const int focusCoverRequest = 1200;
+  static const double focusTitleGap = 20;
+  static const double focusStart = 56;
+  static const double focusEnd = 40;
+  static const double focusTop = 72;
+  static const double focusColumnGap = 64;
+  static const double focusExitTop = 12;
+  static const double focusExitEnd = 16;
+
+  /// A detail page's Play ▾ / Shuffle at the stage's top end.
+  static const double pageActionsTop = 14;
+  static const double pageActionsEnd = 20;
+
+  /// The keyboard shortcuts list.
+  static const double shortcutRowGap = 4;
+  static const double shortcutKeysWidth = 88;
+  static const double shortcutListGap = 16;
+
+  /// Home's hand of memory covers: card size, fan step, how long the hand rests between cards.
+  static const double memoryDeckCard = 40;
+  static const double memoryDeckFanDegrees = 9;
+  static const int memoryDeckCycleMs = 3600;
+  static const int memoryDeckMaxCards = 5;
+  static const int memoryDeckMinCards = 3;
+
+  /// The hand's box (× the card), the top card's lift and swell at the top of its swing (× the card),
+  /// the pivot below the cards' foot (× the card), the cards' corner.
+  static const double memoryDeckWidthFactor = 1.9;
+  static const double memoryDeckHeightFactor = 1.35;
+  static const double memoryDeckLift = 0.45;
+  static const double memoryDeckLiftScale = 0.06;
+  static const double memoryDeckPivotBelow = 0.15;
+  static const double memoryDeckRadius = 6;
+
+  /// Home's desktop header: its top, its height, the hand → pill gap.
+  static const double homeHeaderTop = 12;
+  static const double homeHeaderHeight = 48;
+  static const double homeDeckGap = 12;
 }
 
 /// The first-run landing (ui/landing/: LandingStage.kt, LandingScenes.kt,
@@ -2527,6 +2892,71 @@ abstract final class ContinueOnCardTokens {
   static const double enterScale = 0.92;
 }
 
+/// The Open in Yoin card (Android ui/openin/OpenInCard.kt): the clipboard /
+/// share prompt over the shell, on Continue On's inverse surface.
+abstract final class OpenInCardTokens {
+  /// Around it in the window, and its widest.
+  static const double outer = 16;
+  static const double maxWidth = 420;
+
+  /// YoinShapeTokens.ExtraLarge.
+  static const double corner = 28;
+  static const double paddingStart = 14;
+  static const double paddingTop = 12;
+  static const double paddingEnd = 12;
+  static const double paddingBottom = 12;
+
+  /// Between the lines row and the button row; between items in a row.
+  static const double rowGap = 10;
+  static const double itemGap = 12;
+
+  /// A hit's cover; a found link's link glyph on its circle.
+  static const double cover = 56;
+  static const double foundMark = 40;
+  static const double foundGlyph = 20;
+
+  /// The account line under the lines: the service's glyph and the gap after it.
+  static const double accountGlyph = 16;
+  static const double accountGap = 6;
+
+  /// The Split Button.
+  static const double splitHeight = 40;
+  static const double splitLeadingPadding = 14;
+  static const double splitTrailingPadding = 10;
+  static const double splitChevron = 18;
+
+  /// Lines: between the service, title and artist.
+  static const double lineGap = 2;
+
+  /// It rises from half its height and this scale.
+  static const double enterScale = 0.92;
+
+  /// It leaves after this unless its menu is open (AUTO_DISMISS_MS); doubled
+  /// while a screen reader is on (calculateRecommendedTimeoutMillis's spirit).
+  static const int autoDismissMs = 12000;
+
+  /// Settings › Magic links & sharing: a service's badge and the mark on it (Android LinkServiceBadge).
+  static const double badge = 40;
+  static const double badgeMark = 22;
+
+  /// A friends' app row's place in the order (FriendAppRow): its circle and the empty one's stroke.
+  static const double friendRank = 26;
+  static const double friendRankStroke = 1.5;
+
+  /// The Paste card's slot the system Paste button stands in (its own width
+  /// is the system's: icon and "Paste"), as tall as the Split Button.
+  static const double pasteSlotWidth = 104;
+
+  /// Search's "Couldn't read details from this link" note (UnresolvedLinkSearchNote).
+  static const double noteCorner = 16;
+  static const double noteMarginH = 16;
+  static const double noteMarginV = 4;
+  static const double notePaddingStart = 16;
+  static const double notePaddingEnd = 8;
+  static const double notePaddingV = 6;
+  static const double noteGap = 8;
+}
+
 /// NeoDB: the "别人怎么说" page (Android NeoDbVoicesScreen.kt), the rate
 /// sheet's NeoDB line (AlbumDetailComponents AlbumNeoDbLine) and the Memories
 /// diary's (MemoryDiary DiaryNeoDbLine).
@@ -2849,6 +3279,160 @@ abstract final class NoteBacklinkTokens {
   static const double tiltShare = 0.6;
   static const int snippetLines = 3;
 
-  /// The highlighter over a mention that points here: the ask colour at this alpha.
+  /// The highlighter over a mention that points here, over light paper: the tertiary container at this alpha.
   static const double markerAlpha = 0.55;
+}
+
+/// Share elsewhere's panel and re-pick sheet (Android ui/shareelsewhere/ShareElsewhereTiles.kt,
+/// ShareElsewhereParts.kt, ShareElsewhereRepick.kt, ShareElsewhereSheetTop.kt) and the friends' apps parts
+/// (FriendsApps.kt).
+abstract final class ShareElsewhereTokens {
+  /// The sheet's height, of the window's.
+  static const double sheetHeightFraction = 0.9;
+
+  /// The handle the panel draws inside its content (M3's size), with its air.
+  static const double handleWidth = 32;
+  static const double handleHeight = 4;
+  static const double handleRadius = 2;
+  static const double handleAir = 14;
+
+  /// The panel's title, the reference and the tiles' inset.
+  static const double titleInset = 24;
+  static const double titleBottom = 8;
+  static const double inset = 16;
+  static const double tilesTop = 12;
+  static const double tilesBottom = 24;
+
+  /// The reference: its cover, the gap after it, its corners and padding; the query field's.
+  static const double sourceCover = 48;
+  static const double sourceCoverGap = 14;
+  static const double sourceRadius = 20;
+  static const double sourcePadH = 8;
+  static const double sourcePadV = 6;
+  static const double fieldRadius = 10;
+  static const double fieldPadH = 10;
+  static const double fieldPadV = 8;
+
+  /// A tile: its inset, the gap between tiles, its corners and narrowest width.
+  static const double tileInset = 16;
+  static const double tileGap = 10;
+  static const double tileRadius = 24;
+  static const double tileMinWidth = 168;
+
+  /// The tile's badge, its buttons (touch target included), their icon and gap.
+  static const double badge = 40;
+  static const double button = 44;
+  static const double buttonIcon = 19;
+  static const double buttonGap = 6;
+
+  /// The match: its cover, the gap after it; the name's air above; the room above the match; "N more".
+  static const double cover = 40;
+  static const double coverGap = 10;
+  static const double nameTop = 8;
+  static const double matchTop = 12;
+  static const double moreTop = 8;
+  static const double moreHeight = 18;
+  static const double metaGap = 6;
+
+  /// The wash of the brand colour on a tile with a match, and the badge's.
+  static const double tileWash = 0.10;
+  static const double bannerWash = 0.10;
+
+  /// song.link's banner: its glyph, the gaps beside its words.
+  static const double bannerGlyph = 20;
+  static const double bannerGap = 12;
+  static const double bannerBottom = 4;
+
+  /// "Search in the app": the group's label air, a row's padding, its badge and gap, its launch glyph.
+  static const double webTop = 8;
+  static const double webLabelBottom = 8;
+  static const double webRowPadH = 14;
+  static const double webRowPadV = 10;
+  static const double webBadge = 26;
+  static const double webGap = 12;
+  static const double webLaunch = 18;
+  static const double segmentGap = 2;
+  static const double segmentOuter = 20;
+  static const double segmentInner = 4;
+
+  /// Nothing found: its air and the gap between its lines.
+  static const double nothingPadV = 28;
+  static const double nothingGap = 12;
+
+  /// The skeleton's blocks, its breath (ms) and alphas.
+  static const double skeletonLine1 = 84;
+  static const double skeletonLine1Height = 12;
+  static const double skeletonLine2 = 48;
+  static const double skeletonLine2Height = 10;
+  static const int skeletonBreathMs = 900;
+  static const double skeletonLow = 0.45;
+  static const double skeletonHigh = 0.9;
+
+  /// The entry stagger: one step (ms), the most steps, the rise.
+  static const int staggerStepMs = 45;
+  static const int staggerMaxSteps = 8;
+  static const double staggerRise = 18;
+
+  /// The "same recording" badge's padding.
+  static const double badgePadH = 8;
+  static const double badgePadV = 2;
+
+  /// The re-pick sheet: its title's badge, the field's height and button, a row's cover, its list's tallest.
+  static const double repickBadge = 28;
+  static const double repickField = 52;
+  static const double repickFieldButton = 40;
+  static const double repickCover = 44;
+  static const double repickListMax = 560;
+  static const double repickRowPadH = 12;
+  static const double repickRowPadV = 10;
+
+  /// "Link copied" in the panel (HarmonyOS shows no copy confirmation of its own): how long it stays.
+  static const int copiedMs = 1800;
+
+  /// The friends' apps chips: their badge, gaps and padding; the illustrations' parts.
+  static const double chipBadge = 30;
+  static const double chipGap = 8;
+  static const double chipPadStart = 6;
+  static const double chipPadEnd = 14;
+  static const double chipPadV = 6;
+  static const double chipCheck = 16;
+  static const double wayRadius = 24;
+  static const double wayPad = 16;
+  static const double wayGap = 10;
+  static const double wayIcon = 28;
+  static const double wayGlyph = 16;
+  static const double illustrationRadius = 20;
+  static const double illustrationPad = 14;
+  static const double holdRing = 64;
+  static const double holdButton = 44;
+  static const double illustrationTileBadge = 22;
+  static const double illustrationTileRadius = 12;
+  static const int holdRingMs = 1400;
+
+  /// The new-feature page: its widest, its doodle's widest, its padding.
+  static const double promptMaxWidth = 560;
+  static const double promptDoodleMax = 220;
+  static const double promptPad = 24;
+  static const double promptGap = 16;
+  static const double promptButton = 48;
+}
+
+/// A tip demo's step captions under the phone (Android ui/tips/TipDemoSteps.kt): the gap to the dots, the dots
+/// (the current one a short pill), the gap to the line, the line's widest.
+abstract final class TipStepTokens {
+  static const double phoneGap = 14;
+  static const double dot = 6;
+  static const double dotOn = 18;
+  static const double dotGap = 6;
+  static const double lineGap = 8;
+  static const double lineMaxWidth = 300;
+  static const double linePadH = 16;
+}
+
+/// The Magic sharing tip's phone (Android TipMagicSharingScene.kt): the air above a full-height sheet, where the
+/// settings page's scroll leaves the friends' apps group (its top, of the page's height), and how long it takes.
+abstract final class MagicSharingTipTokens {
+  static const double sheetTop = 24;
+  static const double friendsGroupAlignment = 0.2;
+  static const int settingsScrollMs = 900;
 }

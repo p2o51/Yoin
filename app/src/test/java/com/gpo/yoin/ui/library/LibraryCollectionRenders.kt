@@ -25,12 +25,15 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -52,11 +55,12 @@ class LibraryCollectionRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("LibraryCollection")
 
     private var tab by mutableStateOf(LibraryTab.All)
     private var layout by mutableStateOf(LibraryLayout.Grid)
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = renderViews("phone", "light", 412, 915)
 
@@ -123,7 +127,7 @@ class LibraryCollectionRenders {
 
     private fun setUp(): File? {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(context).build())
@@ -144,7 +148,9 @@ class LibraryCollectionRenders {
 
     private fun capture(dir: File, name: String) {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Goldens: the albums grid and list (the other kinds stay review only, to keep the goldens small).
+        val golden = name.endsWith("-albums-grid") || name.endsWith("-albums-list")
+        Goldens.saveRender(bitmap, File(dir, "$name.png"), "LibraryCollection/$name".takeIf { golden })
     }
 
     private fun setLibrary(width: Int, height: Int) {

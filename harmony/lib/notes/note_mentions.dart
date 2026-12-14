@@ -174,6 +174,10 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
     }
   });
 
+  /// Opens [albumId]'s scrapbook (a linked copy, from the scrapbook's "also showing" line).
+  Future<void> openAlbumScrapbook(BuildContext context, MediaId albumId) =>
+      _launch(context, () async => NoteAlbumScrapbook(albumId));
+
   /// A clipping's cover, from the storage key Yoin's plays kept.
   String? coverUrl(String? coverKey) {
     final cover = CoverRef.fromStorageKey(coverKey);

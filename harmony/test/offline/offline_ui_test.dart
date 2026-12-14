@@ -178,7 +178,7 @@ void main() {
       expect(offlineToggleFace(const OfflineNone(), strings), ('Download', YoinSymbols.download));
       expect(offlineToggleFace(const OfflineDownloading(2, 5), strings), ('Downloading 2 / 5', YoinSymbols.close));
       expect(offlineToggleFace(const OfflineDownloaded(), strings), ('Remove download', YoinSymbols.downloadDone));
-      expect(offlineToggleFace(const OfflineFailed(), strings), ('Retry download', YoinSymbols.download));
+      expect(offlineToggleFace(const OfflineFailed(), strings), ('Retry download', YoinSymbols.replay));
       const zh = OfflineStrings.forLanguage(chinese: true);
       expect(offlineToggleFace(const OfflineDownloaded(), zh).$1, '移除下载');
     });

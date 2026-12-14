@@ -203,6 +203,8 @@ fun DetailPaneHost(
                         YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
                             YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = RootSwapInitialScale)
                         ) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast)
+                } else if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
+                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.pushTransform(targetState.entries.size)
                 } else {
                     YoinMotion.crossActivitySlideIn(enterOffsetPx) togetherWith
                         YoinMotion.crossActivitySlideOut(-enterOffsetPx)
@@ -211,20 +213,28 @@ fun DetailPaneHost(
             // Pop (button back): the leaving page shrinks and dissolves, the
             // previous one rides back in from its 96dp rest.
             popTransitionSpec = {
-                YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
-                    YoinMotion.scaleOut(
-                        role = YoinMotionRole.Standard,
-                        targetScale = BackMotionTokens.PopPageScaleTarget,
-                    ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
+                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.popTransform(targetState.entries.size)
+                } else {
+                    YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
+                        YoinMotion.scaleOut(
+                            role = YoinMotionRole.Standard,
+                            targetScale = BackMotionTokens.PopPageScaleTarget,
+                        ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                }
             },
             // Predictive pop: the same shape, seeked by the finger — a uniform
             // scale of the complete page, never a layout scrub (invariant 3).
             predictivePopTransitionSpec = {
-                YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
-                    YoinMotion.scaleOut(
-                        role = YoinMotionRole.Standard,
-                        targetScale = BackMotionTokens.PopPageScaleTarget,
-                    ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
+                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
+                } else {
+                    YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
+                        YoinMotion.scaleOut(
+                            role = YoinMotionRole.Standard,
+                            targetScale = BackMotionTokens.PopPageScaleTarget,
+                        ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                }
             },
             entryProvider = entryProvider {
                 entry<DetailPaneRoute.Album> { route ->

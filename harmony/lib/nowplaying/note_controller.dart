@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../data/memory/memory_store.dart';
+import '../data/model/model.dart' show MediaId;
 import '../data/notes/note_markup.dart';
 import '../notes/editor/note_editor_controller.dart';
 import 'haptics.dart';
@@ -29,8 +30,9 @@ class NowPlayingNotes extends ChangeNotifier {
   final int Function() nowMs;
   final void Function(int ms) seekTo;
 
-  /// A note was saved / one was deleted: the screen lights the background (ActionGlow.kt).
-  VoidCallback? onSaved;
+  /// A note was saved (on [MediaId], the song it was filed under) / one was deleted: the screen lights the
+  /// background (ActionGlow.kt).
+  ValueChanged<MediaId>? onSaved;
   VoidCallback? onDeleted;
 
   /// The write bar's one field: its words (stored text, [NoteEditorController.storedText]) are the draft's words.
@@ -235,7 +237,7 @@ class NowPlayingNotes extends ChangeNotifier {
       positionMs: _draft.anchorMs,
     );
     YoinHaptics.confirm();
-    onSaved?.call();
+    onSaved?.call(target.trackId);
     _draft = _draft.cleared(current, positionMs());
     _justSaved = true;
     text.clear();
@@ -282,7 +284,7 @@ class NowPlayingNotes extends ChangeNotifier {
       positionMs: anchor,
     );
     YoinHaptics.confirm();
-    onSaved?.call();
+    onSaved?.call(rewritten.trackId);
     _stored = [for (final n in _stored) n.id == id ? rewritten : n];
     _notify();
     final store = await _resolveStore();

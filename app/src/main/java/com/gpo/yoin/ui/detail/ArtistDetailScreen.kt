@@ -63,6 +63,7 @@ import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.nowplaying.rememberWindowWidthDp
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.AlbumVersionTitle
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
@@ -71,6 +72,7 @@ import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
@@ -201,7 +203,7 @@ fun ArtistDetailScreen(
         // side panel ranks first and would take the tap. In the shell's
         // detail column it pops the column's stack, as before.
         @Suppress("NAME_SHADOWING")
-        val onBackClick: () -> Unit = if (LocalDetailHostMode.current == DetailHostMode.Pane) {
+        val onBackClick: () -> Unit = if (LocalDetailHostMode.current != DetailHostMode.Window) {
             onBackClick
         } else {
             backCollapse::requestBack
@@ -390,12 +392,12 @@ private fun ArtistTopHeader(
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             if (showIdentity) {
-                Text(
+                // A long name scrolls rather than ending in "…" (YOI-71).
+                MarqueeText(
                     text = artistName,
                     style = MaterialTheme.typography.headlineSmall,
                     color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 )
                 if (activeSpan != null) {
                     DetailMetaLine(
@@ -498,8 +500,11 @@ private fun ArtistBody(
     onMostPlayedClick: (Int) -> Unit,
     follow: (@Composable () -> Unit)? = null,
 ) {
+    // The window's own width, to tell a narrow column in a wide window from a phone.
+    val windowWidth = rememberWindowWidthDp()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val maxW = maxWidth
+        val maxH = maxHeight
         // PANE-relative (an embedded activity sees its own container). Height
         // first: a landscape handset turns the hero sideways (§5).
         val windowInfo = LocalYoinWindowInfo.current
@@ -555,14 +560,24 @@ private fun ArtistBody(
                     modifier = if (desktop) Modifier else Modifier.yoinPageContentWidth(),
                 )
                 else -> {
-                    // Portrait in the middle of its ring.
-                    val portraitSize = minOf(maxW * 0.52f, 216.dp)
+                    // Portrait in the middle of its ring. A narrow column in a wider window (the shell's detail
+                    // column, the page beside the Now Playing panel) is not a phone: the phone's hero took about
+                    // half its height there and pushed the discography's chips under the floating bar (YOI-65).
+                    // It gets a smaller portrait, held to its height too, in the tighter landscape ring.
+                    val inColumn = windowWidth > maxW + ArtistColumnSlack
+                    val portraitSize = if (inColumn) {
+                        minOf(maxW * 0.4f, ArtistColumnPortraitMax, maxH * ArtistColumnPortraitHeightShare)
+                    } else {
+                        minOf(maxW * 0.52f, 216.dp)
+                    }
                     ArtistRingHero(
                         heroUrl = heroUrl,
                         artistName = content.artistName,
                         colors = colors,
                         portraitSize = portraitSize,
                         ring = ArtistRingMotion(turn = ringTurn, leaving = ringLeaving),
+                        reach = if (inColumn) ArtistRingLandscapeReach else ArtistRingReach,
+                        bandExtra = if (inColumn) portraitSize * (2f * ArtistRingLandscapeReach - 1f) + 24.dp else ArtistRingBandExtra,
                     )
                 }
             }
@@ -710,11 +725,13 @@ private fun ArtistRingHero(
     portraitSize: Dp,
     ring: ArtistRingMotion,
     modifier: Modifier = Modifier,
+    reach: Float = ArtistRingReach,
+    bandExtra: Dp = ArtistRingBandExtra,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(portraitSize + ArtistRingBandExtra)
+            .height(portraitSize + bandExtra)
             .seamDissolve(),
         contentAlignment = Alignment.Center,
     ) {
@@ -726,6 +743,7 @@ private fun ArtistRingHero(
             portraitSize = portraitSize,
             rotationDegrees = ring.turn,
             leaving = ring.leaving,
+            reach = reach,
         )
         ArtistPortrait(heroUrl = heroUrl, artistName = artistName, modifier = Modifier.size(portraitSize))
     }
@@ -812,6 +830,13 @@ private fun ArtistWideHero(
 
 /** The ring's two draw-time inputs: its scroll-linked turn and how far it has dissolved. */
 private class ArtistRingMotion(val turn: () -> Float, val leaving: () -> Float)
+
+// A narrow column in a wider window (see ArtistBody): at most this big, and this share of the column's height.
+private val ArtistColumnPortraitMax = 168.dp
+private const val ArtistColumnPortraitHeightShare = 0.22f
+
+// The window is this much wider than the page: the page is a column beside another pane, not the whole window.
+private val ArtistColumnSlack = 48.dp
 
 // Height the band adds around the portrait: room for the ring (0.84 × 216 ≈
 // 181dp from the centre, inside the band's 183) above and below.

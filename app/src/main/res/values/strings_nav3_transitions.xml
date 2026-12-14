@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_motion_nav3_transitions_title">Slide page transitions (Beta)</string>
+    <string name="settings_motion_nav3_transitions_summary">Slide album, artist and playlist pages in horizontally with finger-tracking back swipe</string>
+</resources>

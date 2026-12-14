@@ -4,6 +4,7 @@ import { curves } from '@kit.ArkUI';
 import { FlutterPage } from '@ohos/flutter_ohos'
 import { AppleMusicAuthView } from '../yoin/applemusic/AppleMusicAuthView'
 import { AppleMusicAuthHost } from '../yoin/applemusic/AppleMusicAuthHost'
+import { OpenInHost } from '../yoin/openin/OpenInPlugin'
 
 let storage = LocalStorage.getShared()
 const EVENT_BACK_PRESS = 'EVENT_BACK_PRESS'
@@ -17,6 +18,13 @@ struct Index {
   // AppStorage key 'yoinAmAuthActive', AM_AUTH_ACTIVE).
   @StorageLink('yoinAmAuthActive') amAuthActive: boolean = false;
   @StorageLink('yoinReducedMotion') reducedMotion: boolean = false;
+  // Open in Yoin's Paste card: the system PasteButton over Flutter's card, where Dart placed its slot (OpenInHost).
+  @StorageLink('yoinPasteActive') pasteActive: boolean = false;
+  @StorageLink('yoinPasteX') pasteX: number = 0;
+  @StorageLink('yoinPasteY') pasteY: number = 0;
+  @StorageLink('yoinPasteHeight') pasteHeight: number = 40;
+  @StorageLink('yoinPasteBackground') pasteBackground: number = 0xFF000000;
+  @StorageLink('yoinPasteForeground') pasteForeground: number = 0xFFFFFFFF;
 
   private authOverlayTransition(): TransitionEffect {
     if (this.reducedMotion) {
@@ -38,6 +46,18 @@ struct Index {
     Stack() {
       Column() {
         FlutterPage({ viewId: this.viewId })
+      }
+      if (this.pasteActive && !this.amAuthActive) {
+        // The security control reads the pasteboard on the user's tap without READ_PASTEBOARD.
+        PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
+          .position({ x: this.pasteX, y: this.pasteY })
+          .height(this.pasteHeight)
+          .backgroundColor(this.pasteBackground)
+          .fontColor(this.pasteForeground)
+          .iconColor(this.pasteForeground)
+          .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
+            OpenInHost.onPasteClick(result)
+          })
       }
       if (this.amAuthActive) {
         AppleMusicAuthView()

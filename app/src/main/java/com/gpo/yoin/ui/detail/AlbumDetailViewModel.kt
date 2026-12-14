@@ -19,7 +19,6 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.model.albumArtistLinks
 import com.gpo.yoin.data.model.isUnplayableAppleImport
-import com.gpo.yoin.data.remote.applemusic.AppleMusicSong
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
 import com.gpo.yoin.perf.YoinPerf
@@ -397,7 +396,7 @@ private fun Track.toAlbumSong(albumArtist: String?): AlbumSong = AlbumSong(
     isStarred = isStarred,
     isExplicit = isExplicit,
     isUnavailable = isUnplayableAppleImport,
-    isNotStreamed = extras[AppleMusicSong.EXTRA_CATALOG_UNAVAILABLE] == "true",
+    isNotStreamed = extras[Track.EXTRA_CATALOG_UNAVAILABLE] == "true",
     featArtist = artist?.takeIf {
         it.isNotBlank() && !it.equals(albumArtist, ignoreCase = true)
     },

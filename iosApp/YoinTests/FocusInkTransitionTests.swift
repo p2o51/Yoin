@@ -1,0 +1,125 @@
+import XCTest
+@testable import Yoin
+
+/// Android FocusInkTransitionTest: the enter / exit choreography and the per-window layouts (docs/FOCUS-V15.md).
+final class FocusInkTransitionTests: XCTestCase {
+    private let rest: [Float] = [24, 110, 300, 300]
+    private let full: [Float] = [0, 0, 412, 412]
+
+    func test_should_beTheAppCardAtRestAndFocusAtOne_when_settled() {
+        let at0 = focusEntry(0)
+        XCTAssertEqual(0, at0.geo)
+        XCTAssertEqual(0, at0.melt)
+        XCTAssertEqual(0, at0.fray)
+        XCTAssertEqual(focusEntryRect(rest, full, at0), rest)
+        let at1 = focusEntry(1)
+        XCTAssertFalse(at1.on)
+        XCTAssertEqual(1, at1.geo, accuracy: 1e-6)
+        XCTAssertEqual(1, at1.melt)
+        XCTAssertEqual(0, at1.soak, accuracy: 1e-5)
+        XCTAssertEqual(0, at1.spin, accuracy: 1e-6)
+        XCTAssertEqual(0, at1.stir, accuracy: 1e-5)
+        XCTAssertEqual(focusEntryRect(rest, full, at1), full)
+    }
+
+    func test_should_runScriptAInItsOrder_when_entering() {
+        func at(_ sec: Double) -> FocusEntry { focusEntry(Float(sec / focusEntryRefSec)) }
+        // 0. touching the water: the card only yields (inward, down) and the chrome / list go early
+        let r = focusEntryRect(rest, full, at(0.14))
+        XCTAssertTrue(r[2] < rest[2] && r[1] > rest[1])
+        XCTAssertEqual(1, at(0.30).chrome, accuracy: 1e-6)
+        XCTAssertEqual(1, at(0.5 * focusEntryRefSec).oldLyrics, accuracy: 1e-6)
+        XCTAssertEqual(0, at(0.05).oldLyrics, accuracy: 1e-6)
+        // 1. the melt runs ahead of the geometry; the corners have frayed before the sinking is half done
+        XCTAssertGreaterThan(at(0.6).melt, at(0.6).geo)
+        XCTAssertEqual(1, at(0.45).fray, accuracy: 1e-6)
+        // 2. one ease: no fast start, a soak wave
+        XCTAssertLessThan(at(0.12).geo, 0.02)
+        XCTAssertEqual(1, at(0.35 * focusEntryRefSec).soak, accuracy: 0.01)
+        XCTAssertEqual(0, at(0.08).soak, accuracy: 1e-4)
+        // the colour ink behind the damp front, both from the cover's edges
+        for k in 1...19 {
+            let en = focusEntry(Float(k) / 20)
+            let f = focusEntryFronts(en, focusEntryRect(rest, full, en), 412, 915)
+            XCTAssertGreaterThanOrEqual(f[0], f[1], "damp ahead of ink at \(Float(k) / 20)")
+        }
+        // 3. the lines: the current one first, its neighbours after
+        let en = at(0.45)
+        XCTAssertTrue(en.lyr(0) > en.lyr(1) && en.lyr(1) > en.lyr(2))
+        XCTAssertEqual(at(0.45).lyr(0), at(0.45 + 0.06 * focusEntryRefSec).lyr(1), accuracy: 1e-4)
+        // the app's list and the ink lines cross (no empty beat)
+        XCTAssertTrue((1...99).contains { k in
+            let x = focusEntry(Float(k) / 100)
+            return (0.2...0.8).contains(x.oldLyrics) && (0.2...0.8).contains(x.lyr(0))
+        })
+    }
+
+    func test_should_moveMonotonically_when_exitIsEnterInReverse() {
+        var prev = focusEntry(0)
+        for i in 1...200 {
+            let en = focusEntry(Float(i) / 200)
+            XCTAssertTrue(en.melt >= prev.melt - 1e-6 && en.geo >= prev.geo - 1e-6 && en.ink >= prev.ink - 1e-6
+                          && en.damp >= prev.damp - 1e-6)
+            prev = en
+        }
+    }
+
+    func test_should_surfaceALineWithTheInkButNeverWaitForAFarFront_when_entering() {
+        let line = FocusLineState(index: 3, rel: 0, cur: 1, scale: 1, y: 500, yCenter: 520, soak: 0, start: 0, entry: 0,
+                                  opacityIn: 1, advX: 0, advY: 0, exitOn: false, trackEntry: false, tone: 0, pos: 0)
+        let early = focusEntry(0.24)
+        let cover = focusEntryRect(rest, full, early)
+        let foot = cover[1] + cover[3]
+        XCTAssertEqual(0, focusEntryLines([line], early, cover, inkFront: 0, dir: 1)[0].entryOp, accuracy: 1e-6)
+        XCTAssertGreaterThan(focusEntryLines([line], early, cover, inkFront: 520 - foot + 200, dir: 1)[0].entryOp, 0)
+        let later = focusEntry(0.5)
+        let far = focusEntryLines([line], later, focusEntryRect(rest, full, later), inkFront: 0, dir: 1)[0]
+        XCTAssertTrue(far.entryOp > 0.5 && far.entry > 0)
+    }
+
+    func test_should_keepThePhoneFullBleedAndTheLyricsRoom_when_nearSquare() {
+        let phone = focusStageGeometry(widthDp: 412, heightDp: 915, twoColumn: false, lyricLeftDp: 28, lyricWidthDp: 356,
+                                       controlsTopDp: 694, titleTopDp: 813, lyricsTopDp: .nan, lyricsBottomDp: .nan,
+                                       appCoverRightDp: 0, appCoverBottomDp: 0)
+        XCTAssertEqual(phone.coverFull, [0, 0, 412, 412])
+        XCTAssertEqual(495, phone.frame.winTop, accuracy: 0.5)
+        XCTAssertEqual(phone.layout.edges, [0, 0, 0, 1])
+        XCTAssertNil(phone.spine)
+        // an unfolded Fold: the cover top-left, big, with the spine on its right; right and bottom dissolve
+        let square = focusStageGeometry(widthDp: 690, heightDp: 840, twoColumn: false, lyricLeftDp: 24, lyricWidthDp: 642,
+                                        controlsTopDp: 640, titleTopDp: 760, lyricsTopDp: .nan, lyricsBottomDp: .nan,
+                                        appCoverRightDp: 0, appCoverBottomDp: 0)
+        let side = square.coverFull[2]
+        XCTAssertGreaterThanOrEqual(side, 0.82 * 690)
+        XCTAssertEqual(0, square.coverFull[0])
+        XCTAssertEqual(square.layout.edges, [0, 0, 1, 1])
+        let spine = square.spine!
+        XCTAssertTrue(spine[0] >= side + focusSpineGap - 0.5 && spine[0] + spine[2] <= 690)
+        XCTAssertTrue(spine[1] >= 0 && spine[1] + spine[3] <= side)
+        XCTAssertGreaterThanOrEqual(square.frame.winBottom - square.frame.winTop, 2 * 38.4 + 13)
+        XCTAssertTrue((square.frame.winTop + 80...760).contains(square.frame.emergeAt))
+        let short = focusStageGeometry(widthDp: 475, heightDp: 751, twoColumn: false, lyricLeftDp: 24, lyricWidthDp: 427,
+                                       controlsTopDp: 600, titleTopDp: 690, lyricsTopDp: .nan, lyricsBottomDp: .nan,
+                                       appCoverRightDp: 0, appCoverBottomDp: 0)
+        XCTAssertEqual((475 - 375.5) / 2, short.coverFull[0], accuracy: 0.5)
+        XCTAssertNil(short.spine)
+        XCTAssertEqual(Int.max, short.frame.ahead)
+    }
+
+    func test_should_putTheCoverTopLeftAndTheLyricsRight_when_twoColumns() {
+        let g = focusStageGeometry(widthDp: 1280, heightDp: 800, twoColumn: true, lyricLeftDp: 724, lyricWidthDp: 480,
+                                   controlsTopDp: .nan, titleTopDp: .nan, lyricsTopDp: 150, lyricsBottomDp: 716,
+                                   appCoverRightDp: 600, appCoverBottomDp: 600)
+        XCTAssertEqual(g.coverFull, [0, 0, 600, 600])
+        XCTAssertNil(g.spine)
+        let about = g.about!
+        XCTAssertTrue(about[1] >= 600 && about[0] + about[2] <= 600)
+        XCTAssertEqual(724, g.frame.lyricX)
+        XCTAssertEqual(-1, g.layout.dir)
+        XCTAssertTrue(g.layout.general)
+        let tight = focusStageGeometry(widthDp: 1000, heightDp: 800, twoColumn: true, lyricLeftDp: 520, lyricWidthDp: 440,
+                                       controlsTopDp: .nan, titleTopDp: .nan, lyricsTopDp: 150, lyricsBottomDp: 716,
+                                       appCoverRightDp: 700, appCoverBottomDp: 700)
+        XCTAssertLessThanOrEqual(tight.coverFull[2], 520 - 24)
+    }
+}

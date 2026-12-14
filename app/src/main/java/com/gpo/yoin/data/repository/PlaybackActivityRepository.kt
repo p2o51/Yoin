@@ -67,6 +67,8 @@ internal class PlaybackActivityRepository(
         playedAtMs: Long? = null,
     ) {
         val profileId = activeProfileId.value ?: return
+        // A temporary track (an Inbox entry's own audio) is never listening: no history, stats, recents or taste.
+        if (track.isTemporary) return
         val playedAt = playedAtMs ?: clock()
         if (playedAtMs != null &&
             database.playHistoryDao().countAt(track.id.rawId, track.id.provider, profileId, playedAtMs) > 0

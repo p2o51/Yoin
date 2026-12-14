@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.launch.LaunchSplash
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -21,12 +22,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.echoes.HomeEchoes
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -156,7 +159,10 @@ fun HomeScreen(
     // 回响 holds Rediscover's slot (its id).
     val echoesOn = HomeSection.Rediscover in homeLayout.enabledSections
     val echoesDay by (echoes?.state?.takeIf { echoesOn } ?: NoEchoes).collectAsState()
-    // Read again each time Home comes up after a while (daylist changes through the day).
+    // Read again each time Home comes up after a while (daylist changes through the day), and
+    // only while the shelf is on: off, Made For You reads nothing from Spotify.
+    val madeForYouOn = HomeSection.MadeForYou in homeLayout.enabledSections
+    LaunchedEffect(madeForYou, madeForYouOn) { madeForYou?.setShelfOn(madeForYouOn) }
     LifecycleStartEffect(madeForYou) {
         madeForYou?.onHomeShown()
         onStopOrDispose { }
@@ -215,6 +221,7 @@ fun HomeScreen(
             uiState = uiState,
             loadingReportsPressure = loadingReportsPressure,
             sections = homeLayout.sections,
+            homeLayout = homeLayout,
             editController = editController,
             footerNewBadge = unseenNewSections.isNotEmpty(),
             isPlaying = isPlaying,
@@ -283,6 +290,7 @@ fun HomeScreen(
 fun HomeContent(
     uiState: HomeUiState,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
+    homeLayout: HomeLayout? = null,
     // Home edit mode's shell controller; null = a standalone one (previews, tests).
     editController: HomeEditController? = null,
     // The feed's "Edit Home" footer is badged "New" (D5).
@@ -352,6 +360,9 @@ fun HomeContent(
         maxDurationMs = HOME_LOADING_PRESSURE_MAX_MS,
     )
 
+    // The song playing now: every song cover on Home holds the rounded triangle while it plays (YOI-78, as
+    // Library's since YOI-72).
+    CompositionLocalProvider(LocalActiveSongId provides activeSongId) {
     ProvideYoinMotionRole(role = YoinMotionRole.Expressive) {
         // The same page gradient as Library (surfaceContainer → background →
         // surfaceContainerLow): a flat background read as a different app
@@ -390,6 +401,26 @@ fun HomeContent(
                 animationSpec = YoinMotion.defaultSpatialSpec(),
             )
             val contentOffsetProgress by contentOffsetState
+            // Home's first feed is simply there (YOI-74): it used to fade in from transparent and settle
+            // 16dp, every cover and colour on the page coming up see-through. On a cold start the launch
+            // splash stays over Home until this feed is drawn and then hands over to it whole. Held until
+            // the entrance it skipped has caught up; a feed coming back later (an account switch) still
+            // fades and settles.
+            SideEffect { LaunchSplash.onHomeShown() }
+            val firstEntrance = isContent && !hasPlayedInitialContentEntrance
+            var entranceSkipped by remember { mutableStateOf(false) }
+            LaunchedEffect(firstEntrance) {
+                if (firstEntrance) entranceSkipped = true
+            }
+            val stillContent by rememberUpdatedState(isContent)
+            LaunchedEffect(entranceSkipped) {
+                if (!entranceSkipped) return@LaunchedEffect
+                snapshotFlow {
+                    !stillContent || (contentAlphaState.value >= 1f && contentOffsetState.value >= 1f)
+                }.first { it }
+                entranceSkipped = false
+            }
+            val entranceInPlace = firstEntrance || entranceSkipped
 
             // The header's avatar through a switch begun from Home: the feed
             // (header and all) goes to Loading and comes back, so a stand-in
@@ -494,14 +525,24 @@ fun HomeContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = contentAlpha
-                                translationY = if (holdingAvatar) {
+                                alpha = if (entranceInPlace) 1f else contentAlpha
+                                translationY = if (holdingAvatar || entranceInPlace) {
                                     0f
                                 } else {
                                     (1f - contentOffsetProgress) * contentEntranceOffsetPx
                                 }
                             },
                     ) {
+                        // Draw the snapshot underneath the splash while the local memory
+                        // pick rotates. Never wait for the network or a stalled database.
+                        if (feed.awaitingLaunchMemory && LaunchSplash.coversHome) {
+                            LaunchedEffect(feedOwner) {
+                                delay(LaunchSplash.MemoryGraceMs)
+                                LaunchSplash.onHomeReady()
+                            }
+                        } else {
+                            SideEffect { LaunchSplash.onHomeReady() }
+                        }
                         // Edit mode happens in place, inside the feed (HomeEditorialContent).
                         feedStates.SaveableStateProvider(feedOwner) {
                             HomeEditorialContent(
@@ -538,6 +579,7 @@ fun HomeContent(
                                 memoryPill = feed.memoryPill,
                                 homeCovered = homeCovered,
                                 sections = sections,
+                                homeLayout = homeLayout,
                                 onNavigateToSettings = onNavigateToSettings,
                                 activeAccount = activeAccount,
                                 onOpenAccounts = onOpenAccounts,
@@ -575,6 +617,7 @@ fun HomeContent(
                         reserve = 140.dp,
                         modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                     ) {
+                        SideEffect { LaunchSplash.onHomeReady() }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = uiState.messageText?.asString() ?: uiState.message,
@@ -626,6 +669,7 @@ fun HomeContent(
                 modifier = Modifier.matchParentSize()
             )
         }
+    }
     }
 }
 

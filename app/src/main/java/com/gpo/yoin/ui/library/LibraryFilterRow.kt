@@ -56,6 +56,7 @@ import com.gpo.yoin.ui.component.ExpressiveSegmentChip
 import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.inbox.InboxChip
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -81,6 +82,18 @@ private val SubChipGap = 8.dp
  * lands readable.
  */
 private val ChipRevealMargin = 24.dp
+
+/**
+ * The Inbox's chip in Library's row (docs/design.md › Inbox): on or off, whether the Inbox is full (its red
+ * mark, which opens the capacity page), and what turning it on or off does.
+ */
+@androidx.compose.runtime.Immutable
+class LibraryInboxChip(
+    val selected: Boolean,
+    val full: Boolean,
+    val onSelectedChange: (Boolean) -> Unit,
+    val onFullClick: () -> Unit
+)
 
 /**
  * Library's chip row, after Spotify's Your Library: one chip per view, and
@@ -116,10 +129,13 @@ internal fun LibraryFilterRow(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 16.dp,
     playlistsByYou: PlaylistsByYou = PlaylistsByYou(),
-    onPlaylistsByYouChange: (Boolean) -> Unit = {}
+    onPlaylistsByYouChange: (Boolean) -> Unit = {},
+    inbox: LibraryInboxChip? = null
 ) {
     val chips = remember(tabs) { tabs.filter { it != LibraryTab.All } }
-    val filtered = selectedTab != LibraryTab.All
+    // The Inbox chip on is a view of its own: the views' chips read off, the ✕ turns it off.
+    val inboxOn = inbox?.selected == true
+    val filtered = selectedTab != LibraryTab.All || inboxOn
     val haptics = rememberYoinHaptics()
     // The ✕ brings its own page margin; the chips' inset gives way to the gap
     // after it, so the first chip slides over by the ✕'s width and no more.
@@ -148,6 +164,7 @@ internal fun LibraryFilterRow(
             LibraryClearFilterChip(
                 onClick = {
                     haptics.performTick()
+                    if (inboxOn) inbox?.onSelectedChange?.invoke(false)
                     onTabSelected(LibraryTab.All)
                 },
                 modifier = Modifier.padding(start = horizontalPadding).demoTarget("libraryClearChip")
@@ -160,10 +177,37 @@ internal fun LibraryFilterRow(
                 .selectableGroup(),
             contentPadding = PaddingValues(start = chipsStart, end = horizontalPadding)
         ) {
+            // The Inbox first: the one view with something to do (docs/design.md › Inbox).
+            if (inbox != null) {
+                key("inbox") {
+                    val reveal = if (inboxOn) {
+                        rememberRevealOnArrival(
+                            arriving = { !clearChipVisibility.isIdle },
+                            rowWidth = { rowWidth }
+                        )
+                    } else {
+                        Modifier
+                    }
+                    InboxChip(
+                        selected = inboxOn,
+                        full = inbox.full,
+                        onClick = {
+                            haptics.performTick()
+                            if (!inboxOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
+                            inbox.onSelectedChange(!inboxOn)
+                        },
+                        onFullClick = {
+                            haptics.performContextClick()
+                            inbox.onFullClick()
+                        },
+                        modifier = reveal.demoTarget("libraryChip-Inbox")
+                    )
+                }
+            }
             chips.forEach { tab ->
                 key(tab) {
-                    // All is no chip, so with All on none of them is selected.
-                    val selected = tab == selectedTab
+                    // All is no chip, so with All on none of them is selected; nor with the Inbox on.
+                    val selected = tab == selectedTab && !inboxOn
                     // Playlists' width, for By You to bring it along.
                     var chipWidth by remember { mutableIntStateOf(0) }
                     // The chip on comes into view as it turns on (a fresh reveal
@@ -184,7 +228,10 @@ internal fun LibraryFilterRow(
                         ExpressiveSegmentChip(
                             label = label(tab),
                             selected = selected,
-                            onClick = { onTabSelected(if (selected) LibraryTab.All else tab) },
+                            onClick = {
+                                if (inboxOn) inbox?.onSelectedChange?.invoke(false)
+                                onTabSelected(if (selected) LibraryTab.All else tab)
+                            },
                             modifier = if (tab == LibraryTab.Playlists) {
                                 Modifier.onSizeChanged { chipWidth = it.width }.then(reveal)
                             } else {
@@ -193,7 +240,7 @@ internal fun LibraryFilterRow(
                         )
                         if (tab == LibraryTab.Playlists) {
                             LibraryByYouChip(
-                                visible = selectedTab == LibraryTab.Playlists && playlistsByYou.available,
+                                visible = selected && tab == LibraryTab.Playlists && playlistsByYou.available,
                                 selected = playlistsByYou.selected,
                                 onSelectedChange = onPlaylistsByYouChange,
                                 rowWidth = { rowWidth },

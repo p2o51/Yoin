@@ -594,7 +594,6 @@
     <string name="settings_sync_import_rule_rating_summary">取消评分也会按修改时间覆盖</string>
     <string name="settings_sync_import_rule_review">乐评双向保留</string>
     <string name="settings_sync_import_rule_review_summary">两边内容不同时合并保留，并标注设备与日期</string>
-    <string name="settings_sync_import_cancel">取消</string>
     <string name="settings_sync_import_confirm">合并导入</string>
     <string name="settings_sync_import_running">正在导入</string>
     <string name="settings_sync_import_done">已导入</string>

@@ -240,12 +240,13 @@ void main() {
 
     expect(find.byType(MadeForYouSection), findsOneWidget);
     expect(find.text('Made For You'), findsOneWidget);
-    expect(find.text('Favorites Mix'), findsOneWidget);
+    // A title that does not fit the card scrolls (two copies of it in the marquee).
+    expect(find.text('Favorites Mix'), findsWidgets);
     expect(find.text('Apple Music'), findsNWidgets(2));
 
     // A tap opens the playlist's page.
     final before = pushes.pushes;
-    await tester.tap(find.text('Chill Mix'));
+    await tester.tap(find.text('Chill Mix').first);
     await tester.pump(const Duration(milliseconds: 50));
     expect(pushes.pushes, before + 1);
     await tester.pumpWidget(const SizedBox.shrink());

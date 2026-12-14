@@ -323,9 +323,10 @@ struct ContinueOnDemo: View {
     }
 }
 
-// MARK: - Online AI (AI features)
+// MARK: - Online AI
 
-/// Interactive preview of Settings › AI features (`AiServices`), switching provider, tier, and trying a song.
+/// Interactive preview of Settings › Smart assist › Online AI (`AiServices`), switching provider, tier, and trying a
+/// song.
 struct AiServicesDemo: View {
     var playing: Bool
     var scheme: CoverScheme
@@ -376,7 +377,7 @@ struct AiServicesDemo: View {
             try await finger.lift()
             try await DemoTiming.delay(2_200)
         }) {
-            SettingsPage(title: "AI features", demoScheme: scheme) { app, row in
+            SettingsPage(title: String(localized: "Online AI"), demoScheme: scheme) { app, row in
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Service")

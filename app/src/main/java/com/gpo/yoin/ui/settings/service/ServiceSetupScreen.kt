@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings.service
 
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.SeamTop
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -605,7 +605,7 @@ private fun SubsonicConnectGroup(
                         enabled = filled && !form.isBusy,
                         modifier = Modifier.weight(1f).handPointer(enabled = filled && !form.isBusy),
                     ) { Text(stringResource(R.string.settings_setup_test)) }
-                    Button(
+                    YoinButton(
                         onClick = { onSave(serverUrl, username, password) },
                         enabled = canSubmit,
                         modifier = Modifier
@@ -782,7 +782,7 @@ private fun SpotifyConnectGroup(
                 if (!state.canAddProfile) {
                     InlineNotice(stringResource(R.string.settings_setup_limit_spotify))
                 }
-                Button(
+                YoinButton(
                     onClick = {
                         haptics.performConfirm()
                         onConnect()
@@ -868,7 +868,7 @@ private fun SpotifyDeveloperGroup(
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
                 )
-                Button(
+                YoinButton(
                     onClick = { onSaveClientId(draft) },
                     enabled = draft.isNotBlank() && draft.trim() != clientId,
                     modifier = Modifier.handPointer(enabled = draft.isNotBlank() && draft.trim() != clientId),

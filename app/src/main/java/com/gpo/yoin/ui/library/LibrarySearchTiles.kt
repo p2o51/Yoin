@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import androidx.compose.ui.draw.clip
@@ -155,7 +156,7 @@ internal fun SearchAllTiles(
                         actions = actions,
                         coverArtUrlBuilder = coverArtUrlBuilder,
                         modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
+                            fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         ),
@@ -183,7 +184,7 @@ internal fun SearchAllTiles(
                         actions = actions,
                         coverArtUrlBuilder = coverArtUrlBuilder,
                         modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
+                            fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         ),
@@ -367,6 +368,7 @@ private fun SearchTileView(
     coverArtUrlBuilder: ((String) -> String)?,
     textLines: Int = 4,
 ) {
+    val entityLongClick = LocalLibraryEntityLongClick.current
     when (tile) {
         is SearchTile.Song -> {
             val note = tile.note
@@ -438,6 +440,9 @@ private fun SearchTileView(
                 inlineMark = tile.memory?.mark?.takeIf { !marks },
                 query = query,
                 onClick = { actions.onAlbum(album, tile.memory) },
+                onLongClick = entityLongClick?.let { open ->
+                    { open(LibraryEntityMenuTarget.AlbumTarget(album, coverUrl(album.coverArt, coverArtUrlBuilder))) }
+                },
             )
         }
         is SearchTile.Memory -> {
@@ -489,6 +494,9 @@ private fun SearchTileView(
             centered = true,
             query = query,
             onClick = { actions.onArtist(tile.artist) },
+            onLongClick = entityLongClick?.let { open ->
+                { open(LibraryEntityMenuTarget.ArtistTarget(tile.artist, coverUrl(tile.artist.coverArt, coverArtUrlBuilder))) }
+            },
         )
         is SearchTile.PlaylistRow -> TileFrame(
             width = width,
@@ -697,6 +705,18 @@ private fun SearchBestMatchCard(
             is SearchBestMatch.PlaylistMatch -> actions.onPlaylist(best.playlist)
         }
     }
+    // A hold: the song's sheet, or the album's or artist's (加入收件箱, YOI-63).
+    val entityLongClick = LocalLibraryEntityLongClick.current
+    val hold: (() -> Unit)? = when (best) {
+        is SearchBestMatch.Song -> actions.onSongLongClick?.let { open -> { open(best.track) } }
+        is SearchBestMatch.AlbumMatch -> entityLongClick?.let { open ->
+            { open(LibraryEntityMenuTarget.AlbumTarget(best.album, coverUrl(best.album.coverArt, coverArtUrlBuilder))) }
+        }
+        is SearchBestMatch.ArtistMatch -> entityLongClick?.let { open ->
+            { open(LibraryEntityMenuTarget.ArtistTarget(best.artist, coverUrl(best.artist.coverArt, coverArtUrlBuilder))) }
+        }
+        is SearchBestMatch.PlaylistMatch -> null
+    }
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -704,7 +724,7 @@ private fun SearchBestMatchCard(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
             .handPointer()
-            .combinedClickable(interactionSource = source, indication = null, onClick = open),
+            .combinedClickable(interactionSource = source, indication = null, onClick = open, onLongClick = hold),
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             when (best) {
@@ -815,7 +835,8 @@ private fun OtherAccountBadge(modifier: Modifier = Modifier) {
 
 /**
  * [text] with [marks] inked like a marker pen: a band over the lower part of each line the hit covers,
- * a little slanted and ragged, in the theme's tertiary container, under the glyphs.
+ * a little slanted and ragged, under the glyphs, in [searchHighlighterInk] (the tertiary container; a dark tone of it in
+ * the dark theme).
  */
 @Composable
 internal fun MarkedText(
@@ -827,7 +848,7 @@ internal fun MarkedText(
     modifier: Modifier = Modifier,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val ink = MaterialTheme.colorScheme.tertiaryContainer
+    val ink = searchHighlighterInk(MaterialTheme.colorScheme)
     Text(
         text = text,
         style = style,

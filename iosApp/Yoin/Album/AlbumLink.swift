@@ -186,23 +186,63 @@ struct AlbumLinkHintCard: View {
 }
 
 /// A linked page's quiet line under the opening (Android ScrapLinkedLine): the link glyph and the other copies'
-/// names, so a score or a note written there doesn't read as lost or doubled.
+/// names, so a score or a note written there doesn't read as lost or doubled. A tap opens that copy's scrapbook; with
+/// several copies linked it asks which first (a menu of their names). A chevron at its end says it goes somewhere.
 struct AlbumLinkedLine: View {
-    var names: [String]
+    /// The linked copies with a name (Android drops the nameless ones).
+    var copies: [AlbumLinkedCopy]
     var scheme: CoverScheme
+    var open: (AlbumLinkedCopy) -> Void = { AlbumLinkedLine.openScrapbook($0) }
+
+    @State private var tick = 0
 
     var body: some View {
+        Group {
+            if copies.count == 1, let only = copies.first {
+                Button {
+                    tick += 1
+                    open(only)
+                } label: { line }
+            } else if copies.count > 1 {
+                Menu {
+                    ForEach(copies, id: \.albumId) { copy in
+                        Button(copy.name) {
+                            tick += 1
+                            open(copy)
+                        }
+                    }
+                } label: { line }
+            }
+        }
+        .buttonStyle(.plain)
+        .pointerHighlight()
+        .sensoryFeedback(.selection, trigger: tick)
+        .frame(maxWidth: 420, alignment: .leading)
+    }
+
+    private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             YoinIcon("link", size: 14)
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-            Text("Also showing your records from another version, \(names.joined(separator: String(localized: "album-link list separator")))")
+            Text("Also showing your records from another version, \(copies.map(\.name).joined(separator: String(localized: "album-link list separator")))")
                 .yoinRole(Tokens.type.bodySmall)
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+            YoinIcon("chevron_right", size: 14)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                .padding(.leading, -4)
         }
-        .frame(maxWidth: 420, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 4).padding(.vertical, 6)
+        .contentShape(.rect(cornerRadius: 8))
+    }
+
+    /// The copy's own scrapbook, as a mention of the album opens it (Android NoteDestination.AlbumScrapbook).
+    static func openScrapbook(_ copy: AlbumLinkedCopy) {
+        NoteMentions.navigate(.albumScrapbook(provider: copy.provider, id: copy.albumId, title: copy.name,
+                                              artist: copy.artist.nonBlank))
     }
 }
 
@@ -399,10 +439,21 @@ private struct AlbumLinkHost: ViewModifier {
 
 #if DEBUG
 /// Screenshot hooks: `-albumLinkPicker YES` opens the picker over the album page, `-albumLinkQuery <text>` types
-/// into its search field, `-albumLinkWith <album id>` links the page's album to that one.
+/// into its search field, `-albumLinkWith <album id>` links the page's album to that one, `-albumLinkedDemo <n>`
+/// shows a mock album as linked to the next n mock albums (the scrapbook's "Also showing" line).
 enum AlbumLinkDemo {
     static var opensPicker: Bool { UserDefaults.standard.bool(forKey: "albumLinkPicker") }
     static var pickerQuery: String? { UserDefaults.standard.string(forKey: "albumLinkQuery") }
     static var linkWith: String? { UserDefaults.standard.string(forKey: "albumLinkWith") }
+
+    static func mockLinked(_ album: Album) -> [AlbumLinkedCopy]? {
+        let n = UserDefaults.standard.integer(forKey: "albumLinkedDemo")
+        guard n > 0, album.id.provider == "mock" else { return nil }
+        let others = MockLibrary.allAlbums.filter { $0.id != album.id }.prefix(n)
+        return others.map {
+            AlbumLinkedCopy(provider: "mock", albumId: $0.id.rawId, name: $0.title, artist: $0.artist, tracks: [],
+                            trackMap: [:])
+        }
+    }
 }
 #endif

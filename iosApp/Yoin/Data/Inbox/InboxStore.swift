@@ -1,0 +1,590 @@
+import Foundation
+import Observation
+
+/// The Inbox's rows and matches as one value, with Android InboxRepository's rules (every change below is one
+/// write of the whole book, so it is as atomic as Android's Room transaction):
+///
+/// - [add] puts a draft on top. The same thing added again (`InboxDedupe`) is the same row brought to the top, not
+///   a second one. Past the cap the oldest listed entries roll off, quietly: the add itself never fails for room.
+/// - [markInLibrary] takes an entry out of the list once it went to a library; [restore] puts it back.
+/// - [undo] reverts one [add]: a new entry goes, a re-added one goes back to where it was, what it pushed off returns.
+/// - [archive] takes an entry out by hand: kept under 已归档 on the unlimited Inbox, gone on the free one.
+///
+/// Rows that leave the list keep their state, so 回响 can still say when something was found ([findsOn]).
+struct InboxBook: Codable, Hashable, Sendable {
+    var entries: [String: InboxEntry] = [:]
+    /// entry id → profile id → match.
+    var matches: [String: [String: InboxMatch]] = [:]
+    /// A kept playlist's songs (YOI-63: a NetEase / QQ Music playlist; a list split from text), by entry id.
+    var playlists: [String: InboxPlaylist] = [:]
+    /// entry id → profile id → where that playlist's songs are in that account.
+    var playlistMatches: [String: [String: InboxPlaylistMatch]] = [:]
+    /// The audio an entry carries itself (Inbox phase 2: a Navidrome public share, a file shared in), by entry id
+    /// (Android's `inbox_originals`). It follows its entry by id and goes once the entry leaves the list for good.
+    var originals: [String: InboxOriginal] = [:]
+
+    init(entries: [String: InboxEntry] = [:], matches: [String: [String: InboxMatch]] = [:],
+         playlists: [String: InboxPlaylist] = [:], playlistMatches: [String: [String: InboxPlaylistMatch]] = [:],
+         originals: [String: InboxOriginal] = [:]) {
+        self.entries = entries
+        self.matches = matches
+        self.playlists = playlists
+        self.playlistMatches = playlistMatches
+        self.originals = originals
+    }
+
+    /// A file an older build wrote has no playlists or originals: read as none (every key may be missing).
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try c.decodeIfPresent([String: InboxEntry].self, forKey: .entries) ?? [:]
+        matches = try c.decodeIfPresent([String: [String: InboxMatch]].self, forKey: .matches) ?? [:]
+        playlists = (try? c.decodeIfPresent([String: InboxPlaylist].self, forKey: .playlists)) ?? [:]
+        playlistMatches = (try? c.decodeIfPresent([String: [String: InboxPlaylistMatch]].self,
+                                                  forKey: .playlistMatches)) ?? [:]
+        originals = (try? c.decodeIfPresent([String: InboxOriginal].self, forKey: .originals)) ?? [:]
+    }
+
+    // MARK: Reads
+
+    /// The list, newest first.
+    var listed: [InboxEntry] {
+        entries.values.filter { $0.state == .inbox }
+            .sorted { ($0.listedAt, $0.id) > ($1.listedAt, $1.id) }
+    }
+
+    /// The list, newest first, each entry with its matches.
+    var items: [InboxItem] { listed.map { InboxItem(entry: $0, matches: matches[$0.id] ?? [:]) } }
+
+    /// Archived entries (the unlimited Inbox's 已归档), newest archived first.
+    var archived: [InboxEntry] {
+        entries.values.filter { $0.state == .archived }.sorted { ($0.updatedAt, $0.id) > ($1.updatedAt, $1.id) }
+    }
+
+    var listedKeys: Set<String> { Set(listed.map(\.dedupeKey)) }
+
+    func isListed(_ kind: InboxKind, _ title: String, _ artist: String) -> Bool {
+        listedKeys.contains(InboxDedupe.key(kind, title, artist))
+    }
+
+    /// Archived entries whose title, artist or album hold every word of [query].
+    func searchArchived(_ query: String) -> [InboxEntry] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        return archived.filter { InboxDedupe.matches(query, $0.title, $0.artist, $0.album) }
+    }
+
+    private func byKey(_ key: String) -> InboxEntry? { entries.values.first { $0.dedupeKey == key } }
+
+    // MARK: Writes
+
+    mutating func add(_ draft: InboxDraft, limit: Int?, now: Int64, newId: () -> String) -> InboxAddResult {
+        let key = InboxDedupe.key(draft.kind, draft.title, draft.artist)
+        let existing = byKey(key)
+        let id = existing?.id ?? newId()
+        let row = InboxEntry(
+            id: id, kind: draft.kind,
+            title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            artist: draft.artist.trimmingCharacters(in: .whitespacesAndNewlines),
+            album: draft.album ?? existing?.album,
+            artworkUrl: draft.artworkUrl ?? existing?.artworkUrl,
+            coverKey: draft.coverKey != nil ? draft.coverKey : existing?.coverKey,
+            coverProfileId: draft.coverKey != nil ? draft.coverProfileId : existing?.coverProfileId,
+            isrc: draft.isrc ?? existing?.isrc,
+            upc: draft.upc ?? existing?.upc,
+            durationSec: draft.durationSec ?? existing?.durationSec,
+            origin: draft.origin,
+            originService: draft.originService,
+            originProvider: draft.originProvider ?? existing?.originProvider,
+            originId: draft.originId ?? existing?.originId,
+            linkUrl: draft.linkUrl ?? existing?.linkUrl,
+            dedupeKey: key, state: .inbox,
+            // First found stays first found: 回响's date.
+            addedAt: existing?.addedAt ?? now, listedAt: now, updatedAt: now)
+        entries[id] = row
+        if let known = draft.known { matches[id, default: [:]][known.profileId] = known.match }
+        return InboxAddResult(entryId: id, created: existing == nil, previous: existing,
+                              evicted: evictOverflow(limit: limit, now: now))
+    }
+
+    // MARK: Shared links (Android ShareToInbox, #493 / YOI-46)
+
+    /// The key a shared link is kept under until it is read.
+    static func linkKey(_ url: String) -> String { "link|\(url)" }
+
+    /// A shared link, kept at once, before it is read: the same link shared again is the same row brought back to
+    /// the top (created false: "Already in your Inbox"); otherwise a new row named by its service until it is read.
+    mutating func addLink(_ draft: InboxDraft, limit: Int?, now: Int64, newId: () -> String) -> InboxAddResult {
+        guard let url = draft.linkUrl else { return add(draft, limit: limit, now: now, newId: newId) }
+        if var same = entries.values.first(where: { $0.linkUrl == url }) {
+            let previous = same
+            same.state = .inbox
+            same.listedAt = now
+            same.updatedAt = now
+            same.origin = draft.origin
+            same.originService = draft.originService ?? same.originService
+            entries[same.id] = same
+            return InboxAddResult(entryId: same.id, created: false, previous: previous,
+                                  evicted: evictOverflow(limit: limit, now: now))
+        }
+        let id = newId()
+        entries[id] = InboxEntry(
+            id: id, kind: draft.kind, title: draft.title, artist: draft.artist, album: draft.album,
+            artworkUrl: draft.artworkUrl, coverKey: nil, coverProfileId: nil, isrc: draft.isrc, upc: nil,
+            durationSec: draft.durationSec, origin: draft.origin, originService: draft.originService,
+            originProvider: draft.originProvider, originId: draft.originId, linkUrl: url,
+            dedupeKey: draft.title.isEmpty ? Self.linkKey(url) : InboxDedupe.key(draft.kind, draft.title, draft.artist),
+            state: .inbox, addedAt: now, listedAt: now, updatedAt: now)
+        return InboxAddResult(entryId: id, created: true, previous: nil, evicted: evictOverflow(limit: limit, now: now))
+    }
+
+    /// What reading the link found, laid over the kept row [id]. A link that turns out to be a song or album kept
+    /// another way joins that entry (brought to the top, the link on it), and whatever the kept row had pushed off a
+    /// full Inbox comes back ([evicted]). Returns the id the entry lives under now.
+    mutating func fillLink(_ id: String, kind: InboxKind, title: String, artist: String, album: String?,
+                           artworkUrl: String?, isrc: String?, durationSec: Int?, evicted: [InboxEntry],
+                           resolvedUrl: String? = nil, now: Int64) -> String {
+        guard var row = entries[id] else { return id }
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return id }
+        let key = InboxDedupe.key(kind, title, artist)
+        if var other = entries.values.first(where: { $0.dedupeKey == key && $0.id != id }) {
+            other.linkUrl = other.linkUrl ?? row.linkUrl
+            other.artworkUrl = other.artworkUrl ?? artworkUrl
+            other.state = .inbox
+            other.listedAt = max(row.listedAt, now)
+            other.updatedAt = now
+            entries[other.id] = other
+            entries[id] = nil
+            matches[id] = nil
+            // Songs read with it go with the entry it joined (unless that one has its own).
+            if playlists[other.id] == nil, let songs = playlists[id] { playlists[other.id] = songs }
+            playlists[id] = nil
+            // Audio of its own (a share read late) goes with it too, unless [other] has its own.
+            if originals[other.id] == nil, var own = originals[id] {
+                own.entryId = other.id
+                originals[other.id] = own
+            }
+            originals[id] = nil
+            playlistMatches[id] = nil
+            // The room the kept row took goes back to what it pushed off.
+            for e in evicted where entries[e.id]?.state == .evicted { entries[e.id] = e }
+            return other.id
+        }
+        row.kind = kind
+        row.title = title
+        row.artist = artist
+        row.album = album ?? row.album
+        row.artworkUrl = artworkUrl ?? row.artworkUrl
+        row.isrc = isrc ?? row.isrc
+        row.durationSec = durationSec ?? row.durationSec
+        // A short link (a NetEase / QQ Music share code) is kept as what it led to, so the entry knows it's a
+        // playlist whose songs Yoin reads (keepsSongs) and opens that, not the short link again.
+        if let resolvedUrl, Self.isShortLink(row.linkUrl) { row.linkUrl = resolvedUrl }
+        row.dedupeKey = key
+        row.updatedAt = now
+        entries[id] = row
+        return id
+    }
+
+    static func isShortLink(_ url: String?) -> Bool {
+        guard let url, let link = OpenInLink.parse(url) ?? OpenInLink.findFirst(url) else { return false }
+        return link.needsRedirectResolution
+    }
+
+    /// Rolls the oldest listed entries off until the list fits the cap; returns them as they were.
+    private mutating func evictOverflow(limit: Int?, now: Int64) -> [InboxEntry] {
+        guard let limit else { return [] }
+        let oldestFirst = listed.reversed()
+        var load = oldestFirst.reduce(0) { $0 + InboxCapacity.weight($1.kind) }
+        var evicted: [InboxEntry] = []
+        for row in oldestFirst {
+            if load <= limit { break }
+            setState(row.id, .evicted, now)
+            evicted.append(row)
+            load -= InboxCapacity.weight(row.kind)
+        }
+        return evicted
+    }
+
+    private mutating func setState(_ id: String, _ state: InboxEntry.State, _ now: Int64) {
+        guard var row = entries[id] else { return }
+        row.state = state
+        row.updatedAt = now
+        entries[id] = row
+    }
+
+    mutating func undo(_ result: InboxAddResult) {
+        if result.created {
+            matches[result.entryId] = nil
+            playlists[result.entryId] = nil
+            playlistMatches[result.entryId] = nil
+            originals[result.entryId] = nil
+            entries[result.entryId] = nil
+        } else if let previous = result.previous {
+            entries[previous.id] = previous
+        }
+        for row in result.evicted { entries[row.id] = row }
+    }
+
+    /// Drops [id] and what it holds when it is still a link that was never read (a share found dead later).
+    mutating func discardPending(_ id: String) {
+        guard entries[id]?.pending == true else { return }
+        matches[id] = nil
+        playlists[id] = nil
+        playlistMatches[id] = nil
+        originals[id] = nil
+        entries[id] = nil
+    }
+
+    mutating func markInLibrary(_ id: String, now: Int64) { setState(id, .library, now) }
+
+    /// Back in the list where it was (a library write that failed).
+    mutating func restore(_ id: String, limit: Int?, now: Int64) {
+        setState(id, .inbox, now)
+        _ = evictOverflow(limit: limit, now: now)
+    }
+
+    /// Takes [id] out of the list: kept under 已归档 when [unlimited], gone for good otherwise (the row stays only
+    /// as 回响's date). Nil when it wasn't listed.
+    mutating func archive(_ id: String, unlimited: Bool, now: Int64) -> InboxArchiveResult? {
+        guard let row = entries[id], row.state == .inbox else { return nil }
+        let previousMatches = matches[id] ?? [:]
+        setState(id, unlimited ? .archived : .discarded, now)
+        if !unlimited { matches[id] = nil }
+        return InboxArchiveResult(entryId: id, kept: unlimited, previous: row, previousMatches: previousMatches)
+    }
+
+    /// The archive undone: the entry back where it was in the list (the cap applied again), with the matches the
+    /// free Inbox dropped. A match saved since (none should be) wins over the one kept.
+    mutating func undoArchive(_ result: InboxArchiveResult, limit: Int?, now: Int64) {
+        entries[result.entryId] = result.previous
+        if !result.previousMatches.isEmpty {
+            matches[result.entryId] = result.previousMatches.merging(matches[result.entryId] ?? [:]) { _, saved in saved }
+        }
+        _ = evictOverflow(limit: limit, now: now)
+    }
+
+    /// An archived entry back on top of the list.
+    mutating func unarchive(_ id: String, limit: Int?, now: Int64) {
+        guard var row = entries[id], row.state == .archived else { return }
+        row.state = .inbox
+        row.listedAt = now
+        row.updatedAt = now
+        entries[id] = row
+        _ = evictOverflow(limit: limit, now: now)
+    }
+
+    mutating func saveMatch(_ entryId: String, profileId: String, _ match: InboxMatch) {
+        guard entries[entryId] != nil else { return }
+        matches[entryId, default: [:]][profileId] = match
+    }
+
+    /// Fills a cover in when an entry had none it could show (a match found one).
+    mutating func fillArtwork(_ entryId: String, _ url: String) {
+        guard var row = entries[entryId], row.artworkUrl == nil else { return }
+        row.artworkUrl = url
+        entries[entryId] = row
+    }
+
+    /// Drops what accounts since removed had matched.
+    mutating func forgetProfiles(except ids: Set<String>) {
+        for (entry, byProfile) in matches {
+            let kept = byProfile.filter { ids.contains($0.key) }
+            matches[entry] = kept.isEmpty ? nil : kept
+        }
+        for (entry, byProfile) in playlistMatches {
+            let kept = byProfile.filter { ids.contains($0.key) }
+            playlistMatches[entry] = kept.isEmpty ? nil : kept
+        }
+    }
+
+    // MARK: Kept playlists' songs (YOI-63; Inbox phase 1, #yoin:#120)
+
+    /// A song list split from text (Android `keepTextPlaylist`): a new playlist entry named [name] on top, its songs
+    /// kept with it, never merged into another entry (two lists can share a name: its dedupe key is its own id).
+    /// [artistLine] is the row's second line (the list's first artists). The cap applies as for any add.
+    mutating func keepTextPlaylist(name: String, artistLine: String, tracks: [InboxPlaylistTrack], limit: Int?,
+                                   now: Int64, newId: () -> String) -> InboxAddResult {
+        let id = newId()
+        entries[id] = InboxEntry(
+            id: id, kind: .playlist, title: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            artist: artistLine.trimmingCharacters(in: .whitespacesAndNewlines), album: nil, artworkUrl: nil,
+            coverKey: nil, coverProfileId: nil, isrc: nil, upc: nil, durationSec: nil, origin: .text,
+            originService: nil, originProvider: nil, originId: nil, linkUrl: nil, dedupeKey: "text|\(id)",
+            state: .inbox, addedAt: now, listedAt: now, updatedAt: now)
+        playlists[id] = InboxPlaylist.text(tracks, now: now)
+        return InboxAddResult(entryId: id, created: true, previous: nil, evicted: evictOverflow(limit: limit, now: now))
+    }
+
+    /// Keeps [playlist]'s songs with entry [entryId] (replacing what was kept); nothing when there's no such entry.
+    mutating func savePlaylist(_ entryId: String, _ playlist: InboxPlaylist) {
+        guard entries[entryId] != nil else { return }
+        playlists[entryId] = playlist
+    }
+
+    /// One account's answers for [entryId]'s songs; nothing when the entry is gone.
+    mutating func savePlaylistMatch(_ entryId: String, _ match: InboxPlaylistMatch) {
+        guard entries[entryId] != nil else { return }
+        playlistMatches[entryId, default: [:]][match.profileId] = match
+    }
+
+    /// The song at [position] for [profileId], as the listener picked it ([track], status picked) or dropped it
+    /// (nil: removed). Counts as looked at (Android replacePlaylistTrack / removePlaylistTrack).
+    mutating func setPlaylistTrack(_ entryId: String, profileId: String, provider: String, position: Int,
+                                   _ track: InboxPlaylistTrackMatch?, now: Int64) {
+        guard let playlist = playlists[entryId], entries[entryId] != nil else { return }
+        let existing = playlistMatches[entryId]?[profileId]
+        var byPosition = existing?.byPosition ?? [:]
+        var picked = track ?? InboxPlaylistTrackMatch(position: position, status: .removed)
+        picked.position = position
+        if track != nil { picked.status = .picked }
+        byPosition[position] = picked
+        let total = existing?.totalTracks ?? playlist.tracks.count
+        let checked = min(total, max(existing?.checkedCount ?? 0, position + 1))
+        playlistMatches[entryId, default: [:]][profileId] = InboxPlaylistMatch(
+            profileId: profileId, provider: existing?.provider ?? provider, checkedCount: checked, totalTracks: total,
+            tracks: byPosition.values.sorted { $0.position < $1.position },
+            completed: existing?.completed ?? (checked >= total), updatedAt: now)
+    }
+
+    /// Entries first found on [date]'s month-day in an earlier year (Feb 29 finds show on a common year's Feb 28),
+    /// the most recent year first.
+    func findsOn(_ date: Date, calendar: Calendar) -> [InboxFind] {
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let y = day.year, let m = day.month, let d = day.day else { return [] }
+        let leap = calendar.range(of: .day, in: .year, for: date)?.count == 366
+        let leapFallback = m == 2 && d == 28 && !leap
+        return entries.values.compactMap { row -> InboxFind? in
+            let found = calendar.dateComponents([.year, .month, .day],
+                                                from: Date(timeIntervalSince1970: TimeInterval(row.addedAt) / 1000))
+            guard let fy = found.year, found.month == m, fy < y,
+                  found.day == d || (leapFallback && found.day == 29) else { return nil }
+            return InboxFind(entry: row, yearsAgo: y - fy)
+        }
+        .sorted { ($0.yearsAgo, $0.entry.id) < ($1.yearsAgo, $1.entry.id) }
+    }
+}
+
+/// Whether the Inbox is unlimited (Android InboxEntitlementStore): the release mode decides; a debug build can
+/// flip it either way (kept in this device's defaults, read nowhere else). Also whether the free Inbox's one-time
+/// "archived items aren't kept" note has been read.
+struct InboxEntitlement {
+    var defaults: UserDefaults
+    var debug: Bool
+    var mode: InboxReleaseMode
+
+    static let debugUnlimitedKey = "inbox.debugUnlimited"
+    static let archiveNoteSeenKey = "inbox.archiveNoteSeen"
+
+    init(defaults: UserDefaults = .standard, mode: InboxReleaseMode = InboxRelease.mode) {
+        self.defaults = defaults
+        self.mode = mode
+        #if DEBUG
+        debug = true
+        #else
+        debug = false
+        #endif
+    }
+
+    var unlimited: Bool {
+        if debug, defaults.object(forKey: Self.debugUnlimitedKey) != nil { return defaults.bool(forKey: Self.debugUnlimitedKey) }
+        return mode == .unlimited
+    }
+
+    func setDebugUnlimited(_ on: Bool) {
+        guard debug else { return }
+        defaults.set(on, forKey: Self.debugUnlimitedKey)
+    }
+
+    var archiveNoteSeen: Bool { defaults.bool(forKey: Self.archiveNoteSeenKey) }
+    func markArchiveNoteSeen() { defaults.set(true, forKey: Self.archiveNoteSeenKey) }
+}
+
+/// The Inbox's store on this device (Android InboxRepository over Room): [book] in a JSON file under Application
+/// Support, written after every change. Never synced: CloudSync and the backup export don't know it.
+@MainActor
+@Observable
+final class InboxStore {
+    /// The device's Inbox; the demo's (memory only) under `-inboxDemo` in a debug build.
+    static let shared: InboxStore = InboxDemo.store() ?? InboxStore()
+
+    private(set) var book = InboxBook()
+    /// Bumps when the debug switch flips (the cap and the archive read it).
+    private(set) var entitlementRevision = 0
+
+    @ObservationIgnored let fileURL: URL?
+    @ObservationIgnored var entitlement: InboxEntitlement
+    @ObservationIgnored var clock: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+    @ObservationIgnored var newId: () -> String = { UUID().uuidString.lowercased() }
+
+    /// [fileURL] nil: memory only (tests, the demo).
+    init(fileURL: URL? = InboxStore.defaultURL, entitlement: InboxEntitlement = InboxEntitlement()) {
+        self.fileURL = fileURL
+        self.entitlement = entitlement
+        if let fileURL, let data = try? Data(contentsOf: fileURL),
+           let read = try? JSONDecoder().decode(InboxBook.self, from: data) {
+            book = read
+        }
+    }
+
+    nonisolated static var defaultURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Inbox", isDirectory: true).appendingPathComponent("inbox.json")
+    }
+
+    // MARK: Reads
+
+    var unlimited: Bool {
+        _ = entitlementRevision
+        return entitlement.unlimited
+    }
+
+    /// The cap in force now, or nil for the unlimited Inbox.
+    var limit: Int? { InboxCapacity.limit(unlimited: unlimited) }
+
+    var items: [InboxItem] { book.items }
+
+    /// The unlimited Inbox's archive; always empty on the free Inbox.
+    var archived: [InboxEntry] { unlimited ? book.archived : [] }
+
+    func entry(_ id: String) -> InboxEntry? { book.entries[id] }
+    func matches(_ id: String) -> [String: InboxMatch] { book.matches[id] ?? [:] }
+    func isListed(_ kind: InboxKind, _ title: String, _ artist: String) -> Bool { book.isListed(kind, title, artist) }
+    var listedKeys: Set<String> { book.listedKeys }
+
+    func searchArchived(_ query: String) -> [InboxEntry] { unlimited ? book.searchArchived(query) : [] }
+
+    func findsOn(_ date: Date, calendar: Calendar = .current) -> [InboxFind] { book.findsOn(date, calendar: calendar) }
+
+    /// What the rows count for, and whether the next add rolls the oldest off.
+    var load: Int { book.listed.reduce(0) { $0 + InboxCapacity.weight($1.kind) } }
+    var full: Bool { limit.map { load >= $0 } ?? false }
+
+    // MARK: Writes
+
+    @discardableResult
+    func add(_ draft: InboxDraft) -> InboxAddResult {
+        let limit = limit
+        let now = clock()
+        let result = change { $0.add(draft, limit: limit, now: now, newId: newId) }
+        return result
+    }
+
+    func undo(_ result: InboxAddResult) { change { $0.undo(result) } }
+
+    func discardPending(_ id: String) { change { $0.discardPending(id) } }
+
+    @discardableResult
+    func addLink(_ draft: InboxDraft) -> InboxAddResult {
+        let (limit, now) = (limit, clock())
+        return change { $0.addLink(draft, limit: limit, now: now, newId: newId) }
+    }
+
+    @discardableResult
+    func fillLink(_ id: String, kind: InboxKind, title: String, artist: String, album: String?, artworkUrl: String?,
+                  isrc: String?, durationSec: Int?, evicted: [InboxEntry], resolvedUrl: String? = nil) -> String {
+        let now = clock()
+        return change {
+            $0.fillLink(id, kind: kind, title: title, artist: artist, album: album, artworkUrl: artworkUrl, isrc: isrc,
+                        durationSec: durationSec, evicted: evicted, resolvedUrl: resolvedUrl, now: now)
+        }
+    }
+
+    /// Kept links not read yet (the Inbox reads them again when it is shown).
+    var pendingLinks: [InboxEntry] { book.listed.filter(\.pending) }
+
+    func markInLibrary(_ id: String) {
+        let now = clock()
+        change { $0.markInLibrary(id, now: now) }
+    }
+
+    func restore(_ id: String) {
+        let (limit, now) = (limit, clock())
+        change { $0.restore(id, limit: limit, now: now) }
+    }
+
+    func archive(_ id: String) -> InboxArchiveResult? {
+        let (unlimited, now) = (unlimited, clock())
+        return change { $0.archive(id, unlimited: unlimited, now: now) }
+    }
+
+    func undoArchive(_ result: InboxArchiveResult) {
+        let (limit, now) = (limit, clock())
+        change { $0.undoArchive(result, limit: limit, now: now) }
+    }
+
+    func unarchive(_ id: String) {
+        let (limit, now) = (limit, clock())
+        change { $0.unarchive(id, limit: limit, now: now) }
+    }
+
+    func saveMatch(_ entryId: String, profileId: String, _ match: InboxMatch) {
+        change { $0.saveMatch(entryId, profileId: profileId, match) }
+    }
+
+    func fillArtwork(_ entryId: String, _ url: String) { change { $0.fillArtwork(entryId, url) } }
+
+    func forgetProfiles(except ids: Set<String>) { change { $0.forgetProfiles(except: ids) } }
+
+    // MARK: Kept playlists' songs
+
+    func playlist(_ entryId: String) -> InboxPlaylist? { book.playlists[entryId] }
+    func playlistMatches(_ entryId: String) -> [String: InboxPlaylistMatch] { book.playlistMatches[entryId] ?? [:] }
+    func playlistMatch(_ entryId: String, profileId: String) -> InboxPlaylistMatch? {
+        book.playlistMatches[entryId]?[profileId]
+    }
+
+    @discardableResult
+    func keepTextPlaylist(name: String, artistLine: String, tracks: [InboxPlaylistTrack]) -> InboxAddResult {
+        let (limit, now) = (limit, clock())
+        return change {
+            $0.keepTextPlaylist(name: name, artistLine: artistLine, tracks: tracks, limit: limit, now: now, newId: newId)
+        }
+    }
+
+    func savePlaylist(_ entryId: String, _ playlist: InboxPlaylist) { change { $0.savePlaylist(entryId, playlist) } }
+
+    func savePlaylistMatch(_ entryId: String, _ match: InboxPlaylistMatch) {
+        change { $0.savePlaylistMatch(entryId, match) }
+    }
+
+    /// The listener's pick for a song not found ([track]), or nil: the song dropped.
+    func setPlaylistTrack(_ entryId: String, profileId: String, provider: String, position: Int,
+                          _ track: InboxPlaylistTrackMatch?) {
+        let now = clock()
+        change { $0.setPlaylistTrack(entryId, profileId: profileId, provider: provider, position: position, track, now: now) }
+    }
+
+    func setDebugUnlimited(_ on: Bool) {
+        entitlement.setDebugUnlimited(on)
+        entitlementRevision += 1
+    }
+
+    /// Everything gone (the demo, tests).
+    func replace(with book: InboxBook) { change { $0 = book } }
+
+    /// One change of the whole book, written once (the originals' half, `InboxStore+Originals.swift`).
+    @discardableResult
+    func mutate<T>(_ body: (inout InboxBook) -> T) -> T { change(body) }
+
+    @discardableResult
+    private func change<T>(_ body: (inout InboxBook) -> T) -> T {
+        var next = book
+        let out = body(&next)
+        if next != book {
+            book = next
+            persist()
+        }
+        return out
+    }
+
+    private func persist() {
+        guard let fileURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(book).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            // A write that failed keeps the list in memory; the next change writes again.
+        }
+    }
+}

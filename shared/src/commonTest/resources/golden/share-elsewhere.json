@@ -1,0 +1,2813 @@
+{
+    "versionTags": [
+        {
+            "title": "夜に駆ける",
+            "tags": []
+        },
+        {
+            "title": "夜に駆ける (向夜晚奔去)",
+            "tags": []
+        },
+        {
+            "title": "夜に駆ける (伴奏)",
+            "tags": [
+                "instrumental"
+            ]
+        },
+        {
+            "title": "夜に駆ける - From THE FIRST TAKE",
+            "tags": [
+                "the first take"
+            ]
+        },
+        {
+            "title": "夜に駆ける (TV size)",
+            "tags": [
+                "tv size"
+            ]
+        },
+        {
+            "title": "夜に駆ける (Live)",
+            "tags": [
+                "live"
+            ]
+        },
+        {
+            "title": "夜に駆ける (ライブ)",
+            "tags": [
+                "live"
+            ]
+        },
+        {
+            "title": "First Love (2022 Mix)",
+            "tags": [
+                "mix 2022"
+            ]
+        },
+        {
+            "title": "First Love - 2022 Mix",
+            "tags": [
+                "mix 2022"
+            ]
+        },
+        {
+            "title": "First Love (2014 Remastered)",
+            "tags": [
+                "remaster 2014"
+            ]
+        },
+        {
+            "title": "Song - Remastered 2014",
+            "tags": [
+                "remaster 2014"
+            ]
+        },
+        {
+            "title": "Song (2014 Remaster)",
+            "tags": [
+                "remaster 2014"
+            ]
+        },
+        {
+            "title": "Original Mix",
+            "tags": []
+        },
+        {
+            "title": "Song (Extended Mix)",
+            "tags": [
+                "extended",
+                "mix"
+            ]
+        },
+        {
+            "title": "Song (Off Vocal)",
+            "tags": [
+                "instrumental"
+            ]
+        },
+        {
+            "title": "Song (Inst.)",
+            "tags": [
+                "instrumental"
+            ]
+        },
+        {
+            "title": "Song (English Ver.)",
+            "tags": [
+                "english version"
+            ]
+        },
+        {
+            "title": "Song (Acoustic)",
+            "tags": [
+                "acoustic"
+            ]
+        },
+        {
+            "title": "Song 「Remix」",
+            "tags": [
+                "remix"
+            ]
+        },
+        {
+            "title": "晴天 (现场)",
+            "tags": [
+                "live"
+            ]
+        },
+        {
+            "title": "晴天 (纯音乐)",
+            "tags": [
+                "instrumental"
+            ]
+        },
+        {
+            "title": "Song (feat. Someone)",
+            "tags": []
+        },
+        {
+            "title": "Song [Cover]",
+            "tags": [
+                "cover"
+            ]
+        },
+        {
+            "title": "Song (Sped Up)",
+            "tags": [
+                "sped up"
+            ]
+        },
+        {
+            "title": "",
+            "tags": []
+        }
+    ],
+    "coreTitle": [
+        {
+            "title": "夜に駆ける",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "夜に駆ける (向夜晚奔去)",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "夜に駆ける (伴奏)",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "夜に駆ける - From THE FIRST TAKE",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "夜に駆ける (TV size)",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "夜に駆ける (Live)",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "夜に駆ける (ライブ)",
+            "core": "夜に駆ける"
+        },
+        {
+            "title": "First Love (2022 Mix)",
+            "core": "First Love"
+        },
+        {
+            "title": "First Love - 2022 Mix",
+            "core": "First Love"
+        },
+        {
+            "title": "First Love (2014 Remastered)",
+            "core": "First Love"
+        },
+        {
+            "title": "Song - Remastered 2014",
+            "core": "Song"
+        },
+        {
+            "title": "Song (2014 Remaster)",
+            "core": "Song"
+        },
+        {
+            "title": "Original Mix",
+            "core": "Original Mix"
+        },
+        {
+            "title": "Song (Extended Mix)",
+            "core": "Song"
+        },
+        {
+            "title": "Song (Off Vocal)",
+            "core": "Song"
+        },
+        {
+            "title": "Song (Inst.)",
+            "core": "Song"
+        },
+        {
+            "title": "Song (English Ver.)",
+            "core": "Song"
+        },
+        {
+            "title": "Song (Acoustic)",
+            "core": "Song"
+        },
+        {
+            "title": "Song 「Remix」",
+            "core": "Song"
+        },
+        {
+            "title": "晴天 (现场)",
+            "core": "晴天"
+        },
+        {
+            "title": "晴天 (纯音乐)",
+            "core": "晴天"
+        },
+        {
+            "title": "Song (feat. Someone)",
+            "core": "Song"
+        },
+        {
+            "title": "Song [Cover]",
+            "core": "Song"
+        },
+        {
+            "title": "Song (Sped Up)",
+            "core": "Song"
+        },
+        {
+            "title": "",
+            "core": ""
+        }
+    ],
+    "rate": [
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (Piano Cover)",
+                "artist": "Animenz",
+                "url": "https://qqmusic.example/夜に駆ける_(Piano_Cover)/Animenz/276",
+                "durationSec": 276
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": true,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (伴奏)",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_(伴奏)/YOASOBI/261",
+                "durationSec": 261
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (向夜晚奔去)",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_(向夜晚奔去)/YOASOBI/261",
+                "durationSec": 261
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける/YOASOBI/261/i",
+                "durationSec": 261,
+                "isrc": "jpp301900716"
+            },
+            "match": "SameRecording",
+            "score": 2.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける - From THE FIRST TAKE",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_-_From_THE_FIRST_TAKE/YOASOBI/269",
+                "durationSec": 269
+            },
+            "match": "Variant",
+            "score": 0.9099999999999999,
+            "otherVersion": true,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (Live)",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_(Live)/YOASOBI/261",
+                "durationSec": 261
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (Live)",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_(Live)/YOASOBI/261/i",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "match": "SameRecording",
+            "score": 2.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける/YOASOBI/270",
+                "durationSec": 270
+            },
+            "match": "Variant",
+            "score": 0.9099999999999999,
+            "otherVersion": false,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (TV size)",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_(TV_size)/YOASOBI/90",
+                "durationSec": 90
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": true,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける (Acoustic)",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける_(Acoustic)/YOASOBI/261",
+                "durationSec": 261
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける/YOASOBI/261/i",
+                "durationSec": 261,
+                "isrc": "JPXX00000001"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "url": "https://qqmusic.example/夜に駆ける//0"
+            },
+            "match": "Variant",
+            "score": 0.795,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "群青",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/群青/YOASOBI/249",
+                "durationSec": 249
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": false,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "Yoru ni Kakeru",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/Yoru_ni_Kakeru/YOASOBI/261/v",
+                "durationSec": 261,
+                "viaAggregate": true
+            },
+            "match": "Likely",
+            "score": 1.5,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "url": "https://qqmusic.example/夜に駆ける/YOASOBI/261/v",
+                "durationSec": 261,
+                "viaAggregate": true
+            },
+            "match": "Likely",
+            "score": 1.5,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "ヨアソビ",
+                "url": "https://qqmusic.example/夜に駆ける/ヨアソビ/261",
+                "durationSec": 261
+            },
+            "match": "Likely",
+            "score": 0.86,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "Ayase",
+                "url": "https://qqmusic.example/夜に駆ける/Ayase/263",
+                "durationSec": 263
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love (2014 Remastered)",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/258",
+                "durationSec": 258
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love/宇多田ヒカル/258",
+                "durationSec": 258
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_(2022_Mix)/宇多田ヒカル/266",
+                "durationSec": 266
+            },
+            "match": "Variant",
+            "score": 0.9099999999999999,
+            "otherVersion": false,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_(2022_Mix)/宇多田ヒカル/258",
+                "durationSec": 258
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love - 2022 Mix",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_-_2022_Mix/宇多田ヒカル/258",
+                "durationSec": 258
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love - 2022 Mix",
+                "artist": "Hikaru Utada",
+                "url": "https://qqmusic.example/First_Love_-_2022_Mix/Hikaru_Utada/258",
+                "durationSec": 258
+            },
+            "match": "Likely",
+            "score": 0.86,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258,
+                "isrc": "JPB602201122"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love (2014 Remastered)",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/257",
+                "durationSec": 257
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258,
+                "isrc": "JPB602201122"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                "durationSec": 257
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258,
+                "isrc": "JPB602201122"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love - 2022 Mix",
+                "artist": "Hikaru Utada",
+                "url": "https://qqmusic.example/First_Love_-_2022_Mix/Hikaru_Utada/258",
+                "durationSec": 258
+            },
+            "match": "Likely",
+            "score": 0.86,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258,
+                "isrc": "JPB602201122"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love (2014 Remastered)",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/257/i",
+                "durationSec": 257,
+                "isrc": "JPB602201122"
+            },
+            "match": "SameRecording",
+            "score": 2.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                "durationSec": 257
+            },
+            "match": "Likely",
+            "score": 0.86,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love/宇多田ヒカル/280",
+                "durationSec": 280
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": false,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love/宇多田ヒカル/0"
+            },
+            "match": "Variant",
+            "score": 0.7,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love (Live)",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love_(Live)/宇多田ヒカル/257",
+                "durationSec": 257
+            },
+            "match": "Variant",
+            "score": 0.86,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Lov",
+                "artist": "Hikaru Utada",
+                "url": "https://qqmusic.example/First_Lov/Hikaru_Utada/259",
+                "durationSec": 259
+            },
+            "match": "Likely",
+            "score": 0.9500000000000001,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "Automatic",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/Automatic/宇多田ヒカル/257",
+                "durationSec": 257
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "宇多田ヒカル",
+                "url": "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                "durationSec": 257
+            },
+            "match": "Variant",
+            "score": 0.7,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "url": "https://qqmusic.example/First_Love/Hikaru_Utada/257",
+                "durationSec": 257
+            },
+            "match": "Likely",
+            "score": 0.97,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "candidate": {
+                "service": "Deezer",
+                "kind": "Track",
+                "title": "Bohemian Rhapsody",
+                "artist": "Queen",
+                "url": "https://deezer.example/Bohemian_Rhapsody/Queen/354",
+                "durationSec": 354
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "candidate": {
+                "service": "Deezer",
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Live at Wembley '86",
+                "artist": "Queen",
+                "url": "https://deezer.example/Bohemian_Rhapsody_-_Live_at_Wembley_'86/Queen/360",
+                "durationSec": 360
+            },
+            "match": "Variant",
+            "score": 0.9099999999999999,
+            "otherVersion": true,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "candidate": {
+                "service": "Deezer",
+                "kind": "Track",
+                "title": "Bohemian Rhapsody (Remastered 2011)",
+                "artist": "Queen",
+                "url": "https://deezer.example/Bohemian_Rhapsody_(Remastered_2011)/Queen/355",
+                "durationSec": 355
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "candidate": {
+                "service": "Deezer",
+                "kind": "Track",
+                "title": "Bohemian Rhapsody",
+                "artist": "Panic! At The Disco",
+                "url": "https://deezer.example/Bohemian_Rhapsody/Panic!_At_The_Disco/361",
+                "durationSec": 361
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": true,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "candidate": {
+                "service": "Deezer",
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "url": "https://deezer.example/Bohemian_Rhapsody_-_Remastered_2011/Queen/354",
+                "durationSec": 354
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "url": "https://neteasemusic.example/晴天/周杰伦/269",
+                "durationSec": 269
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Track",
+                "title": "晴天 (现场)",
+                "artist": "周杰伦",
+                "url": "https://neteasemusic.example/晴天_(现场)/周杰伦/290",
+                "durationSec": 290
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": true,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Track",
+                "title": "晴天 (纯音乐)",
+                "artist": "周杰伦",
+                "url": "https://neteasemusic.example/晴天_(纯音乐)/周杰伦/269",
+                "durationSec": 269
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "Jay Chou",
+                "url": "https://neteasemusic.example/晴天/Jay_Chou/269",
+                "durationSec": 269
+            },
+            "match": "Likely",
+            "score": 0.86,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "某翻唱",
+                "url": "https://neteasemusic.example/晴天/某翻唱/250",
+                "durationSec": 250
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": false,
+            "durationOff": true
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "url": "https://album.example/THE_BOOK/YOASOBI"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "THE BOOK 2",
+                "artist": "YOASOBI",
+                "url": "https://album.example/THE_BOOK_2/YOASOBI"
+            },
+            "match": "Likely",
+            "score": 0.87,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "THE BOOK 3",
+                "artist": "Someone Else",
+                "url": "https://album.example/THE_BOOK_3/Someone_Else"
+            },
+            "match": "Other",
+            "score": 0.2891666666666667,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "THE BOOK (Deluxe)",
+                "artist": "YOASOBI",
+                "url": "https://album.example/THE_BOOK_(Deluxe)/YOASOBI"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "THE BOOK (Live)",
+                "artist": "YOASOBI",
+                "url": "https://album.example/THE_BOOK_(Live)/YOASOBI"
+            },
+            "match": "Variant",
+            "score": 1.0,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "ヨアソビ",
+                "url": "https://album.example/THE_BOOK/ヨアソビ"
+            },
+            "match": "Likely",
+            "score": 0.895,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "Anything",
+                "artist": "YOASOBI",
+                "url": "https://album.example/Anything/YOASOBI/v",
+                "viaAggregate": true
+            },
+            "match": "Likely",
+            "score": 1.5,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "Abbey Road (Remastered)"
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "Abbey Road (Remastered)",
+                "artist": "The Beatles",
+                "url": "https://album.example/Abbey_Road_(Remastered)/The_Beatles"
+            },
+            "match": "Likely",
+            "score": 0.86,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "Abbey Road (Remastered)"
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "Abbey Road",
+                "artist": "The Beatles",
+                "url": "https://album.example/Abbey_Road/The_Beatles"
+            },
+            "match": "Variant",
+            "score": 0.86,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "Abbey Road (Remastered)"
+            },
+            "candidate": {
+                "service": "NetEaseMusic",
+                "kind": "Album",
+                "title": "Abbey Road (Super Deluxe Edition)",
+                "url": "https://album.example/Abbey_Road_(Super_Deluxe_Edition)/"
+            },
+            "match": "Variant",
+            "score": 0.86,
+            "otherVersion": true,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "YOASOBI"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "YOASOBI",
+                "url": "https://artist.example/YOASOBI"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "YOASOBI"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "幾田りら",
+                "url": "https://artist.example/幾田りら"
+            },
+            "match": "Other",
+            "score": 0.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "YOASOBI"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "Yoasobi",
+                "url": "https://artist.example/Yoasobi"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "YOASOBI"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "YOASOBI x Ayase",
+                "url": "https://artist.example/YOASOBI_x_Ayase"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "The Beatles"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "Beatles",
+                "url": "https://artist.example/Beatles"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "The Beatles"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "The Beatles",
+                "url": "https://artist.example/The_Beatles"
+            },
+            "match": "Likely",
+            "score": 1.0,
+            "otherVersion": false,
+            "durationOff": false
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "The Beatles"
+            },
+            "candidate": {
+                "service": "QQMusic",
+                "kind": "Artist",
+                "title": "The Beach Boys",
+                "url": "https://artist.example/The_Beach_Boys"
+            },
+            "match": "Other",
+            "score": 0.4,
+            "otherVersion": false,
+            "durationOff": false
+        }
+    ],
+    "rank": [
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (Piano Cover)",
+                    "artist": "Animenz",
+                    "url": "https://qqmusic.example/夜に駆ける_(Piano_Cover)/Animenz/276",
+                    "durationSec": 276
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (伴奏)",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_(伴奏)/YOASOBI/261",
+                    "durationSec": 261
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (向夜晚奔去)",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_(向夜晚奔去)/YOASOBI/261",
+                    "durationSec": 261
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける/YOASOBI/261/i",
+                    "durationSec": 261,
+                    "isrc": "jpp301900716"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける - From THE FIRST TAKE",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_-_From_THE_FIRST_TAKE/YOASOBI/269",
+                    "durationSec": 269
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (Live)",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_(Live)/YOASOBI/261",
+                    "durationSec": 261
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (Live)",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_(Live)/YOASOBI/261/i",
+                    "durationSec": 261,
+                    "isrc": "JPP301900716"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける/YOASOBI/270",
+                    "durationSec": 270
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (TV size)",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_(TV_size)/YOASOBI/90",
+                    "durationSec": 90
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける (Acoustic)",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける_(Acoustic)/YOASOBI/261",
+                    "durationSec": 261
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける/YOASOBI/261/i",
+                    "durationSec": 261,
+                    "isrc": "JPXX00000001"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "url": "https://qqmusic.example/夜に駆ける//0"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "群青",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/群青/YOASOBI/249",
+                    "durationSec": 249
+                }
+            ],
+            "order": [
+                "https://qqmusic.example/夜に駆ける/YOASOBI/261/i",
+                "https://qqmusic.example/夜に駆ける_(Live)/YOASOBI/261/i",
+                "https://qqmusic.example/夜に駆ける_(向夜晚奔去)/YOASOBI/261",
+                "https://qqmusic.example/夜に駆ける/YOASOBI/270",
+                "https://qqmusic.example/夜に駆ける//0",
+                "https://qqmusic.example/夜に駆ける_(伴奏)/YOASOBI/261",
+                "https://qqmusic.example/夜に駆ける_(Live)/YOASOBI/261",
+                "https://qqmusic.example/夜に駆ける_(Acoustic)/YOASOBI/261",
+                "https://qqmusic.example/夜に駆ける_-_From_THE_FIRST_TAKE/YOASOBI/269",
+                "https://qqmusic.example/夜に駆ける_(Piano_Cover)/Animenz/276",
+                "https://qqmusic.example/夜に駆ける_(TV_size)/YOASOBI/90",
+                "https://qqmusic.example/群青/YOASOBI/249"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "Yoru ni Kakeru",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/Yoru_ni_Kakeru/YOASOBI/261/v",
+                    "durationSec": 261,
+                    "viaAggregate": true
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "artist": "YOASOBI",
+                    "url": "https://qqmusic.example/夜に駆ける/YOASOBI/261/v",
+                    "durationSec": 261,
+                    "viaAggregate": true
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "artist": "ヨアソビ",
+                    "url": "https://qqmusic.example/夜に駆ける/ヨアソビ/261",
+                    "durationSec": 261
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "夜に駆ける",
+                    "artist": "Ayase",
+                    "url": "https://qqmusic.example/夜に駆ける/Ayase/263",
+                    "durationSec": 263
+                }
+            ],
+            "order": [
+                "https://qqmusic.example/Yoru_ni_Kakeru/YOASOBI/261/v",
+                "https://qqmusic.example/夜に駆ける/YOASOBI/261/v",
+                "https://qqmusic.example/夜に駆ける/ヨアソビ/261",
+                "https://qqmusic.example/夜に駆ける/Ayase/263"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love (2014 Remastered)",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/258",
+                    "durationSec": 258
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love/宇多田ヒカル/258",
+                    "durationSec": 258
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love (2022 Mix)",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_(2022_Mix)/宇多田ヒカル/266",
+                    "durationSec": 266
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love (2022 Mix)",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_(2022_Mix)/宇多田ヒカル/258",
+                    "durationSec": 258
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love - 2022 Mix",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_-_2022_Mix/宇多田ヒカル/258",
+                    "durationSec": 258
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love - 2022 Mix",
+                    "artist": "Hikaru Utada",
+                    "url": "https://qqmusic.example/First_Love_-_2022_Mix/Hikaru_Utada/258",
+                    "durationSec": 258
+                }
+            ],
+            "order": [
+                "https://qqmusic.example/First_Love_(2022_Mix)/宇多田ヒカル/258",
+                "https://qqmusic.example/First_Love_-_2022_Mix/宇多田ヒカル/258",
+                "https://qqmusic.example/First_Love_-_2022_Mix/Hikaru_Utada/258",
+                "https://qqmusic.example/First_Love_(2022_Mix)/宇多田ヒカル/266",
+                "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/258",
+                "https://qqmusic.example/First_Love/宇多田ヒカル/258"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258,
+                "isrc": "JPB602201122"
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love (2014 Remastered)",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/257",
+                    "durationSec": 257
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                    "durationSec": 257
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love - 2022 Mix",
+                    "artist": "Hikaru Utada",
+                    "url": "https://qqmusic.example/First_Love_-_2022_Mix/Hikaru_Utada/258",
+                    "durationSec": 258
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love (2014 Remastered)",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/257/i",
+                    "durationSec": 257,
+                    "isrc": "JPB602201122"
+                }
+            ],
+            "order": [
+                "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/257/i",
+                "https://qqmusic.example/First_Love_-_2022_Mix/Hikaru_Utada/258",
+                "https://qqmusic.example/First_Love_(2014_Remastered)/宇多田ヒカル/257",
+                "https://qqmusic.example/First_Love/宇多田ヒカル/257"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                    "durationSec": 257
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love/宇多田ヒカル/280",
+                    "durationSec": 280
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love/宇多田ヒカル/0"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love (Live)",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love_(Live)/宇多田ヒカル/257",
+                    "durationSec": 257
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Lov",
+                    "artist": "Hikaru Utada",
+                    "url": "https://qqmusic.example/First_Lov/Hikaru_Utada/259",
+                    "durationSec": 259
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "Automatic",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/Automatic/宇多田ヒカル/257",
+                    "durationSec": 257
+                }
+            ],
+            "order": [
+                "https://qqmusic.example/First_Lov/Hikaru_Utada/259",
+                "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                "https://qqmusic.example/First_Love/宇多田ヒカル/0",
+                "https://qqmusic.example/First_Love_(Live)/宇多田ヒカル/257",
+                "https://qqmusic.example/First_Love/宇多田ヒカル/280",
+                "https://qqmusic.example/Automatic/宇多田ヒカル/257"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada"
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "宇多田ヒカル",
+                    "url": "https://qqmusic.example/First_Love/宇多田ヒカル/257",
+                    "durationSec": 257
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Track",
+                    "title": "First Love",
+                    "artist": "Hikaru Utada",
+                    "url": "https://qqmusic.example/First_Love/Hikaru_Utada/257",
+                    "durationSec": 257
+                }
+            ],
+            "order": [
+                "https://qqmusic.example/First_Love/Hikaru_Utada/257",
+                "https://qqmusic.example/First_Love/宇多田ヒカル/257"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "candidates": [
+                {
+                    "service": "Deezer",
+                    "kind": "Track",
+                    "title": "Bohemian Rhapsody",
+                    "artist": "Queen",
+                    "url": "https://deezer.example/Bohemian_Rhapsody/Queen/354",
+                    "durationSec": 354
+                },
+                {
+                    "service": "Deezer",
+                    "kind": "Track",
+                    "title": "Bohemian Rhapsody - Live at Wembley '86",
+                    "artist": "Queen",
+                    "url": "https://deezer.example/Bohemian_Rhapsody_-_Live_at_Wembley_'86/Queen/360",
+                    "durationSec": 360
+                },
+                {
+                    "service": "Deezer",
+                    "kind": "Track",
+                    "title": "Bohemian Rhapsody (Remastered 2011)",
+                    "artist": "Queen",
+                    "url": "https://deezer.example/Bohemian_Rhapsody_(Remastered_2011)/Queen/355",
+                    "durationSec": 355
+                },
+                {
+                    "service": "Deezer",
+                    "kind": "Track",
+                    "title": "Bohemian Rhapsody",
+                    "artist": "Panic! At The Disco",
+                    "url": "https://deezer.example/Bohemian_Rhapsody/Panic!_At_The_Disco/361",
+                    "durationSec": 361
+                },
+                {
+                    "service": "Deezer",
+                    "kind": "Track",
+                    "title": "Bohemian Rhapsody - Remastered 2011",
+                    "artist": "Queen",
+                    "url": "https://deezer.example/Bohemian_Rhapsody_-_Remastered_2011/Queen/354",
+                    "durationSec": 354
+                }
+            ],
+            "order": [
+                "https://deezer.example/Bohemian_Rhapsody_(Remastered_2011)/Queen/355",
+                "https://deezer.example/Bohemian_Rhapsody_-_Remastered_2011/Queen/354",
+                "https://deezer.example/Bohemian_Rhapsody/Queen/354",
+                "https://deezer.example/Bohemian_Rhapsody_-_Live_at_Wembley_'86/Queen/360",
+                "https://deezer.example/Bohemian_Rhapsody/Panic!_At_The_Disco/361"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "candidates": [
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Track",
+                    "title": "晴天",
+                    "artist": "周杰伦",
+                    "url": "https://neteasemusic.example/晴天/周杰伦/269",
+                    "durationSec": 269
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Track",
+                    "title": "晴天 (现场)",
+                    "artist": "周杰伦",
+                    "url": "https://neteasemusic.example/晴天_(现场)/周杰伦/290",
+                    "durationSec": 290
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Track",
+                    "title": "晴天 (纯音乐)",
+                    "artist": "周杰伦",
+                    "url": "https://neteasemusic.example/晴天_(纯音乐)/周杰伦/269",
+                    "durationSec": 269
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Track",
+                    "title": "晴天",
+                    "artist": "Jay Chou",
+                    "url": "https://neteasemusic.example/晴天/Jay_Chou/269",
+                    "durationSec": 269
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Track",
+                    "title": "晴天",
+                    "artist": "某翻唱",
+                    "url": "https://neteasemusic.example/晴天/某翻唱/250",
+                    "durationSec": 250
+                }
+            ],
+            "order": [
+                "https://neteasemusic.example/晴天/周杰伦/269",
+                "https://neteasemusic.example/晴天/Jay_Chou/269",
+                "https://neteasemusic.example/晴天_(纯音乐)/周杰伦/269",
+                "https://neteasemusic.example/晴天_(现场)/周杰伦/290",
+                "https://neteasemusic.example/晴天/某翻唱/250"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "candidates": [
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "THE BOOK",
+                    "artist": "YOASOBI",
+                    "url": "https://album.example/THE_BOOK/YOASOBI"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "THE BOOK 2",
+                    "artist": "YOASOBI",
+                    "url": "https://album.example/THE_BOOK_2/YOASOBI"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "THE BOOK 3",
+                    "artist": "Someone Else",
+                    "url": "https://album.example/THE_BOOK_3/Someone_Else"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "THE BOOK (Deluxe)",
+                    "artist": "YOASOBI",
+                    "url": "https://album.example/THE_BOOK_(Deluxe)/YOASOBI"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "THE BOOK (Live)",
+                    "artist": "YOASOBI",
+                    "url": "https://album.example/THE_BOOK_(Live)/YOASOBI"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "THE BOOK",
+                    "artist": "ヨアソビ",
+                    "url": "https://album.example/THE_BOOK/ヨアソビ"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "Anything",
+                    "artist": "YOASOBI",
+                    "url": "https://album.example/Anything/YOASOBI/v",
+                    "viaAggregate": true
+                }
+            ],
+            "order": [
+                "https://album.example/Anything/YOASOBI/v",
+                "https://album.example/THE_BOOK/YOASOBI",
+                "https://album.example/THE_BOOK_(Deluxe)/YOASOBI",
+                "https://album.example/THE_BOOK/ヨアソビ",
+                "https://album.example/THE_BOOK_2/YOASOBI",
+                "https://album.example/THE_BOOK_3/Someone_Else",
+                "https://album.example/THE_BOOK_(Live)/YOASOBI"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "Abbey Road (Remastered)"
+            },
+            "candidates": [
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "Abbey Road (Remastered)",
+                    "artist": "The Beatles",
+                    "url": "https://album.example/Abbey_Road_(Remastered)/The_Beatles"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "Abbey Road",
+                    "artist": "The Beatles",
+                    "url": "https://album.example/Abbey_Road/The_Beatles"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "kind": "Album",
+                    "title": "Abbey Road (Super Deluxe Edition)",
+                    "url": "https://album.example/Abbey_Road_(Super_Deluxe_Edition)/"
+                }
+            ],
+            "order": [
+                "https://album.example/Abbey_Road_(Remastered)/The_Beatles",
+                "https://album.example/Abbey_Road/The_Beatles",
+                "https://album.example/Abbey_Road_(Super_Deluxe_Edition)/"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "YOASOBI"
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "YOASOBI",
+                    "url": "https://artist.example/YOASOBI"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "幾田りら",
+                    "url": "https://artist.example/幾田りら"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "Yoasobi",
+                    "url": "https://artist.example/Yoasobi"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "YOASOBI x Ayase",
+                    "url": "https://artist.example/YOASOBI_x_Ayase"
+                }
+            ],
+            "order": [
+                "https://artist.example/YOASOBI",
+                "https://artist.example/Yoasobi",
+                "https://artist.example/YOASOBI_x_Ayase",
+                "https://artist.example/幾田りら"
+            ]
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "The Beatles"
+            },
+            "candidates": [
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "Beatles",
+                    "url": "https://artist.example/Beatles"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "The Beatles",
+                    "url": "https://artist.example/The_Beatles"
+                },
+                {
+                    "service": "QQMusic",
+                    "kind": "Artist",
+                    "title": "The Beach Boys",
+                    "url": "https://artist.example/The_Beach_Boys"
+                }
+            ],
+            "order": [
+                "https://artist.example/Beatles",
+                "https://artist.example/The_Beatles",
+                "https://artist.example/The_Beach_Boys"
+            ]
+        }
+    ],
+    "defaultQuery": [
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "query": "夜に駆ける YOASOBI"
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "query": "First Love (2022 Mix) 宇多田ヒカル"
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "query": "First Love Hikaru Utada"
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "query": "Bohemian Rhapsody Queen"
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "query": "晴天 周杰伦"
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Song (feat. Someone) - Remastered 2014",
+                "artist": "A & B, C",
+                "durationSec": 200
+            },
+            "query": "Song A"
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Say \"Hello\"",
+                "artist": "Someone \"Quoted\"",
+                "durationSec": 180
+            },
+            "query": "Say \"Hello\" Someone \"Quoted\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Lonely title"
+            },
+            "query": "Lonely title"
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "THE BOOK",
+                "artist": "YOASOBI",
+                "year": 2021
+            },
+            "query": "THE BOOK YOASOBI"
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "Abbey Road (Remastered)"
+            },
+            "query": "Abbey Road (Remastered)"
+        },
+        {
+            "subject": {
+                "kind": "Album",
+                "title": "  Abbey Road  ",
+                "artist": "The Beatles feat. Billy Preston"
+            },
+            "query": "Abbey Road The Beatles"
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "YOASOBI"
+            },
+            "query": "YOASOBI"
+        },
+        {
+            "subject": {
+                "kind": "Artist",
+                "title": "  YOASOBI  "
+            },
+            "query": "YOASOBI"
+        }
+    ],
+    "deezerFieldQuery": [
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "夜に駆ける",
+                "artist": "YOASOBI",
+                "album": "THE BOOK",
+                "durationSec": 261,
+                "isrc": "JPP301900716"
+            },
+            "query": "artist:\"YOASOBI\" track:\"夜に駆ける\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love (2022 Mix)",
+                "artist": "宇多田ヒカル",
+                "durationSec": 258
+            },
+            "query": "artist:\"宇多田ヒカル\" track:\"First Love (2022 Mix)\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "First Love",
+                "artist": "Hikaru Utada",
+                "durationSec": 257
+            },
+            "query": "artist:\"Hikaru Utada\" track:\"First Love\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Bohemian Rhapsody - Remastered 2011",
+                "artist": "Queen",
+                "album": "A Night at the Opera",
+                "durationSec": 354
+            },
+            "query": "artist:\"Queen\" track:\"Bohemian Rhapsody\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "晴天",
+                "artist": "周杰伦",
+                "durationSec": 269
+            },
+            "query": "artist:\"周杰伦\" track:\"晴天\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Song (feat. Someone) - Remastered 2014",
+                "artist": "A & B, C",
+                "durationSec": 200
+            },
+            "query": "artist:\"A\" track:\"Song\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Say \"Hello\"",
+                "artist": "Someone \"Quoted\"",
+                "durationSec": 180
+            },
+            "query": "artist:\"Someone  Quoted\" track:\"Say  Hello\""
+        },
+        {
+            "subject": {
+                "kind": "Track",
+                "title": "Lonely title"
+            },
+            "query": null
+        }
+    ],
+    "forSubject": [
+        {
+            "subjectService": null,
+            "enabled": [
+                "Spotify",
+                "AppleMusic",
+                "Tidal",
+                "Qobuz",
+                "QQMusic",
+                "NetEaseMusic",
+                "AmazonMusic",
+                "LineMusic",
+                "Deezer"
+            ],
+            "friends": [],
+            "order": [
+                "AppleMusic",
+                "Spotify",
+                "QQMusic",
+                "NetEaseMusic",
+                "Deezer",
+                "Tidal",
+                "AmazonMusic",
+                "Qobuz",
+                "LineMusic"
+            ]
+        },
+        {
+            "subjectService": "Spotify",
+            "enabled": [
+                "Spotify",
+                "AppleMusic",
+                "Tidal",
+                "Qobuz",
+                "QQMusic",
+                "NetEaseMusic",
+                "AmazonMusic",
+                "LineMusic",
+                "Deezer"
+            ],
+            "friends": [],
+            "order": [
+                "AppleMusic",
+                "QQMusic",
+                "NetEaseMusic",
+                "Deezer",
+                "Tidal",
+                "AmazonMusic",
+                "Qobuz",
+                "LineMusic"
+            ]
+        },
+        {
+            "subjectService": "AppleMusic",
+            "enabled": [
+                "Spotify",
+                "AppleMusic",
+                "Tidal",
+                "Qobuz",
+                "QQMusic",
+                "NetEaseMusic",
+                "AmazonMusic",
+                "LineMusic",
+                "Deezer"
+            ],
+            "friends": [
+                "Tidal",
+                "QQMusic"
+            ],
+            "order": [
+                "Tidal",
+                "QQMusic",
+                "Spotify",
+                "NetEaseMusic",
+                "Deezer",
+                "AmazonMusic",
+                "Qobuz",
+                "LineMusic"
+            ]
+        },
+        {
+            "subjectService": "Spotify",
+            "enabled": [
+                "Spotify",
+                "AppleMusic",
+                "Tidal",
+                "Qobuz",
+                "QQMusic",
+                "NetEaseMusic",
+                "AmazonMusic",
+                "LineMusic"
+            ],
+            "friends": [
+                "Deezer",
+                "Spotify",
+                "NetEaseMusic"
+            ],
+            "order": [
+                "NetEaseMusic",
+                "AppleMusic",
+                "QQMusic",
+                "Tidal",
+                "AmazonMusic",
+                "Qobuz",
+                "LineMusic"
+            ]
+        },
+        {
+            "subjectService": null,
+            "enabled": [
+                "LineMusic",
+                "AppleMusic"
+            ],
+            "friends": [
+                "LineMusic"
+            ],
+            "order": [
+                "LineMusic",
+                "AppleMusic"
+            ]
+        }
+    ],
+    "cards": [
+        {
+            "slots": [
+                {
+                    "service": "AppleMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Found"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "state": "Empty"
+                },
+                {
+                    "service": "Deezer",
+                    "state": "Failed"
+                },
+                {
+                    "service": "Tidal",
+                    "state": "SearchOnWeb"
+                },
+                {
+                    "service": "Qobuz",
+                    "state": "SearchOnWeb"
+                }
+            ],
+            "friends": [],
+            "cards": [
+                "QQMusic",
+                "AppleMusic",
+                "Deezer",
+                "NetEaseMusic"
+            ],
+            "webOnly": [
+                "Tidal",
+                "Qobuz"
+            ],
+            "empty": [
+                "NetEaseMusic"
+            ],
+            "phase": "Partial",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "Tidal",
+                    "state": "Empty"
+                },
+                {
+                    "service": "AppleMusic",
+                    "state": "Found"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "state": "Found"
+                },
+                {
+                    "service": "Deezer",
+                    "state": "Failed"
+                }
+            ],
+            "friends": [
+                "QQMusic",
+                "Tidal"
+            ],
+            "cards": [
+                "QQMusic",
+                "Tidal",
+                "AppleMusic",
+                "NetEaseMusic",
+                "Deezer"
+            ],
+            "webOnly": [],
+            "empty": [
+                "Tidal"
+            ],
+            "phase": "Partial",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "AppleMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Loading"
+                }
+            ],
+            "friends": [],
+            "cards": [
+                "AppleMusic",
+                "QQMusic"
+            ],
+            "webOnly": [],
+            "empty": [],
+            "phase": "Loading",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "AppleMusic",
+                    "state": "Empty"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Empty"
+                },
+                {
+                    "service": "Tidal",
+                    "state": "SearchOnWeb"
+                }
+            ],
+            "friends": [],
+            "cards": [
+                "AppleMusic",
+                "QQMusic"
+            ],
+            "webOnly": [
+                "Tidal"
+            ],
+            "empty": [
+                "AppleMusic",
+                "QQMusic"
+            ],
+            "phase": "Done",
+            "nothingFound": true
+        },
+        {
+            "slots": [
+                {
+                    "service": "AppleMusic",
+                    "state": "Empty"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Failed"
+                }
+            ],
+            "friends": [],
+            "cards": [
+                "QQMusic",
+                "AppleMusic"
+            ],
+            "webOnly": [],
+            "empty": [
+                "AppleMusic"
+            ],
+            "phase": "Done",
+            "nothingFound": false
+        }
+    ],
+    "webSearchUrl": [
+        {
+            "service": "Spotify",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://open.spotify.com/search/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "Spotify",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://open.spotify.com/search/Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "AppleMusic",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://music.apple.com/jp/search?term=%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "AppleMusic",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://music.apple.com/us/search?term=Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "Tidal",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://tidal.com/search?q=%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "Tidal",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://tidal.com/search?q=Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "Qobuz",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://play.qobuz.com/search?q=%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "Qobuz",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://play.qobuz.com/search?q=Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "QQMusic",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://y.qq.com/n/ryqq/search?w=%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "QQMusic",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://y.qq.com/n/ryqq/search?w=Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "NetEaseMusic",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://music.163.com/#/search/m/?s=%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "NetEaseMusic",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://music.163.com/#/search/m/?s=Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "AmazonMusic",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://music.amazon.com/search/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "AmazonMusic",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://music.amazon.com/search/Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "LineMusic",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://music.line.me/webapp/search?query=%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "LineMusic",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://music.line.me/webapp/search?query=Bohemian%20Rhapsody%20%26%20Queen"
+        },
+        {
+            "service": "Deezer",
+            "query": "夜に駆ける YOASOBI",
+            "storefront": "jp",
+            "url": "https://www.deezer.com/search/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B%20YOASOBI"
+        },
+        {
+            "service": "Deezer",
+            "query": "Bohemian Rhapsody & Queen",
+            "storefront": "us",
+            "url": "https://www.deezer.com/search/Bohemian%20Rhapsody%20%26%20Queen"
+        }
+    ],
+    "shareText": [
+        {
+            "title": "夜に駆ける",
+            "artist": "YOASOBI",
+            "url": "https://y.qq.com/n/ryqq/songDetail/x",
+            "text": "夜に駆ける — YOASOBI\nhttps://y.qq.com/n/ryqq/songDetail/x"
+        },
+        {
+            "title": "THE BOOK",
+            "artist": null,
+            "url": "https://music.163.com/album?id=1",
+            "text": "THE BOOK\nhttps://music.163.com/album?id=1"
+        },
+        {
+            "title": "YOASOBI",
+            "artist": " ",
+            "url": null,
+            "text": "YOASOBI"
+        }
+    ],
+    "pageUrlFor": [
+        {
+            "url": "https://open.spotify.com/track/3dPtXHP0oXQ4HCWHsOA9js",
+            "kind": "Track",
+            "page": "https://song.link/s/3dPtXHP0oXQ4HCWHsOA9js"
+        },
+        {
+            "url": "https://open.spotify.com/album/2hXZ7f1JdBz5sGPsD0B1EQ",
+            "kind": "Album",
+            "page": "https://album.link/s/2hXZ7f1JdBz5sGPsD0B1EQ"
+        },
+        {
+            "url": "https://open.spotify.com/album/2hXZ7f1JdBz5sGPsD0B1EQ",
+            "kind": "Track",
+            "page": null
+        },
+        {
+            "url": "https://open.spotify.com/artist/64tJ2EAv1R6UaZqc4iOCyj",
+            "kind": "Artist",
+            "page": null
+        },
+        {
+            "url": "https://music.apple.com/jp/song/1508562516",
+            "kind": "Track",
+            "page": "https://song.link/i/1508562516"
+        },
+        {
+            "url": "https://music.apple.com/jp/album/the-book/1544390454",
+            "kind": "Album",
+            "page": "https://album.link/i/1544390454"
+        },
+        {
+            "url": "https://music.apple.com/jp/album/the-book/1544390454?i=1544390460",
+            "kind": "Track",
+            "page": "https://song.link/i/1544390460"
+        },
+        {
+            "url": "https://tidal.com/browse/track/138223489",
+            "kind": "Track",
+            "page": null
+        },
+        {
+            "url": "https://example.com/nothing",
+            "kind": "Track",
+            "page": null
+        }
+    ]
+}

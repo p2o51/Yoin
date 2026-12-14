@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/memory/memory_store.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/nowplaying/action_glow.dart' show shouldGlowNoteSave;
 import 'package:yoin/nowplaying/note_compact_pane.dart';
 import 'package:yoin/nowplaying/note_controller.dart';
 import 'package:yoin/notes/note_markup_text.dart';
@@ -321,6 +322,26 @@ void main() {
     await tester.longPress(find.text('Clap'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('note-share')), findsNothing);
+    notes.dispose();
+    store.dispose();
+  });
+
+  testWidgets('should_reportTheDraftsSong_when_savedAfterTheSongMovedOn', (tester) async {
+    setUpNotes();
+    final saved = <MediaId>[];
+    notes.onSaved = saved.add;
+    notes.text.setStoredText('That bridge');
+    await tester.pump();
+    // The next song comes on while the words wait: the note still belongs to the song it was begun on.
+    final next = NoteTarget(trackId: MediaId.subsonic('next'), albumId: MediaId.subsonic('album'), title: 'Next');
+    notes.setCurrent(next);
+    final saving = notes.save();
+    await tester.pump();
+    await saving;
+
+    expect(saved, [_track.trackId]);
+    // Now Playing's glow stays off: the note did not land on the song playing.
+    expect(shouldGlowNoteSave(saved.single, notes.current?.trackId), isFalse);
     notes.dispose();
     store.dispose();
   });

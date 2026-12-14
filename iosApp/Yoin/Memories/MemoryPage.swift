@@ -291,6 +291,10 @@ struct MemoryCardFace: View {
     var deck: MemoriesDeckModel
     var morph: MemoryPageMorph
     var metrics: MemoryCardMetrics
+    /// Fixed height from the top safe area to the window's bottom edge so the teaser / buttons
+    /// ride `MemoriesPagePose`'s upward `.offset(y:)` rigidly 1:1 instead of stretching to the
+    /// window's bottom safe area while `q` passes through the bottom inset band.
+    var cardHeight: CGFloat? = nil
     var scheme: CoverScheme
     var dark: Bool
     var interactive: Bool
@@ -316,11 +320,10 @@ struct MemoryCardFace: View {
                 // the card runs past the bottom bar's clearance Home keeps as safe area.
                 .padding(.bottom, max(metrics.short ? 28 : 40, MemoriesView.windowSafeBottom))
         }
-        .ignoresSafeArea(.container, edges: .bottom)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { excerptWidth = $0 }
         .padding(.horizontal, 28)
         .frame(maxWidth: metrics.column ?? .infinity)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: cardHeight, maxHeight: cardHeight ?? .infinity, alignment: .top)
         // The card's own pull-down: the whole card rides p below 0 (its rubber band).
         .morphLayer(diary) { p in
             var s = MorphPose(dy: p < 0 ? -p * MemoriesBackTokens.diaryMorphDistance : 0)
@@ -550,6 +553,7 @@ struct MemoryPageView: View {
     var deck: MemoriesDeckModel
     var pager: MemoriesPagerModel
     var layout: MemoriesLayout
+    var cardHeight: CGFloat? = nil
     var scheme: CoverScheme
     var dark: Bool
     /// This is the deck's current page.
@@ -575,7 +579,7 @@ struct MemoryPageView: View {
         )
         ZStack(alignment: .top) {
             MemoryCardFace(card: card, deck: deck, morph: morph, metrics: MemoryCardMetrics(layout: layout),
-                           scheme: scheme, dark: dark, interactive: current && !diary.isDiaryLevel,
+                           cardHeight: cardHeight, scheme: scheme, dark: dark, interactive: current && !diary.isDiaryLevel,
                            onOpenAlbum: onOpenAlbum, onTitle: onTitle)
                 .ignoresSafeArea(.keyboard)
             // At rest only the active card mounts its diary on `openDiary`, while horizontal swipes

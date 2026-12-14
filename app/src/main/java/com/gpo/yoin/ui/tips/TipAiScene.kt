@@ -25,7 +25,7 @@ import com.gpo.yoin.ui.settings.ai.AiSettingsStateActions
 import kotlinx.coroutines.delay
 
 /**
- * AI features (owner 2026-11-12, AI settings v2): Settings › AI features in the little phone, the real page. The
+ * Online AI (owner 2026-11-12, AI settings v2): Settings › Smart assist › Online AI in the little phone, the real page. The
  * dot picks DeepSeek in the service row, then the Best tier, then goes down to Try a song. The demo keeps its
  * choices to itself: it never changes the real ones, opens no page and no link, and its fields take no typing.
  */

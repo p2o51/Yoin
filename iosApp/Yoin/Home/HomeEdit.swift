@@ -1108,7 +1108,9 @@ struct HomeEditTray: View {
                                         .background(s.tertiaryContainer, in: .capsule)
                                 }
                             }
-                            Text(section.supportingText).homeType(Tokens.type.bodySmall).foregroundStyle(s.onSurfaceVariant)
+                            MarqueeText.card(section.supportingText, font: .gsf(Tokens.type.bodySmall.size.cg),
+                                             color: s.onSurfaceVariant)
+                                .homeLine(Tokens.type.bodySmall.size.cg, Tokens.type.bodySmall.lineHeight.cg)
                         }
                         .lineLimit(1)
                         Spacer(minLength: 0)

@@ -120,7 +120,7 @@ internal fun SingModeDemo(playing: Boolean) {
     }
 }
 
-/** The real Now Playing screen over the demo song, at [stageMode] on [detailPage]. */
+/** The real Now Playing screen over the demo song, at [stageMode] on [detailPage] (never in focus). */
 @Composable
 internal fun DemoNowPlayingScreen(
     playing: Boolean,
@@ -184,6 +184,11 @@ internal fun DemoNowPlayingScreen(
             stageMode = stageMode,
             detailPage = detailPage,
             notesState = notes,
+            // No demo here goes into focus. Prepared at rest, the Focus v15 stage decoded the cover, laid out
+            // the lyrics and filled a pool texture on threads of its own, its frame loop running until they
+            // were done: the demo's frames after it landed wherever that left them (a different hold ring and
+            // note sheet from run to run in the goldens), and every demo phone paid for a stage it never shows.
+            focusInk = false,
             modifier = modifier.fillMaxSize(),
         )
         }

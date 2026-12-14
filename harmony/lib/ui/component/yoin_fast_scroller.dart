@@ -81,6 +81,7 @@ class YoinFastScroller extends StatefulWidget {
     this.topInset = LibraryTokens.scrollerTopInset,
     this.bottomInset = 0,
     this.onJumped,
+    this.enabled = true,
   });
 
   final ScrollController controller;
@@ -94,6 +95,10 @@ class YoinFastScroller extends StatefulWidget {
   /// After each jump, the list already moved: a grid moves its column-change
   /// anchor along with it (a jump is no scroll; Android onJumped).
   final VoidCallback? onJumped;
+
+  /// Off, the handle sleeps and never wakes: a list that has none in this view keeps the same tree
+  /// (Library's collection, whose views share one scroll).
+  final bool enabled;
 
   @override
   State<YoinFastScroller> createState() => _YoinFastScrollerState();
@@ -123,6 +128,12 @@ class _YoinFastScrollerState extends State<YoinFastScroller> with TickerProvider
       old.controller.removeListener(_onScroll);
       widget.controller.addListener(_onScroll);
     }
+    if (old.enabled && !widget.enabled) {
+      _holding = false;
+      _held.animateTo(0);
+      _expand.animateTo(0);
+      _sleep();
+    }
   }
 
   @override
@@ -137,7 +148,7 @@ class _YoinFastScrollerState extends State<YoinFastScroller> with TickerProvider
   }
 
   bool get _longEnough {
-    if (!widget.controller.hasClients) return false;
+    if (!widget.enabled || !widget.controller.hasClients) return false;
     final p = widget.controller.position;
     return p.hasContentDimensions && p.maxScrollExtent > p.viewportDimension * 2;
   }

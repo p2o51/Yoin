@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.YoinRetrySymbol
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
@@ -56,7 +57,7 @@ internal fun rememberOfflineToggle(
             is OfflineStatus.Downloading ->
                 resources.getString(R.string.offline_downloading, status.done, status.total) to YoinSymbols.Close
             OfflineStatus.Downloaded -> resources.getString(R.string.offline_remove_download) to YoinSymbols.DownloadDone
-            OfflineStatus.Failed -> resources.getString(R.string.offline_retry) to YoinSymbols.Download
+            OfflineStatus.Failed -> resources.getString(R.string.offline_retry) to YoinRetrySymbol
         }
         OfflineToggle(status = status, label = label, icon = icon) {
             when (status) {

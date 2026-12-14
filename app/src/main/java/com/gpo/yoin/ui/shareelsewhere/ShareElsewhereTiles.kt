@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.shareelsewhere
 
+import com.gpo.yoin.ui.component.YoinRetrySymbol
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -241,7 +242,7 @@ private fun ServiceTile(slot: ServiceSlot, state: ShareElsewhereState, actions: 
                 IconPair(
                     secondary = YoinSymbols.Search to stringResource(R.string.share_elsewhere_search),
                     onSecondary = { actions.onRepick(slot.service) },
-                    primary = YoinSymbols.Refresh to stringResource(R.string.share_elsewhere_retry),
+                    primary = YoinRetrySymbol to stringResource(R.string.share_elsewhere_retry),
                     onPrimary = { actions.onRetry(slot.service) },
                     primaryTonal = true,
                 )

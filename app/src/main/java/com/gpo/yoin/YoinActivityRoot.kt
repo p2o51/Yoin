@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.ui.openin.OpenInCard
+import com.gpo.yoin.ui.openin.rememberOpenInCardInbox
 import com.gpo.yoin.ui.notes.editor.LocalWindowTaps
 import com.gpo.yoin.ui.notes.editor.WindowTaps
 import com.gpo.yoin.ui.notes.editor.windowTapSource
@@ -313,6 +314,7 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                         },
                         onDismiss = openIn::dismiss,
                         currentProvider = activeSource?.id,
+                        inbox = rememberOpenInCardInbox(app.container.openInInbox),
                     )
                 }
             }

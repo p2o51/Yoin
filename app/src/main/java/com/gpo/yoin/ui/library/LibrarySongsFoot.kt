@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.ui.component.YoinRetrySymbol
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -27,7 +28,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.minimumTouchTarget
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -150,7 +150,7 @@ internal fun LibrarySongsFoot(failed: Boolean, onRetry: () -> Unit, modifier: Mo
                     modifier = Modifier.minimumTouchTarget().handPointer()
                 ) {
                     Icon(
-                        imageVector = YoinSymbols.Refresh,
+                        imageVector = YoinRetrySymbol,
                         contentDescription = stringResource(R.string.library_error_retry),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -870,3 +870,20 @@ struct LandingReadyScene: View {
     LandingPickScene(picked: [.subsonic], scheme: .brand(dark: false)) { _ in }
         .background(CoverScheme.brand(dark: false).surfaceContainer)
 }
+
+// MARK: Friends
+
+/// "What do your friends listen on?" (Android FriendsScene): both directions of Magic links & sharing, the
+/// friends' apps chips under the second. The mascot's bubble asks the question, so the section doesn't.
+struct LandingFriendsScene: View {
+    var friends: [OpenInLink.Service]
+    var scheme: CoverScheme
+    var onToggle: (OpenInLink.Service) -> Void
+
+    var body: some View {
+        LandingSceneColumn {
+            MagicTwoWays(friends: friends, scheme: scheme, question: false, container: scheme.surfaceContainerHigh,
+                         onToggle: onToggle)
+        }
+    }
+}

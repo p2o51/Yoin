@@ -318,24 +318,91 @@ class HomeDragEngineTest {
     }
 
     @Test
+    fun should_pairOnContinuousDragUpAcrossGap_insteadOfDodging() = runEditClockTest { scope ->
+        // Activities 100..400, Made For You 418..718, All Memories 736..1036.
+        // Grabbed near the vertical center: moving continuously across the gap into Made For You's
+        // left edge must pair instead of Made For You dodging downward at y = 727.
+        val rig = Rig(scope, this, FakeHost(twoColumn = true, order = listOf(Activities, MadeForYou, MemoryGrid)), specs)
+        rig.lift(MemoryGrid, x = 500f, y = 886f)
+        for ((x, y) in listOf(450f to 820f, 400f to 760f, 360f to 727f, 340f to 680f, 320f to 580f)) {
+            rig.moveTo(x, y)
+            frames(2)
+        }
+        assertEquals(
+            DragArrangement(listOf(Activities, MemoryGrid, MadeForYou), mapOf(MemoryGrid to MadeForYou)),
+            rig.engine.arrangement,
+        )
+        rig.engine.release(cancelled = false, uptimeMs = 0L)
+        assertEquals(
+            listOf(DragArrangement(listOf(Activities, MemoryGrid, MadeForYou), mapOf(MemoryGrid to MadeForYou))),
+            rig.arrangements,
+        )
+    }
+
+    @Test
+    fun should_keepNewlyFormedPair_when_draggingDownOntoLowerFullRow() = runEditClockTest { scope ->
+        // Activities 100..400, Made For You 418..718, All Memories 736..1036, Recently Added 1054..1354.
+        // Dragging Made For You DOWN onto All Memories merges rows 1 & 2 into a single row at 418..718,
+        // shifting Recently Added up to 736..1036 directly under the finger (y = 886). The new pair
+        // must hold while the finger rests or swaps sides where All Memories was, and unpair once
+        // the finger drags past All Memories' old bottom + buffer (1036 + 32 = 1068).
+        val rig = Rig(scope, this, FakeHost(twoColumn = true, order = listOf(Activities, MadeForYou, MemoryGrid, RecentlyAdded)), specs)
+        rig.lift(MadeForYou, x = 500f, y = 568f)
+        for ((x, y) in listOf(550f to 640f, 600f to 727f, 660f to 780f, 720f to 886f)) {
+            rig.moveTo(x, y)
+            frames(2)
+        }
+        assertEquals(
+            DragArrangement(listOf(Activities, MemoryGrid, MadeForYou, RecentlyAdded), mapOf(MemoryGrid to MadeForYou)),
+            rig.engine.arrangement,
+        )
+        // Small finger jitter where All Memories was must NOT unpair or jump to Recently Added.
+        rig.moveTo(740f, 895f)
+        frames(2)
+        assertEquals(mapOf(MemoryGrid to MadeForYou), rig.engine.arrangement?.pairs)
+        // Sliding horizontally across the middle swaps sides within the newly formed pair.
+        rig.moveTo(300f, 895f)
+        frames(2)
+        assertEquals(
+            DragArrangement(listOf(Activities, MadeForYou, MemoryGrid, RecentlyAdded), mapOf(MadeForYou to MemoryGrid)),
+            rig.engine.arrangement,
+        )
+        rig.engine.release(cancelled = false, uptimeMs = 0L)
+        assertEquals(
+            listOf(DragArrangement(listOf(Activities, MadeForYou, MemoryGrid, RecentlyAdded), mapOf(MadeForYou to MemoryGrid))),
+            rig.arrangements,
+        )
+    }
+
+    @Test
+    fun should_keepPlaceholdersAboveClosed_when_dragStarts() = runEditClockTest { scope ->
+        val rig = Rig(scope, this, FakeHost(twoColumn = true, order = listOf(Activities, MadeForYou, MemoryGrid)), specs)
+        rig.motion.onEnter(origin = MemoryGrid, lifted = true)
+        assertFalse(rig.motion.placeholdersAboveOpen)
+        rig.lift(MemoryGrid, x = 500f, y = 886f)
+        assertFalse(rig.motion.placeholdersAboveOpen)
+    }
+
+    @Test
     fun should_decideFromLaidOutLayout_when_lastChangeNotLaidOutAtRelease() = runEditClockTest { scope ->
-        val host = FakeHost(twoColumn = true, order = listOf(JumpBackIn, Activities, MemoryGrid))
+        // Activities 100..400, Jump Back In 418..718, All Memories 736..1036, all full rows (outside edge bands).
+        val host = FakeHost(twoColumn = true, order = listOf(Activities, JumpBackIn, MemoryGrid))
         val rig = Rig(scope, this, host, specs)
-        val before = DragArrangement(listOf(JumpBackIn, Activities, MemoryGrid), emptyMap())
-        // Grabbed low in its block (282px down), the block placed in the layout before any change.
-        rig.lift(Activities, x = 900f, y = 700f)
-        assertEquals(Offset(0f, 0f), rig.engine.dragOffset(Activities, inList = false, width = 1000f, placedAt = Offset(0f, 418f)))
+        val before = DragArrangement(listOf(Activities, JumpBackIn, MemoryGrid), emptyMap())
+        // Placed in the layout before any change.
+        rig.lift(MemoryGrid, x = 900f, y = 886f)
+        assertEquals(Offset(0f, 0f), rig.engine.dragOffset(MemoryGrid, inList = false, width = 1000f, placedAt = Offset(0f, 736f)))
         host.shown = before
-        // A frame decides on a finger still in its own row: its top past the half-travel line, the rows swap…
-        rig.moveTo(900f, 530f)
+        // A frame moves into Jump Back In's top quarter (418..493): the rows swap…
+        rig.moveTo(900f, 450f)
         frames()
-        assertEquals(listOf(Activities, JumpBackIn, MemoryGrid), rig.engine.arrangement?.ids)
+        assertEquals(listOf(Activities, MemoryGrid, JumpBackIn), rig.engine.arrangement?.ids)
 
         // …but the list still shows the rows before it when the finger lets go over Jump Back In's middle.
-        rig.moveTo(900f, 250f)
+        rig.moveTo(900f, 568f)
         rig.engine.release(cancelled = false, uptimeMs = 0L)
 
-        assertEquals(listOf(DragArrangement(listOf(JumpBackIn, Activities, MemoryGrid), mapOf(JumpBackIn to Activities))), rig.arrangements)
+        assertEquals(listOf(DragArrangement(listOf(Activities, JumpBackIn, MemoryGrid), mapOf(JumpBackIn to MemoryGrid))), rig.arrangements)
     }
 
     @Test

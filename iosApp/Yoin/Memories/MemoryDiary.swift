@@ -387,10 +387,9 @@ struct DiaryBlocks: View {
                         .font(.gsf(13, .medium)).monospacedDigit()
                         .foregroundStyle(isPlaying ? tones.ink : scheme.onSurfaceVariant)
                         .frame(width: MemoryDiaryTokens.linerColumn, alignment: .leading)
-                    Text(g.track.title)
-                        .font(.gsf(16, rated ? .semibold : .medium))
-                        .foregroundStyle(rated ? scheme.onSurface : scheme.onSurfaceVariant)
-                        .lineLimit(1)
+                    // Android MemoryDiary: a long title scrolls instead of being cut.
+                    MarqueeText.card(g.track.title, font: .gsf(16, rated ? .semibold : .medium),
+                                     color: rated ? scheme.onSurface : scheme.onSurfaceVariant)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let r = g.rating {
                         Text(String(format: "%.1f", (r * 10).rounded() / 10))

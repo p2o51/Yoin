@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.settings.applemusic
 
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,7 +77,7 @@ fun AppleMusicValidationContent(state: AppleMusicValidationUiState, onConnect: (
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Button(
+        YoinButton(
             onClick = { onConnect(endpoint) },
             enabled = !state.busy && endpoint.startsWith("https://"),
             modifier = Modifier.fillMaxWidth().handPointer(enabled = !state.busy && endpoint.startsWith("https://"))

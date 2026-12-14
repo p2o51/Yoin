@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/activity/activity.dart';
+import '../desktop/desktop_layout.dart' show DesktopShellScope;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/seam/seam_dissolve.dart' show SeamSurface;
@@ -64,12 +67,14 @@ class ActivitiesSection extends StatelessWidget {
       for (var i = 0; i < pool.length; i++)
         if (i != heroIndex) pool[i],
     ];
-    final spec = activityBentoSpec(
+    final unitsSpec = activityBentoSpec(
       feedUnits: frame.units,
       compactHeight: frame.landscape,
       seed: activityLayoutSeed(hero?.entityKey),
       hasHero: hero != null,
     );
+    // The desktop shell: the newest card takes the wide slot, 3 : 2 (owner 2026-12-04, as the Mac and Android).
+    final spec = DesktopShellScope.of(context) ? unitsSpec.forDesktopShell() : unitsSpec;
     final ladder = activityRowLadder(spec, hasHero: hero != null, supportingCount: candidates.length);
     final track = HomeRowsScope.maybeOf(context)?.track(HomeSection.activities);
     return Column(
@@ -263,6 +268,19 @@ class _UnitGrid extends StatelessWidget {
       final stripPitch = pitchOf(spec.strips < 1 ? 1 : spec.strips);
       double left(ActivitySlot s, double pitch) => s.startUnit * pitch;
       double cellWidth(ActivitySlot s, double pitch) => (s.startUnit + s.span) * pitch - gap - left(s, pitch);
+      // The desktop shell's row 1: the newest card and one wide card, 3 : 2, off the unit lines; the second
+      // widens to show its title whole, never past half the row (a lone card takes the row).
+      final firstRow = rows.isEmpty || rowIndices.first != 0 ? null : rows.first;
+      final desktopWidths = spec.desktopFirstRow && firstRow != null
+          ? (firstRow.length == 1
+                ? [width]
+                : () {
+                    final avail = width - gap;
+                    final second = activitiesSecondWidth(avail, _wideNaturalWidth(context, firstRow[1].$2));
+                    return [avail - second, second];
+                  }())
+          : null;
+      double desktopLeft(int k) => k == 0 ? 0 : width - desktopWidths![k];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -285,13 +303,13 @@ class _UnitGrid extends StatelessWidget {
                 height: (rowIndices[i] == 0 ? spec.row1Height : HomeTokens.activityRowHeight) * scale,
                 child: Stack(
                   children: [
-                    for (final (slot, entry) in rows[i])
+                    for (final (k, (slot, entry)) in rows[i].indexed)
                       PositionedDirectional(
                         key: ValueKey(entry.stableId),
-                        start: left(slot, unitPitch),
+                        start: i == 0 && desktopWidths != null ? desktopLeft(k) : left(slot, unitPitch),
                         top: 0,
                         bottom: 0,
-                        width: cellWidth(slot, unitPitch),
+                        width: i == 0 && desktopWidths != null ? desktopWidths[k] : cellWidth(slot, unitPitch),
                         child: card(slot, entry),
                       ),
                   ],
@@ -302,6 +320,30 @@ class _UnitGrid extends StatelessWidget {
       );
     });
   }
+}
+
+/// What a wide card needs to show [entry]'s lines whole: the widest of its title and subtitle, and the card's
+/// chrome around them (ActivityWideCard).
+double _wideNaturalWidth(BuildContext context, HomeActivityEntry entry) {
+  final text = Theme.of(context).textTheme;
+  final scaler = MediaQuery.textScalerOf(context);
+  double measure(String line, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: line, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final w = painter.width;
+    painter.dispose();
+    return w;
+  }
+
+  final lines = math.max(
+    measure(entry.title, _strong(context, text.titleMedium)),
+    measure(_subtitleOf(entry, HomeStrings.of(context)), _muted(context, text.bodySmall)),
+  );
+  return lines + HomeBentoMetrics.desktopSecondChrome;
 }
 
 String _subtitleOf(HomeActivityEntry e, HomeStrings strings) =>

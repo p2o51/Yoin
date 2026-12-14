@@ -1023,7 +1023,12 @@ class _ShareActions extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(save == _SaveStatus.saved ? YoinSymbols.downloadDone : YoinSymbols.download),
+                      Icon(switch (save) {
+                        _SaveStatus.saved => YoinSymbols.downloadDone,
+                        // Try again wears Retry's symbol (Android YoinRetrySymbol).
+                        _SaveStatus.failed => YoinSymbols.replay,
+                        _ => YoinSymbols.download,
+                      }),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(

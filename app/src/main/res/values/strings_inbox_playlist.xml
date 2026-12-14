@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A NetEase Cloud Music / QQ Music playlist (or NetEase radio episode) shared into the Inbox, opened (YOI-63). -->
+<resources>
+    <string name="inbox_playlist_copy">Copy to an account</string>
+    <string name="inbox_playlist_copy_title">Copy to</string>
+    <string name="inbox_playlist_episode">Radio episode</string>
+    <string name="inbox_playlist_unreadable">Couldn\'t read this playlist\'s songs right now</string>
+</resources>

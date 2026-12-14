@@ -102,7 +102,11 @@ class _MarqueeState extends State<_Marquee> with SingleTickerProviderStateMixin 
             maxWidth: double.infinity,
             child: ValueListenableBuilder<double>(
               valueListenable: _offset,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [line, SizedBox(width: _spacing), line]),
+              // The trailing copy is only the loop's tail: read once.
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [line, SizedBox(width: _spacing), ExcludeSemantics(child: line)],
+              ),
               builder: (context, dx, child) => Transform.translate(offset: Offset(-dx * rtl, 0), child: child),
             ),
           ),

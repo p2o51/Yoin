@@ -549,11 +549,32 @@ final class ScrapLinkHint extends ScrapPiece {
   int get hashCode => Object.hash(hint, tilt);
 }
 
-/// The album is linked: one quiet line under the opening naming the other copies whose records also show.
-final class ScrapLinked extends ScrapPiece {
-  const ScrapLinked({required this.names});
+/// A linked edition named on the scrapbook's "also showing" line (Android ScrapPiece.LinkedCopy).
+@immutable
+final class ScrapLinkedCopy {
+  const ScrapLinkedCopy({required this.id, required this.name});
 
-  final List<String> names;
+  final MediaId id;
+  final String name;
+
+  @override
+  bool operator ==(Object other) => other is ScrapLinkedCopy && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+
+  @override
+  String toString() => 'ScrapLinkedCopy($id, $name)';
+}
+
+/// The album is linked: one quiet line under the opening naming the other copies whose records also show.
+/// A tap opens that copy's scrapbook, or offers a choice when several copies are linked.
+final class ScrapLinked extends ScrapPiece {
+  const ScrapLinked({required this.copies});
+
+  final List<ScrapLinkedCopy> copies;
+
+  List<String> get names => [for (final c in copies) c.name];
 
   @override
   String get key => 'linked';
@@ -561,10 +582,10 @@ final class ScrapLinked extends ScrapPiece {
   bool get fullLine => true;
 
   @override
-  bool operator ==(Object other) => other is ScrapLinked && listEquals(other.names, names);
+  bool operator ==(Object other) => other is ScrapLinked && listEquals(other.copies, copies);
 
   @override
-  int get hashCode => Object.hashAll(names);
+  int get hashCode => Object.hashAll(copies);
 }
 
 /// Plays in Yoin, only for an album played here at least once. The receipt
@@ -616,7 +637,7 @@ final class AlbumScrapbookData {
     this.albumAbout = AlbumAboutContent.none,
     this.albumAboutPending = false,
     this.linkHint,
-    this.linkedNames = const [],
+    this.linkedCopies = const [],
   });
 
   final String? review;
@@ -652,8 +673,8 @@ final class AlbumScrapbookData {
   /// The smart album-link hint (null when the album is linked, already has own records, or no match).
   final AlbumLinkHint? linkHint;
 
-  /// Display names of linked copies whose records are merged into this page.
-  final List<String> linkedNames;
+  /// Linked copies (id and display name) whose records are merged into this page.
+  final List<ScrapLinkedCopy> linkedCopies;
 
   /// Anything of the listener's own here (score, note, album note, review, question asked, or play).
   /// AI-generated About (credits, paragraph, track facts) is not the listener's.
@@ -682,7 +703,7 @@ final class AlbumScrapbookData {
     AlbumAboutContent? albumAbout,
     bool? albumAboutPending,
     AlbumLinkHint? linkHint,
-    List<String>? linkedNames,
+    List<ScrapLinkedCopy>? linkedCopies,
   }) => AlbumScrapbookData(
     review: review ?? this.review,
     reviewAt: reviewAt ?? this.reviewAt,
@@ -698,7 +719,7 @@ final class AlbumScrapbookData {
     albumAbout: albumAbout ?? this.albumAbout,
     albumAboutPending: albumAboutPending ?? this.albumAboutPending,
     linkHint: linkHint ?? this.linkHint,
-    linkedNames: linkedNames ?? this.linkedNames,
+    linkedCopies: linkedCopies ?? this.linkedCopies,
   );
 }
 
@@ -719,11 +740,11 @@ AlbumScrapbookData mergeLinkedScrapbookData(AlbumScrapbookData own, List<LinkedA
   var title = own.title;
   var aiTitle = own.aiTitle;
   var albumAbout = own.albumAbout;
-  final names = <String>[];
+  final copies = <ScrapLinkedCopy>[];
 
   for (final copy in linked) {
     final trimmedName = copy.name.trim();
-    if (trimmedName.isNotEmpty) names.add(trimmedName);
+    if (trimmedName.isNotEmpty) copies.add(ScrapLinkedCopy(id: copy.albumId, name: trimmedName));
     final data = copy.data;
     MediaId? here(MediaId id) => copy.trackMap[id];
 
@@ -788,7 +809,7 @@ AlbumScrapbookData mergeLinkedScrapbookData(AlbumScrapbookData own, List<LinkedA
     about: about,
     albumNotes: albumNotes,
     albumAbout: albumAbout,
-    linkedNames: names,
+    linkedCopies: copies,
   );
 }
 
@@ -949,8 +970,8 @@ List<ScrapPiece> buildAlbumScrapbook(Album album, AlbumScrapbookData data, {requ
   if (data.linkHint case final hint?) {
     pieces.add(ScrapLinkHint(hint: hint, tilt: tilt('linkhint', ScrapbookRules.paperTilts) / 2));
   }
-  if (data.linkedNames.isNotEmpty) {
-    pieces.add(ScrapLinked(names: data.linkedNames));
+  if (data.linkedCopies.isNotEmpty) {
+    pieces.add(ScrapLinked(copies: data.linkedCopies));
   }
   // Asked before and nothing came back (the AI knew nothing): the piece stays as a quiet way back in (a
   // dashed circle, like the blank review), to generate again or ask. Questions about the album keep the

@@ -53,6 +53,7 @@ const _moments = <HomeBubbleTip, List<int>>{
   HomeBubbleTip.albumArtistLink: [1200, 1900, 2300, 2700, 3400, 5000],
   HomeBubbleTip.albumAbout: [1200, 1750, 2500, 4300, 6250, 10000],
   HomeBubbleTip.libraryKindFilter: [700, 1800, 3000, 4800, 6200, 9500],
+  HomeBubbleTip.songMenu: [3000],
 };
 
 void main() {

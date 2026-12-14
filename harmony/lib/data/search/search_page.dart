@@ -203,8 +203,19 @@ SearchPageLayout layoutSearchPage(
   int columns = 3,
   int maxRows = SearchTokens.allMaxRows,
   int maxWide = SearchTokens.allMaxWide,
+  SearchPageBest? pinnedBest,
+  Set<String> pinnedRelevantKeys = const {},
 }) {
   if (query.isBlank) return SearchPageLayout.empty;
+
+  // A music link's search (Open in Yoin) pins the item it names as the best
+  // result and keeps the other matches it ranked in All (Kotlin pinnedScore).
+  (SearchScore, bool) pinnedScore(SearchTileKind kind, int index, String key, SearchScore base) {
+    final isBest = pinnedBest?.kind == kind && pinnedBest?.index == index;
+    if (!isBest && !pinnedRelevantKeys.contains(key)) return (base, base.isHit);
+    final boosted = SearchScore(MatchTier.primary, isBest ? MatchStrength.exact : MatchStrength.prefix);
+    return (SearchScore.max(base, boosted), true);
+  }
 
   // Songs: notes on returned songs (this account's) join their tile; the rest stand alone.
   final notesBySong = <String, List<NoteSearchHit>>{};
@@ -225,13 +236,20 @@ SearchPageLayout layoutSearchPage(
       if (s > 0 || (s == 0 && n.at > note.at)) note = n;
     }
     final own = query.scoreOfSong(song);
+    final key = 'song:${song.key}';
+    final (score, relevant) = pinnedScore(
+      SearchTileKind.song,
+      index,
+      key,
+      SearchScore.max(own, note?.score ?? SearchScore.none),
+    );
     songTiles.add(
       SearchPageTile(
         kind: SearchTileKind.song,
-        key: 'song:${song.key}',
+        key: key,
         index: index,
-        score: SearchScore.max(own, note?.score ?? SearchScore.none),
-        relevant: own.isHit || note != null,
+        score: score,
+        relevant: relevant || note != null,
         wide: note != null,
         note: note,
       ),
@@ -259,17 +277,24 @@ SearchPageLayout layoutSearchPage(
   final hitsByAlbum = {for (final m in memories.memories) m.album.key: m};
   final albumTiles = <SearchPageTile>[];
   for (final (index, album) in rows.albums.indexed) {
-    final key = activeProfileId == null ? null : ledgerAlbumKey(activeProfileId, album.provider, album.rawId);
-    final found = key == null ? null : hitsByAlbum[key];
+    final ledgerKey = activeProfileId == null ? null : ledgerAlbumKey(activeProfileId, album.provider, album.rawId);
+    final found = ledgerKey == null ? null : hitsByAlbum[ledgerKey];
     final hit = found != null && found.field != MemoryHitField.album ? found : null;
     final own = query.scoreOfAlbum(album);
+    final key = 'album:${album.key}';
+    final (score, relevant) = pinnedScore(
+      SearchTileKind.album,
+      index,
+      key,
+      SearchScore.max(own, hit?.score ?? SearchScore.none),
+    );
     albumTiles.add(
       SearchPageTile(
         kind: SearchTileKind.album,
-        key: 'album:${album.key}',
+        key: key,
         index: index,
-        score: SearchScore.max(own, hit?.score ?? SearchScore.none),
-        relevant: own.isHit || hit != null,
+        score: score,
+        relevant: relevant || hit != null,
         wide: hit != null,
         hit: hit,
         attachment: attachments[album.ref],
@@ -285,13 +310,18 @@ SearchPageLayout layoutSearchPage(
       if (!joinedAlbums.contains(m.album.key)) _memoryTile(m),
   ];
 
+  SearchPageTile serviceTile(SearchTileKind kind, String key, int index, SearchScore base) {
+    final (score, relevant) = pinnedScore(kind, index, key, base);
+    return SearchPageTile(kind: kind, key: key, index: index, score: score, relevant: relevant, wide: false);
+  }
+
   final artistTiles = [
     for (final (index, artist) in rows.artists.indexed)
-      _serviceTile(SearchTileKind.artist, 'artist:${artist.key}', index, query.scoreOfArtist(artist)),
+      serviceTile(SearchTileKind.artist, 'artist:${artist.key}', index, query.scoreOfArtist(artist)),
   ];
   final playlistTiles = [
     for (final (index, playlist) in rows.playlists.indexed)
-      _serviceTile(SearchTileKind.playlist, 'playlist:${playlist.key}', index, query.scoreOfPlaylist(playlist)),
+      serviceTile(SearchTileKind.playlist, 'playlist:${playlist.key}', index, query.scoreOfPlaylist(playlist)),
   ];
 
   final sections = stableSorted(
@@ -325,7 +355,7 @@ SearchPageLayout layoutSearchPage(
 
   return SearchPageLayout(
     sections: sections,
-    best: _bestMatch(songTiles, albumTiles, artistTiles, playlistTiles),
+    best: _bestMatch(songTiles, albumTiles, artistTiles, playlistTiles, pinnedBest),
     memories: memoryTiles,
   );
 }
@@ -349,9 +379,6 @@ SearchPageTile _memoryTile(MemorySearchHit hit) => SearchPageTile(
   wide: hit.field != MemoryHitField.album,
   hit: hit,
 );
-
-SearchPageTile _serviceTile(SearchTileKind kind, String key, int index, SearchScore score) =>
-    SearchPageTile(kind: kind, key: key, index: index, score: score, relevant: score.isHit, wide: false);
 
 SearchPageSection? _section(
   SearchSection section,
@@ -392,8 +419,19 @@ SearchPageBest? _bestMatch(
   List<SearchPageTile> songs,
   List<SearchPageTile> albums,
   List<SearchPageTile> artists,
-  List<SearchPageTile> playlists,
-) {
+  List<SearchPageTile> playlists, [
+  SearchPageBest? pinnedBest,
+]) {
+  if (pinnedBest != null) {
+    final valid = switch (pinnedBest.kind) {
+      SearchTileKind.song => pinnedBest.index >= 0 && pinnedBest.index < songs.length,
+      SearchTileKind.album => pinnedBest.index >= 0 && pinnedBest.index < albums.length,
+      SearchTileKind.artist => pinnedBest.index >= 0 && pinnedBest.index < artists.length,
+      SearchTileKind.playlist => pinnedBest.index >= 0 && pinnedBest.index < playlists.length,
+      SearchTileKind.note || SearchTileKind.memory => false,
+    };
+    if (valid) return pinnedBest;
+  }
   (SearchScore, SearchPageBest)? best;
   void offer(SearchScore score, SearchPageTile tile) {
     if (score.isStrongName && (best == null || score > best!.$1)) best = (score, SearchPageBest(tile.kind, tile.index));

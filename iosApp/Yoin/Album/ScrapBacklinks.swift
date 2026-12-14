@@ -53,7 +53,7 @@ struct ScrapBacklinkCard: View {
                     YoinIcon("chevron_right", size: 20)
                         .foregroundStyle(scheme.onSurface.opacity(0.6))
                 }
-                Text(Self.highlighted(link.snippet, marks: link.marks, marker: scheme.tertiaryContainer.opacity(0.55)))
+                Text(Self.highlighted(link.snippet, marks: link.marks, marker: Self.marker(scheme)))
                     .font(.gsf(15))
                     .lineSpacing(YoinType.lineSpacing(size: 15, lineHeight: 15 * 1.5))
                     .foregroundStyle(scheme.onSurface)
@@ -126,7 +126,7 @@ struct ScrapBacklinkCard: View {
 
     /// The source's cover: the mock's mesh, the loaded album's, else a play's stored cover.
     @MainActor
-    private static func palette(_ source: BacklinkSource) -> CoverPalette? {
+    static func palette(_ source: BacklinkSource) -> CoverPalette? {
         let store = AppModel.shared.store
         if !store.isReal {
             let id = source.albumId ?? {
@@ -145,6 +145,12 @@ struct ScrapBacklinkCard: View {
             return p.cover != nil ? p : nil
         }
         return nil
+    }
+
+    /// The highlighter on the mentions (Android ScrapbookColors.marker): the tertiary container at half strength over
+    /// light paper, the search marker's dark tone over dark.
+    static func marker(_ scheme: CoverScheme) -> Color {
+        scheme.isDark ? scheme.searchHighlighterInk : scheme.tertiaryContainer.opacity(0.55)
     }
 
     /// [snippet] with [marks] (UTF-16 offsets) as by a highlighter: those words only, SemiBold on the marker.

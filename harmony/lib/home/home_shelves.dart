@@ -28,7 +28,7 @@ import 'widgets/home_motion.dart';
 import 'widgets/home_text.dart';
 import 'widgets/spring_height.dart';
 
-/// A shelf card's height: the 82 cover, 6, then two caption lines.
+/// A shelf card's height: the 108 cover, 6, then two caption lines.
 double shelfCardHeight(BuildContext context) {
   final scaler = MediaQuery.textScalerOf(context);
   return HomeTokens.recentlyAddedAlbumCover +
@@ -220,12 +220,12 @@ class TrackTile extends ConsumerWidget {
   }
 }
 
-/// An 82-wide album card: Bun backdrop cover, name (+ version tag), artist.
+/// A 108-wide album card: Bun backdrop cover, name (+ version tag), artist.
 class AlbumShelfCard extends ConsumerWidget {
   const AlbumShelfCard({super.key, required this.album, this.size = HomeTokens.recentlyAddedAlbumCover});
   final Album album;
 
-  /// The cover's side (and the card's width): 82, or the grid's U − 44 in two columns.
+  /// The cover's side (and the card's width): 108, or the grid's U − 44 in two columns.
   final double size;
 
   @override
@@ -241,7 +241,7 @@ class AlbumShelfCard extends ConsumerWidget {
   }
 }
 
-/// An 82-wide playlist card: Ghostish backdrop cover, name, "N songs".
+/// A 108-wide playlist card: Ghostish backdrop cover, name, "N songs".
 class PlaylistShelfCard extends ConsumerWidget {
   const PlaylistShelfCard({super.key, required this.playlist, this.size = HomeTokens.recentlyAddedAlbumCover});
   final Playlist playlist;
@@ -308,12 +308,11 @@ class _ShelfCard extends StatelessWidget {
               Semantics(
                 label: card.explicit ? '${card.title}, ${ComponentStrings.of(context).explicitBadge}' : null,
                 excludeSemantics: card.explicit,
-                child: VersionTitle(
-                  title: ReleaseMarks.nameWithoutKindSuffix(
+                child: ShelfCardTitle(
+                  ReleaseMarks.nameWithoutKindSuffix(
                     albumNameWithoutVersion(card.title, card.version),
                     card.releaseType,
                   ),
-                  style: text.bodySmall!.copyWith(fontWeight: FontWeight.w500, color: colors.onSurface),
                 ),
               ),
               if (caption.isNotEmpty) SeamText(caption, style: text.labelSmall!.copyWith(color: colors.onSurfaceVariant)),
@@ -321,6 +320,25 @@ class _ShelfCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A shelf card's title (Android #434): one line that scrolls, faded at both edges, when it does not fit;
+/// held still (ellipsized) while Home is being edited and under reduced motion.
+class ShelfCardTitle extends ConsumerWidget {
+  const ShelfCardTitle(this.title, {super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final editing = ref.watch(homeEditProvider.select((s) => s.editing));
+    final theme = Theme.of(context);
+    return VersionTitle(
+      title: title,
+      style: theme.textTheme.bodySmall!.copyWith(fontWeight: FontWeight.w500, color: theme.colorScheme.onSurface),
+      marquee: !editing,
     );
   }
 }

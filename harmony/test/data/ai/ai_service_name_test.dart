@@ -58,7 +58,10 @@ void main() {
     expect(detail.aiWriting(AiProvider.qwen), '千问正在写…');
     expect(detail.aiGenerateWith(AiProvider.qwen), '让千问生成');
     expect(detail.aiByline(AiProvider.custom), 'AI');
-    expect(settings.aiSummaryEmpty(AiProvider.qwen), '歌曲信息、问千问、歌词翻译与 Memories 标⁠题');
+    expect(settings.assistAsk(AiProvider.qwen), '问千问');
+    expect(settings.assistTranslationBy(AiProvider.qwen), '千问翻译');
+    expect(settings.assistAboutInfoBody(AiProvider.qwen), '由千问整理歌曲与专辑背景');
+    expect(settings.assistLyricsTranslationBody(AiProvider.gemini, 'Japanese'), '在歌词页轻点「翻译」，由 Gemini 译成日语');
   });
 
   testWidgets('should_nameTheServiceInEveryAiLine_when_english', (tester) async {
@@ -69,7 +72,9 @@ void main() {
     expect(np.aiNoKey(AiProvider.gemini), 'No Gemini API key');
     expect(np.shareAiSign(AiProvider.qwen), 'By Qwen');
     expect(detail.aiAskProvider(AiProvider.qwen), 'Ask Qwen');
-    expect(settings.aiSummaryEmpty(AiProvider.deepSeek), 'Song info, Ask DeepSeek, translation and Memory titles');
+    expect(settings.assistAsk(AiProvider.custom), 'Ask AI');
+    expect(settings.assistTranslationBy(AiProvider.custom), 'Translation by Custom');
+    expect(settings.assistMemoriesBody(AiProvider.deepSeek), 'DeepSeek writes titles and lines for your album Memories');
   });
 
   testWidgets('should_followSettings_when_serviceChanges', (tester) async {

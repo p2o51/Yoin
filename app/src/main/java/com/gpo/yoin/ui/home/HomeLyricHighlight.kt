@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -18,12 +21,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,13 +42,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -65,6 +80,8 @@ import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.shared.home.homeGridContentDp
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
@@ -515,11 +532,11 @@ internal fun LyricHighlightIntroCard(
                             TextButton(onClick = onDismiss, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
                                 Text(stringResource(R.string.home_lyric_intro_not_now))
                             }
-                            Button(onClick = onOptIn, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
+                            YoinButton(onClick = onOptIn, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
                                 Text(stringResource(R.string.home_lyric_intro_turn_on))
                             }
                         }
-                        LyricHighlightIntro.Unsupported -> Button(onClick = onDismiss, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
+                        LyricHighlightIntro.Unsupported -> YoinButton(onClick = onDismiss, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
                             Text(stringResource(R.string.home_lyric_intro_got_it))
                         }
                     }
@@ -547,7 +564,7 @@ internal fun NanoTestLog(lines: List<String>, withTitle: Boolean, modifier: Modi
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Nano test",
+                    text = "Nano test", // i18n-allow: BuildConfig.NANO_TEST diagnostic header
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -604,18 +621,19 @@ private fun LyricHighlightCard(
                 WidgetBackdropArtwork(
                     model = coverArtUrl,
                     kind = WidgetShapeKind.Song,
+                    songId = card.songId.toString(),
                     contentDescription = card.title,
                     extractBackdropColors = extractBackdropColors,
                     interactionSource = interactionSource,
                     modifier = Modifier.size(LyricCardArtSize),
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    // The song scrolls rather than ending in "…" (YOI-71); still in Home edit.
+                    MarqueeText(
                         text = card.title,
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                     )
                     if (card.artist.isNotBlank()) {
                         Text(
@@ -666,12 +684,105 @@ private val LyricHighlightSelector.Bucket.labelRes: Int?
 
 // ── Two columns (HomeGridUnits.kt) ─────────────────────────────────────────
 
-/** The lyric lines a unit card shows at [units]: what fits under the song line (and the tag), 2–3 at 1 unit, 4–6 at 2. Pure. */
-internal fun lyricUnitLines(units: Int, hasTag: Boolean): Int {
-    val box = homeGridContentDp(units)
-    val above = LyricUnitSongLineDp + LyricUnitGapDp + if (hasTag) LyricUnitTagDp + LyricUnitGapDp else 0f
-    val fit = kotlin.math.floor((box - 2 * LyricCardPadding.value - above) / LyricUnitLineDp).toInt()
-    return if (units <= 1) fit.coerceIn(2, 3) else fit.coerceIn(4, 6)
+/**
+ * The wide card's numbers (YOI-53 item 3, owner picked option A): the cover fills the card's end side and fades
+ * into the card's tint, the lyric large over it, the song at the foot.
+ */
+internal object LyricBackdropTokens {
+    /** The words take this share of the card's inner width, at most [TextMaxWidth]; the rest leaves the cover clear. */
+    const val TextFraction = 0.78f
+    val TextMaxWidth = 420.dp
+
+    /** The lyric's line height, in ems so it scales with the size the words fit at. */
+    const val LineHeightEm = 1.3f
+
+    /** The tint's opacity over the cover as far as the words can reach: they read on the tint, not the cover. */
+    const val TextScrim = 0.90f
+
+    /** The tint's opacity at the card's end edge, where the cover shows most. */
+    const val EndScrim = 0.30f
+
+    /** The longest CJK phrase kept on one line: about what a 260dp line holds at 28sp. */
+    const val PhraseMaxRun = 8
+}
+
+/**
+ * How the wide card lays out at [units]: its padding, the range the lyric's size steps through to fit (largest
+ * first), its most lines, and whether the song's title and artist share one line (1 unit) or stack (2).
+ */
+@Immutable
+internal data class LyricBackdropSpec(
+    val paddingDp: Float,
+    val maxSp: Float,
+    val minSp: Float,
+    val maxLines: Int,
+    val songOnOneLine: Boolean,
+)
+
+/** The wide card at [units]: 28sp words over up to six lines at 2 units, 20sp over three at 1. Pure. */
+internal fun lyricBackdropSpec(units: Int): LyricBackdropSpec = if (units <= 1) {
+    LyricBackdropSpec(paddingDp = 16f, maxSp = 20f, minSp = 15f, maxLines = 3, songOnOneLine = true)
+} else {
+    LyricBackdropSpec(paddingDp = 24f, maxSp = 28f, minSp = 18f, maxLines = 6, songOnOneLine = false)
+}
+
+/** Where the words can reach from the card's start, px: the padding plus their width. Pure. */
+internal fun lyricBackdropTextEnd(widthPx: Float, paddingPx: Float, textMaxPx: Float): Float =
+    paddingPx + minOf(LyricBackdropTokens.TextFraction * (widthPx - 2 * paddingPx), textMaxPx).coerceAtLeast(0f)
+
+/**
+ * The tint laid over the cover, start to end, as (fraction of the card's width, opacity) stops: solid up to the
+ * cover's start edge (no seam), no thinner than [LyricBackdropTokens.TextScrim] as far as the words reach, then
+ * thinning to [LyricBackdropTokens.EndScrim] at the end edge. Pure.
+ */
+internal fun lyricBackdropScrim(widthPx: Float, coverStartPx: Float, textEndPx: Float): List<Pair<Float, Float>> {
+    if (widthPx <= 0f) return listOf(0f to 1f, 1f to 1f)
+    val text = (textEndPx / widthPx).coerceIn(0f, 1f)
+    val cover = (coverStartPx / widthPx).coerceIn(0f, 1f)
+    // A cover that starts past the words: solid to its edge, then thinning.
+    if (cover >= text) return listOf(0f to 1f, cover to 1f, 1f to LyricBackdropTokens.EndScrim)
+    return listOf(0f to 1f, cover to 1f, text to LyricBackdropTokens.TextScrim, 1f to LyricBackdropTokens.EndScrim)
+}
+
+/**
+ * [text] with each short CJK phrase (a run of Han, kana or Hangul of at most [maxRun] characters, which fits
+ * one line of the narrowest wide card at the largest size) held together with word joiners, so the balanced
+ * line breaker breaks at the lyric's own spaces, not inside a phrase ("下雨的时候 / 我们都不说话", never
+ * "下雨的时候 我 / 们都不说话"). A longer run stays breakable and is balanced character by character. Pure.
+ */
+internal fun lyricPhraseText(text: String, maxRun: Int = LyricBackdropTokens.PhraseMaxRun): String {
+    val out = StringBuilder(text.length + text.length / 2)
+    var i = 0
+    while (i < text.length) {
+        if (!text[i].isCjk()) {
+            out.append(text[i++])
+            continue
+        }
+        var end = i
+        while (end < text.length && text[end].isCjk()) end++
+        val run = text.substring(i, end)
+        if (run.length <= maxRun) {
+            run.forEachIndexed { k, c ->
+                if (k > 0) out.append(WordJoiner)
+                out.append(c)
+            }
+        } else {
+            out.append(run)
+        }
+        i = end
+    }
+    return out.toString()
+}
+
+private const val WordJoiner = '\u2060'
+
+private fun Char.isCjk(): Boolean = when (Character.UnicodeScript.of(code)) {
+    Character.UnicodeScript.HAN,
+    Character.UnicodeScript.HIRAGANA,
+    Character.UnicodeScript.KATAKANA,
+    Character.UnicodeScript.HANGUL,
+    -> true
+    else -> false
 }
 
 /** Cards a page shows: one in a half, two side by side in a full row. Pure. */
@@ -679,11 +790,6 @@ internal fun lyricUnitPerPage(half: Boolean): Int = if (half) 1 else 2
 
 /** Pages [cards] fill at [perPage]. Pure. */
 internal fun lyricUnitPages(cards: Int, perPage: Int): Int = if (cards <= 0) 0 else (cards + perPage - 1) / perPage
-
-private const val LyricUnitSongLineDp = 20f
-private const val LyricUnitTagDp = 18f
-private const val LyricUnitGapDp = 8f
-private const val LyricUnitLineDp = 24f
 
 @Composable
 private fun LyricUnitSection(
@@ -712,7 +818,7 @@ private fun LyricUnitSection(
         val width = homeShelfCardWidth(pageWidth ?: 0.dp, perPage)
         items(count = cards.size, key = { cards[it].songId.rawId + ":" + cards[it].startMs }) { index ->
             val card = cards[index]
-            LyricUnitCard(
+            LyricBackdropCard(
                 card = card,
                 units = units,
                 coverArtUrl = remember(card.coverKey, buildCoverArtUrl) {
@@ -734,11 +840,13 @@ private fun LyricUnitSection(
 }
 
 /**
- * The unit card (Jump Back In's wide-card skeleton): the cover, a square the box's full height, then the
- * song on one line, how it has been heard, and the passage in the sans face, as many lines as fit.
+ * The wide card (YOI-53 item 3, option A): the cover a square the card's full height at its end, washed into the
+ * card's tint ([lyricBackdropScrim]) so the words read on the tint over any cover; how the song has been heard at
+ * the top, the lyric large in the sans face (it steps down to fit, lines balanced), and the song at the foot.
+ * TalkBack reads the card as one: the eyebrow, the lyric, the title and the artist (the cover is decoration).
  */
 @Composable
-private fun LyricUnitCard(
+internal fun LyricBackdropCard(
     card: HomeLyricHighlight,
     units: Int,
     coverArtUrl: String?,
@@ -748,7 +856,10 @@ private fun LyricUnitCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val colors = rememberActivityCardColors(coverArtUrl, extractBackdropColors)
+    val spec = lyricBackdropSpec(units)
+    val padding = spec.paddingDp.dp
     val tag = card.kind?.labelRes
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Surface(
         modifier = modifier.elasticPress(interactionSource),
         shape = YoinContainerShapes.Card,
@@ -756,7 +867,7 @@ private fun LyricUnitCard(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .noRippleClickable(
@@ -766,66 +877,123 @@ private fun LyricUnitCard(
                     onClick = onPlay,
                 ),
         ) {
-            com.gpo.yoin.ui.component.ExpressiveMediaArtwork(
-                model = coverArtUrl,
-                contentDescription = card.title,
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(1f),
-                shape = YoinContainerShapes.Card,
-                fallbackIcon = com.gpo.yoin.symbols.YoinSymbols.Album,
-                interactionSource = interactionSource,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(LyricCardPadding),
-                verticalArrangement = Arrangement.spacedBy(LyricUnitGapDp.dp),
-            ) {
-                // The song: its title, then its artist, on one line.
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = card.title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (card.artist.isNotBlank()) {
-                        Text(
-                            text = card.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.contentMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                }
+            if (coverArtUrl != null) {
+                com.gpo.yoin.ui.component.ExpressiveMediaArtwork(
+                    model = coverArtUrl,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                        .align(Alignment.CenterEnd),
+                    shape = RectangleShape,
+                    fallbackIcon = com.gpo.yoin.symbols.YoinSymbols.Album,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                )
+                val tint = colors.container
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .drawWithCache {
+                            val textEnd = lyricBackdropTextEnd(
+                                widthPx = size.width,
+                                paddingPx = padding.toPx(),
+                                textMaxPx = LyricBackdropTokens.TextMaxWidth.toPx(),
+                            )
+                            val stops = lyricBackdropScrim(
+                                widthPx = size.width,
+                                coverStartPx = (size.width - size.height).coerceAtLeast(0f),
+                                textEndPx = textEnd,
+                            ).map { (at, alpha) -> (if (rtl) 1f - at else at) to tint.copy(alpha = alpha) }
+                            val brush = Brush.horizontalGradient(*stops.sortedBy { it.first }.toTypedArray())
+                            onDrawBehind { drawRect(brush) }
+                        },
+                )
+            }
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 tag?.let { label ->
                     Text(
                         text = stringResource(label),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.ink,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(if (spec.songOnOneLine) 6.dp else 12.dp))
+                }
+                // The words sit on the song line; their box is what's left, so they step down to fit it.
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    val phrased = remember(card.text) { lyricPhraseText(card.text) }
+                    Text(
+                        text = phrased,
+                        // The song's own words, so the app's sans, not the serif (owner 2026-11-08).
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = LyricBackdropTokens.LineHeightEm.em,
+                            lineBreak = LineBreak.Heading,
+                        ),
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = spec.minSp.sp,
+                            maxFontSize = spec.maxSp.sp,
+                            stepSize = 1.sp,
+                        ),
+                        color = colors.content,
+                        maxLines = spec.maxLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth(LyricBackdropTokens.TextFraction)
+                            .widthIn(max = LyricBackdropTokens.TextMaxWidth)
+                            // TalkBack reads the words as written, without the joiners.
+                            .clearAndSetSemantics { text = AnnotatedString(card.text) },
                     )
                 }
-                Text(
-                    text = card.text,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 17.sp,
-                        lineHeight = LyricUnitLineDp.sp,
-                    ),
-                    color = colors.content,
-                    maxLines = lyricUnitLines(units, hasTag = tag != null),
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Spacer(Modifier.height(if (spec.songOnOneLine) 6.dp else 14.dp))
+                LyricBackdropSong(card = card, colors = colors, oneLine = spec.songOnOneLine)
             }
+        }
+    }
+}
+
+/** The song at the card's foot: its title over its artist, or (1 unit) the two on one line. */
+@Composable
+private fun LyricBackdropSong(card: HomeLyricHighlight, colors: ActivityCardColors, oneLine: Boolean) {
+    val running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+    val title: @Composable (Modifier) -> Unit = { m ->
+        // The song scrolls rather than ending in "…" (YOI-71), hugging its text so the artist follows it.
+        MarqueeText(
+            text = card.title,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.content,
+            running = running,
+            modifier = m.width(IntrinsicSize.Max),
+        )
+    }
+    val artist: @Composable (Modifier) -> Unit = { m ->
+        if (card.artist.isNotBlank()) {
+            Text(
+                text = card.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.contentMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = m,
+            )
+        }
+    }
+    if (oneLine) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            title(Modifier.weight(1f, fill = false))
+            artist(Modifier.weight(1f, fill = false))
+        }
+    } else {
+        Column {
+            title(Modifier)
+            artist(Modifier)
         }
     }
 }
@@ -859,11 +1027,11 @@ private fun LyricIntroUnits(
                 TextButton(onClick = onDismiss, enabled = homeEditInteractive()) {
                     Text(stringResource(R.string.home_lyric_intro_not_now))
                 }
-                Button(onClick = onOptIn, enabled = homeEditInteractive()) {
+                YoinButton(onClick = onOptIn, enabled = homeEditInteractive()) {
                     Text(stringResource(R.string.home_lyric_intro_turn_on))
                 }
             }
-            LyricHighlightIntro.Unsupported -> Button(onClick = onDismiss, enabled = homeEditInteractive()) {
+            LyricHighlightIntro.Unsupported -> YoinButton(onClick = onDismiss, enabled = homeEditInteractive()) {
                 Text(stringResource(R.string.home_lyric_intro_got_it))
             }
         }

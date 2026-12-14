@@ -81,8 +81,13 @@ struct OpenInLink: Hashable, Sendable {
     static var defaultStorefront: String { YoinMusicLink.companion.DEFAULT_STOREFRONT }
 
     /// The service's name as the card says it ("Spotify link in clipboard").
-    var serviceName: String {
-        switch service {
+    var serviceName: String { service.displayName }
+}
+
+extension OpenInLink.Service {
+    /// The service's name as Yoin writes it (the card, Smart assist › Magic links & sharing).
+    var displayName: String {
+        switch self {
         case .spotify: Profile.Service.spotify.name
         case .appleMusic: Profile.Service.appleMusic.name
         case .tidal: "TIDAL"
@@ -212,6 +217,17 @@ enum OpenInSearchAction: Equatable, Sendable {
     case lookupTrackAlbum(service: OpenInLink.Service, trackId: String)
 }
 
+/// Where Open in Yoin takes a link (Android OpenInWay, owner 2026-12-09): a playlist's or artist's name is never
+/// searched on another service.
+enum OpenInWay: Equatable, Sendable {
+    /// A playlist or artist on an account on its own service (switched to first when not in use).
+    case hit(OpenInTarget)
+    /// A song, album, or unresolved short link: opened on its service when in use, else searched there.
+    case routed
+    /// A playlist or artist nothing in Yoin opens: its canonical URL in the service's app or the browser.
+    case external(String)
+}
+
 enum OpenInRouting {
     /// Default target for [link] among [profiles]: the account in use ([activeId]) when present, else the
     /// oldest added (nil when no accounts are configured). When that profile is on the link's service it is a
@@ -227,6 +243,29 @@ enum OpenInRouting {
             .hit(profileId: profile.id, profileName: profile.title, service: profile.service)
         } else {
             .found(profileId: profile.id, profileName: profile.title, service: profile.service)
+        }
+    }
+
+    /// The account on [service] that opens its links: [activeId] when it is one, else the oldest added.
+    static func accountOn(_ service: OpenInLink.Service, profiles: [Profile], activeId: String?) -> Profile? {
+        guard let targetService = service.profileService else { return nil }
+        let matching = profiles.filter { $0.service == targetService }
+        return matching.first { $0.id == activeId }
+            ?? matching.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    /// Single routing decision shared by the clipboard card, paste receipt, and Inbox rows (Android `OpenInRouting.way`).
+    /// Songs and albums use `route`; playlists and artists open on an account on their own service, or fall back to
+    /// their canonical external URL instead of searching their title.
+    static func way(_ link: OpenInLink, profiles: [Profile], activeId: String?) -> OpenInWay {
+        switch link.kind {
+        case .track, .album, .shortLink:
+            return .routed
+        case .playlist, .artist:
+            if let own = accountOn(link.service, profiles: profiles, activeId: activeId) {
+                return .hit(.hit(profileId: own.id, profileName: own.title, service: own.service))
+            }
+            return .external(link.canonicalUrl)
         }
     }
 

@@ -165,7 +165,7 @@ struct BackupFlowView: View {
     private var kit: SyncFlowKit { SyncFlowKit(app: s, dark: colorScheme == .dark) }
 
     var body: some View {
-        SyncFlowPage(app: s, onBack: { dismiss() }) {
+        SyncFlowPage(app: s, hasFooter: hasFooter, onBack: { dismiss() }) {
             VStack(alignment: .leading, spacing: 0) { content }
                 .id(model.step.key)
                 .transition(.opacity)
@@ -206,11 +206,18 @@ struct BackupFlowView: View {
 
     // MARK: Footer
 
+    private var hasFooter: Bool {
+        switch model.step {
+        case .review, .exported, .exportFailed, .readFailed, .imported, .importFailed: true
+        default: false
+        }
+    }
+
     @ViewBuilder private var footer: some View {
         switch model.step {
         case .review(let review):
-            kit.flowButtons(SyncCopy.s("settings_sync_import_confirm"), enabled: review.canImport,
-                            secondary: SyncCopy.s("settings_sync_import_cancel"), onSecondary: { dismiss() }) {
+            // No Cancel (Android YOI-54): it did what back does.
+            kit.flowButtons(SyncCopy.s("settings_sync_import_confirm"), enabled: review.canImport) {
                 model.confirmImport()
             }
         case .exported, .exportFailed, .readFailed, .imported, .importFailed:

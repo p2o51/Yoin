@@ -26,6 +26,22 @@ final class SpotifyEchoAndEndTests: XCTestCase {
         XCTAssertFalse(SpotifyAudioOutput.overran(timeSec: 211, durationSec: 210))
         XCTAssertTrue(SpotifyAudioOutput.overran(timeSec: 212.5, durationSec: 210))
     }
+
+    func test_should_detectTrackEndWindow_and_skipRearmingExhaustedEndReads() {
+        XCTAssertTrue(SpotifyAudioOutput.isAtTrackEnd(progressMs: 207_861, durationMs: 207_861))
+        XCTAssertTrue(SpotifyAudioOutput.isAtTrackEnd(progressMs: 206_500, durationMs: 207_861))
+        XCTAssertFalse(SpotifyAudioOutput.isAtTrackEnd(progressMs: 200_000, durationMs: 207_861))
+        XCTAssertFalse(SpotifyAudioOutput.isAtTrackEnd(progressMs: 0, durationMs: 0))
+
+        XCTAssertTrue(SpotifyAudioOutput.shouldSkipArmingEndReads(
+            force: false, leftSec: 0, shownURI: "spotify:track:a", exhaustedURI: "spotify:track:a"))
+        XCTAssertFalse(SpotifyAudioOutput.shouldSkipArmingEndReads(
+            force: false, leftSec: 0, shownURI: "spotify:track:b", exhaustedURI: "spotify:track:a"))
+        XCTAssertFalse(SpotifyAudioOutput.shouldSkipArmingEndReads(
+            force: false, leftSec: 5, shownURI: "spotify:track:a", exhaustedURI: "spotify:track:a"))
+        XCTAssertFalse(SpotifyAudioOutput.shouldSkipArmingEndReads(
+            force: true, leftSec: 0, shownURI: "spotify:track:a", exhaustedURI: "spotify:track:a"))
+    }
 }
 
 /// Device 11-16: a song started over App Remote plays on through its album, so the engine's next may be
