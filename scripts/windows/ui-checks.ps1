@@ -177,9 +177,11 @@ try {
 }
 
 $failed = 0
-foreach ($k in $results.Keys) {
-    $v = if ($results[$k]) { "PASS" } else { $failed++; "FAIL" }
-    Write-Host "$v $k"
+# GetEnumerator, not .Keys: with a check named "keys", $results.Keys is that check's value (PowerShell looks up a
+# dictionary key before the property), so the loop saw one "True" and counted it as failed.
+foreach ($e in $results.GetEnumerator()) {
+    $v = if ($e.Value) { "PASS" } else { $failed++; "FAIL" }
+    Write-Host "$v $($e.Key)"
 }
 $results.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } | Set-Content (Join-Path $Out "checks.txt")
 if ($failed -gt 0) { throw "$failed title-bar checks failed" }
