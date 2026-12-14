@@ -7,6 +7,7 @@
 # Checks (each prints PASS / FAIL; the script fails if any fails):
 #   drag      dragging the top row's empty space moves the window
 #   keys      a press-drag that starts on the search box doesn't move the window
+#   click     a click on the row's Settings key opens Settings (screenshot checks-settings-click.png)
 #   maximize  a double-click on the empty space maximises; another restores
 #   narrow    at the minimum width the end keys stay clear of the caption buttons (screenshot narrow-*.png)
 #   covers    Home's covers load (screenshot covers-home.png after a long settle; checked by eye)
@@ -132,6 +133,20 @@ try {
     $results["keys"] = ($g.Left -eq $f.Left -and $g.Top -eq $f.Top)
     Write-Host "keys: window at $($g.Left),$($g.Top) (was $($f.Left),$($f.Top))"
     Shot $h "checks-search-pressed.png"
+
+    # click: a plain click on the row's Settings key opens Settings (the keys still work as keys). Settings sits
+    # left of the avatar, which sits left of the caption buttons (JBR reserves ~141 px for them at 100 %).
+    $f = Frame $h
+    $sx = $f.Right - 141 - 16 - 36 - 4 - 20
+    [YoinIn]::SetCursorPos($sx, $f.Top + 26) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [YoinIn]::mouse_event([YoinIn]::DOWN, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+    [YoinIn]::mouse_event([YoinIn]::UP, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Seconds 2
+    $g = Frame $h
+    Shot $h "checks-settings-click.png"
+    $results["click"] = ($g.Left -eq $f.Left -and $g.Top -eq $f.Top)
+    Write-Host "click: Settings at x=$sx; window at $($g.Left),$($g.Top) (check the shot shows Settings)"
 
     # maximize / restore
     $f = Frame $h
