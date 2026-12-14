@@ -9,6 +9,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -66,6 +69,7 @@ import com.gpo.yoin.shared.home.HomeSection
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.shortcuts_lead_win
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.edit_home
@@ -231,18 +235,19 @@ private data class Shortcut(val label: StringResource, val keys: String)
  * Keyboard & mouse (the ? sheet): an overlay sheet 800 wide, three columns, type-to-filter (non-matches dim instead
  * of reflowing; the match is marked), and how menus and popovers take the keyboard.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShortcutsSheet(app: YoinApp) {
     val groups: List<Pair<StringResource, List<Shortcut>>> = listOf(
         Res.string.sc_playback to listOf(
-            Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD← $CMD→"),
-            Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "⇧ $CMD D"), Shortcut(Res.string.sc_note, "$CMD N"),
+            Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD ← →"),
+            Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "$CMD ⇧ D"), Shortcut(Res.string.sc_note, "$CMD N"),
             Shortcut(Res.string.sc_translate, "$CMD T"),
-            Shortcut(Res.string.sc_volume, "$CMD↑ $CMD↓"),
+            Shortcut(Res.string.sc_volume, "$CMD ↑ ↓"),
         ),
         Res.string.sc_window to listOf(
             Shortcut(Res.string.sc_rail, "$CMD B"), Shortcut(Res.string.sc_panel, "$CMD ⇧ P"), Shortcut(Res.string.sc_focus, "$CMD L"),
-            Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "${CMD}1 ${CMD}2 ${CMD}3 ${CMD}4"), Shortcut(Res.string.sc_back_forward, "$CMD[ $CMD]"),
+            Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "$CMD 1–4"), Shortcut(Res.string.sc_back_forward, "$CMD [ ]"),
             Shortcut(Res.string.sc_esc, "Esc"), Shortcut(Res.string.sc_sheet, "?"),
             Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
         ),
@@ -256,11 +261,11 @@ private fun ShortcutsSheet(app: YoinApp) {
     val focus = remember { FocusRequester() }
     DisposableEffect(Unit) { onDispose { app.typing = false } }
     val c = MaterialTheme.colorScheme
-    LargeDialogCard(800.dp, Modifier.testTag(OverlayTags.SHEET), PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 20.dp)) {
+    LargeDialogCard(880.dp, Modifier.testTag(OverlayTags.SHEET), PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(Res.string.shortcuts_title), color = c.onSurface, style = MaterialTheme.typography.headlineSmall)
-                Text(stringResource(Res.string.shortcuts_lead), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.shortcuts_lead, Res.string.shortcuts_lead_win)), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             var focused by remember { mutableStateOf(false) }
             Row(
@@ -286,7 +291,11 @@ private fun ShortcutsSheet(app: YoinApp) {
             Spacer(Modifier.width(12.dp))
             RoundKey(YoinSymbols.Close, stringResource(Res.string.action_close), { app.overlay = null }, keys = "Esc")
         }
-        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        // The columns scroll inside the sheet when the window is short (Leon: the last row was cut off on Windows).
+        Row(
+            Modifier.padding(top = 16.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
             groups.forEach { (title, rows) ->
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.primary, modifier = Modifier.padding(bottom = 6.dp))
@@ -298,8 +307,14 @@ private fun ShortcutsSheet(app: YoinApp) {
                             Modifier.fillMaxWidth().heightIn(min = 32.dp).testTag(OverlayTags.shortcut(label)).graphicsLayer { alpha = if (hit) 1f else 0.3f },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // The keys wrap inside a bounded width, so a long chord (Windows' Ctrl Shift …) never squeezes
+                            // the name into a column one character wide (YOI-75).
                             Text(markMatch(label, q), color = c.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { platformKeys(r.keys).split(" ").forEach { Kbd(it) } }
+                            FlowRow(
+                                Modifier.widthIn(max = 128.dp).padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) { platformKeys(r.keys).split(" ").forEach { Kbd(it) } }
                         }
                     }
                 }

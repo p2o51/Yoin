@@ -74,12 +74,39 @@ object WindowsChrome {
         bar.background = bg
         bar.border = BorderFactory.createEmptyBorder(0, 4, 2, 4)
         for (i in 0 until bar.menuCount) {
-            (bar.getMenu(i) as JMenu?)?.apply {
-                isOpaque = false
-                this.foreground = text
+            (bar.getMenu(i) as JMenu?)?.let { menu ->
+                menu.isOpaque = false
+                menu.foreground = text
+                stylePopup(menu, bg, text)
             }
         }
         bar.repaint()
+    }
+}
+
+/** A menu's drop-down and its items (submenus too) in the window's colours, so dark mode isn't white with pale text. */
+private fun stylePopup(menu: JMenu, bg: java.awt.Color, text: java.awt.Color) {
+    val popup = menu.popupMenu
+    popup.background = bg
+    popup.border = BorderFactory.createLineBorder(java.awt.Color(text.red, text.green, text.blue, 40))
+    for (c in popup.components) {
+        when (c) {
+            is JMenu -> {
+                c.isOpaque = true
+                c.background = bg
+                c.foreground = text
+                stylePopup(c, bg, text)
+            }
+            is javax.swing.JMenuItem -> {
+                c.isOpaque = true
+                c.background = bg
+                c.foreground = text
+            }
+            is javax.swing.JSeparator -> {
+                c.background = bg
+                c.foreground = java.awt.Color(text.red, text.green, text.blue, 60)
+            }
+        }
     }
 }
 

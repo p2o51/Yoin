@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.sync_read_only_win
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.sync_account_changed
 import com.gpo.yoin.desktop.res.sync_account_duplicate
@@ -280,7 +281,7 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
             }
         }
         if (state.readOnly) {
-            Text(stringResource(Res.string.sync_read_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag(CloudSyncTags.READ_ONLY))
+            Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.sync_read_only, Res.string.sync_read_only_win)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag(CloudSyncTags.READ_ONLY))
         }
         when (val phase = state.phase) {
             CloudSyncPhase.NeedsReauth -> Row(verticalAlignment = Alignment.CenterVertically) {

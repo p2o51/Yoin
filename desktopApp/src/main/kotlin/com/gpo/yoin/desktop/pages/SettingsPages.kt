@@ -54,6 +54,11 @@ import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.settings_stream_quality_note_win
+import com.gpo.yoin.desktop.res.signout_body_win
+import com.gpo.yoin.desktop.res.apple_unavailable_win
+import com.gpo.yoin.desktop.res.settings_player_real_win
+import com.gpo.yoin.desktop.res.settings_player_fake_win
 import com.gpo.yoin.desktop.res.settings_about_win
 import com.gpo.yoin.desktop.res.apple_denied
 import com.gpo.yoin.desktop.res.apple_unavailable
@@ -125,7 +130,7 @@ fun SettingsPage(app: YoinApp) {
     val store by app.store.data.collectAsState()
     val scope = rememberCoroutineScope()
     var appleMessage by remember { mutableStateOf<String?>(null) }
-    val unavailable = stringResource(Res.string.apple_unavailable)
+    val unavailable = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.apple_unavailable, Res.string.apple_unavailable_win))
     val denied = stringResource(Res.string.apple_denied)
     val pageScroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
@@ -166,7 +171,7 @@ fun SettingsPage(app: YoinApp) {
                     }
                     val signOutLabel = stringResource(Res.string.settings_sign_out)
                     val signOutTitle = stringResource(Res.string.signout_title, a.label)
-                    val signOutBody = stringResource(Res.string.signout_body)
+                    val signOutBody = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.signout_body, Res.string.signout_body_win))
                     val cancelLabel = stringResource(Res.string.dialog_cancel)
                     YoinOutlinedButton(
                         onClick = {
@@ -255,7 +260,7 @@ fun SettingsPage(app: YoinApp) {
                 androidx.compose.material3.OutlinedButton(onClick = { app.windows.showLicenses() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_licenses)) }
             }
             Text(
-                stringResource(if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) Res.string.settings_player_fake else Res.string.settings_player_real),
+                stringResource(if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_fake, Res.string.settings_player_fake_win) else com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_real, Res.string.settings_player_real_win)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -315,7 +320,7 @@ private fun StreamQualitySetting(app: YoinApp, current: String) {
             }
         }
         Text(
-            stringResource(Res.string.settings_stream_quality_note), style = MaterialTheme.typography.bodySmall,
+            stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.settings_stream_quality_note, Res.string.settings_stream_quality_note_win)), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
         )
     }

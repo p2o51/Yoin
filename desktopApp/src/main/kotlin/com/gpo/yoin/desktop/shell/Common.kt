@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.data.LibraryException
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.error_unavailable_win
 import com.gpo.yoin.desktop.res.error_load
 import com.gpo.yoin.desktop.res.error_sign_in_again
 import com.gpo.yoin.desktop.res.error_unavailable
@@ -116,6 +117,12 @@ fun platformKeys(keys: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isM
     }
     return out.joinToString(" ")
 }
+
+/** [mac]'s words on the Mac, [win]'s elsewhere: strings that name the machine or its player ("this Mac", AirPlay). */
+fun osRes(
+    mac: org.jetbrains.compose.resources.StringResource,
+    win: org.jetbrains.compose.resources.StringResource,
+): org.jetbrains.compose.resources.StringResource = if (com.gpo.yoin.desktop.DesktopOs.isMac) mac else win
 
 /** A sentence with chords in it ("press ⌘N"), each chord written as this OS does ([platformKeys]). */
 fun platformText(text: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac): String =
@@ -436,7 +443,7 @@ fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modi
                 when (reason) {
                     LibraryException.Reason.SIGN_IN_AGAIN -> Res.string.error_sign_in_again
                     LibraryException.Reason.UNREACHABLE -> Res.string.error_unreachable
-                    LibraryException.Reason.NOT_AVAILABLE -> Res.string.error_unavailable
+                    LibraryException.Reason.NOT_AVAILABLE -> com.gpo.yoin.desktop.shell.osRes(Res.string.error_unavailable, Res.string.error_unavailable_win)
                     else -> Res.string.error_load
                 },
             ),
