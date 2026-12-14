@@ -14,11 +14,11 @@
     },
     {
       "name": "card_play_label",
-      "value": "播放"
+      "value": "继续播放"
     },
     {
       "name": "card_play_description",
-      "value": "最近收听"
+      "value": "从上次停下的地方继续播放；正在播放时可以暂停、切歌"
     },
     {
       "name": "card_play_empty",
@@ -30,7 +30,7 @@
     },
     {
       "name": "card_memory_description",
-      "value": "你的专辑 Memories"
+      "value": "每天一张你的专辑 Memories，也可以换一张"
     },
     {
       "name": "card_memory_empty",
@@ -39,6 +39,50 @@
     {
       "name": "permission_vibrate_reason",
       "value": "用于点按、拖动与评分时的触感反馈"
+    },
+    {
+      "name": "card_play_from",
+      "value": "从「%s」继续播放"
+    },
+    {
+      "name": "card_play_recent",
+      "value": "最近听过"
+    },
+    {
+      "name": "card_play_word",
+      "value": "PLAY"
+    },
+    {
+      "name": "card_pause_word",
+      "value": "PAUSE"
+    },
+    {
+      "name": "card_memory_heard",
+      "value": "%s听过"
+    },
+    {
+      "name": "card_memory_unrated",
+      "value": "未评分"
+    },
+    {
+      "name": "card_preview_song",
+      "value": "歌曲名"
+    },
+    {
+      "name": "card_preview_album",
+      "value": "专辑名"
+    },
+    {
+      "name": "card_preview_artist",
+      "value": "艺人"
+    },
+    {
+      "name": "card_preview_memory_title",
+      "value": "一段你写下的 Memories"
+    },
+    {
+      "name": "card_preview_from",
+      "value": "从「专辑名」继续播放"
     }
   ]
 }

@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.echoes.HomeEchoes
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -359,6 +360,9 @@ fun HomeContent(
         maxDurationMs = HOME_LOADING_PRESSURE_MAX_MS,
     )
 
+    // The song playing now: every song cover on Home holds the rounded triangle while it plays (YOI-78, as
+    // Library's since YOI-72).
+    CompositionLocalProvider(LocalActiveSongId provides activeSongId) {
     ProvideYoinMotionRole(role = YoinMotionRole.Expressive) {
         // The same page gradient as Library (surfaceContainer → background →
         // surfaceContainerLow): a flat background read as a different app
@@ -665,6 +669,7 @@ fun HomeContent(
                 modifier = Modifier.matchParentSize()
             )
         }
+    }
     }
 }
 

@@ -43,6 +43,18 @@
     {
       "name": "card_badge_ink",
       "value": "#FF2A1F3D"
+    },
+    {
+      "name": "card_pill",
+      "value": "#FFCBFA94"
+    },
+    {
+      "name": "card_on_pill",
+      "value": "#FF3C610B"
+    },
+    {
+      "name": "card_key",
+      "value": "#FFEADDFF"
     }
   ]
 }

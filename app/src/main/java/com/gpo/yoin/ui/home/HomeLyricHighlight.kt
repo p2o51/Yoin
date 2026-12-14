@@ -621,6 +621,7 @@ private fun LyricHighlightCard(
                 WidgetBackdropArtwork(
                     model = coverArtUrl,
                     kind = WidgetShapeKind.Song,
+                    songId = card.songId.toString(),
                     contentDescription = card.title,
                     extractBackdropColors = extractBackdropColors,
                     interactionSource = interactionSource,
