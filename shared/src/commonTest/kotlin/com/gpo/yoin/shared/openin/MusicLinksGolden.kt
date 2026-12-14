@@ -133,6 +133,13 @@ internal object MusicLinksGolden {
         "https://163cn.tv/blIYqVsJ",
         "https://music.163.com/#/song?id=abc",
         "https://music.163.com/#/mv?id=5436712",
+        // YOI-63: NetEase radio programs (playlists `program:<id>`) and QQ Music's app share pages.
+        "https://music.163.com/program?id=2061034798",
+        "https://music.163.com/m/program?id=2061034798&userid=1",
+        "https://music.163.com/#/program?id=2061034798",
+        "https://music.163.com/program?id=abc",
+        "https://i2.y.qq.com/n3/other/pages/share/personalized_playlist_v2/index.html?id=7326220501",
+        "https://i.y.qq.com/n2/m/share/details/taoge.html?id=7326220501&hosteuin=x",
         // Amazon Music
         "https://music.amazon.com/albums/B01NBTSVDN?trackAsin=B01NBTSVDL&ref=dm_sh",
         "https://music.amazon.co.jp/albums/B076YSK8CS",

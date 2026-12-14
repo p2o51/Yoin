@@ -1,0 +1,775 @@
+/// The Inbox in Library's place (Android ui/inbox/InboxPane.kt; docs/design.md
+/// › Inbox): newest first, each row with its cover on its shape (a song
+/// round, an album or playlist a rounded square), title, byline and the tiny
+/// origin · age line, then a glyph per account that found it. A tap opens
+/// the per-account lines (found + 加入, 已在资料库, 未找到 tap to search again,
+/// 正在搜索…) and, for an entry with audio of its own, 播原件 / 改名 / 打开原链接.
+/// 加入资料库 by the row's button or a pull toward the start; 归档 by a pull
+/// toward the end (38 % or a fling) with Undo. The footnote `7/10` opens the
+/// capacity page; the "+" opens the add sheet.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
+
+import '../app/providers.dart';
+import '../data/inbox/inbox_coordinator.dart';
+import '../data/inbox/inbox_models.dart';
+import '../data/inbox/inbox_playlist_matcher.dart';
+import '../data/inbox/inbox_providers.dart';
+import '../data/inbox/inbox_temporary.dart';
+import '../data/profile/profile.dart';
+import '../openin/open_in_strings.dart';
+import '../platform/browser/url_opener.dart';
+import '../settings/account_identity.dart';
+import '../library/library_views.dart';
+import '../theme/motion.dart';
+import '../theme/tokens.dart';
+import '../ui/component/media_artwork.dart';
+import '../ui/navigation/yoin_push_route.dart';
+import 'inbox_actions.dart';
+import 'inbox_add_sheet.dart';
+import 'inbox_capacity_page.dart';
+import 'inbox_playlist_page.dart';
+import 'inbox_strings.dart';
+import 'inbox_texts.dart';
+
+/// Whether Library's row has the Inbox chip at all (the Library tip's demo, about the views, leaves it out).
+final libraryInboxChipProvider = Provider<bool>((ref) => true);
+
+/// Whether Library shows the Inbox (its first chip on).
+final libraryInboxOnProvider = NotifierProvider<LibraryInboxOn, bool>(LibraryInboxOn.new);
+
+class LibraryInboxOn extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool on) => state = on;
+}
+
+/// The listener's accounts for the rows' lines, the one in use first; again when the account changes.
+final inboxProfilesProvider = FutureProvider<(List<Profile>, String?)>((ref) async {
+  await ref.watch(activeSourceProvider.future);
+  final accounts = ref.watch(inboxAccountsProvider);
+  return (await accounts.profiles(), await accounts.activeProfileId());
+});
+
+/// The Inbox chip's state: whether the free Inbox is full (its red mark).
+final inboxFullProvider = Provider<bool>((ref) {
+  ref.watch(inboxRevisionProvider);
+  final repository = ref.watch(inboxRepositoryProvider);
+  final limit = repository.limit;
+  return limit != null && repository.items.length >= limit;
+});
+
+void openInboxCapacity(BuildContext context) =>
+    Navigator.of(context).push(YoinPushRoute<void>(builder: (_) => const InboxCapacityPage()));
+
+class InboxPane extends ConsumerStatefulWidget {
+  const InboxPane({super.key, this.now});
+
+  /// The clock the ages are read against (tests pin it).
+  final DateTime Function()? now;
+
+  @override
+  ConsumerState<InboxPane> createState() => _InboxPaneState();
+}
+
+class _InboxPaneState extends ConsumerState<InboxPane> {
+  @override
+  void initState() {
+    super.initState();
+    // Opening the Inbox reads links kept unread and looks in accounts added since.
+    unawaited(
+      Future(() async {
+        if (!mounted) return;
+        try {
+          await ref.read(shareToInboxProvider).enrichPending();
+          if (!mounted) return;
+          ref.read(inboxCoordinatorProvider).matchAllMissing();
+          await ref.read(inboxPlaylistMatcherProvider).enqueueMissing();
+        } catch (_) {
+          // Tried again next time the Inbox opens.
+        }
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(inboxRevisionProvider);
+    final strings = InboxStrings.of(context);
+    final repository = ref.watch(inboxRepositoryProvider);
+    final items = repository.items;
+    final limit = repository.limit;
+    final archived = repository.archived;
+    final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
+    final now = (widget.now ?? DateTime.now)().millisecondsSinceEpoch;
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    // Clear of the shell's bottom group, as the collection's own end and its New playlist button are.
+    final bottom = libraryBottomPadding(context);
+    return Stack(
+      children: [
+        if (items.isEmpty && archived.isEmpty)
+          ListView(
+            // Pull to refresh still reaches it.
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              const SizedBox(height: 120),
+              Icon(YoinSymbols.watchLater, size: 40, color: colors.onSurfaceVariant),
+              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  strings.empty,
+                  textAlign: TextAlign.center,
+                  style: text.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ),
+              if (limit != null) _Footnote(count: 0, limit: limit),
+            ],
+          )
+        else
+          ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(bottom: bottom + 88),
+            children: [
+              for (final item in items)
+                InboxRow(
+                  key: ValueKey(item.entry.id),
+                  item: item,
+                  profiles: profiles.$1,
+                  activeProfileId: profiles.$2,
+                  nowMs: now,
+                ),
+              if (limit != null) _Footnote(count: items.length, limit: limit),
+              if (archived.isNotEmpty) _ArchivedSection(entries: archived),
+            ],
+          ),
+        PositionedDirectional(
+          end: PlaylistFabTokens.endMargin,
+          bottom: bottom,
+          child: FloatingActionButton(
+            heroTag: 'inbox-add',
+            tooltip: strings.addFab,
+            onPressed: () => showInboxAddSheet(context),
+            child: const Icon(YoinSymbols.add),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The tiny footnote at the end of the list: count / capacity, and a link to the capacity page.
+class _Footnote extends StatelessWidget {
+  const _Footnote({required this.count, required this.limit});
+
+  final int count;
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = InboxStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      child: Column(
+        children: [
+          Semantics(
+            label: strings.footnoteCountCd(count, limit),
+            excludeSemantics: true,
+            child: Text('$count/$limit', style: style),
+          ),
+          TextButton(
+            onPressed: () => openInboxCapacity(context),
+            child: Text(strings.footnoteLearn, style: style?.copyWith(decoration: TextDecoration.underline)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The unlimited Inbox's folded 已归档 section: each back to the list by a tap.
+class _ArchivedSection extends ConsumerStatefulWidget {
+  const _ArchivedSection({required this.entries});
+
+  final List<InboxEntry> entries;
+
+  @override
+  ConsumerState<_ArchivedSection> createState() => _ArchivedSectionState();
+}
+
+class _ArchivedSectionState extends ConsumerState<_ArchivedSection> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = InboxStrings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          title: Text('${strings.archived} (${widget.entries.length})'),
+          trailing: Icon(_open ? YoinSymbols.chevronUp : YoinSymbols.chevronDown),
+          onTap: () => setState(() => _open = !_open),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 250),
+          child: _open
+              ? Column(
+                  children: [
+                    for (final e in widget.entries)
+                      ListTile(
+                        title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(e.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: TextButton(
+                          onPressed: () => unawaited(ref.read(inboxCoordinatorProvider).unarchive(e.id)),
+                          child: Text(strings.unarchive),
+                        ),
+                      ),
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
+
+/// One entry: the row, its pull to add or archive, and its opened lines.
+class InboxRow extends ConsumerStatefulWidget {
+  const InboxRow({
+    super.key,
+    required this.item,
+    required this.profiles,
+    required this.activeProfileId,
+    required this.nowMs,
+  });
+
+  final InboxItem item;
+  final List<Profile> profiles;
+  final String? activeProfileId;
+  final int nowMs;
+
+  @override
+  ConsumerState<InboxRow> createState() => _InboxRowState();
+}
+
+class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMixin {
+  late final SpringValue _dx = SpringValue(vsync: this, initial: 0, spring: YoinSprings.fastSpatial);
+  bool _open = false;
+  double _width = 1;
+  bool _passed = false;
+
+  static const _threshold = 0.38;
+  static const _flingVelocity = 900.0;
+
+  InboxEntry get _entry => widget.item.entry;
+
+  InboxMatch? get _activeMatch => widget.activeProfileId == null ? null : widget.item.matches[widget.activeProfileId];
+
+  /// 加入资料库 can be done from the row: found in the account in use, not there yet.
+  bool get _canAdd {
+    final m = _activeMatch;
+    return _entry.matchable && m != null && m.found && !m.inLibrary;
+  }
+
+  @override
+  void dispose() {
+    _dx.dispose();
+    super.dispose();
+  }
+
+  void _onUpdate(DragUpdateDetails d) {
+    final next = (_dx.value + d.delta.dx).clamp(_canAdd ? -_width : -_width * 0.12, _width);
+    _dx.snapTo(next);
+    final passed = next.abs() > _width * _threshold;
+    if (passed != _passed) setState(() => _passed = passed);
+  }
+
+  void _onEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    final dx = _dx.value;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    // Toward the end (archive) is right in LTR, left in RTL; toward the start (add) the other way.
+    final towardEnd = rtl ? -dx : dx;
+    final velocityEnd = rtl ? -v : v;
+    _passed = false;
+    if (towardEnd > _width * _threshold || velocityEnd > _flingVelocity) {
+      _dx.animateTo(rtl ? -_width : _width);
+      unawaited(InboxActions.of(context, ref).archive(context, _entry.id));
+    } else if (_canAdd && (towardEnd < -_width * _threshold || velocityEnd < -_flingVelocity)) {
+      _dx.animateTo(rtl ? _width : -_width);
+      unawaited(
+        InboxActions.of(context, ref).addToLibrary(_entry.id).then((ok) {
+          if (!ok && mounted) _dx.animateTo(0);
+        }),
+      );
+    } else {
+      _dx.animateTo(0);
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = InboxStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _width = constraints.maxWidth;
+        return Semantics(
+          customSemanticsActions: {
+            CustomSemanticsAction(label: strings.archive): () =>
+                unawaited(InboxActions.of(context, ref).archive(context, _entry.id)),
+            if (_canAdd)
+              CustomSemanticsAction(label: strings.addToLibrary): () =>
+                  unawaited(InboxActions.of(context, ref).addToLibrary(_entry.id)),
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragUpdate: _onUpdate,
+            onHorizontalDragEnd: _onEnd,
+            child: AnimatedBuilder(
+              animation: _dx.animation,
+              builder: (context, child) {
+                final dx = _dx.value;
+                return Stack(
+                  children: [
+                    if (dx != 0)
+                      Positioned.fill(
+                        child: _SwipeBackdrop(
+                          archive: dx > 0,
+                          passed: dx.abs() > _width * _threshold,
+                          label: dx > 0 ? strings.archive : strings.addToLibrary,
+                        ),
+                      ),
+                    Transform.translate(offset: Offset(dx, 0), child: child),
+                  ],
+                );
+              },
+              child: Material(
+                color: colors.surface.withValues(alpha: 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(onTap: () => setState(() => _open = !_open), child: _mainLine(context, strings)),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: _open ? _OpenedLines(row: widget) : const SizedBox(width: double.infinity),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _mainLine(BuildContext context, InboxStrings strings) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final openIn = OpenInStrings.of(context);
+    final repository = ref.read(inboxRepositoryProvider);
+    final entry = _entry;
+    final original = repository.original(entry.id);
+    final playable = original != null && InboxTemporaryTracks.playable(original);
+    final pendingName = inboxServiceName(openIn, entry.originService);
+    final title = entry.pending ? openIn.linkShared(pendingName.isEmpty ? 'Yoin' : pendingName) : entry.title;
+    final byline = switch (entry.kind) {
+      _ when entry.pending => strings.shareMatchLater,
+      InboxKind.playlist => [strings.kindPlaylist, if (entry.artist.isNotEmpty) entry.artist].join(' · '),
+      InboxKind.artist => strings.kindArtist,
+      InboxKind.album => [strings.kindAlbum, if (entry.artist.isNotEmpty) entry.artist].join(' · '),
+      InboxKind.song => entry.artist,
+    };
+    final meta = [
+      inboxOriginLabel(strings, openIn, entry),
+      if (original != null) original.expired ? strings.originalExpired : strings.originalPlays,
+      inboxAge(strings, entry.listedAt, widget.nowMs),
+    ].join(' · ');
+    final cover = SizedBox.square(
+      dimension: 56,
+      child: MediaArtwork(
+        url: entry.artworkUrl,
+        fallbackIcon: switch (entry.kind) {
+          InboxKind.song => YoinSymbols.musicNote,
+          InboxKind.album => YoinSymbols.album,
+          InboxKind.playlist => YoinSymbols.playlist,
+          InboxKind.artist => YoinSymbols.artist,
+        },
+        circle: entry.kind == InboxKind.song || entry.kind == InboxKind.artist,
+        radius: 12,
+        decodeWidth: 168,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+      child: Row(
+        children: [
+          if (playable)
+            Semantics(
+              button: true,
+              label: strings.play,
+              child: GestureDetector(
+                onTap: () => unawaited(InboxActions.of(context, ref).playOriginal(entry.id)),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    cover,
+                    DecoratedBox(
+                      decoration: BoxDecoration(color: colors.scrim.withValues(alpha: 0.35), shape: BoxShape.circle),
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(YoinSymbols.playFilled, size: 20, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            cover,
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleMedium),
+                if (byline.isNotEmpty)
+                  Text(
+                    byline,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                    for (final p in widget.profiles)
+                      if (widget.item.matches[p.id]?.found == true)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 6),
+                          child: ServiceGlyphIcon(
+                            ServiceIdentity.forProvider(p.provider).glyph,
+                            size: 12,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _primaryAction(context, strings, entry, playable),
+        ],
+      ),
+    );
+  }
+
+  /// One primary button: 加入资料库, else the songs page, else the link opened.
+  Widget _primaryAction(BuildContext context, InboxStrings strings, InboxEntry entry, bool playable) {
+    if (_canAdd) {
+      return ValueListenableBuilder<Set<String>>(
+        valueListenable: ref.read(inboxCoordinatorProvider).adding,
+        builder: (context, adding, _) => IconButton.filledTonal(
+          tooltip: strings.addToLibrary,
+          onPressed: adding.contains(entry.id)
+              ? null
+              : () => unawaited(InboxActions.of(context, ref).addToLibrary(entry.id)),
+          icon: const Icon(YoinSymbols.libraryAdd),
+        ),
+      );
+    }
+    if (entry.keepsSongs) {
+      return IconButton(
+        tooltip: strings.playlistView,
+        onPressed: () => openInboxPlaylist(context, entry.id),
+        icon: const Icon(YoinSymbols.chevronRight),
+      );
+    }
+    if ((entry.kind == InboxKind.playlist || entry.kind == InboxKind.artist) &&
+        entry.linkUrl != null &&
+        !entry.pending) {
+      return IconButton(
+        tooltip: strings.openInYoin,
+        onPressed: () => unawaited(InboxActions.of(context, ref).openLink(entry)),
+        icon: const Icon(YoinSymbols.launch),
+      );
+    }
+    final match = _activeMatch;
+    if (match != null && match.found && match.inLibrary) {
+      return Tooltip(message: strings.matchInLibrary, child: const Icon(YoinSymbols.libraryAdded));
+    }
+    return const SizedBox(width: 48);
+  }
+}
+
+class _SwipeBackdrop extends StatelessWidget {
+  const _SwipeBackdrop({required this.archive, required this.passed, required this.label});
+
+  final bool archive;
+  final bool passed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final fill = passed ? (archive ? colors.primary : colors.tertiary) : colors.surfaceContainerHighest;
+    final ink = passed ? (archive ? colors.onPrimary : colors.onTertiary) : colors.onSurfaceVariant;
+    return ColoredBox(
+      color: colors.surfaceContainerLow,
+      child: Align(
+        alignment: archive ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(archive ? YoinSymbols.check : YoinSymbols.libraryAdd, size: 18, color: ink),
+                const SizedBox(width: 6),
+                Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: ink)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The opened row: the original first (播原件, 改名, 打开原链接), then each account's line.
+class _OpenedLines extends ConsumerWidget {
+  const _OpenedLines({required this.row});
+
+  final InboxRow row;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = InboxStrings.of(context);
+    final entry = row.item.entry;
+    final repository = ref.read(inboxRepositoryProvider);
+    final original = repository.original(entry.id);
+    final actions = InboxActions.of(context, ref);
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(88, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (original != null) ...[
+            Text(
+              original.type == InboxOriginalType.navidromeShare ? strings.originalShareFrom : strings.originalFile,
+              style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (!original.expired)
+                  ActionChip(
+                    avatar: const Icon(YoinSymbols.playArrow, size: 18),
+                    label: Text(strings.originalPlay),
+                    onPressed: () => unawaited(actions.playOriginal(entry.id)),
+                  ),
+                if (original.type == InboxOriginalType.file || entry.title.trim().isEmpty)
+                  ActionChip(
+                    avatar: const Icon(YoinSymbols.edit, size: 18),
+                    label: Text(strings.originalRename),
+                    onPressed: () => unawaited(actions.rename(context, entry)),
+                  ),
+                if (original.pageUrl != null)
+                  ActionChip(
+                    avatar: const Icon(YoinSymbols.launch, size: 18),
+                    label: Text(strings.originalOpenLink),
+                    onPressed: () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(original.pageUrl!))),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (entry.keepsSongs)
+            _PlaylistLines(entryId: entry.id, profiles: row.profiles)
+          else if (entry.matchable) ...[
+            Text(
+              original != null ? strings.originalDestinations : strings.matchesHeader,
+              style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            for (final p in row.profiles) _AccountLine(entryId: entry.id, profile: p, match: row.item.matches[p.id]),
+          ] else if (entry.linkUrl != null && !entry.pending)
+            TextButton.icon(
+              icon: const Icon(YoinSymbols.launch, size: 18),
+              label: Text(strings.openInYoin),
+              onPressed: () => unawaited(actions.openLink(entry)),
+            ),
+          TextButton.icon(
+            icon: const Icon(YoinSymbols.check, size: 18),
+            label: Text(strings.archive),
+            onPressed: () => unawaited(actions.archive(context, entry.id)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One account's line: found (+ 加入 / 已在资料库), 未找到 (tap to search again), or 正在搜索….
+class _AccountLine extends ConsumerWidget {
+  const _AccountLine({required this.entryId, required this.profile, required this.match});
+
+  final String entryId;
+  final Profile profile;
+  final InboxMatch? match;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = InboxStrings.of(context);
+    final coordinator = ref.read(inboxCoordinatorProvider);
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return ValueListenableBuilder<Set<InboxSearchKey>>(
+      valueListenable: coordinator.searching,
+      builder: (context, searching, _) {
+        final busy = searching.contains((entryId: entryId, profileId: profile.id));
+        final m = match;
+        final String line;
+        Widget? trailing;
+        VoidCallback? onTap;
+        if (busy || m == null) {
+          line = strings.matchSearching;
+        } else if (!m.found) {
+          line = strings.matchNotFound;
+          onTap = () => coordinator.research(entryId, profile.id);
+        } else {
+          line = [
+            m.title ?? '',
+            ?m.detail,
+            if (m.trackCount != null) strings.matchTracks(m.trackCount!),
+          ].where((s) => s.isNotEmpty).join(' · ');
+          trailing = m.inLibrary
+              ? Text(strings.matchInLibrary, style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant))
+              : TextButton(
+                  onPressed: () =>
+                      unawaited(InboxActions.of(context, ref).addToLibrary(entryId, profileId: profile.id)),
+                  child: Text(strings.matchAdd),
+                );
+        }
+        return InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                ServiceGlyphIcon(
+                  ServiceIdentity.forProvider(profile.provider).glyph,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(profile.displayName, style: text.labelLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(
+                        line,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A kept playlist's lines: each account's 找到 n/m (or matching), and 查看歌单.
+class _PlaylistLines extends ConsumerWidget {
+  const _PlaylistLines({required this.entryId, required this.profiles});
+
+  final String entryId;
+  final List<Profile> profiles;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final strings = InboxStrings.of(context);
+    final repository = ref.read(inboxRepositoryProvider);
+    final matcher = ref.read(inboxPlaylistMatcherProvider);
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return ValueListenableBuilder<InboxPlaylistMatchProgress?>(
+      valueListenable: matcher.active,
+      builder: (context, active, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final p in profiles)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  ServiceGlyphIcon(
+                    ServiceIdentity.forProvider(p.provider).glyph,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${p.displayName} · ${_status(strings, repository.playlistMatch(entryId, p.id), active, p.id)}',
+                      style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          TextButton.icon(
+            icon: const Icon(YoinSymbols.playlist, size: 18),
+            label: Text(strings.playlistView),
+            onPressed: () => openInboxPlaylist(context, entryId),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _status(InboxStrings s, InboxPlaylistMatch? match, InboxPlaylistMatchProgress? active, String profileId) {
+    if (active != null && active.entryId == entryId && active.profileId == profileId) {
+      return s.playlistMatchingCount(active.done, active.total);
+    }
+    if (match == null) return s.playlistQueued;
+    return s.playlistFoundCount(match.foundCount, match.effectiveTotal);
+  }
+}

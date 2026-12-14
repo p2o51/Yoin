@@ -18,6 +18,9 @@ import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/user_message.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import '../ui/component/yoin_pull_to_refresh.dart';
+import '../data/inbox/inbox_providers.dart';
+import '../inbox/inbox_pane.dart';
+import '../inbox/inbox_strings.dart';
 import 'library_collection.dart';
 import 'library_collection_view.dart';
 import 'library_filter_row.dart';
@@ -221,6 +224,8 @@ class _ContentState extends ConsumerState<_Content> {
     final layoutNotifier = ref.read(libraryLayoutProvider.notifier);
     final canAddPlaylists = playlistAbilities(ref.watch(activeSourceProvider).value).canAdd;
     final colors = Theme.of(context).colorScheme;
+    final inboxOn = ref.watch(libraryInboxChipProvider) && ref.watch(libraryInboxOnProvider);
+    final inboxStrings = InboxStrings.of(context);
     return Column(
       children: [
         LibraryFilterRow(
@@ -229,6 +234,17 @@ class _ContentState extends ConsumerState<_Content> {
           onSelect: vm.selectTab,
           byYou: state.playlistsByYou,
           onByYouChange: vm.selectPlaylistsByYou,
+          // The Inbox, Library's first chip (docs/design.md › Inbox).
+          inbox: !ref.watch(libraryInboxChipProvider)
+              ? null
+              : LibraryInboxChip(
+                  label: inboxStrings.tab,
+                  selected: inboxOn,
+                  full: ref.watch(inboxFullProvider),
+                  fullLabel: inboxStrings.fullBadge,
+                  onSelectedChange: ref.read(libraryInboxOnProvider.notifier).set,
+                  onFullTap: () => openInboxCapacity(context),
+                ),
         ),
         const SizedBox(height: 4),
         Expanded(
@@ -238,19 +254,29 @@ class _ContentState extends ConsumerState<_Content> {
             background: SeamBackground([colors.surfaceContainer, colors.surface, colors.surfaceContainerLow]),
             // Artwork near the bar opens into the bottom field, in every view.
             field: true,
-            child: YoinPullToRefresh(
-              refreshing: state.isRefreshing,
-              onRefresh: vm.refresh,
-              // One collection; the chips filter it (Android LibraryCollection, #436).
-              child: LibraryCollectionView(
-                state: state,
-                model: _collection,
-                layout: layout,
-                onLayoutChange: layoutNotifier.choose,
-                animateLayout: layoutNotifier.chosen,
-                canCreatePlaylist: canAddPlaylists,
-              ),
-            ),
+            child: inboxOn
+                // The Inbox in the collection's place; a pull reads unread links again.
+                ? YoinPullToRefresh(
+                    refreshing: false,
+                    onRefresh: () async {
+                      await ref.read(shareToInboxProvider).enrichPending(force: true);
+                      ref.read(inboxCoordinatorProvider).matchAllMissing();
+                    },
+                    child: const InboxPane(),
+                  )
+                : YoinPullToRefresh(
+                    refreshing: state.isRefreshing,
+                    onRefresh: vm.refresh,
+                    // One collection; the chips filter it (Android LibraryCollection, #436).
+                    child: LibraryCollectionView(
+                      state: state,
+                      model: _collection,
+                      layout: layout,
+                      onLayoutChange: layoutNotifier.choose,
+                      animateLayout: layoutNotifier.chosen,
+                      canCreatePlaylist: canAddPlaylists,
+                    ),
+                  ),
           ),
         ),
       ],

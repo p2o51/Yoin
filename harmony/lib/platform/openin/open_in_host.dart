@@ -17,6 +17,17 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Audio files shared to Yoin (Inbox phase 2), already copied into the app's
+/// Inbox folder by the ArkTS side: one map per file ({name, mime, path, size,
+/// title, artist, album, durationMs, coverPath, tooLarge}), and the bundle
+/// name of the app that shared them when the system says.
+final class SharedFiles {
+  const SharedFiles(this.files, {this.appBundle});
+
+  final List<Map<Object?, Object?>> files;
+  final String? appBundle;
+}
+
 /// The clipboard as far as it can be known without reading it.
 final class ClipboardProbe {
   const ClipboardProbe({required this.changeCount, required this.hasUrl});
@@ -32,6 +43,9 @@ abstract interface class OpenInHost {
 
   /// Text shared to Yoin, once each (a cold start's waits until [ready]).
   Stream<String> get shared;
+
+  /// Audio files shared to Yoin, once each (a cold start's wait until [ready]).
+  Stream<SharedFiles> get sharedFiles;
 
   /// The Paste button's text, empty when the clipboard held none (or the tap wasn't granted).
   Stream<String> get pasted;
@@ -57,9 +71,21 @@ final class ChannelOpenInHost implements OpenInHost {
 
   final MethodChannel _channel;
   final _shared = StreamController<String>.broadcast();
+  final _sharedFiles = StreamController<SharedFiles>.broadcast();
   final _pasted = StreamController<String>.broadcast();
 
   Future<Object?> _onCall(MethodCall call) async {
+    if (call.method == 'sharedFiles') {
+      final args = call.arguments;
+      if (args is Map) {
+        final files = [for (final f in (args['files'] as List?) ?? const []) if (f is Map) f.cast<Object?, Object?>()];
+        final app = args['app'];
+        if (files.isNotEmpty) {
+          _sharedFiles.add(SharedFiles(files, appBundle: app is String && app.isNotEmpty ? app : null));
+        }
+      }
+      return null;
+    }
     final text = call.arguments is String ? call.arguments as String : '';
     switch (call.method) {
       case 'shared':
@@ -75,6 +101,9 @@ final class ChannelOpenInHost implements OpenInHost {
 
   @override
   Stream<String> get shared => _shared.stream;
+
+  @override
+  Stream<SharedFiles> get sharedFiles => _sharedFiles.stream;
 
   @override
   Stream<String> get pasted => _pasted.stream;
@@ -130,6 +159,9 @@ final class NoOpenInHost implements OpenInHost {
 
   @override
   Stream<String> get shared => const Stream.empty();
+
+  @override
+  Stream<SharedFiles> get sharedFiles => const Stream.empty();
 
   @override
   Stream<String> get pasted => const Stream.empty();
