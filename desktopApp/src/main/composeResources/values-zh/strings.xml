@@ -180,6 +180,7 @@
     <string name="settings_add_apple">添加 Apple Music</string>
     <string name="settings_add_subsonic">添加 Navidrome / Subsonic</string>
     <string name="settings_keychain_note">Yoin 把 Subsonic 令牌和 Spotify 的登录存进登录钥匙串，从不保存密码。</string>
+    <string name="settings_keychain_note_win">Yoin 把 Subsonic 令牌和 Spotify 的登录用 Windows 的加密保存在这台电脑上，从不保存密码。</string>
     <string name="settings_no_accounts">还没有账号。</string>
     <string name="settings_player_fake">播放器：静音预览（未加载 Mac 播放库）</string>
     <string name="settings_player_fake_win">播放器：静音预览（未加载 VLC 播放内核）</string>
@@ -193,8 +194,10 @@
     <string name="signin_button">登录</string>
     <string name="signin_err_credentials">用户名或密码不对</string>
     <string name="signin_err_keychain">没能存入钥匙串</string>
+    <string name="signin_err_keychain_win">没能加密保存登录信息</string>
     <string name="signin_err_unreachable">连不上服务器</string>
     <string name="signin_note">Yoin 只在钥匙串里保存 Subsonic 令牌，不保存密码。</string>
+    <string name="signin_note_win">Yoin 只加密保存 Subsonic 令牌，不保存密码。</string>
     <string name="signin_password">密码</string>
     <string name="signin_server">服务器地址</string>
     <string name="signin_title">登录 Navidrome 或 Subsonic</string>

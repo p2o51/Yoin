@@ -50,6 +50,7 @@ import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.signin_err_keychain_win
 import com.gpo.yoin.desktop.res.devices_current
 import com.gpo.yoin.desktop.res.devices_refresh
 import com.gpo.yoin.desktop.res.devices_spotify_empty
@@ -125,7 +126,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val keychainError = stringResource(Res.string.signin_err_keychain)
+    val keychainError = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.signin_err_keychain, Res.string.signin_err_keychain_win))
     LaunchedEffect(copied) {
         if (copied) {
             delay(1_600)

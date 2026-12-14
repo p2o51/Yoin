@@ -54,6 +54,9 @@ import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.signin_note_win
+import com.gpo.yoin.desktop.res.signin_err_keychain_win
+import com.gpo.yoin.desktop.res.settings_keychain_note_win
 import com.gpo.yoin.desktop.res.settings_error_log
 import com.gpo.yoin.desktop.res.settings_stream_quality_note_win
 import com.gpo.yoin.desktop.res.signout_body_win
@@ -208,7 +211,7 @@ fun SettingsPage(app: YoinApp) {
                 TextButton(onClick = { app.reload() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_reload)) }
             }
             appleMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            Text(stringResource(Res.string.settings_keychain_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.settings_keychain_note, Res.string.settings_keychain_note_win)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             app.cloudSync?.let { sync ->
                 Spacer(Modifier.height(16.dp))
@@ -374,7 +377,7 @@ fun SignInPage(app: YoinApp) {
     val errs = mapOf(
         "credentials" to stringResource(Res.string.signin_err_credentials),
         "unreachable" to stringResource(Res.string.signin_err_unreachable),
-        "keychain" to stringResource(Res.string.signin_err_keychain),
+        "keychain" to stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.signin_err_keychain, Res.string.signin_err_keychain_win)),
     )
     fun submit() {
         if (busy || server.isBlank() || user.isBlank()) return
@@ -412,7 +415,7 @@ fun SignInPage(app: YoinApp) {
                 YoinButton(onClick = ::submit, enabled = !busy && server.isNotBlank() && user.isNotBlank(), modifier = Modifier.handCursor(!busy && server.isNotBlank() && user.isNotBlank())) { Text(stringResource(Res.string.signin_button)) }
                 if (busy) LoadingIndicator(Modifier.padding(start = 12.dp).size(32.dp))
             }
-            Text(stringResource(Res.string.signin_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.signin_note, Res.string.signin_note_win)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

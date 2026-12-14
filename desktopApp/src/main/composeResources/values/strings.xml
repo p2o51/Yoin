@@ -180,6 +180,7 @@
     <string name="settings_add_apple">Add Apple Music</string>
     <string name="settings_add_subsonic">Add Navidrome / Subsonic</string>
     <string name="settings_keychain_note">Yoin keeps Subsonic tokens and Spotify's sign-in in your login Keychain, never your password.</string>
+    <string name="settings_keychain_note_win">Yoin keeps Subsonic tokens and Spotify's sign-in encrypted with Windows on this PC, never your password.</string>
     <string name="settings_no_accounts">No accounts yet.</string>
     <string name="settings_player_fake">Player: silent preview (the Mac player library isn't loaded)</string>
     <string name="settings_player_fake_win">Player: silent preview (the VLC engine isn't loaded)</string>
@@ -193,8 +194,10 @@
     <string name="signin_button">Sign in</string>
     <string name="signin_err_credentials">Wrong username or password</string>
     <string name="signin_err_keychain">Couldn't save to the Keychain</string>
+    <string name="signin_err_keychain_win">Couldn't save the sign-in securely</string>
     <string name="signin_err_unreachable">Couldn't reach the server</string>
     <string name="signin_note">Yoin keeps a Subsonic token in your Keychain, never the password.</string>
+    <string name="signin_note_win">Yoin keeps a Subsonic token, encrypted, never the password.</string>
     <string name="signin_password">Password</string>
     <string name="signin_server">Server URL</string>
     <string name="signin_title">Sign in to Navidrome or Subsonic</string>
