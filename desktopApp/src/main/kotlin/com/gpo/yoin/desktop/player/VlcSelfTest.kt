@@ -45,14 +45,14 @@ object VlcSelfTest {
             }
 
             val started = System.nanoTime()
-            val factory = VlcLibrary.factoryOrNull(if (audible) emptyList() else listOf("--aout=adummy"))
+            val vlc = VlcLibrary.loadOrNull(if (audible) emptyList() else listOf("--aout=adummy"))
             val loadMs = (System.nanoTime() - started) / 1_000_000
-            if (factory == null) {
+            if (vlc == null) {
                 report.check("libVLC loads", false, "not loaded (see yoin.log)")
                 return report.finish()
             }
-            report.check("libVLC loads", true, "$loadMs ms")
-            val p = VlcDesktopPlayer(VlcPlayerNative(VlcjBackend(factory))).also { player = it }
+            report.check("libVLC loads", true, "${vlc.version}, $loadMs ms")
+            val p = VlcDesktopPlayer(VlcPlayerNative(JnaVlcBackend(vlc))).also { player = it }
             p.setVolume(if (audible) 0.2f else 1f)
             p.setPlayMode(PlayMode.REPEAT_OFF)
             val ids = tracks.map { it.id }

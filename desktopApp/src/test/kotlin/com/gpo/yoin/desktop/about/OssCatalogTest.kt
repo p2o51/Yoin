@@ -25,6 +25,30 @@ class OssCatalogTest {
         modules.forEach { assertTrue(it.licenses.isNotEmpty(), "${it.coordinates} has no license") }
     }
 
+    /** YOI-80: the app carries no GPL library (vlcj, GPL-3.0, was replaced by Yoin's own libVLC binding). */
+    @Test
+    fun should_carryNoGplModule_when_listingTheClasspath() {
+        assertTrue(modules.none { it.group == "uk.co.caprica" }, "vlcj is back on the runtime classpath")
+        modules.forEach { m -> assertTrue(m.licenses.none { it.startsWith("GPL") || it.startsWith("AGPL") }, "${m.coordinates}: ${m.licenses}") }
+        assertTrue(OssCatalog.LICENSE_NAMES.keys.none { it.startsWith("GPL-3") }, "a GPL-3.0 license is listed")
+        assertEquals(null, OssCatalog::class.java.getResource("/licenses/GPL-3.0.txt"), "GPL-3.0.txt still bundled")
+    }
+
+    @Test
+    fun should_listLibVlcUnderTheLgpl_when_theAppCarriesIt() {
+        val dir = Files.createTempDirectory("vlc").toFile()
+        try {
+            File(dir, "COPYING.txt").writeText("VLC notice ".repeat(40))
+            val c = OssCatalog.libVlcComponent(dir)!!
+            assertEquals("GNU LGPL 2.1 or later", c.licenses.first())
+            assertTrue(c.licenses.none { "3.0 or later" in it && it.startsWith("GNU GPL") }, "${c.licenses}")
+            assertEquals(listOf("GNU LGPL 2.1 or later", "VLC's license notice (COPYING.txt)"), c.texts.map { it.title })
+            c.texts.forEach { assertTrue(it.read().length > 300, it.title) }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun should_nameEveryModulesGroup_when_grouping() {
         val comps = OssCatalog.libraryComponents(modules)

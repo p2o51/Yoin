@@ -12,11 +12,11 @@ fun createDesktopPlayer(fallbackToFake: Boolean = true): DesktopPlayer? {
     val player = if (isMacOs) {
         JnaMacPlayerNative.loadOrNull()?.let(::MacDesktopPlayer)
     } else {
-        // vlcj is only on the classpath off the Mac; a build without it falls back like a missing libVLC.
+        // A missing or unloadable libVLC falls back like no player at all.
         try {
             VlcDesktopPlayer.createOrNull()
         } catch (e: LinkageError) {
-            System.err.println("[DesktopPlayer] vlcj not on the classpath: $e")
+            System.err.println("[DesktopPlayer] libVLC not loaded: $e")
             null
         }
     }

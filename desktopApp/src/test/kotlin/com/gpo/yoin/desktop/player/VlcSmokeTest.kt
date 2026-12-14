@@ -10,7 +10,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * [VlcDesktopPlayer] on a real libVLC: plays a 3 s FLAC (a 440 Hz tone, test resources) from its path, seeks, and runs
+ * [VlcDesktopPlayer] on a real libVLC through Yoin's JNA binding ([JnaVlcBackend]): plays a 3 s FLAC (a 440 Hz tone, test resources) from its path, seeks, and runs
  * off the end. Runs only with a libVLC folder given (-Pyoin.vlcDir=<dir with libvlc and plugins/>: the Windows CI job
  * passes the one fetchVlc unpacked for the MSI); skipped otherwise. Plays to libVLC's silent audio output.
  */
@@ -20,8 +20,8 @@ class VlcSmokeTest {
         assumeTrue("no -Pyoin.vlcDir: skipped", !System.getProperty("yoin.vlcDir").isNullOrBlank())
         val flac = Files.createTempFile("yoin-tone", ".flac").toFile().apply { deleteOnExit() }
         javaClass.getResourceAsStream("/audio/tone-3s.flac")!!.use { input -> flac.outputStream().use { input.copyTo(it) } }
-        val factory = assertNotNull(VlcLibrary.factoryOrNull(listOf("--aout=adummy")), "libVLC didn't load from ${System.getProperty("yoin.vlcDir")}")
-        val player = VlcDesktopPlayer(VlcPlayerNative(VlcjBackend(factory)))
+        val vlc = assertNotNull(VlcLibrary.loadOrNull(listOf("--aout=adummy")), "libVLC didn't load from ${System.getProperty("yoin.vlcDir")}")
+        val player = VlcDesktopPlayer(VlcPlayerNative(JnaVlcBackend(vlc)))
         try {
             val track = DesktopTrack("tone", DesktopSource.SUBSONIC, "Tone", "Yoin", durationMs = 3_000, streamUrl = flac.absolutePath, suffix = "flac")
             player.play(listOf(track, track.copy(id = "tone2")), 0)
@@ -66,6 +66,32 @@ class VlcSmokeTest {
         } finally {
             if (old == null) System.clearProperty("yoin.desktop.logDir") else System.setProperty("yoin.desktop.logDir", old)
             logDir.deleteRecursively()
+        }
+    }
+
+    /** URLs open as libVLC locations; Windows and POSIX paths as paths (a drive letter is not a scheme). */
+    @Test
+    fun urlsOpenAsLocationsAndPathsAsPaths() {
+        assertTrue(JnaVlcBackend.isLocation("https://music.example/rest/stream.view?id=1&u=a"))
+        assertTrue(JnaVlcBackend.isLocation("http://127.0.0.1:4533/rest/stream?id=2"))
+        assertTrue(JnaVlcBackend.isLocation("file:///C:/Music/a.flac"))
+        assertFalse(JnaVlcBackend.isLocation("C:\\Users\\Leon\\AppData\\Local\\Temp\\tone.flac"))
+        assertFalse(JnaVlcBackend.isLocation("C:/Music/a.flac"))
+        assertFalse(JnaVlcBackend.isLocation("/tmp/yoin-selftest/tone-440-3s.flac"))
+    }
+
+    /** A folder whose libvlc isn't a library: no player (null), not a crash. */
+    @Test
+    fun aBrokenLibVlcLoadsAsNothing() {
+        val dir = Files.createTempDirectory("vlc").toFile()
+        val old = System.getProperty("yoin.vlcDir")
+        try {
+            System.setProperty("yoin.vlcDir", dir.absolutePath)
+            listOf("libvlc.dll", "libvlc.dylib", "libvlc.so").forEach { File(dir, it).writeText("not a library") }
+            assertEquals(null, VlcLibrary.loadOrNull())
+        } finally {
+            if (old == null) System.clearProperty("yoin.vlcDir") else System.setProperty("yoin.vlcDir", old)
+            dir.deleteRecursively()
         }
     }
 

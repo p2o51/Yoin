@@ -11,7 +11,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 /*
  * :desktopApp — Yoin for macOS and Windows on Compose Multiplatform desktop (JVM): the desktop
  * shell on Material 3, :shared's jvm() target, and the player — on the Mac the Swift player
- * (mac/YoinMacPlayer) over JNA, on Windows libVLC through vlcj, bundled with the app.
+ * (mac/YoinMacPlayer) over JNA, on Windows libVLC (LGPL-2.1+) over Yoin's own JNA binding, bundled with the app.
  * See docs/mac-player.md, docs/mac-compose-spike.md and docs/windows.md. Not shipped yet; Android is unaffected.
  *
  *   ./gradlew :desktopApp:run                    # window (builds + loads the Swift player on a Mac)
@@ -55,20 +55,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:${libs.versions.kotlinxCoroutines.get()}")
+    // JNA also binds libVLC for the player off the Mac (player/LibVlcJna.kt): no vlcj (GPL-3.0), so the Windows app
+    // is Apache-2.0 code plus LGPL-2.1+ libVLC (docs/windows.md, Licenses).
     implementation("net.java.dev.jna:jna:5.19.1")
-    // libVLC through vlcj: the player off the Mac (player/VlcDesktopPlayer.kt). vlcj is GPL-3.0, so it is compiled
-    // against everywhere but put on the runtime classpath (and so into the app) only off the Mac: Yoin.app ships no
-    // vlcj and no libVLC. -Pyoin.vlc=true adds it on a Mac too (`run` with an installed VLC, for checks).
-    // Its jna-jpms artifacts are the same classes as the jna above; they're left out.
-    val vlcj = "uk.co.caprica:vlcj:4.12.1"
-    fun ExternalModuleDependency.plainJna() {
-        exclude(group = "net.java.dev.jna", module = "jna-jpms")
-        exclude(group = "net.java.dev.jna", module = "jna-platform-jpms")
-    }
-    compileOnly(vlcj) { plainJna() }
-    testImplementation(vlcj) { plainJna() }
-    if (!isMacHost || providers.gradleProperty("yoin.vlc").orNull == "true") runtimeOnly(vlcj) { plainJna() }
-    // Windows' DPAPI for account secrets (data/DpapiSecretStore.kt), off the Mac only like vlcj (the Mac has the Keychain).
+    // Windows' DPAPI for account secrets (data/DpapiSecretStore.kt), off the Mac only (the Mac has the Keychain).
     val jnaPlatform = "net.java.dev.jna:jna-platform:5.19.1"
     compileOnly(jnaPlatform)
     testImplementation(jnaPlatform)
@@ -152,8 +142,7 @@ abstract class OssModules : DefaultTask() {
         return when {
             "apache" in s && "2" in s -> "Apache-2.0"
             "lgpl" in s || "lesser general public" in s -> "LGPL-2.1-or-later"
-            // vlcj ("GPL v3"; its sources say "version 3 or any later version").
-            ("gpl" in s.split(Regex("[^a-z]+")) || "general public license" in s) && "3" in s -> "GPL-3.0-or-later"
+            // No GPL entry on purpose: a GPL module (vlcj was one, until YOI-80) is unknown here and fails the build.
             "mit" in s.split(Regex("[^a-z]+")) || "opensource.org/licenses/mit" in s -> "MIT"
             "bsd" in s && ("3" in s || "new" in s || "revised" in s) -> "BSD-3-Clause"
             "eclipse public license" in s || "epl" in s.split(Regex("[^a-z]+")) -> "EPL-1.0"
@@ -279,9 +268,10 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(co
 
 // ---- libVLC for Windows --------------------------------------------------------------------------------------
 // The official VLC build for Windows x64 (videolan.org), pinned by version and SHA-256, unpacked into the app's
-// resources as vlc/: libvlc.dll, libvlccore.dll and the plugins an audio player needs (no video output, video filters,
-// interfaces, Lua, streaming out), with VLC's COPYING.txt (LGPL-2.1+; some plugins are GPL-2.0+). VlcLibrary finds it
-// there at run time, so users don't need VLC installed. Windows hosts only; -Pyoin.vlcZip=<file> uses a downloaded zip.
+// resources as vlc/: libvlc.dll, libvlccore.dll and only the plugins an audio player needs ([FetchVlc.keptPlugins]),
+// with VLC's COPYING.txt. Every file kept is LGPL-2.1-or-later VLC code (see the list's comment and docs/windows.md,
+// Licenses); no GPL plugin is shipped. VlcLibrary finds it there at run time, so users don't need VLC installed.
+// Windows hosts only; -Pyoin.vlcZip=<file> uses a downloaded zip.
 val vlcVersion = "3.0.24"
 val vlcSha256 = "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
 
@@ -292,21 +282,43 @@ abstract class FetchVlc : DefaultTask() {
     @get:Internal abstract val cacheDir: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
-    /** Plugin folders an audio player doesn't use. */
-    private val droppedDirs = setOf(
-        "access_output", "control", "d3d11", "d3d9", "gui", "lua", "mux", "services_discovery", "spu", "stream_out",
-        "text_renderer", "video_chroma", "video_filter", "video_output", "video_splitter", "visualization",
-    )
-
     /**
-     * Single plugins never needed for music: video codecs and subtitle decoders (codec/), and inputs for discs, TV
-     * tuners, cameras, remote desktops and broadcast protocols (access/). The bulk of what's left after [droppedDirs].
+     * The plugins kept (plugins/<folder>/lib<name>_plugin.dll), everything else is left out: playback of the files and
+     * streams Yoin hands libVLC (MP3, AAC / ALAC in MP4, FLAC, Ogg Vorbis / Opus / Speex, WAV / AIFF / AU / CAF, WMA,
+     * Matroska audio, TTA; APE, WavPack and Musepack through FFmpeg's demuxers in avcodec) from files and http(s).
+     *
+     * Licences (YOI-80, checked for VLC 3.0.24): each of these declares "GNU Lesser General Public License, version
+     * 2.1 or later" in the DLL (vlc_entry_license) and every source file VLC builds it from carries the LGPL-2.1+
+     * header (opus_header.c: BSD, Xiph). Third-party code linked into them: FFmpeg (avcodec; LGPL-2.1+, VLC's contrib
+     * build has no --enable-gpl), mpg123 (LGPL-2.1), libebml / libmatroska (mkv; LGPL-2.1+), FLAC, libogg, libvorbis,
+     * libopus, Speex, SpeexDSP (BSD-3-Clause), zlib; and in gnutls: GnuTLS (LGPL-2.1+), libtasn1 (LGPL-2.1+), Nettle
+     * and GMP (each LGPL-3.0-or-later OR GPL-2.0-or-later) — the TLS that https:// streams need.
+     * Left out on purpose, GPL-2.0+: faad (libfaad2; AAC goes to avcodec), mad (libmad; MP3 goes to mpg123), mpc
+     * demux (Musepack goes to avcodec), sid (libsidplay2), dolby_surround_decoder, headphone_channel_mixer, mono,
+     * t140, the misc/ logger / stats / audioscrobbler / export / vod_rtsp and every control/, gui/, lua/ and
+     * services_discovery/ plugin.
      */
-    private val droppedPlugins = Regex(
-        "lib(x264|x26410b|x265|dav1d|aom|vpx|theora|schroedinger|qsv|d3d11va|dxva2|libass|zvbi|kate|libmpeg2|svgdec|" +
-            "jpeg|png|bpg|xwd|rawvideo|oggspots|telx|cc|scte18|scte27|substx3g|subsdec|subsusf|svcdsub|cvdsub|dvbsub|" +
-            "textst|ttml|webvtt|stl|aribsub|access_srt|vnc|rist|dcp|libbluray|dshow|dtv|sftp|live555|rtp|cdda|dvdnav|" +
-            "dvdread|vcd|screen|rdp|satip)_plugin\\.dll",
+    private val keptPlugins = setOf(
+        // Inputs: local files, http:// and https://.
+        "access/filesystem", "access/http", "access/https",
+        // Containers.
+        "demux/aiff", "demux/asf", "demux/au", "demux/caf", "demux/es", "demux/flacsys", "demux/mkv", "demux/mp4",
+        "demux/ogg", "demux/tta", "demux/wav",
+        "packetizer/packetizer_a52", "packetizer/packetizer_copy", "packetizer/packetizer_dts",
+        "packetizer/packetizer_flac", "packetizer/packetizer_mlp", "packetizer/packetizer_mpeg4audio",
+        "packetizer/packetizer_mpegaudio",
+        // Decoders.
+        "codec/adpcm", "codec/araw", "codec/avcodec", "codec/flac", "codec/g711", "codec/lpcm", "codec/mpg123",
+        "codec/opus", "codec/speex", "codec/vorbis",
+        // Audio conversion, mixing (volume) and output (adummy: the self test's silent output).
+        "audio_filter/audio_format", "audio_filter/remap", "audio_filter/scaletempo", "audio_filter/simple_channel_mixer",
+        "audio_filter/speex_resampler", "audio_filter/trivial_channel_mixer", "audio_filter/ugly_resampler",
+        "audio_mixer/float_mixer", "audio_mixer/integer_mixer",
+        "audio_output/adummy", "audio_output/directsound", "audio_output/mmdevice", "audio_output/wasapi",
+        "audio_output/waveout",
+        // Stream buffering, ID3 / APE tags skipped before the audio, gzip, TLS, HTTP credentials, libVLC's log.
+        "stream_filter/cache_block", "stream_filter/cache_read", "stream_filter/inflate", "stream_filter/prefetch",
+        "stream_filter/skiptags", "misc/gnutls", "keystore/memory_keystore", "logger/console_logger",
     )
 
     @TaskAction
@@ -327,6 +339,7 @@ abstract class FetchVlc : DefaultTask() {
         out.mkdirs()
         val prefix = "vlc-$v/"
         var count = 0
+        val found = mutableSetOf<String>()
         ZipFile(zip).use { z ->
             for (e in z.entries()) {
                 if (e.isDirectory || !e.name.startsWith(prefix)) continue
@@ -336,7 +349,8 @@ abstract class FetchVlc : DefaultTask() {
                     rel == "COPYING.txt" || rel == "AUTHORS.txt" || rel == "THANKS.txt" -> true
                     rel.startsWith("plugins/") -> {
                         val parts = rel.split('/')
-                        parts.size == 3 && parts[1] !in droppedDirs && !droppedPlugins.matches(parts[2]) && parts[2].endsWith(".dll")
+                        val key = if (parts.size == 3) "${parts[1]}/${parts[2].removePrefix("lib").removeSuffix("_plugin.dll")}" else null
+                        if (key != null && key in keptPlugins) found.add(key) else false
                     }
                     else -> false
                 }
@@ -348,6 +362,8 @@ abstract class FetchVlc : DefaultTask() {
             }
         }
         check(JFile(out, "libvlc.dll").isFile) { "libvlc.dll not found in ${zip.name}" }
+        // A new VLC version that renamed or dropped a plugin must not ship without it unnoticed.
+        check(found == keptPlugins) { "Plugins missing from ${zip.name}: ${(keptPlugins - found).sorted()}" }
         // No plugins cache (plugins.dat, from VLC's vlc-cache-gen): it records each plugin's modification time, and
         // installing the MSI gives the files new ones, so libVLC found it stale, printed an error per plugin (330 lines)
         // and scanned them all anyway (Leon's SurfacePro test, 12-14). Without it libVLC just scans.

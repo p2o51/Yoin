@@ -6,9 +6,9 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * The slice of one libVLC media player that [VlcPlayerNative] drives: [VlcjBackend] in the app, a fake in tests (no
- * native VLC needed). Calls are made on [VlcPlayerNative]'s own thread only; events may arrive on any thread (vlcj's
- * native event thread) and must not call back into the backend there.
+ * The slice of one libVLC media player that [VlcPlayerNative] drives: [JnaVlcBackend] in the app, a fake in tests (no
+ * native VLC needed). Calls are made on [VlcPlayerNative]'s own thread only; events may arrive on any thread (the
+ * backend's event thread) and must not call back into the backend there.
  */
 interface VlcBackend {
     enum class Event { PLAYING, PAUSED, FINISHED, ERROR }
@@ -68,7 +68,7 @@ interface VlcThread {
     }
 }
 
-/** The libVLC folder the Windows app carries (no vlcj here: the licenses view asks too, on any platform). */
+/** The libVLC folder the Windows app carries (no native code loaded here: the licenses view asks too, on any platform). */
 object VlcBundle {
     /** -Dyoin.vlcDir, else the packaged app's resources' vlc/ folder, when it holds a libVLC. */
     fun dir(): File? = listOfNotNull(

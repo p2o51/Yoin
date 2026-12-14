@@ -3,7 +3,8 @@ package com.gpo.yoin.desktop.player
 import kotlin.random.Random
 
 /**
- * Yoin's player on Windows (and Linux): libVLC through vlcj, bundled with the Windows app (docs/windows.md).
+ * Yoin's player on Windows (and Linux): libVLC through Yoin's own JNA binding ([JnaVlcBackend]), bundled with the
+ * Windows app (docs/windows.md).
  *
  * The queue, play modes, Play next / Add to queue, ReplayGain, stream quality, skipping broken songs and reconnecting
  * dropped streams are [MacDesktopPlayer]'s — the same code as on the Mac, so both keep one contract — over
@@ -32,7 +33,7 @@ class VlcDesktopPlayer internal constructor(
     companion object {
         /** The player over the bundled (or an installed) libVLC; null when no libVLC loads. */
         fun createOrNull(): VlcDesktopPlayer? = runCatching {
-            VlcLibrary.factoryOrNull()?.let { factory -> VlcDesktopPlayer(VlcPlayerNative(VlcjBackend(factory))) }
+            VlcLibrary.loadOrNull()?.let { vlc -> VlcDesktopPlayer(VlcPlayerNative(JnaVlcBackend(vlc))) }
         }.onFailure { System.err.println("[VlcPlayer] not available: $it") }.getOrNull()
     }
 }
