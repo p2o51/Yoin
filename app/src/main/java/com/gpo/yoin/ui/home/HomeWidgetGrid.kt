@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.key
@@ -797,6 +798,7 @@ private fun WidgetCard12(
         WidgetBackdropArtwork(
             model = card.coverArtUrl,
             kind = card.entityType.toWidgetShapeKind(),
+            songId = (card.target as? HomeWidgetTarget.PlaySong)?.song?.id?.toString(),
             contentDescription = card.title,
             extractBackdropColors = extractBackdropColors,
             interactionSource = interactionSource,
@@ -916,6 +918,7 @@ internal fun WidgetCoverBlock(
         WidgetBackdropArtwork(
             model = card.coverArtUrl,
             kind = card.entityType.toWidgetShapeKind(),
+            songId = (card.target as? HomeWidgetTarget.PlaySong)?.song?.id?.toString(),
             contentDescription = card.title,
             extractBackdropColors = extractBackdropColors,
             interactionSource = ownInteractionSource,
@@ -1051,7 +1054,12 @@ internal fun WidgetBackdropArtwork(
     // The song playing now (YOI-72): its backdrop holds the rounded Triangle
     // the press morphs to, so the playing cell stands out at a glance.
     current: Boolean = false,
+    // The song this cover is (MediaId.toString()): it is [current] too while it's [LocalActiveSongId] (Home's
+    // song covers, YOI-78). Null for albums, playlists and artists.
+    songId: String? = null,
 ) {
+    val activeSongId = LocalActiveSongId.current
+    val playing = current || (songId != null && songId == activeSongId)
     // Artists render as a clean full circle — the app-wide portrait convention
     // (Library grid/list, Artist detail) — NOT the album/song/playlist
     // shape-peek. A rounded-rect artwork over a SoftBoom blob read as "square"
@@ -1087,9 +1095,9 @@ internal fun WidgetBackdropArtwork(
     // Pressable content tweens its backdrop to the M3 Triangle token while
     // held (seamless RoundedPolygon morph), springing back on release.
     val backdropShape: Shape = if (interactionSource != null && pressMorph) {
-        rememberPressMorphShape(backdropPolygon, interactionSource, held = current)
+        rememberPressMorphShape(backdropPolygon, interactionSource, held = playing)
     } else {
-        rememberHeldMorphShape(backdropPolygon, held = current)
+        rememberHeldMorphShape(backdropPolygon, held = playing)
     }
     // Backdrop shape and cover break up as one print (a card around it, if
     // any, takes over as the print).
@@ -1158,3 +1166,6 @@ private fun widgetFallbackIcon(kind: WidgetShapeKind): ImageVector = when (kind)
     WidgetShapeKind.Album -> YoinSymbols.Album
     WidgetShapeKind.Artist -> YoinSymbols.Artist
 }
+
+/** The song playing now (its MediaId.toString()), for Home's song covers (YOI-78); null = none / not Home. */
+internal val LocalActiveSongId = compositionLocalOf<String?> { null }
