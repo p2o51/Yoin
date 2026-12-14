@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
 import com.gpo.yoin.desktop.app.latencyLive
+import com.gpo.yoin.desktop.shell.YoinButton
 import com.gpo.yoin.desktop.app.latencyMark
 import com.gpo.yoin.desktop.shell.handCursor
 import androidx.compose.foundation.shape.CircleShape
@@ -33,7 +34,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -239,7 +239,7 @@ private fun Welcome(app: YoinApp) {
             stringResource(Res.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
         )
-        Button(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.welcome_sign_in)) }
+        YoinButton(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.welcome_sign_in)) }
     }
 }
 

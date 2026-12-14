@@ -19,13 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -244,7 +241,7 @@ private fun ColumnScope.OffContent(state: CloudSyncState) {
 @Composable
 private fun TurnOnRow(working: Boolean, onTurnOn: () -> Unit, onCancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = onTurnOn, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.TURN_ON)) {
+        YoinButton(onClick = onTurnOn, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.TURN_ON)) {
             Text(stringResource(Res.string.sync_turn_on))
         }
         if (working) {
@@ -277,7 +274,7 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
                 )
             }
             if (working || state.phase == CloudSyncPhase.Syncing) LoadingIndicator(Modifier.padding(end = 8.dp).size(28.dp))
-            FilledTonalButton(onClick = { scope.launch { sync.syncNow() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.SYNC_NOW)) {
+            YoinTonalButton(onClick = { scope.launch { sync.syncNow() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.SYNC_NOW)) {
                 Icon(YoinSymbols.Refresh, null, Modifier.size(18.dp))
                 Text(stringResource(Res.string.sync_sync_now), modifier = Modifier.padding(start = 8.dp))
             }
@@ -288,21 +285,21 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
         when (val phase = state.phase) {
             CloudSyncPhase.NeedsReauth -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.sync_reauth_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                Button(onClick = { scope.launch { sync.turnOn(forceSignIn = true) } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.SIGN_IN_AGAIN)) {
+                YoinButton(onClick = { scope.launch { sync.turnOn(forceSignIn = true) } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.SIGN_IN_AGAIN)) {
                     Text(stringResource(Res.string.sync_reconnect))
                 }
             }
             CloudSyncPhase.CloudCopyRemoved -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.sync_copy_removed_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                Button(onClick = { scope.launch { sync.uploadAgain() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.UPLOAD_AGAIN)) {
+                YoinButton(onClick = { scope.launch { sync.uploadAgain() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.UPLOAD_AGAIN)) {
                     Text(stringResource(Res.string.sync_upload_again))
                 }
             }
             is CloudSyncPhase.NeedsReview -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(pluralStringResource(Res.plurals.sync_review_row_title, phase.count, phase.count) + " · " + phase.accountName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { scope.launch { sync.resolveReview(restore = true) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_review_restore)) }
-                    OutlinedButton(onClick = { scope.launch { sync.resolveReview(restore = false) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_review_delete_all)) }
+                    YoinTonalButton(onClick = { scope.launch { sync.resolveReview(restore = true) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_review_restore)) }
+                    YoinOutlinedButton(onClick = { scope.launch { sync.resolveReview(restore = false) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_review_delete_all)) }
                 }
             }
             is CloudSyncPhase.Error -> Text(phase.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -360,7 +357,7 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
             Text(stringResource(Res.string.sync_turn_off_title), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(stringResource(Res.string.sync_turn_off_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        OutlinedButton(onClick = { scope.launch { sync.turnOff() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.TURN_OFF)) {
+        YoinOutlinedButton(onClick = { scope.launch { sync.turnOff() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.TURN_OFF)) {
             Text(stringResource(Res.string.sync_status_off))
         }
     }

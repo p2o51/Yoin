@@ -299,7 +299,7 @@ private fun ShortcutsSheet(app: YoinApp) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(markMatch(label, q), color = c.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r.keys.split(" ").forEach { Kbd(it) } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { platformKeys(r.keys).split(" ").forEach { Kbd(it) } }
                         }
                     }
                 }

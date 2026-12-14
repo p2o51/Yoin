@@ -233,8 +233,10 @@ private fun AccountAvatar(app: YoinApp) {
         Tip(account?.label ?: addAccount) {
             Avatar(
                 account,
+                // The open ring and the hover / press layer follow the avatar's own shape, not a square (YOI-75).
                 Modifier.popAnchor(app, Anchors.AVATAR)
-                    .then(if (open) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                    .then(if (open) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, avatarShape(account)) else Modifier)
+                    .clip(avatarShape(account))
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable {
                         if (open) {
@@ -269,12 +271,21 @@ fun accountMenu(app: YoinApp, addAccount: String, editHome: String, settings: St
     )
 }
 
+/** The account's avatar shape: Ghostish for Apple Music, the four-sided cookie for Spotify, Gem for Navidrome / Subsonic. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun avatarShape(account: Account?): androidx.compose.ui.graphics.Shape = when (account?.kind) {
+    AccountKind.APPLE_MUSIC -> MaterialShapes.Ghostish
+    AccountKind.SPOTIFY -> MaterialShapes.Cookie4Sided
+    else -> MaterialShapes.Gem
+}.toShape()
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Avatar(account: Account?, modifier: Modifier = Modifier) {
     val apple = account?.kind == AccountKind.APPLE_MUSIC
     val spotify = account?.kind == AccountKind.SPOTIFY
-    val shape = (if (apple) MaterialShapes.Ghostish else if (spotify) MaterialShapes.Cookie4Sided else MaterialShapes.Gem).toShape()
+    val shape = avatarShape(account)
     // The service is its colour, as Android's account identity (Spotify green, Apple Music rose, Subsonic blue).
     val (bg, fg) = when {
         account == null -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant

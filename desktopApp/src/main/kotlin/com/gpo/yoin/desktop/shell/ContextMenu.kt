@@ -439,7 +439,7 @@ private fun MenuRow(a: MenuAction, highlighted: Boolean, subOpen: Boolean, onHov
         when {
             a.submenu != null -> Icon(YoinSymbols.ChevronRight, null, Modifier.size(16.dp), tint = quiet)
             a.checked -> Icon(YoinSymbols.Check, null, Modifier.size(18.dp), tint = quiet)
-            a.keys != null -> Text(a.keys, style = MaterialTheme.typography.labelMedium, color = quiet)
+            a.keys != null -> Text(platformKeys(a.keys), style = MaterialTheme.typography.labelMedium, color = quiet)
         }
     }
 }

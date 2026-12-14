@@ -623,7 +623,7 @@
     <string name="lang_german">German</string>
     <string name="settings_lyrics">Lyrics</string>
     <string name="settings_translation_language">Translate lyrics into</string>
-    <string name="settings_translation_note">Translate (⌘T) uses the Chinese translation QQ Music, NetEase and Huawei Music send with their lyrics. Other languages need AI translation, which Yoin for Mac doesn't have yet.</string>
+    <string name="settings_translation_note">Translate (⌘T) uses the Chinese translation QQ Music, NetEase and Huawei Music send with their lyrics. Other languages need AI translation, which Yoin for desktop doesn't have yet.</string>
     <string name="mb_translate_lyrics">Translate Lyrics</string>
     <string name="sc_translate">Translate lyrics</string>
     <!-- Links and playlist editing (Mac 0.8 WP12; Android detail_menu_open_*, share_elsewhere_copy_link / _copied, detail_share_link_failed, detail_playlist_*, track_menu_remove_from_playlist). -->

@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop
 
+import com.gpo.yoin.desktop.res.yoin_app_icon
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,6 +73,9 @@ fun main(args: Array<String>) {
     // `gradle run` too (the packaged app's name comes from its bundle).
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Yoin")
+    // Windows: Swing's default look paints the menu bar with a grey gradient over any background; without it the bar
+    // takes the window's colour (WindowsChrome, YOI-75).
+    if (DesktopOs.isWindows) javax.swing.UIManager.put("MenuBar.gradient", null)
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
     // Yoin.exe --selftest [--audible]: the Windows player's headless check (VlcSelfTest), then quit. No window, no
@@ -278,6 +282,13 @@ private fun showLogFolder(dir: java.nio.file.Path) {
 private fun windowOf(e: java.awt.event.KeyEvent): java.awt.Window? =
     e.component?.let { javax.swing.SwingUtilities.getWindowAncestor(it) ?: it as? java.awt.Window }
 
+/**
+ * The title bar / taskbar icon off the Mac (Windows showed Java's cup, YOI-75); the Mac's comes from the app bundle.
+ */
+@androidx.compose.runtime.Composable
+private fun windowIcon(): androidx.compose.ui.graphics.painter.Painter? =
+    if (DesktopOs.isMac) null else org.jetbrains.compose.resources.painterResource(com.gpo.yoin.desktop.res.Res.drawable.yoin_app_icon)
+
 /** Compose draws under a transparent title bar (the About and licenses windows, like the main one's top row). */
 private fun java.awt.Window.fullContent() {
     (this as? javax.swing.RootPaneContainer)?.rootPane?.apply {
@@ -469,6 +480,7 @@ private fun shell(app: YoinApp) = application {
         visible = mainShown,
         state = state,
         title = "Yoin",
+        icon = windowIcon(),
     ) {
         // Compose draws under the title bar; the top row is the title bar (TitleBar.kt).
         window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
@@ -525,6 +537,7 @@ private fun shell(app: YoinApp) = application {
             }
         }
         YoinDesktopTheme(seed, mode) {
+            WindowsChromeColors(window)
             CompositionLocalProvider(LocalTitleBar provides bridge) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                     YoinShell(app)
@@ -539,19 +552,22 @@ private fun shell(app: YoinApp) = application {
             state = rememberWindowState(size = DpSize(380.dp, 540.dp), position = WindowPosition(Alignment.Center)),
             title = runBlocking { getString(Res.string.app_about_title) },
             resizable = false,
+            icon = windowIcon(),
         ) {
             DisposableEffect(Unit) {
                 window.fullContent()
                 aboutWindow = window
-                val bar = menuBar.create()
-                window.jMenuBar = bar
+                // The Mac's menu bar follows the key window, so each window carries it; on Windows it's the main
+                // window's alone (a menu bar inside the About box looked broken, YOI-75).
+                val bar = if (DesktopOs.isMac) menuBar.create().also { window.jMenuBar = it } else null
                 onDispose {
                     aboutWindow = null
-                    menuBar.release(bar)
+                    bar?.let(menuBar::release)
                 }
             }
             LaunchedEffect(aboutFront) { window.toFront() }
             YoinDesktopTheme(seed, mode) {
+                WindowsChromeColors(window)
                 AboutContent(openLicenses = windows::showLicenses, openUrl = ::openInBrowser)
             }
         }
@@ -561,21 +577,22 @@ private fun shell(app: YoinApp) = application {
             onCloseRequest = { app.licensesOpen = false },
             state = rememberWindowState(size = DpSize(900.dp, 640.dp), position = WindowPosition(Alignment.Center)),
             title = runBlocking { getString(Res.string.licenses_title) },
+            icon = windowIcon(),
         ) {
             DisposableEffect(Unit) {
                 window.fullContent()
                 window.minimumSize = Dimension(640, 420)
                 licensesWindow = window
-                val bar = menuBar.create()
-                window.jMenuBar = bar
+                val bar = if (DesktopOs.isMac) menuBar.create().also { window.jMenuBar = it } else null
                 onDispose {
                     licensesWindow = null
-                    menuBar.release(bar)
+                    bar?.let(menuBar::release)
                 }
             }
             LaunchedEffect(licensesFront) { window.toFront() }
             val components = remember { OssCatalog.all() }
             YoinDesktopTheme(seed, mode) {
+                WindowsChromeColors(window)
                 LicensesContent(components, openUrl = ::openInBrowser, initial = app.licensesInitial)
             }
         }

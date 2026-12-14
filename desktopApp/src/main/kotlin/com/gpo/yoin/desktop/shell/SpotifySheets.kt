@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -209,7 +207,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(SpotifyTags.ERROR)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.handCursor(!busy && clientId.isNotBlank()).testTag(SpotifyTags.CONTINUE)) {
+                YoinButton(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.handCursor(!busy && clientId.isNotBlank()).testTag(SpotifyTags.CONTINUE)) {
                     Text(stringResource(Res.string.spotify_continue))
                 }
                 if (busy) {

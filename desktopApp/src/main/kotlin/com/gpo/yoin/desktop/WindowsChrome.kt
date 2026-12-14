@@ -1,0 +1,93 @@
+package com.gpo.yoin.desktop
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
+import com.sun.jna.win32.StdCallLibrary
+import java.awt.Window
+import javax.swing.BorderFactory
+import javax.swing.JMenu
+import javax.swing.JMenuBar
+
+/**
+ * Windows' own window frame in the app's colours (YOI-75): Windows 11 paints the title bar (and the thin border)
+ * in a colour the app gives it through DWM, so the title bar and the menu bar under it match the window's top row
+ * instead of standing out white. Dark mode also switches the caption buttons to their dark look. Off Windows, or on
+ * a Windows that doesn't take a caption colour (Windows 10), nothing changes.
+ */
+object WindowsChrome {
+    // dwmapi's DWMWINDOWATTRIBUTE values.
+    private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+    private const val DWMWA_BORDER_COLOR = 34
+    private const val DWMWA_CAPTION_COLOR = 35
+    private const val DWMWA_TEXT_COLOR = 36
+
+    @Suppress("FunctionName")
+    private interface Dwm : StdCallLibrary {
+        fun DwmSetWindowAttribute(hwnd: Pointer, attribute: Int, value: IntByReference, size: Int): Int
+    }
+
+    private val dwm: Dwm? by lazy {
+        if (!DesktopOs.isWindows) return@lazy null
+        runCatching { Native.load("dwmapi", Dwm::class.java) }
+            .onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "dwmapi not loaded", it) }.getOrNull()
+    }
+
+    /** Windows' COLORREF: 0x00BBGGRR. */
+    private fun colorRef(c: Color): Int {
+        val argb = c.toArgb()
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        return (b shl 16) or (g shl 8) or r
+    }
+
+    /** Paints [window]'s title bar [caption] with [text] on it; [dark] for the dark caption buttons. */
+    fun applyTitleBar(window: Window, caption: Color, text: Color, dark: Boolean) {
+        val api = dwm ?: return
+        if (!window.isDisplayable) return
+        runCatching {
+            val hwnd = Native.getWindowPointer(window) ?: return
+            fun set(attr: Int, value: Int) = api.DwmSetWindowAttribute(hwnd, attr, IntByReference(value), 4)
+            set(DWMWA_USE_IMMERSIVE_DARK_MODE, if (dark) 1 else 0)
+            set(DWMWA_CAPTION_COLOR, colorRef(caption))
+            set(DWMWA_BORDER_COLOR, colorRef(caption))
+            set(DWMWA_TEXT_COLOR, colorRef(text))
+        }.onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "title bar colour not set", it) }
+    }
+
+    /** The Swing menu bar under the title bar in the same colours, without its bottom line. */
+    fun styleMenuBar(bar: JMenuBar, background: Color, foreground: Color) {
+        if (!DesktopOs.isWindows) return
+        val bg = java.awt.Color(background.toArgb(), true)
+        val text = java.awt.Color(foreground.toArgb(), true)
+        bar.isOpaque = true
+        bar.background = bg
+        bar.border = BorderFactory.createEmptyBorder(0, 4, 2, 4)
+        for (i in 0 until bar.menuCount) {
+            (bar.getMenu(i) as JMenu?)?.apply {
+                isOpaque = false
+                this.foreground = text
+            }
+        }
+        bar.repaint()
+    }
+}
+
+/**
+ * Keeps [window]'s Windows title bar (and its menu bar, if any) in the theme's window colour, surfaceContainer, as
+ * the theme changes. Call inside the window's theme. Does nothing off Windows.
+ */
+@androidx.compose.runtime.Composable
+fun WindowsChromeColors(window: Window) {
+    if (!DesktopOs.isWindows) return
+    val c = androidx.compose.material3.MaterialTheme.colorScheme
+    val dark = c.surfaceContainer.luminance() < 0.5f
+    androidx.compose.runtime.LaunchedEffect(window, c.surfaceContainer, c.onSurface) {
+        WindowsChrome.applyTitleBar(window, c.surfaceContainer, c.onSurface, dark)
+        (window as? javax.swing.JFrame)?.jMenuBar?.let { WindowsChrome.styleMenuBar(it, c.surfaceContainer, c.onSurface) }
+    }
+}
