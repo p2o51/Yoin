@@ -202,7 +202,7 @@ class SpotifySheetsUiTest {
                 until("devices") { spotify.devices.value.loaded }
                 frames()
                 onNodeWithTag(SpotifyTags.device("dev-mac")).assertExists()
-                onNodeWithText("This Mac · Current device").assertExists()
+                onNodeWithText(if (com.gpo.yoin.desktop.DesktopOs.isMac) "This Mac · Current device" else "This PC · Current device").assertExists()
                 onNodeWithText("Kitchen").assertExists()
                 // The Spotify app on this Mac is there: no Open Spotify.
                 assertTrue(onAllNodes(androidx.compose.ui.test.hasTestTag(SpotifyTags.OPEN_SPOTIFY)).fetchSemanticsNodes().isEmpty())

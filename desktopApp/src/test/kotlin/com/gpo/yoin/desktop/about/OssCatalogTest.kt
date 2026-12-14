@@ -76,7 +76,8 @@ class OssCatalogTest {
 
     @Test
     fun should_say0_8_0_when_readingTheBuildInfo() {
-        assertEquals("0.8.0", BuildInfo.version)
+        // Windows builds say the MSI's 0.8.<build> (YOI-75); everywhere else 0.8.0 (build n).
+        if (com.gpo.yoin.desktop.DesktopOs.isWindows) assertTrue(BuildInfo.version.startsWith("0.8."), BuildInfo.version) else assertEquals("0.8.0", BuildInfo.version)
         assertTrue(BuildInfo.build.toInt() >= 0)
     }
 }
