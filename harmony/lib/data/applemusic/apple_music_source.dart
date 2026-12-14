@@ -758,6 +758,7 @@ final class _AppleMusicLibrary
           coverArt: listed.coverArt ?? read.coverArt,
           comment: listed.comment ?? read.comment,
           libraryAddedAt: listed.libraryAddedAt,
+          updatedAt: listed.updatedAt,
         ),
         read.tracks,
       );
