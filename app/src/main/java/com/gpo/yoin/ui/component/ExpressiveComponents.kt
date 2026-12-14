@@ -485,6 +485,7 @@ internal fun ExpressiveSegmentChip(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
+        elevation = null,
     ) {
         Text(
             text = label,

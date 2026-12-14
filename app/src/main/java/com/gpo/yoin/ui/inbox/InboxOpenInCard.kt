@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -48,7 +48,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 @Composable
 internal fun InboxCardAction(onClick: () -> Unit) {
     val haptics = rememberYoinHaptics()
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = {
             haptics.performConfirm()
             onClick()

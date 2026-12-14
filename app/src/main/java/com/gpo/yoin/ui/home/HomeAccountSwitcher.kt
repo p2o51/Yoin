@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -38,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1724,7 +1724,7 @@ private fun HomeAccountReconnectButton(reconnecting: Boolean, onClick: () -> Uni
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "reconnectLabel"
     )
-    FilledTonalButton(onClick = onClick, modifier = modifier.testTag(HOME_ACCOUNT_RECONNECT_TAG).handPointer()) {
+    YoinFilledTonalButton(onClick = onClick, modifier = modifier.testTag(HOME_ACCOUNT_RECONNECT_TAG).handPointer()) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = stringResource(R.string.home_account_reconnect),

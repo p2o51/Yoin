@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,6 +70,7 @@ import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.RowEndBadges
 import com.gpo.yoin.ui.component.UnavailableTrackAlpha
+import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
@@ -436,7 +436,7 @@ internal fun LibraryCollection(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = bottomPadding),
         ) {
-            ExtendedFloatingActionButton(
+            YoinExtendedFloatingActionButton(
                 onClick = {
                     haptics.performTick()
                     showCreateDialog = true

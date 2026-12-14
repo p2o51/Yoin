@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +33,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -68,10 +68,13 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.pressSqueeze
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -233,11 +236,17 @@ internal fun InboxPlaylistScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 state.accounts.forEach { tab ->
+                                                    // No hover shadow (M3's is 1dp): a press squeezes instead.
+                                                    val chipInteraction = remember { MutableInteractionSource() }
                                                     FilterChip(
                                                         selected = tab.profileId == state.selectedAccount?.profileId,
                                                         onClick = { onSelectAccount(tab.profileId) },
                                                         label = { Text(tab.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                        modifier = Modifier.handPointer(),
+                                                        modifier = Modifier.handPointer().pressSqueeze(chipInteraction),
+                                                        elevation = FilterChipDefaults.filterChipElevation(
+                                                            hoveredElevation = 0.dp,
+                                                        ),
+                                                        interactionSource = chipInteraction,
                                                     )
                                                 }
                                             }
@@ -280,7 +289,7 @@ internal fun InboxPlaylistScreen(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Button(
+                                            YoinButton(
                                                 onClick = {
                                                     haptics.performConfirm()
                                                     onPlayAll()
@@ -293,7 +302,7 @@ internal fun InboxPlaylistScreen(
                                                 Text(stringResource(R.string.inbox_playlist_play_all))
                                             }
                                             if (state.selectedAccount?.canSavePlaylist == true) {
-                                                FilledTonalButton(
+                                                YoinFilledTonalButton(
                                                     onClick = {
                                                         haptics.performConfirm()
                                                         onSavePlaylist()
@@ -309,7 +318,7 @@ internal fun InboxPlaylistScreen(
                                         }
                                         if (state.activeProgress == null && state.remainingUnchecked > 0) {
                                             Spacer(Modifier.height(10.dp))
-                                            FilledTonalButton(
+                                            YoinFilledTonalButton(
                                                 onClick = onContinueMatching,
                                                 modifier = Modifier.handPointer(),
                                             ) {

@@ -1,4 +1,5 @@
 package com.gpo.yoin.ui.nowplaying
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
@@ -95,7 +96,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -904,7 +904,7 @@ private fun ConnectErrorContent(
             // The way out sits on the page itself: the shell snackbar that also
             // offers it is hidden behind Now Playing and gone after a few seconds.
             Spacer(modifier = Modifier.height(16.dp))
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = onOpenSpotify,
                 modifier = Modifier
                     .handPointer()

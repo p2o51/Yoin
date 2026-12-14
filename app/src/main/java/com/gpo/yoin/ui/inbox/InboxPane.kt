@@ -38,8 +38,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,6 +97,8 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.component.handPointer
@@ -356,7 +356,7 @@ internal fun InboxPane(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = bottom),
         ) {
-            ExtendedFloatingActionButton(
+            YoinExtendedFloatingActionButton(
                 onClick = {
                     haptics.performTick()
                     onAddClick()
@@ -1138,7 +1138,7 @@ private fun InboxPlaylistAccountRow(
             )
         }
         if (account.foundCount > 0) {
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = {
                     haptics.performConfirm()
                     onPlay()

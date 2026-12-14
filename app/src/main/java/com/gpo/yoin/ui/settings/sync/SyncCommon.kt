@@ -28,8 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -82,6 +80,8 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.FloatingActionsBar
 import com.gpo.yoin.ui.component.ProvideSeamBarField
 import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
@@ -572,13 +572,13 @@ internal fun RowScope.FlowButtons(
     if (secondary != null) {
         TextButton(onClick = onSecondary, modifier = Modifier.height(height).handPointer()) { Text(secondary, maxLines = 1) }
     }
-    Button(
+    YoinButton(
         onClick = {
             haptics.performConfirm()
             onPrimary()
         },
         enabled = primaryEnabled,
-        shapes = ButtonDefaults.shapes(),
+        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
         modifier = Modifier
             .weight(1f)
             .height(height)
@@ -669,6 +669,7 @@ internal fun <T> SyncTabs(tabs: List<Triple<T, String, Int>>, selected: T, onSel
                 modifier = Modifier
                     .semantics { role = Role.Tab }
                     .handPointer(),
+                elevation = null,
             ) {
                 Text(label, maxLines = 1)
                 Spacer(Modifier.width(8.dp))

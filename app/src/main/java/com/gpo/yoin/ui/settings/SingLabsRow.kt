@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +30,7 @@ import com.gpo.yoin.player.sing.SingAccelerator
 import com.gpo.yoin.player.sing.SingModelDownloadStatus
 import com.gpo.yoin.player.sing.SingModelOverview
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import kotlin.math.roundToInt
@@ -140,7 +140,7 @@ internal fun LyraSingLabsRow(
             when (status) {
                 SingModelDownloadStatus.NotDownloaded,
                 is SingModelDownloadStatus.Failed,
-                -> FilledTonalButton(
+                -> YoinFilledTonalButton(
                     onClick = {
                         haptics.performContextClick()
                         onDownload()

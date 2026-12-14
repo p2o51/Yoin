@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.continueon
 
 import androidx.compose.material3.LocalContentColor
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -262,7 +262,7 @@ private fun Actions(
                 stage == ContinueOnPrompt.Stage.Starting -> YoinLoadingIndicator(size = 40.dp)
                 asking -> {
                     TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) { Text(stringResource(R.string.continue_on_not_now)) }
-                    Button(
+                    YoinButton(
                         onClick = onContinue,
                         enabled = account is ContinueOnPrompt.Account.Found,
                         modifier = continueModifier.handPointer(enabled = account is ContinueOnPrompt.Account.Found),

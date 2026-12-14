@@ -382,6 +382,7 @@ private fun OpenInSplitButton(
                     },
                 ),
             contentPadding = PaddingValues(horizontal = 12.dp),
+            elevation = null,
         ) {
             Icon(
                 imageVector = YoinSymbols.Launch,
@@ -404,6 +405,7 @@ private fun OpenInSplitButton(
                 colors = buttonColors,
                 modifier = Modifier.height(SPLIT_BUTTON_HEIGHT).handPointer(),
                 contentPadding = PaddingValues(horizontal = 10.dp),
+                elevation = null,
             ) {
                 Icon(
                     painter = rememberExpandSymbolPainter(menuOpen),

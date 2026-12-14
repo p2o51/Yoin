@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.aiProviderName
 import com.gpo.yoin.ui.component.handPointer
@@ -45,9 +47,7 @@ import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -947,7 +947,7 @@ private fun AboutEditor(
                 )
             }
             Spacer(Modifier.weight(1f))
-            Button(
+            YoinButton(
                 onClick = { onDone(titleField.text.toString().takeIf { title != null }, textField.text.toString()) },
                 contentPadding = EditorButtonPadding,
                 modifier = Modifier.handPointer(),
@@ -960,7 +960,7 @@ private fun AboutEditor(
 
 @Composable
 private fun EditorButton(label: String, icon: ImageVector, container: Color, content: Color, onClick: () -> Unit) {
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = onClick,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = container, contentColor = content),
         contentPadding = EditorButtonPadding,
@@ -1068,7 +1068,7 @@ private fun NewEntry(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = {
                     onAsk(title.text.toString().trim())
                     reset()
@@ -1087,7 +1087,7 @@ private fun NewEntry(
                 Spacer(Modifier.width(6.dp))
                 Text(aiString(R.string.ai_ask_provider), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Button(
+            YoinButton(
                 onClick = {
                     if (!typing) {
                         typing = true
@@ -1150,7 +1150,7 @@ private fun NotesTab(
     Column(modifier = Modifier.fillMaxWidth()) {
         if (timed) {
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                FilledTonalButton(
+                YoinFilledTonalButton(
                     onClick = {
                         draft = null
                         picked = null
@@ -1265,7 +1265,7 @@ private fun NotesTab(
         // Without timed lyrics there is no line to start from: a note without a moment.
         if (!timed && !lyrics.loading && draft == null && editingNote == null) {
             Box(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
-                FilledTonalButton(
+                YoinFilledTonalButton(
                     onClick = { draft = ScrapNoteRow.Draft(null) },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

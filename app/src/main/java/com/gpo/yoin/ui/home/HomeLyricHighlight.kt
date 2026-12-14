@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.home
 
 import androidx.compose.foundation.layout.IntrinsicSize
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -28,7 +29,6 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -532,11 +532,11 @@ internal fun LyricHighlightIntroCard(
                             TextButton(onClick = onDismiss, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
                                 Text(stringResource(R.string.home_lyric_intro_not_now))
                             }
-                            Button(onClick = onOptIn, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
+                            YoinButton(onClick = onOptIn, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
                                 Text(stringResource(R.string.home_lyric_intro_turn_on))
                             }
                         }
-                        LyricHighlightIntro.Unsupported -> Button(onClick = onDismiss, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
+                        LyricHighlightIntro.Unsupported -> YoinButton(onClick = onDismiss, enabled = homeEditInteractive(), modifier = Modifier.handPointer(enabled = homeEditInteractive())) {
                             Text(stringResource(R.string.home_lyric_intro_got_it))
                         }
                     }
@@ -1026,11 +1026,11 @@ private fun LyricIntroUnits(
                 TextButton(onClick = onDismiss, enabled = homeEditInteractive()) {
                     Text(stringResource(R.string.home_lyric_intro_not_now))
                 }
-                Button(onClick = onOptIn, enabled = homeEditInteractive()) {
+                YoinButton(onClick = onOptIn, enabled = homeEditInteractive()) {
                     Text(stringResource(R.string.home_lyric_intro_turn_on))
                 }
             }
-            LyricHighlightIntro.Unsupported -> Button(onClick = onDismiss, enabled = homeEditInteractive()) {
+            LyricHighlightIntro.Unsupported -> YoinButton(onClick = onDismiss, enabled = homeEditInteractive()) {
                 Text(stringResource(R.string.home_lyric_intro_got_it))
             }
         }

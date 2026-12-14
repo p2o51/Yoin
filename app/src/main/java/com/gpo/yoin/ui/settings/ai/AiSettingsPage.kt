@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings.ai
 
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -238,7 +238,7 @@ internal fun AiSettingsPageBody(
 
         LanguageRow(language = state.targetLanguage, onPick = actions::setTargetLanguage)
 
-        Button(
+        YoinButton(
             onClick = {
                 haptics.performClick()
                 onOpenTry()

@@ -316,6 +316,7 @@ internal fun PlaybackControls(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
+                        elevation = null,
                     ) {
                         // The word's box carries the pill's width (see
                         // pillSpatialSpec); the English word lays out at its

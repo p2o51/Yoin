@@ -199,6 +199,7 @@ fun NowPlayingPill(
         shape = MaterialTheme.shapes.extraLarge,
         contentPadding = PaddingValues(0.dp),
         colors = pillButtonColors(containerColor, contentColor),
+        elevation = null,
     ) {
         // Fill the whole button, not just the content: the bar forces a 48dp
         // height while the content row is ~42dp — a wrap-content Box here lets
@@ -477,6 +478,8 @@ fun NowPlayingPillVertical(
         }
     }
 
+    // No hover shadow; nothing around it answers a press, so it squeezes (YoinButtons.kt).
+    val pressInteraction = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = {
             haptics.performContextClick()
@@ -492,11 +495,14 @@ fun NowPlayingPillVertical(
                     onClick()
                     true
                 }
-            }.handPointer(enabled = enabled),
+            }.handPointer(enabled = enabled)
+            .pressSqueeze(pressInteraction),
         enabled = enabled,
         shape = shape,
         contentPadding = PaddingValues(0.dp),
         colors = pillButtonColors(containerColor, contentColor),
+        elevation = null,
+        interactionSource = pressInteraction,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (currentTrackTitle != null && clampedProgress > 0f) {

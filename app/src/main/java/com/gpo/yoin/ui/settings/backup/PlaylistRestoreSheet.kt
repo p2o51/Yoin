@@ -4,6 +4,9 @@ package com.gpo.yoin.ui.settings.backup
 
 import androidx.compose.material3.LocalContentColor
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -41,12 +44,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
@@ -466,6 +466,7 @@ private fun Review(
                         .weight(1f)
                         .semantics { role = Role.Tab }
                         .handPointer(),
+                    elevation = null,
                 ) {
                     Text("${label.first} ${label.second}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -480,13 +481,13 @@ private fun Review(
                 .weight(1f)
                 .fillMaxWidth(),
             actions = { buttonHeight ->
-                Button(
+                YoinButton(
                     onClick = {
                         haptics.performConfirm()
                         onCreate()
                     },
                     enabled = canCreate,
-                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                     modifier = Modifier
                         .weight(1f)
                         .height(buttonHeight)
@@ -708,10 +709,9 @@ private fun ReviewRowItem(
                         container = MaterialTheme.colorScheme.secondaryContainer,
                         content = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
-                    ReviewStatus.NotFound -> FilledTonalButton(
+                    ReviewStatus.NotFound -> YoinFilledTonalButton(
                         onClick = onSearch,
                         enabled = enabled,
-                        shapes = ButtonDefaults.shapes(),
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         modifier = Modifier
                             .seamFade()
@@ -1118,9 +1118,9 @@ private fun Outcome(target: RestoreTarget, record: PlaylistRestoreRecord, onDone
             CountTile(record.skipped, stringResource(R.string.playlist_restore_skipped), colors.surfaceContainerHigh, colors.onSurface)
             CountTile(record.notFound, stringResource(R.string.playlist_restore_not_found), colors.surfaceContainerHigh, colors.onSurface)
         }
-        Button(
+        YoinButton(
             onClick = onDone,
-            shapes = ButtonDefaults.shapes(),
+            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)

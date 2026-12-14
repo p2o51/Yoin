@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -375,7 +375,7 @@ internal fun AccountSwitchNoticeSheet(
                 TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) {
                     Text(stringResource(R.string.home_other_profiles_switch_cancel))
                 }
-                Button(onClick = onConfirm, modifier = Modifier.handPointer()) {
+                YoinButton(onClick = onConfirm, modifier = Modifier.handPointer()) {
                     Text(confirm)
                 }
             }

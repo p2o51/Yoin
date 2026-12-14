@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.landing
 
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.component.pointerPressPreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,10 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -185,7 +186,7 @@ private fun ServiceCta(
     val focusManager = LocalFocusManager.current
     val container by animateColorAsState(if (done) tone.container else tone.accent, YoinMotion.defaultEffectsSpec(), label = "ctaBg")
     val content by animateColorAsState(if (done) tone.onContainer else tone.onAccent, YoinMotion.defaultEffectsSpec(), label = "ctaFg")
-    Button(
+    YoinButton(
         onClick = {
             if (!done && busyLabel == null) {
                 // The keyboard goes down so the answer (the mascot, an error line) is in view.
@@ -193,7 +194,7 @@ private fun ServiceCta(
                 onClick()
             }
         },
-        shapes = ButtonDefaults.shapes(),
+        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
         modifier = Modifier
             .fillMaxWidth()
@@ -393,7 +394,7 @@ internal fun SpotifyConnectScene(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = {
                     guideOpened = true
                     focusManager.clearFocus()
@@ -650,7 +651,7 @@ internal fun CopyRow(text: String) {
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             )
         }
-        FilledTonalButton(
+        YoinFilledTonalButton(
             onClick = {
                 copyToClipboard(context, text)
                 haptics.performConfirm()
