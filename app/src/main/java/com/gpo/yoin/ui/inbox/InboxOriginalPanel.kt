@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -214,7 +214,7 @@ private fun OriginalCapsule(
             // Wraps on a narrow column: 播原件, 歌曲 and 下载到手机文件 side by side don't always fit.
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 // Filled: the capsule is the tonal colour already.
-                Button(
+                YoinButton(
                     onClick = {
                         haptics.performConfirm()
                         onPlay()

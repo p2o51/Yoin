@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.tips
 
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -24,7 +26,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -142,6 +143,7 @@ internal fun TipScreen(
                     },
                     shapes = ToggleButtonDefaults.shapesFor(buttonHeight),
                     modifier = Modifier.height(buttonHeight).handPointer(),
+                    elevation = null,
                 ) {
                     if (isRead) {
                         Icon(
@@ -154,7 +156,7 @@ internal fun TipScreen(
                     Text(stringResource(R.string.tip_read), maxLines = 1)
                 }
                 Spacer(modifier = Modifier.width(FloatingBarItemGap))
-                Button(
+                YoinButton(
                     onClick = {
                         haptics.performConfirm()
                         store.setRead(current, true)
@@ -167,7 +169,7 @@ internal fun TipScreen(
                             }
                         }
                     },
-                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                     modifier = Modifier
                         .weight(1f)
                         .height(buttonHeight)

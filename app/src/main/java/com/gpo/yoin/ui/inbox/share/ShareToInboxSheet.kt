@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -54,6 +53,8 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -353,12 +354,12 @@ private fun Buttons(
             Spacer(Modifier.width(6.dp))
             Text(secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Button(
+        YoinButton(
             onClick = {
                 haptics.performConfirm()
                 onDone()
             },
-            shapes = ButtonDefaults.shapes(),
+            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
             modifier = Modifier.weight(1f).widthIn(max = 280.dp).heightIn(min = 48.dp).handPointer(),
         ) {
             Text(stringResource(R.string.share_inbox_done), maxLines = 1)

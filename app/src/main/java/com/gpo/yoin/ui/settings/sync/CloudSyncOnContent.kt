@@ -21,10 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
@@ -61,8 +59,11 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MetaFlow
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -184,7 +185,7 @@ internal fun CloudSyncOnContent(
             when (val phase = state.phase) {
                 CloudSyncPhase.NeedsReauth -> item(key = "reauth") {
                     ActionPanel(text = stringResource(R.string.settings_sync_reauth_body)) {
-                        Button(
+                        YoinButton(
                             onClick = {
                                 haptics.performConfirm()
                                 actions.onTurnOn()
@@ -205,7 +206,7 @@ internal fun CloudSyncOnContent(
                 }
                 CloudSyncPhase.CloudCopyRemoved -> item(key = "copyRemoved") {
                     ActionPanel(text = stringResource(R.string.settings_sync_copy_removed_body)) {
-                        Button(
+                        YoinButton(
                             onClick = {
                                 haptics.performConfirm()
                                 actions.onUploadAgain()
@@ -431,12 +432,11 @@ private fun LocationHero(who: String, onChange: () -> Unit) {
             )
             MetaLine(groups = listOf(MetaGroup.Plain(who)), style = MaterialTheme.typography.bodyMedium)
         }
-        FilledTonalButton(
+        YoinFilledTonalButton(
             onClick = {
                 haptics.performClick()
                 onChange()
             },
-            shapes = ButtonDefaults.shapes(),
             contentPadding = ButtonDefaults.SmallContentPadding,
             modifier = Modifier.handPointer(),
         ) {
@@ -509,13 +509,12 @@ private fun SyncStatusRow(state: CloudSyncState, now: Long, onSyncNow: () -> Uni
                     Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            Button(
+            YoinButton(
                 onClick = {
                     haptics.performClick()
                     onSyncNow()
                 },
                 enabled = !syncing,
-                shapes = ButtonDefaults.shapes(),
                 contentPadding = ButtonDefaults.SmallContentPadding,
                 modifier = Modifier.handPointer(enabled = !syncing),
             ) {
@@ -678,22 +677,22 @@ private fun CloudAccountCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (paused) {
-                    FilledTonalButton(
+                    YoinFilledTonalButton(
                         onClick = {
                             haptics.performClick()
                             account.localProfileId?.let(actions.onRequestChangedChoice)
                         },
                         enabled = !busy,
-                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                         modifier = Modifier.handPointer(enabled = !busy),
                     ) { Text(stringResource(R.string.settings_sync_changed_choose)) }
                 } else {
-                    FilledTonalButton(
+                    YoinFilledTonalButton(
                         onClick = {
                             haptics.performClick()
                             actions.onTransfer(transferArgsFor(account))
                         },
-                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                         modifier = Modifier.handPointer(),
                     ) {
                         Icon(YoinSymbols.Forward, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -775,21 +774,21 @@ private fun NotSyncingRow(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (status) {
-                    SyncAccountStatus.RemovedFromCloud -> FilledTonalButton(
+                    SyncAccountStatus.RemovedFromCloud -> YoinFilledTonalButton(
                         onClick = {
                             haptics.performConfirm()
                             onResume(account.localProfileId)
                         },
-                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                         modifier = Modifier.handPointer(),
                     ) { Text(stringResource(R.string.settings_sync_resume)) }
                     is SyncAccountStatus.NotSynced -> {
-                        FilledTonalButton(
+                        YoinFilledTonalButton(
                             onClick = {
                                 haptics.performConfirm()
                                 onStartSyncing(account.localProfileId)
                             },
-                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                             modifier = Modifier.handPointer(),
                         ) { Text(stringResource(R.string.settings_sync_start_syncing)) }
                         LinkButton(

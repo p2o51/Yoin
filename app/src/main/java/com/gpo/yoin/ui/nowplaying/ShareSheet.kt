@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinRetrySymbol
 import android.content.Context
 import android.content.res.Resources
@@ -38,9 +40,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
@@ -836,10 +836,9 @@ private fun ShareActions(
     val labelSizeSpec = YoinMotion.fastSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (canSave) {
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = onSave,
                 enabled = saveStatus != SaveStatus.Saving,
-                shape = YoinShapeTokens.Full,
                 modifier = Modifier
                     .weight(1f)
                     .height(56.dp)
@@ -879,10 +878,9 @@ private fun ShareActions(
                 }
             }
         }
-        Button(
+        YoinButton(
             onClick = onShare,
             enabled = !sharing,
-            shape = YoinShapeTokens.Full,
             modifier = Modifier
                 .weight(1f)
                 .height(56.dp)

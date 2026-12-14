@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -98,7 +98,7 @@ internal fun InboxTextListContent(
                 TextSongRow(song, onToggle = { actions.toggle(index) }, onSwap = { actions.swap(index) })
             }
         }
-        Button(
+        YoinButton(
             onClick = { actions.save(name.trim().ifEmpty { fallbackName }, artistLine) },
             enabled = draft.picked > 0,
             modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp).handPointer(),

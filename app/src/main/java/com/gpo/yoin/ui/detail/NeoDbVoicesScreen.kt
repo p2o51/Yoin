@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -43,10 +46,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -610,12 +610,12 @@ private fun WaysOut(
             enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
         ) {
-            Button(
+            YoinButton(
                 onClick = {
                     haptics.performClick()
                     neoDbUrl?.let(onOpenUrl)
                 },
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                 // The gap to the row below is the button's own, so it opens and closes with it.
                 modifier = Modifier.padding(bottom = WaysOutGap).fillMaxWidth().height(52.dp).handPointer(),
             ) { Text(stringResource(R.string.neodb_voices_open_neodb)) }
@@ -660,12 +660,12 @@ private fun WaysOut(
 @Composable
 private fun OtherWayOut(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = {
             haptics.performClick()
             onClick()
         },
-        shapes = ButtonDefaults.shapes(),
+        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
         modifier = modifier.handPointer(),
     ) { Text(label, maxLines = 1) }
 }
