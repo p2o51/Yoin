@@ -343,19 +343,9 @@ abstract class FetchVlc : DefaultTask() {
             }
         }
         check(JFile(out, "libvlc.dll").isFile) { "libvlc.dll not found in ${zip.name}" }
-        // The plugins cache (plugins.dat), so libVLC doesn't scan every plugin at each start: VLC's own vlc-cache-gen,
-        // which only runs on Windows. Without it (another host, or it fails) libVLC just scans.
-        if (System.getProperty("os.name").startsWith("Windows")) {
-            val gen = JFile(out, "vlc-cache-gen.exe")
-            ZipFile(zip).use { z -> z.getEntry("${prefix}vlc-cache-gen.exe")?.let { e -> z.getInputStream(e).use { i -> gen.outputStream().use { i.copyTo(it) } } } }
-            if (gen.isFile) {
-                val ok = runCatching {
-                    ProcessBuilder(gen.absolutePath, JFile(out, "plugins").absolutePath).directory(out).inheritIO().start().waitFor() == 0
-                }.getOrDefault(false)
-                gen.delete()
-                logger.lifecycle("libVLC plugins cache: ${if (ok && JFile(out, "plugins/plugins.dat").isFile) "written" else "not written (libVLC scans instead)"}")
-            }
-        }
+        // No plugins cache (plugins.dat, from VLC's vlc-cache-gen): it records each plugin's modification time, and
+        // installing the MSI gives the files new ones, so libVLC found it stale, printed an error per plugin (330 lines)
+        // and scanned them all anyway (Leon's SurfacePro test, 12-14). Without it libVLC just scans.
         logger.lifecycle("libVLC $v: $count files in $out")
     }
 
@@ -458,10 +448,13 @@ compose.desktop {
             windows {
                 // MSI versions are major.minor.build (≤ 255.255.65535): the app's 0.8 and the build number, so each
                 // build upgrades the one before it (same upgradeUuid: Windows replaces, never installs side by side).
-                packageVersion = yoinVersion
-                msiPackageVersion = "${yoinVersion.substringBeforeLast('.')}.${yoinBuildNumber.get().toIntOrNull()?.coerceIn(0, 65535) ?: 0}"
+                // The app's own version (app\Yoin.cfg) is the MSI's too, so Windows shows one number everywhere; About
+                // still says 0.8.0 (build n).
+                val msiVersion = "${yoinVersion.substringBeforeLast('.')}.${yoinBuildNumber.get().toIntOrNull()?.coerceIn(0, 65535) ?: 0}"
+                packageVersion = msiVersion
+                msiPackageVersion = msiVersion
                 upgradeUuid = "CE839BE1-468C-44B3-B968-8AECE659A1F4"
-                // Per user: %LOCALAPPDATA%\Programs\Yoin, no administrator prompt.
+                // Per user: %LOCALAPPDATA%\Yoin (Leon's SurfacePro install, 12-14), no administrator prompt.
                 perUserInstall = true
                 dirChooser = false
                 menu = true

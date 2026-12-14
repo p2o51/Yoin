@@ -50,6 +50,25 @@ class VlcSmokeTest {
         throw AssertionError("timed out waiting for $what: ${state.value.copy(queue = emptyList())}")
     }
 
+    /** `Yoin.exe --selftest` (VlcSelfTest) passes every check on the same libVLC, with its report where it says. */
+    @Test
+    fun theHeadlessSelfTestPasses() {
+        assumeTrue("no -Pyoin.vlcDir: skipped", !System.getProperty("yoin.vlcDir").isNullOrBlank())
+        val logDir = Files.createTempDirectory("yoin-selftest-log").toFile()
+        val old = System.getProperty("yoin.desktop.logDir")
+        try {
+            System.setProperty("yoin.desktop.logDir", logDir.absolutePath)
+            val code = VlcSelfTest.run(arrayOf("--selftest"))
+            val report = File(logDir, "selftest.txt").readText()
+            println(report)
+            assertEquals(0, code, report)
+            assertTrue(report.contains("ALL PASSED"), report)
+        } finally {
+            if (old == null) System.clearProperty("yoin.desktop.logDir") else System.setProperty("yoin.desktop.logDir", old)
+            logDir.deleteRecursively()
+        }
+    }
+
     @Test
     fun theBundledFolderIsFoundByItsLibrary() {
         val dir = Files.createTempDirectory("vlc").toFile()

@@ -64,7 +64,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.system.exitProcess
 import org.jetbrains.compose.resources.getString
 
-fun main() {
+fun main(args: Array<String>) {
     // YOI-61: the mouse wheel scrolls per notch, at once (Compose desktop otherwise animates each notch for up to
     // 100 ms); a trackpad's precise deltas were already direct. Read by DesktopScrollConfig, before any window.
     System.setProperty("compose.scrolling.smooth.enabled", "false")
@@ -74,6 +74,11 @@ fun main() {
     System.setProperty("apple.awt.application.name", "Yoin")
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
+    // Yoin.exe --selftest [--audible]: the Windows player's headless check (VlcSelfTest), then quit. No window, no
+    // app data, so it also runs beside an open Yoin.
+    if (com.gpo.yoin.desktop.player.VlcSelfTest.wanted(args)) {
+        exitProcess(com.gpo.yoin.desktop.player.VlcSelfTest.run(args))
+    }
     // -Dyoin.dev.latency=1: input → first changed frame (YOI-61; development only).
     com.gpo.yoin.desktop.app.LatencyProbe.install()
     // YOI-61 phase 2: hover prefetch holds its reads while the user scrolls; scroll bars follow macOS's style.

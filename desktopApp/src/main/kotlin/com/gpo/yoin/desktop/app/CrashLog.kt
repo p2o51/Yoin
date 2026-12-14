@@ -113,7 +113,7 @@ object CrashLog {
         log = l
         l.write(
             "INFO", "app",
-            "start: macOS ${System.getProperty("os.version")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.runtime.version")}",
+            "start: ${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.runtime.version")}",
         )
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

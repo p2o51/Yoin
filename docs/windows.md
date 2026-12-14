@@ -29,6 +29,16 @@ libVLC on the Windows CI runner (`-Pyoin.vlcDir=<folder>`; skipped elsewhere).
 - **Not gapless.** libVLC plays one media at a time; the next song opens when one ends (a short gap). Repeat one
   re-opens the song. A gapless engine would need libVLC 4's media list player or our own decoder.
 
+## Self test
+
+`Yoin.exe --selftest` (add `--audible` for the speakers at 20 %) checks the installed player without a window or an
+account: it plays three bundled 3 s tones (FLAC, Opus, FLAC) and checks play, pause / resume, seek, next, previous,
+jumping to a song, shuffle, repeat one, repeat all and the end of the queue. One PASS / FAIL line per check goes to
+`%LOCALAPPDATA%\Yoin\Logs\selftest.txt` (and yoin.log); the exit code is 0 when all passed. The launcher has no console,
+so read the file, e.g. `Start-Process -Wait -PassThru "$env:LOCALAPPDATA\Yoin\Yoin.exe" -ArgumentList
+'--selftest'` then `Get-Content "$env:LOCALAPPDATA\Yoin\Logs\selftest.txt"`. CI runs the same check
+(`VlcSmokeTest.theHeadlessSelfTestPasses`).
+
 ## Not on Windows (yet)
 
 - **Now Playing / media keys**: no System Media Transport Controls yet; the `NowPlaying` calls do nothing.
@@ -46,11 +56,14 @@ libVLC on the Windows CI runner (`-Pyoin.vlcDir=<folder>`; skipped elsewhere).
 ## Build
 
 - `fetchVlc` downloads VLC 3.0.24 for win64 from videolan.org (SHA-256 pinned in `desktopApp/build.gradle.kts`),
-  keeps libvlc/libvlccore, the audio plugins and VLC's COPYING.txt (≈ 49 MB unpacked), runs `vlc-cache-gen`, and puts
+  keeps libvlc/libvlccore, the audio plugins and VLC's COPYING.txt (≈ 49 MB unpacked), and puts
   them in the app's resources (`windows-x64/vlc`). It runs on Windows hosts only (or with `-Pyoin.vlcZip=<zip>`).
-- `packageMsi` (Windows): app name Yoin, per-user install (`%LOCALAPPDATA%\Programs\Yoin`, no admin prompt), Start menu
+  No plugins cache (`vlc-cache-gen`'s plugins.dat): it records each plugin's modification time, the MSI install gives
+  new ones, and libVLC then logs one "stale plugins cache" error per plugin and scans anyway. yoin.log says how long
+  libVLC took to start (`libVLC ready in … ms`).
+- `packageMsi` (Windows): app name Yoin, per-user install (`%LOCALAPPDATA%\Yoin`, no admin prompt), Start menu
   group and desktop shortcut, `desktopApp/icons/Yoin.ico`, a fixed upgrade UUID, MSI version `0.8.<build number>` so
-  each build upgrades the last. Unsigned: SmartScreen warns on first run.
+  each build upgrades the last (the launcher's app version in `app\Yoin.cfg` is the same number; About says 0.8.0 (build n)). Unsigned: SmartScreen warns on first run.
 - Mac-only tasks (`buildMacPlayer`, `copyMacPlayer`, `patchMacInfoPlist`, `signMacApp`) and `-Xdock:name` run on macOS
   only. The Mac app carries neither vlcj nor libVLC (vlcj is on the runtime classpath only off the Mac).
 - CI: `.github/workflows/desktop-windows.yml` (pull requests touching `desktopApp/`, `shared/` or the build, and manual

@@ -80,7 +80,11 @@ object VlcLibrary {
             return@runCatching null
         }
         System.err.println("[VlcPlayer] libVLC from ${discovery.discoveredPath()}")
-        MediaPlayerFactory(discovery, ARGS + extraArgs)
+        // How long libVLC takes to start (it loads every plugin the first time): in yoin.log, to compare starts.
+        val startedAt = System.nanoTime()
+        MediaPlayerFactory(discovery, ARGS + extraArgs).also {
+            com.gpo.yoin.desktop.app.CrashLog.info("vlc", "libVLC ready in ${(System.nanoTime() - startedAt) / 1_000_000} ms from ${discovery.discoveredPath()}")
+        }
     }.onFailure { System.err.println("[VlcPlayer] libVLC failed to load: $it") }.getOrNull()
 
     /** The bundled folder as a discovery strategy; the OS's own strategy sets the plugin path (VLC_PLUGIN_PATH on Windows). */
