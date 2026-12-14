@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -156,6 +157,14 @@ class CloudSyncSheetUiTest {
         onNodeWithText("What you get").assertExists()
         onNodeWithText("Storage and privacy").assertExists()
         onNodeWithTag(CloudSyncTags.TURN_ON).assertExists()
+        // YOI-81: What syncs says what the Mac's adapters sync (MacSyncKinds): album scores, reviews, Home layout and
+        // Memory titles both ways; album About and the Memories' AI lines shown from the phone; the rest kept in Drive.
+        onNodeWithText("Song and album ratings, album reviews").assertExists()
+        onNodeWithText("Home layout").assertExists()
+        onNodeWithText("Titles you give your Memories").assertExists()
+        onNodeWithText("From your phone, shown here").assertExists()
+        onNodeWithText("Lyric translations", substring = true).assertExists()
+        assertTrue(onAllNodes(hasText("Album ratings and reviews", substring = true)).fetchSemanticsNodes().isEmpty(), "the old line said they don't sync")
         shoot("sync-off-light")
 
         onNodeWithTag(CloudSyncTags.TURN_ON).performClick()
