@@ -213,6 +213,9 @@ struct CatalogAlbum: Hashable, Sendable {
 @MainActor
 protocol MemoryCatalog: AnyObject {
     func searchTracks(_ query: String) async -> [CatalogTrack]
+    /// [searchTracks] that throws what the service threw (offline, signed out, rate limited) instead of finding
+    /// nothing, for callers that must not record a failed search as "not found" (the Inbox's playlist matching).
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack]
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]]
     func searchAlbums(_ query: String) async -> [CatalogAlbum]
     /// The source song as its own service describes it (ISRC included), when the source is on this device.
@@ -221,6 +224,7 @@ protocol MemoryCatalog: AnyObject {
 }
 
 extension MemoryCatalog {
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] { await searchTracks(query) }
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]] { [:] }
     func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { nil }
     func close() {}

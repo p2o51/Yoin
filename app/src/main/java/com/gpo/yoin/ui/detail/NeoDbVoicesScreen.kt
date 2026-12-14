@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -87,6 +88,8 @@ import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.yoinPageContentWidth
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -215,12 +218,12 @@ private fun VoicesTopBar(albumName: String, onBackClick: () -> Unit, modifier: M
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
+            // The album scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = albumName,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             )
         }
     }

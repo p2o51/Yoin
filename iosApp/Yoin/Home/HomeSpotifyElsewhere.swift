@@ -149,15 +149,13 @@ struct SpotifyElsewherePill: View {
                 .frame(width: 28, height: 28)
                 .clipShape(.rect(cornerRadius: 4))
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(elsewhere.title)
-                        .font(YoinFont.rounded(13, relativeTo: .footnote))
-                        .foregroundStyle(scheme.onSurface)
+                    // The song and artist scroll rather than ending in "…" (YOI-71, Android HomeSpotifyElsewherePill).
+                    MarqueeText.card(elsewhere.title, font: YoinFont.rounded(13, relativeTo: .footnote),
+                                     color: scheme.onSurface)
                     HStack(spacing: 4) {
                         YoinIcon(Profile.Service.spotify.glyph, size: 12)
                             .foregroundStyle(scheme.primary)
-                        Text(elsewhere.artist)
-                            .font(.system(size: 11))
-                            .foregroundStyle(scheme.onSurfaceVariant)
+                        MarqueeText.card(elsewhere.artist, font: .system(size: 11), color: scheme.onSurfaceVariant)
                     }
                 }
                 .lineLimit(1)

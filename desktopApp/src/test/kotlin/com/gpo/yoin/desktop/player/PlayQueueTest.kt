@@ -99,6 +99,24 @@ class PlayQueueTest {
     }
 
     @Test
+    fun shuffleKeepsWhatTheUserQueuedRightAfterTheCurrentSong() {
+        // a plays; Play next x, then Add to queue y: Next in queue is x, y.
+        var p = q("a", "b", "c", "d", "e", at = 0)
+        p = p.insert(p.insertionIndex(next = true), added("x"))
+        p = p.insert(p.insertionIndex(next = false), added("y"))
+        for (seed in 0 until 20) {
+            val s = p.shuffled(Random(seed))
+            assertEquals(listOf("a", "x", "y"), s.names.take(3), "seed $seed: the queued songs stay next, in order")
+            assertEquals(setOf("b", "c", "d", "e"), s.names.drop(3).toSet())
+            assertEquals(listOf("a", "x", "y", "b", "c", "d", "e"), s.unshuffled().names)
+        }
+        // Songs queued before the current one (already played) are dealt out like the rest.
+        val later = p.copy(index = 3).shuffled(Random(1))
+        assertEquals("b", later.current?.track?.id)
+        assertEquals(6, later.entries.drop(1).size)
+    }
+
+    @Test
     fun shuffleStartsWithTheCurrentSongAndUnshuffleRestores() {
         val p = q("a", "b", "c", "d", "e", at = 3)
         val s = p.shuffled(Random(1))

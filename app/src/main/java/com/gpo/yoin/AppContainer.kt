@@ -282,6 +282,10 @@ class AppContainer(private val context: Context) {
         )
     }
     val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox get() = featureGraph.shareToInbox
+    val inboxAudioFiles: com.gpo.yoin.data.inbox.InboxAudioFiles get() = featureGraph.inboxAudioFiles
+
+    /** The application's context, for the Inbox's own audio (its names, the file picker's writes). */
+    val appContext: Context get() = context
 
     /** The Inbox widget's keys, waiting for Library's Inbox to open their way in (YOI-63). */
     val inboxLaunches: com.gpo.yoin.ui.inbox.InboxLaunches by lazy { com.gpo.yoin.ui.inbox.InboxLaunches() }

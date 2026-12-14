@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.home
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.albumDisplayName
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -63,6 +64,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressiveBackdropColors
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.rememberHeldMorphShape
 import com.gpo.yoin.ui.component.rememberPressMorphShape
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.noRippleClickable
@@ -981,18 +983,19 @@ private fun WidgetCoverCaption(card: HomeWidgetCard) {
             lineHeight = 22.sp,
         )
         // The version tag and the "E" sit on the cover's backdrop band (CoverBandBadges); the title is clean.
+        // The title scrolls rather than ending in "…" (YOI-71), as Home's shelf cards; still in Home edit.
         AlbumVersionTitle(
             name = albumNameWithoutVersion(card.shownTitle, card.version),
             version = null,
             titleStyle = titleStyle,
             modifier = Modifier.seamFade(),
+            nameEllipsizes = false,
         ) { text, titleModifier ->
-            Text(
+            MarqueeText(
                 text = text,
                 style = titleStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = titleModifier,
             )
         }
@@ -1045,6 +1048,9 @@ internal fun WidgetBackdropArtwork(
     // The band's badges' opacity, read at draw time: Library's grid ↔ list morph fades them out as the
     // cover shrinks to a list thumbnail (too small for them; the row's end carries them instead).
     bandAlpha: (() -> Float)? = null,
+    // The song playing now (YOI-72): its backdrop holds the rounded Triangle
+    // the press morphs to, so the playing cell stands out at a glance.
+    current: Boolean = false,
 ) {
     // Artists render as a clean full circle — the app-wide portrait convention
     // (Library grid/list, Artist detail) — NOT the album/song/playlist
@@ -1081,9 +1087,9 @@ internal fun WidgetBackdropArtwork(
     // Pressable content tweens its backdrop to the M3 Triangle token while
     // held (seamless RoundedPolygon morph), springing back on release.
     val backdropShape: Shape = if (interactionSource != null && pressMorph) {
-        rememberPressMorphShape(backdropPolygon, interactionSource)
+        rememberPressMorphShape(backdropPolygon, interactionSource, held = current)
     } else {
-        backdropPolygon.toShape()
+        rememberHeldMorphShape(backdropPolygon, held = current)
     }
     // Backdrop shape and cover break up as one print (a card around it, if
     // any, takes over as the print).

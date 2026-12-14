@@ -94,6 +94,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -207,6 +208,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -303,6 +305,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -384,6 +387,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -489,6 +493,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -600,6 +605,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -688,6 +694,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -771,6 +778,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -855,6 +863,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -963,6 +972,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1090,6 +1100,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1172,6 +1183,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1260,6 +1272,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1366,6 +1379,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1444,6 +1458,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1524,6 +1539,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1584,6 +1600,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1660,6 +1677,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1748,6 +1766,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -1825,6 +1844,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -2169,6 +2189,7 @@ class YoinDatabaseMigrationTest {
                 MIGRATION_INBOX_LINK,
                 MIGRATION_INBOX_PLAYLIST,
                 MIGRATION_INBOX_PLAYLIST_MATCH,
+                MIGRATION_INBOX_ORIGINAL,
             )
             .allowMainThreadQueries()
             .build()
@@ -2220,7 +2241,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(YoinDatabaseMigrations.MIGRATION_35_36, YoinDatabaseMigrations.MIGRATION_36_37, YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_35_36, YoinDatabaseMigrations.MIGRATION_36_37, YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
 
@@ -2290,7 +2311,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(YoinDatabaseMigrations.MIGRATION_36_37, YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_36_37, YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
 
@@ -2372,7 +2393,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
 
@@ -2467,13 +2488,13 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
         val album = requireNotNull(migrated.spotifyLibraryCacheDao().getAlbum("p1", "al-1"))
         assertEquals(null, album.contentRating)
         assertEquals(null, album.releaseType)
-        assertEquals(INBOX_PLAYLIST_MATCH_FROM + 1, migrated.openHelper.readableDatabase.version)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
 
         migrated.close()
     }
@@ -2543,10 +2564,10 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
-        assertEquals(INBOX_PLAYLIST_MATCH_FROM + 1, migrated.openHelper.readableDatabase.version)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
         val links = migrated.albumLinkDao()
         assertEquals(emptyList<AlbumLink>(), links.forAccount("p1", "spotify"))
         links.upsert(listOf(AlbumLink("p1", "spotify", "al-1", "al-2", "linked", 20)))
@@ -2614,7 +2635,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(MIGRATION_LIBRARY_ALBUM_DATES, MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
         val dao = migrated.libraryAlbumDateDao()
@@ -2637,7 +2658,7 @@ class YoinDatabaseMigrationTest {
             now = 20L,
         )
         assertEquals(1, dao.count("p1", MediaId.PROVIDER_SUBSONIC))
-        assertEquals(INBOX_PLAYLIST_MATCH_FROM + 1, migrated.openHelper.readableDatabase.version)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
         migrated.close()
     }
 
@@ -2695,7 +2716,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(MIGRATION_INBOX, MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
         val dao = migrated.inboxDao()
@@ -2713,7 +2734,7 @@ class YoinDatabaseMigrationTest {
         )
         assertEquals(listOf("e1"), dao.listed().map { it.id })
         assertEquals(1, dao.matches("e1").size)
-        assertEquals(INBOX_PLAYLIST_MATCH_FROM + 1, migrated.openHelper.readableDatabase.version)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
         migrated.close()
     }
 
@@ -2775,7 +2796,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(MIGRATION_INBOX_LINK, MIGRATION_INBOX_PLAYLIST, MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
         val dao = migrated.inboxDao()
@@ -2791,7 +2812,7 @@ class YoinDatabaseMigrationTest {
             InboxPlaylistMatchRow("e1", "p1", MediaId.PROVIDER_SPOTIFY, 1, 1, "[]", true, 2L),
         )
         assertEquals(1, dao.playlistMatch("e1", "p1")?.checkedCount)
-        assertEquals(INBOX_PLAYLIST_MATCH_FROM + 1, migrated.openHelper.readableDatabase.version)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
         migrated.close()
     }
 
@@ -2854,7 +2875,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_INBOX_PLAYLIST_MATCH)
+            .addMigrations(MIGRATION_INBOX_PLAYLIST_MATCH, MIGRATION_INBOX_ORIGINAL)
             .allowMainThreadQueries()
             .build()
         val dao = migrated.inboxDao()
@@ -2866,7 +2887,95 @@ class YoinDatabaseMigrationTest {
         val saved = dao.playlistMatch("pl1", "sp")
         assertEquals(2, saved?.checkedCount)
         assertEquals(true, saved?.completed)
-        assertEquals(INBOX_PLAYLIST_MATCH_FROM + 1, migrated.openHelper.readableDatabase.version)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
+        migrated.close()
+    }
+
+    /**
+     * From the shipped v44 schema (`app/schemas/.../44.json`): migrating to v45 creates `inbox_originals` (an Inbox
+     * entry's own audio, Inbox phase 2) cleanly while keeping `inbox_entries`, `inbox_playlists` and their matches.
+     */
+    @Test
+    fun should_createInboxOriginalsTable_when_migratingFromV44ToV45() = runTest {
+        val schema = org.json.JSONObject(
+            java.io.File("schemas/com.gpo.yoin.data.local.YoinDatabase/$INBOX_ORIGINAL_FROM.json").readText(),
+        ).getJSONObject("database")
+        assertEquals(INBOX_ORIGINAL_FROM, schema.getInt("version"))
+        val entities = schema.getJSONArray("entities")
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(INBOX_ORIGINAL_FROM) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            for (i in 0 until entities.length()) {
+                                val entity = entities.getJSONObject(i)
+                                val table = entity.getString("tableName")
+                                db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                                val indices = entity.optJSONArray("indices") ?: continue
+                                for (j in 0 until indices.length()) {
+                                    db.execSQL(
+                                        indices.getJSONObject(j).getString("createSql")
+                                            .replace("\${TABLE_NAME}", table),
+                                    )
+                                }
+                            }
+                            schema.optJSONArray("views")?.let { views ->
+                                for (i in 0 until views.length()) {
+                                    val view = views.getJSONObject(i)
+                                    db.execSQL(
+                                        view.getString("createSql")
+                                            .replace("\${VIEW_NAME}", view.getString("viewName")),
+                                    )
+                                }
+                            }
+                            db.execSQL(
+                                "INSERT INTO inbox_entries (id, kind, title, artist, origin, dedupeKey, state, addedAt, " +
+                                    "listedAt, updatedAt, linkUrl) VALUES ('s1', 'song', 'Ajala', 'Ezra Collective', " +
+                                    "'shared', 'song|ajala|ezra collective', 'inbox', 1, 1, 1, NULL)",
+                            )
+                            db.execSQL(
+                                "INSERT INTO inbox_playlist_matches (entryId, profileId, provider, checkedCount, totalTracks, " +
+                                    "tracksJson, completed, updatedAt) VALUES ('s1', 'sp', 'spotify', 1, 1, '[]', 1, 1)",
+                            )
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    },
+                )
+                .build(),
+        )
+        helper.writableDatabase.close()
+        helper.close()
+
+        val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
+            .addMigrations(MIGRATION_INBOX_ORIGINAL)
+            .allowMainThreadQueries()
+            .build()
+        val dao = migrated.inboxDao()
+        assertEquals("Ajala", dao.byId("s1")?.title)
+        assertEquals(1, dao.playlistMatch("s1", "sp")?.checkedCount)
+        dao.upsertOriginal(
+            InboxOriginalRow(
+                entryId = "s1",
+                type = InboxOriginalRow.TYPE_NAVIDROME_SHARE,
+                pageUrl = "https://music.example.com/share/AbC123xyz0",
+                tracksJson = "[]",
+                coverUrl = null,
+                downloadable = true,
+                format = null,
+                appName = null,
+                filePath = null,
+                sizeBytes = null,
+                expiredAt = null,
+                readAt = 9L,
+            ),
+        )
+        assertEquals("https://music.example.com/share/AbC123xyz0", dao.original("s1")?.pageUrl)
+        assertEquals(1, dao.originals().size)
+        dao.setOriginalExpired("s1", 10L)
+        assertEquals(10L, dao.original("s1")?.expiredAt)
+        assertEquals(INBOX_ORIGINAL_FROM + 1, migrated.openHelper.readableDatabase.version)
         migrated.close()
     }
 }
