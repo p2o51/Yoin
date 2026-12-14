@@ -465,6 +465,8 @@ fun FriendsAppsPromptHost(landingShowing: Boolean) {
     androidx.compose.runtime.LaunchedEffect(landingShowing) {
         if (showing == null) showing = shouldAskFriendsAppsNow(landing.isDone(), landingShowing, store)
     }
+    // Over Home: the launch splash's mark has no header mark to land on (it fades instead).
+    if (showing == true) androidx.compose.runtime.SideEffect { com.gpo.yoin.ui.launch.LaunchSplash.onHomeCovered() }
     AnimatedVisibility(
         visible = showing == true,
         enter = YoinMotion.fadeIn(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) +

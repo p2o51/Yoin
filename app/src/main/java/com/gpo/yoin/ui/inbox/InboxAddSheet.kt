@@ -146,6 +146,7 @@ internal fun InboxAddSheet(
     onLandingFlown: () -> Unit = {},
     onPasteTyping: () -> Unit = {},
     onOpenShared: () -> Unit = {},
+    textListActions: InboxTextListActions = InboxTextListActions(),
 ) {
     val context = LocalContext.current
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -222,6 +223,7 @@ internal fun InboxAddSheet(
             onPasteText = { onPasteText(it, true) },
             onPasteTyping = onPasteTyping,
             onOpenShared = onOpenShared,
+            textListActions = textListActions,
             onDone = hideThenDismiss,
             autoLeave = true,
             onAdd = onAdd,
@@ -315,6 +317,7 @@ internal fun InboxAddSheetContent(
     autoFocus: Boolean = true,
     onPasteTyping: () -> Unit = {},
     onOpenShared: () -> Unit = {},
+    textListActions: InboxTextListActions = InboxTextListActions(),
     onDone: () -> Unit = {},
     // The receipt leaves on its own once settled (off in renders and previews, which hold a still frame).
     autoLeave: Boolean = false,
@@ -383,6 +386,9 @@ internal fun InboxAddSheetContent(
                                 }
                             },
                     )
+                }
+                InboxSheetMode.TextList -> state.textList?.let { draft ->
+                    InboxTextListContent(draft = draft, actions = textListActions, modifier = Modifier.padding(top = 8.dp))
                 }
                 InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
                 InboxSheetMode.Recognize -> InboxRecognizeContent(
@@ -508,10 +514,13 @@ private fun PasteLink(
                     when (said) {
                         InboxPasteProblem.ClipboardHasNoLink -> R.string.inbox_sheet_paste_clipboard_empty
                         InboxPasteProblem.NoLink -> R.string.inbox_sheet_paste_no_link
+                        InboxPasteProblem.OwnServer -> R.string.share_inbox_own_server_body
+                        InboxPasteProblem.NeedsPublicShare -> R.string.share_inbox_needs_public
+                        InboxPasteProblem.ShareExpired -> R.string.share_inbox_share_expired
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (said == InboxPasteProblem.NoLink) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (said != InboxPasteProblem.ClipboardHasNoLink) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .padding(start = 16.dp, end = 16.dp, top = 6.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },

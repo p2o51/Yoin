@@ -260,7 +260,10 @@ internal fun LibraryCollection(
                     contentType = { it.contentType },
                 ) { cell ->
                     val itemModifier = Modifier.animateItem(
-                        fadeInSpec = effects,
+                        // A cell coming in (the first page, the next page as the grid scrolls on, a
+                        // filter) is simply there: fading in, its cover and colours came up see-through
+                        // (YOI-74). Moving and leaving keep their springs.
+                        fadeInSpec = null,
                         placementSpec = if (reducedMotion) null else placement,
                         fadeOutSpec = effects,
                     )
@@ -764,7 +767,8 @@ private fun PlaylistCell(
 
 /**
  * Home's song circle behind the cover. The song playing now says so (its
- * title in the accent, the equalizer before it); a song Yoin can't play is
+ * circle turns into the rounded triangle, its title in the accent, the
+ * equalizer before it); a song Yoin can't play is
  * dimmed, and a tap says why in place of its line.
  */
 @Composable
@@ -818,6 +822,7 @@ private fun SongCell(
                 interactionSource = interactionSource,
                 requestSizePx = requestSizePx,
                 pressMorph = false,
+                current = isCurrent,
             )
         },
         title = {

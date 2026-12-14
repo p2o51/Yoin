@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -218,6 +220,9 @@ class InboxRepository(
      * key they make. When that key is already another entry's (the same song searched before, or shared from
      * another service), the two become one ([mergeInto]) and no second row is left.
      */
+    private fun isShortLink(url: String?): Boolean =
+        url?.let(YoinMusicLinkParser::parse)?.kind == YoinMusicLinkKind.ShortLink
+
     suspend fun fillLink(id: String, draft: InboxDraft): InboxLinkFilled? = database.withTransaction {
         val row = dao.byId(id) ?: return@withTransaction null
         val key = InboxDedupe.key(draft.kind, draft.title, draft.artist)
@@ -232,6 +237,9 @@ class InboxRepository(
                 artworkUrl = draft.artworkUrl ?: row.artworkUrl,
                 isrc = draft.isrc ?: row.isrc,
                 durationSec = draft.durationSec ?: row.durationSec,
+                // A short link (a NetEase / QQ Music share code) is kept as what it led to, so the entry knows it's a
+                // playlist whose songs Yoin reads (keepsSongs) and opens that, not the short link again.
+                linkUrl = if (isShortLink(row.linkUrl)) draft.linkUrl ?: row.linkUrl else row.linkUrl,
                 dedupeKey = key,
                 updatedAt = clock(),
             ),
@@ -259,6 +267,11 @@ class InboxRepository(
             }
         }
         dao.deletePlaylistMatches(pending.id)
+        // Audio of its own (a share read late) goes with it too, unless [other] has its own.
+        dao.original(pending.id)?.let { original ->
+            if (dao.original(other.id) == null) dao.upsertOriginal(original.copy(entryId = other.id))
+            dao.deleteOriginal(pending.id)
+        }
         dao.delete(pending.id)
         val listed = pending.state == InboxEntryRow.STATE_INBOX
         dao.upsert(
@@ -297,6 +310,46 @@ class InboxRepository(
     suspend fun savePlaylist(entryId: String, playlist: SharedPlaylist) = database.withTransaction {
         if (dao.byId(entryId) == null) return@withTransaction
         dao.upsertPlaylist(InboxPlaylistCodec.toRow(entryId, playlist, clock()))
+    }
+
+    /**
+     * A song list split from text (#yoin:#120): a new playlist entry named [name] on top, its songs kept with it,
+     * never merged into another entry (two lists can share a name: [dedupeKey] is the entry's own). [artistLine] is
+     * the row's second line (the first artists of the list). The cap applies as for any add.
+     */
+    suspend fun keepTextPlaylist(
+        name: String,
+        artistLine: String,
+        tracks: List<InboxPlaylistTrack>,
+    ): InboxLinkKept = database.withTransaction {
+        val now = clock()
+        val id = newId()
+        val row = InboxEntryRow(
+            id = id,
+            kind = InboxKind.Playlist.token,
+            title = name.trim(),
+            artist = artistLine.trim(),
+            album = null,
+            artworkUrl = null,
+            coverKey = null,
+            coverProfileId = null,
+            isrc = null,
+            upc = null,
+            durationSec = null,
+            origin = InboxOrigin.Text.token,
+            originService = null,
+            originProvider = null,
+            originId = null,
+            dedupeKey = "text|$id",
+            state = InboxEntryRow.STATE_INBOX,
+            addedAt = now,
+            listedAt = now,
+            updatedAt = now,
+            linkUrl = null,
+        )
+        dao.upsert(row)
+        dao.upsertPlaylist(InboxPlaylistCodec.textRow(id, tracks, now))
+        InboxLinkKept(entry = row.toEntry(), created = true, wasListed = false, evicted = evictOverflow(now))
     }
 
     /** The songs kept with [entryId]; null when none are (not a NetEase / QQ Music playlist, or not read yet). */
@@ -386,6 +439,99 @@ class InboxRepository(
         dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(next))
     }
 
+    // ── An entry's own audio (Inbox phase 2) ───────────────────────────────────────────────────────
+
+    /** The listed entries' own audio, by entry id. */
+    val originals: Flow<Map<String, InboxOriginal>> = dao.observeListedOriginals()
+        .map { rows -> rows.mapNotNull(InboxOriginalCodec::fromRow).associateBy { it.entryId } }
+        .distinctUntilChanged()
+
+    suspend fun original(entryId: String): InboxOriginal? = dao.original(entryId)?.let(InboxOriginalCodec::fromRow)
+
+    fun observeOriginal(entryId: String): Flow<InboxOriginal?> =
+        dao.observeOriginal(entryId).map { row -> row?.let(InboxOriginalCodec::fromRow) }.distinctUntilChanged()
+
+    /**
+     * [draft] added as any add is ([add]: the same thing again is the same entry, brought to the top), carrying
+     * [original] (built for the entry's id) and, for several tracks, [songs] kept as its playlist. One transaction.
+     */
+    suspend fun keepWithOriginal(
+        draft: InboxDraft,
+        original: (entryId: String, now: Long) -> InboxOriginal,
+        songs: List<InboxPlaylistTrack>? = null,
+    ): InboxAddResult = database.withTransaction {
+        val result = add(draft)
+        val now = clock()
+        dao.upsertOriginal(InboxOriginalCodec.toRow(original(result.entryId, now)))
+        songs?.let { replaceOriginalSongs(result.entryId, it, now) }
+        result
+    }
+
+    /** A kept link read as a share at last ([fillLink]), carrying [original] and its [songs]. */
+    suspend fun fillWithOriginal(
+        id: String,
+        draft: InboxDraft,
+        original: (entryId: String, now: Long) -> InboxOriginal,
+        songs: List<InboxPlaylistTrack>? = null,
+    ): InboxLinkFilled? = database.withTransaction {
+        val filled = fillLink(id, draft) ?: return@withTransaction null
+        val now = clock()
+        dao.upsertOriginal(InboxOriginalCodec.toRow(original(filled.entryId, now)))
+        songs?.let { replaceOriginalSongs(filled.entryId, it, now) }
+        filled
+    }
+
+    /**
+     * Keeps [songs] as [entryId]'s playlist. When they differ from the songs it had (another share with the same
+     * title and artist line joined this entry), each account's matches are dropped: they're by position, so the old
+     * ones would play and save the previous share's songs, and matching (enqueued after) only fills what's unchecked.
+     */
+    private suspend fun replaceOriginalSongs(entryId: String, songs: List<InboxPlaylistTrack>, now: Long) {
+        val before = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow)?.tracks
+        if (before != null && before != songs) dao.deletePlaylistMatches(entryId)
+        dao.upsertPlaylist(InboxPlaylistCodec.originalRow(entryId, songs, now))
+    }
+
+    /** A share read again: its tracks (fresh tokens) and cover, and it plays again. */
+    suspend fun refreshOriginal(original: InboxOriginal) = database.withTransaction {
+        if (dao.byId(original.entryId) == null) return@withTransaction
+        dao.upsertOriginal(InboxOriginalCodec.toRow(original.copy(expired = false)))
+    }
+
+    /** The share answered "not found" or "expired": its rows read 已失效 until it plays again. */
+    suspend fun markOriginalExpired(entryId: String) = dao.setOriginalExpired(entryId, clock())
+
+    suspend fun deleteOriginal(entryId: String) = dao.deleteOriginal(entryId)
+
+    /** Every entry's own audio with its entry as it is now (null: the entry is gone), for the file sweep. */
+    suspend fun originalsWithEntries(): List<Pair<InboxOriginal, InboxEntryRow?>> =
+        dao.originals().mapNotNull { row -> InboxOriginalCodec.fromRow(row)?.let { it to dao.byId(row.entryId) } }
+
+    /**
+     * 改名: [id] now reads [title] by [artist] (a file shared in with no tags, or wrong ones). What its accounts had
+     * found goes (it is looked for again under the new name). When another entry already has that name, this one
+     * keeps a key of its own rather than merging.
+     */
+    suspend fun rename(id: String, title: String, artist: String): Boolean = database.withTransaction {
+        val row = dao.byId(id) ?: return@withTransaction false
+        val newTitle = title.trim().ifEmpty { return@withTransaction false }
+        val newArtist = artist.trim()
+        if (newTitle == row.title && newArtist == row.artist) return@withTransaction true
+        val key = InboxDedupe.key(InboxKind.of(row.kind), newTitle, newArtist)
+        val taken = dao.byDedupeKey(key)?.takeIf { it.id != id } != null
+        dao.upsert(
+            row.copy(
+                title = newTitle,
+                artist = newArtist,
+                dedupeKey = if (taken) "$key|$id" else key,
+                updatedAt = clock(),
+            ),
+        )
+        dao.deleteMatches(id)
+        dao.deletePlaylistMatches(id)
+        true
+    }
+
     /** Listed entries kept from a link whose title isn't read yet, oldest first. */
     suspend fun pendingLinks(): List<InboxEntry> = dao.listedPendingLinks().map { it.toEntry() }
 
@@ -409,6 +555,7 @@ class InboxRepository(
     suspend fun undo(result: InboxAddResult) = database.withTransaction {
         if (result.created) {
             dao.deleteMatches(result.entryId)
+            dao.deleteOriginal(result.entryId)
             dao.deletePlaylist(result.entryId)
             dao.deletePlaylistMatches(result.entryId)
             dao.delete(result.entryId)

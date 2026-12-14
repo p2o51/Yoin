@@ -111,6 +111,36 @@ internal object InboxPlaylistCodec {
         readAt = now,
     )
 
+    /** A list split from text ([InboxOrigin.Text]): no service, no owner. */
+    fun textRow(entryId: String, tracks: List<InboxPlaylistTrack>, now: Long): InboxPlaylistRow = InboxPlaylistRow(
+        entryId = entryId,
+        service = TEXT_SERVICE,
+        owner = null,
+        description = null,
+        episode = false,
+        totalTracks = tracks.size,
+        tracksJson = json.encodeToString(TRACKS, tracks),
+        readAt = now,
+    )
+
+    /** [InboxPlaylistRow.service] of a list split from text (no [YoinMusicLinkService] has this name). */
+    const val TEXT_SERVICE = "text"
+
+    /** The songs of a share that carries its own audio (a Navidrome share of several tracks, Inbox phase 2). */
+    fun originalRow(entryId: String, tracks: List<InboxPlaylistTrack>, now: Long): InboxPlaylistRow = InboxPlaylistRow(
+        entryId = entryId,
+        service = ORIGINAL_SERVICE,
+        owner = null,
+        description = null,
+        episode = false,
+        totalTracks = tracks.size,
+        tracksJson = json.encodeToString(TRACKS, tracks),
+        readAt = now,
+    )
+
+    /** [InboxPlaylistRow.service] of a share's songs ([originalRow]; no [YoinMusicLinkService] has this name). */
+    const val ORIGINAL_SERVICE = "navidrome"
+
     /** Null when the row's JSON can't be read (a newer, incompatible shape). */
     fun fromRow(row: InboxPlaylistRow): InboxPlaylist? = runCatching {
         InboxPlaylist(

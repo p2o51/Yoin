@@ -2152,14 +2152,18 @@ private fun CompactPlayingContent(
                                         orientation = Orientation.Vertical,
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        NowPlayingRatingBar(
-                                            songId = state.songId,
-                                            rating = state.rating,
-                                            onRatingCommit = onRatingChange,
-                                            clear = ratingClear,
-                                            onRatingClear = onRatingClear,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
+                                        if (state.temporary != null) {
+                                            LockedRatingBar(Modifier.fillMaxSize())
+                                        } else {
+                                            NowPlayingRatingBar(
+                                                songId = state.songId,
+                                                rating = state.rating,
+                                                onRatingCommit = onRatingChange,
+                                                clear = ratingClear,
+                                                onRatingClear = onRatingClear,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
                                     }
 
                                     Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
@@ -2171,7 +2175,9 @@ private fun CompactPlayingContent(
                                         isStarred = state.isStarred,
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            if (state.serviceFeatures.supportsFavorites) {
+                                            if (state.temporary != null) {
+                                                KeepInLibraryButton()
+                                            } else if (state.serviceFeatures.supportsFavorites) {
                                                 FavoriteButton(
                                                     isStarred = state.isStarred,
                                                     quietFlips = state.favoriteQuietFlips,
@@ -3075,14 +3081,18 @@ private fun TwoColumnPlayingContent(
                 orientation = Orientation.Vertical,
                 modifier = Modifier.weight(1f),
             ) {
-                NowPlayingRatingBar(
-                    songId = state.songId,
-                    rating = state.rating,
-                    onRatingCommit = onRatingChange,
-                    clear = ratingClear,
-                    onRatingClear = onRatingClear,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (state.temporary != null) {
+                    LockedRatingBar(Modifier.fillMaxSize())
+                } else {
+                    NowPlayingRatingBar(
+                        songId = state.songId,
+                        rating = state.rating,
+                        onRatingCommit = onRatingChange,
+                        clear = ratingClear,
+                        onRatingClear = onRatingClear,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
             RatingClearSlot(target = ratingClear, starred = state.isStarred) {
@@ -3840,6 +3850,7 @@ private fun TwoColumnPlayingContent(
                                 label = {
                                     PlayingFromLabel(
                                         activityContext = state.activityContext,
+                                        temporary = state.temporary,
                                         fallbackAlbumName = state.albumName,
                                         onAlbumClick = onAlbumClick,
                                         onArtistClick = onArtistClick,
@@ -4458,7 +4469,9 @@ private fun TwoColumnFavoriteButtons(
     onAddCurrentToPlaylist: () -> Unit,
     onAddCurrentToLibrary: () -> Unit,
 ) {
-    if (state.serviceFeatures.supportsFavorites) {
+    if (state.temporary != null) {
+        KeepInLibraryButton()
+    } else if (state.serviceFeatures.supportsFavorites) {
         FavoriteButton(
             isStarred = state.isStarred,
             quietFlips = state.favoriteQuietFlips,
@@ -4581,6 +4594,7 @@ private fun WideTopBar(
             // width (Wide has plenty); falls back to "NOW PLAYING" with no context.
             PlayingFromLabel(
                 activityContext = state.activityContext,
+                temporary = state.temporary,
                 fallbackAlbumName = state.albumName,
                 onAlbumClick = onAlbumClick,
                 onArtistClick = onArtistClick,
@@ -4727,6 +4741,7 @@ internal fun StageTopBar(
         ) {
             PlayingFromLabel(
                 activityContext = state.activityContext,
+                temporary = state.temporary,
                 fallbackAlbumName = state.albumName,
                 onAlbumClick = onAlbumClick,
                 onArtistClick = onArtistClick,
@@ -5391,7 +5406,10 @@ private fun ExpandedDetailPage(
             contentBottomPadding = aboutBottomPadding,
             modifier = modifier,
         )
-        NowPlayingDetailPage.Note -> {
+        // An Inbox entry's own audio (Inbox phase 2): no notes until it is kept in a library.
+        NowPlayingDetailPage.Note -> if (state.temporary != null) {
+            LockedNotePane(modifier)
+        } else {
             val deletion = LocalNoteDeletion.current
             NoteFullscreenPane(
                 notes = notes,
@@ -5985,7 +6003,13 @@ private fun PlayingFromLabel(
      * dense two-column top row) keeps the one line that names it.
      */
     nameOnly: Boolean = false,
+    /** An Inbox entry's own audio plays (Inbox phase 2): the small 收件箱 badge instead. */
+    temporary: NowPlayingTemporaryUi? = null,
 ) {
+    if (temporary != null) {
+        Box(modifier, contentAlignment = Alignment.CenterStart) { TemporaryBadge(temporary) }
+        return
+    }
     val kindLabel: String?
     val nameLabel: String
     val clickAction: (() -> Unit)?

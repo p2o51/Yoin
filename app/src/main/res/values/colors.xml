@@ -10,10 +10,11 @@
     <color name="yoin_window_background">#FFFFFBFE</color>
 
     <!--
-      Cold-start splash background (Theme.Yoin.Splash, API 31+). A near-black
-      blue, matching the dark end of the Compose splash's primary-tinted radial
-      so the system splash → bloom handoff is seamless. Always dark, so it is
-      duplicated (not overridden) in values-night.
+      Cold-start splash background (Theme.Yoin.Splash). It has to be a static resource, so it stands in for
+      Home's first frame, which is the wallpaper's Expressive scheme (surfaceContainer -> background ->
+      surfaceContainerLow): the same lightness, so the splash fading into Home never flashes (YOI-74).
+      API 31+ (values-v31 / -v34) takes the system's own wallpaper neutrals; before that, Yoin's violet
+      scheme's. Light here, dark in values-night.
     -->
-    <color name="yoin_splash_background">#FF06070F</color>
+    <color name="yoin_splash_background">#FFF8F2FB</color>
 </resources>

@@ -99,6 +99,19 @@ final class InboxCoordinator {
 
     func undo(_ result: InboxAddResult) { store.undo(result) }
 
+    /// A playlist's songs came in: they are looked for in every account (`InboxPlaylistMatcher`).
+    @ObservationIgnored var onPlaylistKept: @MainActor (String) -> Void = { InboxPlaylistMatcher.shared.enqueue($0) }
+
+    /// A song list split from text (Inbox phase 1, #yoin:#120): its ticked songs kept as one playlist entry named
+    /// [name] on top, then matched in each account in the background like a shared NetEase / QQ Music playlist.
+    @discardableResult
+    func keepTextPlaylist(name: String, artistLine: String, tracks: [InboxPlaylistTrack]) -> InboxAddResult? {
+        guard !tracks.isEmpty else { return nil }
+        let result = store.keepTextPlaylist(name: name, artistLine: artistLine, tracks: tracks)
+        onPlaylistKept(result.entryId)
+        return result
+    }
+
     /// Searches every account [entryId] has no answer from yet (a song or an album that has been read; a playlist,
     /// an artist or a link not read yet is never matched).
     func matchMissing(_ entryId: String) {
@@ -125,12 +138,21 @@ final class InboxCoordinator {
         searching.insert(key)
         return Task { [weak self] in
             guard let self else { return }
-            defer { self.searching.remove(key) }
+            var renamed = false
+            defer {
+                self.searching.remove(key)
+                // Renamed while this search ran: its answer was for the old name, so look again under the new one.
+                if renamed { self.search(entryId, profileId) }
+            }
             guard let entry = store.entry(entryId) else { return }
             if !force, store.matches(entryId)[profileId] != nil { return }
             guard let account = accounts().first(where: { $0.id == profileId }) else { return }
             // Unreachable for now: say not found, so a tap searches again.
             let found = (try? await find(entry, account)) ?? nil
+            if let now = store.entry(entryId), now.title != entry.title || now.artist != entry.artist {
+                renamed = true
+                return
+            }
             // An answer that landed meanwhile (a known match, a tap's search) stands.
             if !force, store.matches(entryId)[profileId] != nil { return }
             store.saveMatch(entryId, profileId: profileId,
