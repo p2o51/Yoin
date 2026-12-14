@@ -2906,6 +2906,7 @@ private fun ActivityHeroCard(
             WidgetBackdropArtwork(
                 model = entry.coverArtUrl,
                 kind = widgetShapeKindForActivity(entry.entityType),
+                songId = (entry.target as? HomeEntryTarget.SongTarget)?.song?.id?.toString(),
                 contentDescription = entry.title,
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interactionSource,
@@ -3024,6 +3025,7 @@ private fun ActivitySmallCard(
                 WidgetBackdropArtwork(
                     model = entry.coverArtUrl,
                     kind = widgetShapeKindForActivity(entry.entityType),
+                    songId = (entry.target as? HomeEntryTarget.SongTarget)?.song?.id?.toString(),
                     contentDescription = entry.title,
                     extractBackdropColors = extractBackdropColors,
                     interactionSource = interactionSource,
@@ -3107,6 +3109,7 @@ private fun ActivityPosterCard(
                 WidgetBackdropArtwork(
                     model = entry.coverArtUrl,
                     kind = widgetShapeKindForActivity(entry.entityType),
+                    songId = (entry.target as? HomeEntryTarget.SongTarget)?.song?.id?.toString(),
                     contentDescription = entry.title,
                     extractBackdropColors = extractBackdropColors,
                     interactionSource = interactionSource,
@@ -3180,6 +3183,7 @@ private fun ActivityWideCard(
             WidgetBackdropArtwork(
                 model = entry.coverArtUrl,
                 kind = widgetShapeKindForActivity(entry.entityType),
+                songId = (entry.target as? HomeEntryTarget.SongTarget)?.song?.id?.toString(),
                 contentDescription = entry.title,
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interactionSource,
