@@ -56,6 +56,8 @@ struct NowPlayingView: View, Equatable {
     @State private var noteSort: NotesStore.SortMode = .timeline
     @State private var rating: Double? = 6.3
     @State private var favorite = true
+    /// 收进资料库's sheet, for the Inbox entry whose own audio plays (Inbox phase 2).
+    @State private var keepRequest: NowPlayingTemporaryUI?
     /// One "hands on the controls" state for rating, heart, transport and
     /// the progress bar: while it is on, the progress bar sits in glass.
     /// `-screen np-touch` starts with it (and a held rating) on.
@@ -659,6 +661,20 @@ struct NowPlayingView: View, Equatable {
         .sheet(item: $share) { item in
             shareSheet(item)
         }
+        // 收进资料库 (Inbox phase 2): the accounts the playing Inbox entry was found in.
+        .sheet(item: $keepRequest) { request in
+            TemporaryKeepSheet(entryId: request.entryId, scheme: scheme).reportsSheetRise()
+        }
+        #if DEBUG
+        .task {
+            // `-inboxDemoKeep YES`: the keep sheet, once the Inbox entry's own audio plays.
+            guard InboxOriginalsDemo.opensKeep, demo == nil else { return }
+            for _ in 0..<40 where keepRequest == nil {
+                if let temporary { keepRequest = temporary; break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        #endif
         // About's long-press sheet and a note's edit card ask for the share sheet here.
         .onChange(of: ShareSheetHost.shared.serial) { _, _ in
             guard let request = ShareSheetHost.shared.take() else { return }
@@ -1043,7 +1059,7 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// The cover's double tap in Focus likes the song (Android rememberFocusLike): only where the song can be liked.
-    private var focusLikeOffered: Bool { !isEpisode && heartKnown }
+    private var focusLikeOffered: Bool { !isEpisode && heartKnown && temporary == nil }
 
     /// Likes the song through the ♡ button's own action unless it is liked already (never unlikes), and shows the heart
     /// where the tap landed (global).
@@ -1570,6 +1586,11 @@ struct NowPlayingView: View, Equatable {
             // DockedCoverSlot: the cover row flies the cover into it.
             Spacer().frame(width: docked ? NowPlayingExpanded.dockedSlot : 0)
             let from = playingFrom
+            if let temporary {
+                // An Inbox entry's own audio: the small 收件箱 badge instead (Inbox phase 2).
+                TemporaryBadge(temporary: temporary, scheme: scheme)
+                    .offset(x: docked ? 10 : 0)
+            } else {
             routeLink(from.route, label: from.hint) {
                 VStack(alignment: .leading, spacing: 0) {
                     // PlayingFromLabel: labelSmall kind over labelMedium name; started from a list,
@@ -1579,15 +1600,15 @@ struct NowPlayingView: View, Equatable {
                             .yoinRole(Tokens.type.labelSmall)
                             .foregroundStyle(scheme.onSurfaceVariant.opacity(0.55))
                     }
-                    Text(from.name)
-                        .yoinRole(Tokens.type.labelMedium)
-                        .foregroundStyle(scheme.onSurface)
+                    // The album / playlist / artist scrolls rather than ending in "…" (YOI-71).
+                    MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface)
                 }
             }
             .lineLimit(1)
             .padding(.vertical, 2)
             .padding(.horizontal, 4)
             .offset(x: docked ? 10 : 0)
+            }
             Spacer(minLength: 0)
             // In the tree only while docked: hidden tabs take no taps. They fade in and rise 8 pt with the
             // docked cover, in the stage change's own transaction (Yoin.stageSettle), and leave the same way
@@ -1710,6 +1731,9 @@ struct NowPlayingView: View, Equatable {
                 // The rating bar and its Sing form are one bar (ColumnBar.swift): turning Sing on slides the fill
                 // from the score to the vocal level and gives the number's slot to the microphone (Android PR #395).
                 SingRatingMorph(showSing: showSingInRatingColumn) {
+                  if temporary != nil {
+                    LockedRatingBar(scheme: scheme, onHint: showLockedHint)
+                  } else {
                     RatingBar(value: ratingBinding, scheme: scheme, held: ratingHeld,
                               gestureKey: engineTrack.map(NowPlayingData.key) ?? "mock", haptics: demo == nil,
                               onHold: { down in
@@ -1737,6 +1761,7 @@ struct NowPlayingView: View, Equatable {
                     .opacity(isEpisode ? 0 : 1)
                     .allowsHitTesting(!isEpisode)
                     .animation(Yoin.effects, value: isEpisode)
+                  }
                 } sing: { arrived in
                     SingVocalVerticalSlider(
                         level: model.sing.sliderPosition,
@@ -1927,7 +1952,23 @@ struct NowPlayingView: View, Equatable {
         }
     }
 
+    /// An Inbox entry's own audio plays (Inbox phase 2, `PlayableTrack.isTemporary`): the 收件箱 badge, 收进资料库 for
+    /// the heart, the rating and notes locked. nil for every account's songs.
+    private var temporary: NowPlayingTemporaryUI? { NowPlayingTemporaryUI(engineTrack) }
+
+    /// The locked rating's or notes' tap: they open once it is kept.
+    private func showLockedHint() { PlaylistActions.shared.show(InboxOriginalCopy.npLocked) }
+
+    @ViewBuilder
     private var heart: some View {
+        if let temporary {
+            KeepInLibraryButton(scheme: scheme, size: Tokens.np.HEART_SIZE.cg) { keepRequest = temporary }
+        } else {
+            favoriteHeart
+        }
+    }
+
+    private var favoriteHeart: some View {
         let favorite = isFavorite
         // The liked heart borrows PAUSE's accent surface, or (World) keeps
         // its own in-flow tonal surface.
@@ -2931,7 +2972,17 @@ struct NowPlayingView: View, Equatable {
 
     /// Android NoteFullscreenPane over the store: seek, align and delete go
     /// straight to it; the list shows the draft while writing.
+    @ViewBuilder
     private var notePage: some View {
+        // An Inbox entry's own audio (Inbox phase 2): no notes until it is kept in a library.
+        if temporary != nil {
+            LockedNotePane(scheme: scheme)
+        } else {
+            songNotePage
+        }
+    }
+
+    private var songNotePage: some View {
         let key = currentNoteKey
         let notes = demo?.notes ?? NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
         return NowPlayingNotePage(
@@ -3587,14 +3638,19 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// The artist, with the release's EP / Single and version tags after it scrolling with it as one marquee unit
-    /// (owner 2026-11-26, iOS option B: the title keeps only the E); the artist alone without tags.
+    /// (owner 2026-11-26, iOS option B: the title keeps only the E); the artist alone without tags, scrolling too
+    /// rather than ending in "…" (YOI-71, Android's artist lines).
     @ViewBuilder
     private func artistLine(_ p: PlaybackSnapshot, font: Font, role: YoinTokens.TypographyStyle? = nil) -> some View {
         let tags = ReleaseTags.tags(p.album)
         if tags.isEmpty, let role {
-            Text(p.album.artist).yoinRole(role).foregroundStyle(scheme.onSurfaceVariant)
+            MarqueeText(text: p.album.artist, font: .gsf(role.size.cg, Font.Weight(gsf: role.weight)),
+                        color: scheme.onSurfaceVariant, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
+                .tracking(role.letterSpacing.cg)
+                .frame(minHeight: role.lineHeight.cg)
         } else if tags.isEmpty {
-            Text(p.album.artist).font(font).foregroundStyle(scheme.onSurfaceVariant)
+            MarqueeText(text: p.album.artist, font: font, color: scheme.onSurfaceVariant,
+                        initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
         } else {
             MarqueeText(text: p.album.artist, font: font, color: scheme.onSurfaceVariant,
                         initialDelay: 1.5, repeatDelay: 2, edgeFade: 28, tags: tags, tagScheme: scheme)
@@ -3895,6 +3951,11 @@ struct NowPlayingView: View, Equatable {
         // The demo phone writes nothing: its pill keeps the moment, as a note's anchor, on the phone alone.
         if let demo {
             withAnimation(Yoin.spatial) { demo.write() }
+            return
+        }
+        // A temporary track (an Inbox entry's own audio) takes notes once it is kept in a library.
+        if temporary != nil {
+            showLockedHint()
             return
         }
         if draft.isEmpty {
@@ -5090,6 +5151,9 @@ extension NowPlayingView {
             .accessibilityLabel(stage == .focus ? String(localized: "Back") : String(localized: "Collapse Now Playing"))
             let from = playingFrom
             VStack(alignment: .leading, spacing: 0) {
+                if let temporary {
+                    TemporaryBadge(temporary: temporary, scheme: scheme)
+                } else {
                 routeLink(from.route, label: from.hint) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let kind = from.kind {
@@ -5098,19 +5162,17 @@ extension NowPlayingView {
                                 .foregroundStyle(scheme.onSurfaceVariant.opacity(0.55))
                                 .fixedSize()
                         }
-                        Text(from.name)
-                            .yoinRole(Tokens.type.labelMedium)
-                            .foregroundStyle(scheme.onSurface)
+                        // The album / playlist / artist scrolls rather than ending in "…" (YOI-71).
+                        MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface)
                     }
                     .lineLimit(1)
                     .padding(.vertical, 2)
                     .padding(.horizontal, 4)
                 }
+                }
                 if titleInBar {
-                    Text("\(p.track.title) - \(p.album.artist)")
-                        .yoinRole(Tokens.type.labelMedium)
-                        .foregroundStyle(scheme.onSurface)
-                        .lineLimit(1)
+                    MarqueeText.card("\(p.track.title) - \(p.album.artist)", role: Tokens.type.labelMedium,
+                                     color: scheme.onSurface)
                         .padding(.leading, 4)
                 }
             }

@@ -557,7 +557,17 @@ fun NowPlayingPillVertical(
                         color = contentColor,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        // As the bar's pill: a track title scrolls (YOI-71); the idle / error status ends in "…".
+                        overflow = if (shown.title != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = if (shown.title != null) {
+                            Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2000,
+                                initialDelayMillis = 1500,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     Text(
                         text = shown.artist ?: connectionErrorMessage.orEmpty(),
@@ -568,7 +578,16 @@ fun NowPlayingPillVertical(
                         color = contentColor.copy(alpha = 0.8f),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = if (shown.artist != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = if (shown.artist != null) {
+                            Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2000,
+                                initialDelayMillis = 2500,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                 }
             }

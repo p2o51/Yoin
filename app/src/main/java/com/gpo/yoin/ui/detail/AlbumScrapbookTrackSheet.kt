@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.aiProviderName
 import com.gpo.yoin.ui.component.handPointer
@@ -61,6 +62,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import com.gpo.yoin.ui.component.NoteMarkupText
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.notes.editor.NoteEditCard
 import com.gpo.yoin.ui.notes.editor.NoteEditCardColors
 import com.gpo.yoin.ui.notes.editor.NoteEditStamp
@@ -328,12 +331,12 @@ private fun ScoreHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.width(12.dp))
-        Text(
+        // The sheet's song scrolls rather than ending in "…" (YOI-71).
+        MarqueeText(
             text = track.title,
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))

@@ -219,6 +219,12 @@ final class NowPlayingData {
                 lyricsSource[k] = userStore.chosenSource(k)
             }
         }
+        if t.isTemporary {
+            // An Inbox entry's own audio (Inbox phase 2) isn't any server's: its lyrics are looked up publicly by title
+            // and artist (Android LyricsRepository), and it has no heart, rating or server facts.
+            await loadProviderLyrics(t, k, apple: nil, spotify: nil, forActiveSong: true)
+            return
+        }
         if t.provider == AppleMusicMapping.provider {
             // No lyrics through MusicKit: the providers find them (Android
             // getLoadedLyrics for a source without lyrics). The "heart" is
@@ -620,7 +626,9 @@ final class NowPlayingData {
         }
         // Spotify's lyrics come from the providers too (Codex N24): the next song's are ready for the outro.
         if SpotifyEpisodes.isEpisode(t) { return }
-        if t.provider == AppleMusicMapping.provider || t.provider == SpotifyMapping.provider {
+        if t.isTemporary {
+            await loadProviderLyrics(t, k, apple: nil, spotify: nil, forActiveSong: false, queuePrefetch: queuePrefetch)
+        } else if t.provider == AppleMusicMapping.provider || t.provider == SpotifyMapping.provider {
             await loadProviderLyrics(t, k, apple: apple, spotify: spotify, forActiveSong: false,
                                      queuePrefetch: queuePrefetch)
         } else if let client, t.provider == MediaRef.companion.PROVIDER_SUBSONIC {
@@ -891,6 +899,8 @@ final class NowPlayingData {
     /// Optimistic: the heart flips at once and flips back if the server says
     /// no (`FavoritesStore`; Apple Music adds to the library only).
     func toggleFavorite(_ t: PlayableTrack, client: SubsonicClient?, apple: AppleMusicSource? = nil) {
+        // A temporary track (an Inbox entry's own audio) has no heart: it is kept through 收进资料库 (Inbox phase 2).
+        guard !t.isTemporary else { return }
         hearts.toggle(provider: t.provider, songId: t.id, known: known(t), client: client, apple: apple)
     }
 
@@ -940,7 +950,8 @@ final class NowPlayingData {
     }
 
     func dragRating(_ value: Double?, _ t: PlayableTrack) {
-        guard let value else { return }
+        // A temporary track is rated once it is kept in a library (Inbox phase 2): its writes are ignored.
+        guard let value, !t.isTemporary else { return }
         draftRating[Self.key(t)] = value
     }
 
@@ -954,7 +965,7 @@ final class NowPlayingData {
     /// until a push lands, so one given offline goes out again later.
     func commitRating(_ t: PlayableTrack, client: SubsonicClient?) {
         let k = Self.key(t)
-        guard let value = draftRating.removeValue(forKey: k) else { return }
+        guard let value = draftRating.removeValue(forKey: k), !t.isTemporary else { return }
         ratings.set(value, provider: t.provider, songId: t.id)
         sendRating(t, client: client)
     }
@@ -966,7 +977,7 @@ final class NowPlayingData {
     @discardableResult
     func clearRating(_ t: PlayableTrack, client: SubsonicClient?) -> Double? {
         draftRating[Self.key(t)] = nil
-        guard let was = ratings.rating(provider: t.provider, songId: t.id) else { return nil }
+        guard !t.isTemporary, let was = ratings.rating(provider: t.provider, songId: t.id) else { return nil }
         ratings.clear(provider: t.provider, songId: t.id)
         sendRating(t, client: client)
         return was

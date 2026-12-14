@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.InboxAudioFiles
 import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxDedupe
 import com.gpo.yoin.data.inbox.InboxDraft
@@ -14,6 +15,7 @@ import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
@@ -35,6 +37,7 @@ import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.shared.openin.YoinTextSongListParser
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
@@ -99,6 +102,12 @@ class InboxViewModel internal constructor(
     private val playMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
     /** Creates a same-named playlist on [profileId] holding all matched tracks of [entryId]. */
     private val saveMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
+    /** Plays an entry's own audio or an account's version (Inbox phase 2). */
+    private val player: InboxRowPlayer = InboxRowPlayer.None,
+    /** What plays now: the playing row's mark. */
+    nowPlaying: Flow<InboxNowPlaying?> = flowOf(null),
+    /** Deletes the copies of shared files whose entries left the list, after [delayMs] (the archive's Undo). */
+    private val sweepFiles: (delayMs: Long) -> Unit = {},
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -121,6 +130,14 @@ class InboxViewModel internal constructor(
         enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
         playMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.play(container, entryId, profileId) },
         saveMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId) },
+        player = InboxPlayback.of(container, container.appContext),
+        nowPlaying = inboxNowPlaying(container.playbackManager.playbackState),
+        sweepFiles = { delayMs ->
+            container.backgroundScope.launch {
+                delay(delayMs)
+                container.inboxAudioFiles.sweep()
+            }
+        },
     )
 
     private val archiveNote = MutableStateFlow(false)
@@ -147,12 +164,16 @@ class InboxViewModel internal constructor(
         PlaylistOverlay(matches, active, pending, saving)
     }
 
+    private val temporaryOverlay: Flow<Pair<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?>> =
+        combine(coordinator.repository.originals, nowPlaying) { originals, playing -> originals to playing }
+
     private val listed: Flow<InboxUiState> = combine(
         combine(coordinator.items, profiles, activeProfileId, coordinator.searching, activeSource) { a, b, c, d, e ->
             Quintuple(a, b, c, d, e)
         },
         playlistOverlay,
-    ) { (items, accounts, active, searching, source), overlay ->
+        temporaryOverlay,
+    ) { (items, accounts, active, searching, source), overlay, (originals, playing) ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
@@ -161,10 +182,7 @@ class InboxViewModel internal constructor(
         // Shared NetEase / QQ Music playlists missing matches on any account auto-match in background.
         if (accounts.isNotEmpty()) {
             items.forEach { item ->
-                if (item.entry.kind == InboxKind.Playlist &&
-                    !item.entry.pending &&
-                    InboxPlaylist.readsSongs(item.entry.linkUrl)
-                ) {
+                if (item.entry.keepsSongs) {
                     val known = overlay.matches[item.entry.id].orEmpty()
                     val needsMatch = accounts.any { it.id !in known }
                     if (needsMatch && item.entry.id !in overlay.pending && playlistAutoMatched.add(item.entry.id)) {
@@ -185,6 +203,8 @@ class InboxViewModel internal constructor(
                 activePlaylistMatch = overlay.active,
                 pendingPlaylistIds = overlay.pending,
                 savingPlaylistKeys = overlay.saving,
+                originals = originals,
+                nowPlaying = playing,
             ) { coverUrl(it, active, source) },
             loaded = true,
         )
@@ -224,6 +244,11 @@ class InboxViewModel internal constructor(
     private var recognizer: SongRecognizer? = null
     private var availabilityJob: Job? = null
 
+    init {
+        // Copies of shared files whose entries left while Yoin wasn't looking (archived, then the process went).
+        sweepFiles(0L)
+    }
+
     // ── The list ────────────────────────────────────────────────────────────────────────────────────
 
     /** 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. */
@@ -245,6 +270,20 @@ class InboxViewModel internal constructor(
     fun open(id: String) {
         viewModelScope.launch {
             val entry = coordinator.repository.entry(id) ?: return@launch
+            // A Navidrome share (Inbox phase 2): several songs open as their list, one plays.
+            if (entry.fromNavidromeShare) {
+                if (coordinator.repository.playlist(id) != null) {
+                    _elsewhere.tryEmit(InboxElsewhere(id, OpenInWay.SharedPlaylist))
+                } else {
+                    player.playOriginal(id)
+                }
+                return@launch
+            }
+            // A list split from text has no link: its songs' page.
+            if (entry.origin == InboxOrigin.Text) {
+                _elsewhere.tryEmit(InboxElsewhere(id, OpenInWay.SharedPlaylist))
+                return@launch
+            }
             entry.linkUrl?.let { url ->
                 openLink(url)?.let { leftOver(id, it) }
                 return@launch
@@ -272,6 +311,67 @@ class InboxViewModel internal constructor(
     /** Artist pages to open in Yoin (Library's navigation takes them). */
     val artistPages: SharedFlow<String> get() = _artistPages
     private val _artistPages = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    // ── An entry's own audio (Inbox phase 2) ────────────────────────────────────────────────────────
+
+    /**
+     * The cover's tap: pause or go on when it is what plays; else its own audio, else the version the account in
+     * use found.
+     */
+    fun play(id: String) {
+        val row = state.value.rows.firstOrNull { it.id == id } ?: return
+        val here = row.accounts.firstOrNull { it.isActive && it.state is InboxAccountState.Found }
+        when {
+            row.playState != InboxPlayState.Idle -> player.togglePause()
+            row.original?.playable == true -> viewModelScope.launch { player.playOriginal(id) }
+            here != null -> viewModelScope.launch { player.playOn(id, here.profileId) }
+            // A share gone since: tried again, and if it is still gone, the notice says so (and offers a version).
+            row.original != null -> viewModelScope.launch { player.playOriginal(id) }
+        }
+    }
+
+    /** 播原件: the entry's own audio, from its first song. */
+    fun playOriginal(id: String) {
+        viewModelScope.launch { player.playOriginal(id) }
+    }
+
+    /** A destination's row: the version [profileId] found. */
+    fun playOn(id: String, profileId: String) {
+        viewModelScope.launch { player.playOn(id, profileId) }
+    }
+
+    /** 改名: a file's title and artist, then looked for again under them. */
+    fun rename(id: String, title: String, artist: String) {
+        viewModelScope.launch { coordinator.rename(id, title, artist) }
+    }
+
+    /** 打开原链接: the share's own page, outside Yoin. */
+    fun openOriginalLink(id: String) {
+        viewModelScope.launch {
+            val url = coordinator.repository.entry(id)?.linkUrl ?: return@launch
+            _externalLinks.tryEmit(url)
+        }
+    }
+
+    /** Links to open outside Yoin (the share's page). */
+    val externalLinks: SharedFlow<String> get() = _externalLinks
+    private val _externalLinks = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /** 下载到手机文件: asks the page for a place to save to ([downloads]), then [download]. */
+    fun requestDownload(id: String) {
+        val row = state.value.rows.firstOrNull { it.id == id } ?: return
+        if (row.original?.downloadable != true) return
+        _downloads.tryEmit(InboxDownloadRequest(id, InboxPlayback.downloadName(row.title)))
+    }
+
+    /** Where to save a share, asked of the system's file picker. */
+    val downloads: SharedFlow<InboxDownloadRequest> get() = _downloads
+    private val _downloads = MutableSharedFlow<InboxDownloadRequest>(extraBufferCapacity = 1)
+
+    /** The place picked: the share's download saved there. */
+    fun download(id: String, target: android.net.Uri) {
+        viewModelScope.launch { player.download(id, target) }
+    }
 
     fun research(id: String, profileId: String) {
         coordinator.research(id, profileId)
@@ -304,6 +404,8 @@ class InboxViewModel internal constructor(
     fun archive(id: String) {
         viewModelScope.launch {
             val result = coordinator.archive(id) ?: return@launch
+            // A shared file's copy goes once Undo has had its time (owner's decision: archived means gone).
+            sweepFiles(InboxAudioFiles.GRACE_MS + SWEEP_AFTER_UNDO_MS)
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
             notices.post(
                 AppNotice(
@@ -371,12 +473,60 @@ class InboxViewModel internal constructor(
                 .collect { shared ->
                     when (shared) {
                         ShareToInboxState.Saving -> Unit
-                        is ShareToInboxState.NoLink -> _sheet.update { it.copy(pasteField = true, pasteProblem = noLink) }
+                        is ShareToInboxState.NoLink -> {
+                            // No link, but a song list (#yoin:#120): the confirm page instead of the field's "no link".
+                            val draft = textListDraft(shared.text)
+                            if (draft != null) {
+                                _sheet.update { it.copy(mode = InboxSheetMode.TextList, textList = draft, pasteField = false, pasteProblem = null) }
+                            } else {
+                                _sheet.update { it.copy(pasteField = true, pasteProblem = noLink) }
+                            }
+                        }
                         is ShareToInboxState.Kept -> _sheet.update {
                             it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null)
                         }
+                        is ShareToInboxState.Refused -> _sheet.update {
+                            it.copy(pasteField = true, pasteProblem = pasteProblemOf(shared.reason))
+                        }
                     }
                 }
+        }
+    }
+
+    // ── Text split into a song list (#yoin:#120, Inbox phase 1) ───────────────────────────────────────
+
+    /** Ticks or unticks song [index] on the confirm page. */
+    fun toggleTextSong(index: Int) = updateTextSongs { songs ->
+        songs.mapIndexed { i, s -> if (i == index) s.copy(picked = !s.picked) else s }
+    }
+
+    /** Swaps song [index]'s title and artist. */
+    fun swapTextSong(index: Int) = updateTextSongs { songs ->
+        songs.mapIndexed { i, s -> if (i == index) s.swapped() else s }
+    }
+
+    /** Swaps title and artist on every song that has both (全部互换). */
+    fun swapAllTextSongs() = updateTextSongs { songs -> songs.map { it.swapped() } }
+
+    private fun InboxTextSongUi.swapped() = if (artist == null) this else copy(title = artist, artist = title)
+
+    private fun updateTextSongs(change: (List<InboxTextSongUi>) -> List<InboxTextSongUi>) =
+        _sheet.update { sheet -> sheet.textList?.let { sheet.copy(textList = it.copy(songs = change(it.songs))) } ?: sheet }
+
+    /**
+     * Keeps the ticked songs as one playlist entry named [name] (the page's field, or its 文本歌单 · date), [artistLine]
+     * its row's second line; the sheet closes and the Inbox matches it in each account as it does a shared playlist.
+     */
+    fun saveTextList(name: String, artistLine: String) {
+        val draft = _sheet.value.textList ?: return
+        val tracks = draft.songs.filter { it.picked }.map { song ->
+            InboxPlaylistTrack(title = song.title, artists = listOfNotNull(song.artist))
+        }
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            coordinator.repository.keepTextPlaylist(name = name, artistLine = artistLine, tracks = tracks)
+            _sheet.update { it.copy(textList = null, mode = InboxSheetMode.Pick) }
+            closeSheet()
         }
     }
 
@@ -389,7 +539,9 @@ class InboxViewModel internal constructor(
     fun openShared() {
         val kept = _sheet.value.shared as? ShareToInboxState.Kept ?: return
         closeSheet()
-        viewModelScope.launch { openSharedLink(kept.link, kept.metadata)?.let { leftOver(kept.entryId, it) } }
+        // A share with audio of its own (Inbox phase 2) has no link Yoin opens: its row is right there.
+        val link = kept.link ?: return
+        viewModelScope.launch { openSharedLink(link, kept.metadata)?.let { leftOver(kept.entryId, it) } }
     }
 
     /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */
@@ -676,5 +828,25 @@ class InboxViewModel internal constructor(
         const val QUIET_LEVEL = .05f
         const val QUIET_CLEAR_LEVEL = .1f
         const val QUIET_HINT_MS = 4_500L
+
+        /** A beat past the archive's Undo before a file's copy goes. */
+        const val SWEEP_AFTER_UNDO_MS = 1_000L
     }
 }
+
+private fun pasteProblemOf(reason: ShareToInboxState.Refused.Reason): InboxPasteProblem = when (reason) {
+    ShareToInboxState.Refused.Reason.OwnServer -> InboxPasteProblem.OwnServer
+    ShareToInboxState.Refused.Reason.NeedsPublicShare -> InboxPasteProblem.NeedsPublicShare
+    ShareToInboxState.Refused.Reason.ShareExpired -> InboxPasteProblem.ShareExpired
+    ShareToInboxState.Refused.Reason.NotAudio, ShareToInboxState.Refused.Reason.FileUnreadable -> InboxPasteProblem.NoLink
+}
+
+/** [text] as a song list for the confirm page; null when it doesn't read as one (fewer than two songs). */
+internal fun textListDraft(text: String): InboxTextListDraft? {
+    val list = YoinTextSongListParser.parse(text)
+    if (!list.isList) return null
+    return InboxTextListDraft(name = list.title, songs = list.songs.map { InboxTextSongUi(it.title, it.artist) })
+}
+
+/** 下载到手机文件 for [entryId]: the name the file picker suggests. */
+data class InboxDownloadRequest(val entryId: String, val fileName: String)

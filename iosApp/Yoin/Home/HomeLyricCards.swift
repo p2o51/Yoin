@@ -94,7 +94,11 @@ struct HomeLyricCardsSection: View {
                 HStack(spacing: 10) {
                     CoverArt(palette: palette(c), cornerRadius: 4).frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(c.title).homeType(Tokens.type.labelLarge, .semibold).foregroundStyle(s.onSurface).lineLimit(1)
+                        // The song scrolls rather than ending in "…" (YOI-71, Android LyricHighlightCard).
+                        HomeCardTitle(text: c.title, size: Tokens.type.labelLarge.size.cg,
+                                      lineHeight: Tokens.type.labelLarge.lineHeight.cg,
+                                      font: .gsf(Tokens.type.labelLarge.size.cg, .semibold),
+                                      tracking: Tokens.type.labelLarge.letterSpacing.cg, color: s.onSurface)
                         Text(c.artist).homeType(Tokens.type.labelMedium).foregroundStyle(s.onSurfaceVariant).lineLimit(1)
                     }
                     Spacer(minLength: 0)
