@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../data/model/model.dart';
 import '../data/release/release_marks.dart' show ReleaseKindFilter;
+import '../inbox/inbox_pane.dart';
 import '../library/library_filter_row.dart' show libraryTabLabel;
 import '../library/library_screen.dart';
 import '../library/library_collection.dart' show LibraryLayout;
@@ -170,7 +171,12 @@ class _LibraryCollectionDemoState extends State<LibraryCollectionDemo> {
       script: _script,
       child: DemoWorld(
         key: _world,
-        setup: DemoWorldSetup(seed: _seed, playlists: demoCollectionPlaylists),
+        // The views alone: the Inbox chip would push Albums off the demo phone's row.
+        setup: DemoWorldSetup(
+          seed: _seed,
+          playlists: demoCollectionPlaylists,
+          overrides: [libraryInboxChipProvider.overrideWithValue(false)],
+        ),
         home: (_) => const LibraryScreen(),
         over: demoLibraryBar,
       ),

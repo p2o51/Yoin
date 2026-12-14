@@ -7,10 +7,11 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
-import { Want } from '@kit.AbilityKit';
+import { common, Want } from '@kit.AbilityKit';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { InboxAudioIntake } from '../inbox/InboxAudioIntake';
 
 const CHANNEL = 'yoin/open_in';
 const DOMAIN = 0x590a;
@@ -18,6 +19,9 @@ const TAG = 'YoinOpenIn';
 
 /** The share sheet's action (module.json5 skills). */
 const SEND_DATA = 'ohos.want.action.sendData';
+
+/** The Want parameter naming the app that shared (Want.d.ts). */
+const CALLER_BUNDLE = 'ohos.aafwk.param.callerBundleName';
 
 /** AppStorage keys the Index page's PasteButton follows (pages/Index.ets). */
 export const PASTE_ACTIVE = 'yoinPasteActive';
@@ -43,6 +47,13 @@ export class OpenInHost {
   private static channel: MethodChannel | null = null;
   private static ready = false;
   private static pending: string | null = null;
+  private static pendingFiles: Map<string, Any> | null = null;
+  private static context: common.Context | null = null;
+
+  /** The ability's context: where shared audio files are copied to (its filesDir). */
+  static bindContext(context: common.Context): void {
+    OpenInHost.context = context;
+  }
 
   static attach(channel: MethodChannel): void {
     OpenInHost.channel = channel;
@@ -62,6 +73,11 @@ export class OpenInHost {
     if (pending !== null) {
       OpenInHost.send('shared', pending);
     }
+    const files: Map<string, Any> | null = OpenInHost.pendingFiles;
+    OpenInHost.pendingFiles = null;
+    if (files !== null) {
+      OpenInHost.channel?.invokeMethod('sharedFiles', files);
+    }
   }
 
   /** A share from the system share sheet: its text (or link) to Dart, once. */
@@ -69,8 +85,28 @@ export class OpenInHost {
     if (want.action !== SEND_DATA) {
       return;
     }
-    systemShare.getSharedData(want).then((data: systemShare.SharedData) => {
+    const caller: Any = want.parameters?.[CALLER_BUNDLE];
+    systemShare.getSharedData(want).then(async (data: systemShare.SharedData) => {
       let text: string | null = null;
+      // Audio files (Inbox phase 2): copied in at once, while the share's read grant holds.
+      const context = OpenInHost.context;
+      const files: Array<Map<string, Any>> = [];
+      for (const record of data.getRecords()) {
+        if (context !== null && InboxAudioIntake.isAudioRecord(record.utd, record.uri)) {
+          files.push(await InboxAudioIntake.intake(context, record.uri as string, record.utd));
+        }
+      }
+      if (files.length > 0) {
+        const payload: Map<string, Any> = new Map();
+        payload.set('files', files);
+        payload.set('app', typeof caller === 'string' ? caller as string : '');
+        if (OpenInHost.channel !== null && OpenInHost.ready) {
+          OpenInHost.channel.invokeMethod('sharedFiles', payload);
+        } else {
+          OpenInHost.pendingFiles = payload;
+        }
+        return;
+      }
       for (const record of data.getRecords()) {
         const content = record.content ?? (record.utd === 'general.hyperlink' ? record.uri : undefined);
         if (content !== undefined && content.trim().length > 0) {

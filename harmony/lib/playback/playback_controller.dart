@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/activity/activity.dart';
+import '../data/inbox/inbox_providers.dart';
+import '../data/inbox/inbox_temporary.dart';
+import '../inbox/inbox_strings.dart';
 import '../data/lyrics/lyrics_repository.dart';
 import '../data/model/model.dart';
 import '../data/source/music_source.dart';
@@ -245,7 +248,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
     final start = startIndex.clamp(0, tracks.length - 1);
     try {
       final source = await ref.read(activeSourceProvider.future);
-      if (!_current(generation) || source == null) return;
+      // The Inbox's own audio plays without any account (a file shared in before one was connected).
+      if (!_current(generation) || (source == null && !tracks.every(InboxTemporaryTracks.isTemporary))) return;
       final profileId = await _readProfileId();
       if (!_current(generation)) return;
       final leveling = await _replayGainSettings();
@@ -263,7 +267,7 @@ class PlaybackController extends Notifier<NowPlayingState> {
       ];
       _trace.log(
         // The song that starts: the tapped one, or the next playable after it.
-        'play ${source.provider} ${entries[playableStart].track.id.rawId} at=$playableStart/${items.length} '
+        'play ${source?.provider ?? inboxTemporaryProvider} ${entries[playableStart].track.id.rawId} at=$playableStart/${items.length} '
         'paused=$startPaused shuffled=$shuffled stream ${PlayTrace.describe(items[playableStart].uri)}',
       );
       _entries = entries;
@@ -453,7 +457,7 @@ class PlaybackController extends Notifier<NowPlayingState> {
   Future<void> addToQueue(List<Track> tracks, {bool next = false}) async {
     if (tracks.isEmpty) return;
     final source = await ref.read(activeSourceProvider.future);
-    if (source == null) return;
+    if (source == null && !tracks.every(InboxTemporaryTracks.isTemporary)) return;
     final leveling = await _replayGainSettings();
     final built = await _build(source, tracks, leveling);
     if (built.isEmpty) return;
@@ -565,6 +569,11 @@ class PlaybackController extends Notifier<NowPlayingState> {
   Future<bool> _toggleFavorite(MediaId? id, {required bool fromSystem}) async {
     final target = id ?? state.current?.id;
     if (target == null || target.rawId.trim().isEmpty) return false;
+    if (target.provider == inboxTemporaryProvider) {
+      // Hearted only once kept in a library (Now Playing's 收进资料库).
+      _notify(TextNotice(_inboxStrings().npLocked), fromSystem: fromSystem);
+      return false;
+    }
     final overrides = ref.read(favoriteOverridesProvider.notifier);
     if (overrides.isWriting(target)) return false;
     final source = ref.read(activeSourceProvider).value;
@@ -779,6 +788,8 @@ class PlaybackController extends Notifier<NowPlayingState> {
     final track = state.current;
     if (!state.isPlaying || track == null || track.id == _lastRecordedTrackId) return;
     _lastRecordedTrackId = track.id;
+    // The Inbox's own audio never counts: no history, activity, stats or taste (Inbox phase 2).
+    if (InboxTemporaryTracks.isTemporary(track)) return;
     final event = playedActivity(track, state.context, _clock.wallMs());
     unawaited(_record(event, _queueProfileId));
     unawaited(_recordAlbumPlay(track, _queueProfileId));
@@ -902,6 +913,14 @@ class PlaybackController extends Notifier<NowPlayingState> {
     }
   }
 
+  InboxStrings _inboxStrings() {
+    try {
+      return InboxStrings.forLanguage(WidgetsBinding.instance.platformDispatcher.locale.languageCode);
+    } catch (_) {
+      return InboxStrings.en;
+    }
+  }
+
   PlaybackStrings _systemStrings() {
     try {
       return WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'zh'
@@ -927,7 +946,7 @@ class PlaybackController extends Notifier<NowPlayingState> {
   /// (original index, track, item) for every track the engine can play,
   /// leveled by [leveling].
   Future<List<(int, Track, EngineItem)>> _build(
-    MusicSource source,
+    MusicSource? source,
     List<Track> tracks,
     ReplayGainSettings leveling,
   ) async {
@@ -938,7 +957,9 @@ class PlaybackController extends Notifier<NowPlayingState> {
     ];
   }
 
-  Future<EngineItem?> _itemFor(MusicSource source, Track track, ReplayGainSettings leveling) async {
+  Future<EngineItem?> _itemFor(MusicSource? source, Track track, ReplayGainSettings leveling) async {
+    if (InboxTemporaryTracks.isTemporary(track)) return _temporaryItemFor(track);
+    if (source == null) return null;
     final handle = await source.playback.handleFor(track);
     if (handle is! DirectStream) return null; // External controllers arrive with Spotify.
     final cover = track.coverArt;
@@ -966,6 +987,33 @@ class PlaybackController extends Notifier<NowPlayingState> {
       extra: TrackCodec.encode(track),
       gain: engineGain(track.replayGain, leveling),
     );
+  }
+
+  /// An Inbox entry's own audio (Inbox phase 2, the temporary source): a
+  /// Navidrome share's stream, or a file shared in opened in place as a
+  /// download is. No stream cache, no leveling, no account.
+  Future<EngineItem?> _temporaryItemFor(Track track) async {
+    try {
+      final repository = ref.read(inboxRepositoryProvider);
+      await repository.ready();
+      final stream = InboxTemporaryTracks.streamOf(track, repository);
+      if (stream == null) return null;
+      final cover = track.coverArt;
+      return EngineItem(
+        id: track.id.toString(),
+        uri: stream.uri,
+        localUri: stream.localUri,
+        title: track.title ?? '',
+        artist: track.artist,
+        album: track.album,
+        artworkUri: cover is CoverUrl && !cover.url.startsWith('file:') ? cover.url : null,
+        durationMs: _durationHint(track),
+        extra: TrackCodec.encode(track),
+      );
+    } catch (e) {
+      _log('inbox audio not built: ${e.runtimeType}');
+      return null;
+    }
   }
 
   /// The volume-leveling choice; the default when it can't be read.
