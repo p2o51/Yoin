@@ -169,6 +169,7 @@
     <string name="search_title">搜索</string>
     <string name="settings">设置</string>
     <string name="settings_about_mac">Yoin for Mac · Compose Multiplatform 预览版</string>
+    <string name="settings_about_win">Yoin for Windows · Compose Multiplatform 预览版</string>
     <string name="settings_accounts">账号</string>
     <string name="settings_active">使用中</string>
     <string name="settings_add_account">添加账号</string>
@@ -310,7 +311,7 @@
     <string name="sync_what_client_id">Spotify Client ID</string>
     <string name="sync_what_accounts">账号名称、服务器地址</string>
     <string name="sync_what_kept">留在 Drive 里给其他设备</string>
-    <string name="sync_what_kept_body">专辑评分与乐评、首页布局、歌词翻译、关于和歌单备份。Mac 版 Yoin 还没有这些，会原样保留在你的 Drive 里。</string>
+    <string name="sync_what_kept_body">专辑评分与乐评、首页布局、歌词翻译、关于和歌单备份。桌面版 Yoin 还没有这些，会原样保留在你的 Drive 里。</string>
     <string name="sync_what_stays">仅保存在本地</string>
     <string name="sync_what_history">播放记录</string>
     <string name="sync_what_secrets">密码、登录状态与 API 密钥</string>
@@ -457,6 +458,7 @@
     <string name="store_read_only">评分和笔记文件无法读取。Yoin 没有改动它，这次的更改不会保存。</string>
     <string name="store_save_failed">无法保存你的更改，Yoin 会继续重试。</string>
     <string name="store_show_file">在访达中显示</string>
+    <string name="store_show_file_win">在文件资源管理器中显示</string>
     <string name="already_running_title">Yoin 已经打开</string>
     <string name="already_running_body">另一个 Yoin 正在使用你的资料库，但没有响应。请先退出它，再重新打开 Yoin。</string>
     <!-- Note edit and delete (Mac 0.8 WP3) -->
@@ -550,6 +552,7 @@
     <string name="mb_shortcuts">键盘快捷键</string>
     <string name="mb_licenses">开源许可</string>
     <string name="mb_report_problem">在访达中显示错误日志</string>
+    <string name="mb_report_problem_win">在文件资源管理器中显示错误日志</string>
     <string name="mb_play_pause">播放 / 暂停</string>
     <string name="app_about_title">关于 Yoin</string>
     <string name="app_about_version">版本 %1$s（%2$s）</string>
@@ -561,7 +564,7 @@
     <string name="app_about_runtime">运行于 %1$s</string>
     <string name="app_about_commit">提交 %1$s</string>
     <string name="licenses_title">开源许可</string>
-    <string name="licenses_intro">Yoin for Mac 所含的他人作品，每项附完整许可文本。</string>
+    <string name="licenses_intro">Yoin 桌面版所含的他人作品，每项附完整许可文本。</string>
     <string name="licenses_section_runtime">Java 运行时</string>
     <string name="licenses_section_libraries">库</string>
     <string name="licenses_section_inside">库中所含</string>

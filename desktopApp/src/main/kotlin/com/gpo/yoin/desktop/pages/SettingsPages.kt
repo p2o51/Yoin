@@ -54,6 +54,7 @@ import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.settings_about_win
 import com.gpo.yoin.desktop.res.apple_denied
 import com.gpo.yoin.desktop.res.apple_unavailable
 import com.gpo.yoin.desktop.res.nav_back
@@ -248,7 +249,7 @@ fun SettingsPage(app: YoinApp) {
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(stringResource(Res.string.settings_about_mac), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.settings_about_mac else Res.string.settings_about_win), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.OutlinedButton(onClick = { app.windows.showAbout() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_about_yoin)) }
                 androidx.compose.material3.OutlinedButton(onClick = { app.windows.showLicenses() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_licenses)) }
