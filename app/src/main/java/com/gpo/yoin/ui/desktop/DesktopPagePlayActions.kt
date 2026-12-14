@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalIconButton
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.BarPlaySplitActions
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 
 /** A detail page's Play ▾ and Shuffle (the touch shell's bar carries them), at the stage's top end. */
@@ -37,7 +37,7 @@ internal fun DesktopPagePlayActions(actions: BarPlaySplitActions, modifier: Modi
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Button(
+        YoinButton(
             onClick = actions.onPlay,
             modifier = Modifier.handPointer(),
             colors = ButtonDefaults.buttonColors(

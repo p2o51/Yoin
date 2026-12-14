@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +52,7 @@ import com.gpo.yoin.ui.component.NoteWriteBar
 import com.gpo.yoin.ui.component.NoteWriteBarDefaults
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.rememberNoteWriteBarState
+import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.nowplaying.AboutFullscreenPane
 import com.gpo.yoin.ui.nowplaying.AboutUiState
 import com.gpo.yoin.ui.nowplaying.LocalCoverDarkScheme
@@ -332,7 +330,7 @@ internal fun DesktopFocus(
             onClick = onExit,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar).only(WindowInsetsSides.Top))
+                .windowInsetsPadding(WindowInsets.topBars.only(WindowInsetsSides.Top))
                 .padding(captionControls)
                 .padding(top = 12.dp, end = 16.dp)
                 .handPointer(),

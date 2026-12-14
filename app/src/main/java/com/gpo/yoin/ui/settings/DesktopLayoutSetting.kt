@@ -58,6 +58,7 @@ internal fun DesktopLayoutSection(modifier: Modifier = Modifier) {
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
                     contentPadding = PaddingValues(horizontal = 16.dp),
+                    elevation = null,
                     modifier = Modifier
                         .weight(1f)
                         .semantics { role = Role.RadioButton }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -48,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.delay
@@ -135,7 +135,9 @@ internal fun DesktopShellScaffold(
     )
 
     val captionInsets = WindowInsets.captionBar
-    val statusInsets = WindowInsets.statusBars
+    // The top bars (status bar ∪ caption bar, TopBarInsets.kt): what they need beyond the caption bar is the
+    // status bar's share (a full-screen tablet's; a desktop window has none), the title row takes the caption's.
+    val topBarsInsets = WindowInsets.topBars
     // A tablet's gesture handle (full screen) runs along the bottom: the bar stands above it.
     val navigationInsets = WindowInsets.navigationBars
     val density = LocalDensity.current
@@ -193,8 +195,9 @@ internal fun DesktopShellScaffold(
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->
             val gap = DesktopShellMetrics.Gap.roundToPx()
-            val statusTop = statusInsets.getTop(density)
-            val (rowTop, rowHeight, roomsTopDp) = desktopTitleRow(captionInsets.getTop(density).toDp())
+            val captionTop = captionInsets.getTop(density)
+            val statusTop = (topBarsInsets.getTop(density) - captionTop).coerceAtLeast(0)
+            val (rowTop, rowHeight, roomsTopDp) = desktopTitleRow(captionTop.toDp())
             val width = constraints.maxWidth
             val height = constraints.maxHeight
             val roomsTop = statusTop + roomsTopDp.roundToPx()

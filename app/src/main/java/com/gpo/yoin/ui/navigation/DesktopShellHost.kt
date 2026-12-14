@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +45,8 @@ import com.gpo.yoin.ui.component.BarPlaySplitActions
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.QueueSheet
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.desktop.DesktopBarActions
 import com.gpo.yoin.ui.desktop.DesktopBarTools
@@ -419,7 +419,7 @@ private fun HomeEditBarActions(pose: BarEditPose) {
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilledTonalButton(
+        YoinFilledTonalButton(
             onClick = pose.onLeftSlotClick,
             enabled = slot != BarEditLeftSlot.UndoDisabled,
             modifier = Modifier.handPointer(slot != BarEditLeftSlot.UndoDisabled),
@@ -436,7 +436,7 @@ private fun HomeEditBarActions(pose: BarEditPose) {
                 modifier = Modifier.padding(start = 6.dp),
             )
         }
-        Button(onClick = pose.onDone, modifier = Modifier.handPointer()) {
+        YoinButton(onClick = pose.onDone, modifier = Modifier.handPointer()) {
             Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(
                 text = stringResource(R.string.cmp_bar_label_done),

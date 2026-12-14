@@ -57,6 +57,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -807,6 +808,9 @@ internal fun DesktopRateStack(
 /** How long the pointer rests on the ring before its tip shows (the platform's hover tooltips' pace). */
 private const val RingTipDelayMs = 500L
 
+// The panel arrow's chord (ShellShortcuts), as the bar's other keys show theirs.
+private const val PanelShortcut = "Ctrl ⇧ P"
+
 /** Lays the content out of the flow: centred on this point, its bottom [above] above it. */
 private fun Modifier.floatAbove(above: Dp): Modifier = layout { measurable, _ ->
     val placeable = measurable.measure(Constraints())
@@ -1369,7 +1373,7 @@ private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean,
         label = "desktopArrowColor",
     )
     val label = stringResource(if (panelOpen) R.string.desktop_bar_panel_close else R.string.desktop_bar_panel_open)
-    BarTooltip(text = "$label  ·  Ctrl ⇧ P") {
+    BarTooltip(text = label, shortcut = PanelShortcut) {
         Row(
             modifier = Modifier
                 .testTag(DesktopBarTags.COVER)
@@ -1424,11 +1428,24 @@ private fun BarTooltip(
     text: String,
     state: TooltipState? = null,
     enableUserInput: Boolean = true,
+    // A key chord beside the label, its own Text node (no glyph separator joining them).
+    shortcut: String? = null,
     content: @Composable () -> Unit,
 ) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(text) } },
+        tooltip = {
+            PlainTooltip {
+                if (shortcut == null) {
+                    Text(text)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(text)
+                        Text(shortcut, modifier = Modifier.alpha(0.72f))
+                    }
+                }
+            }
+        },
         state = state ?: rememberTooltipState(),
         enableUserInput = enableUserInput,
     ) { content() }
@@ -1447,7 +1464,7 @@ internal fun BarTool(
     iconSize: Dp = 22.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
-    BarTooltip(text = if (shortcut != null) "$label  ·  $shortcut" else label) {
+    BarTooltip(text = label, shortcut = shortcut) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
