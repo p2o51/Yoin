@@ -84,6 +84,15 @@ void main() {
       expect(framed.roomsTop, 48 + DesktopShellTokens.roomsGap);
       // A thin caption still fits 40 keys: the row overhangs it evenly.
       expect(desktopTitleRow(30).height, DesktopShellTokens.stripHeight - 4);
+      // The row centres on the window buttons, 2 × their centre tall (a 52 strip, buttons centred at 26).
+      final centred = desktopTitleRow(52, buttonsCentre: 26);
+      expect(centred.top + centred.height / 2, 26);
+      expect(centred.height, 52);
+      expect(centred.roomsTop, 52 + DesktopShellTokens.roomsGap);
+      // Buttons above the strip's middle: the row follows them, not the strip.
+      final high = desktopTitleRow(52, buttonsCentre: 22);
+      expect(high.top + high.height / 2, 22);
+      expect(high.roomsTop, 52 + DesktopShellTokens.roomsGap);
     });
 
     test('should_leaveListRoom_when_scrapbookOpens', () {

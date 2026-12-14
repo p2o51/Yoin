@@ -71,4 +71,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(calls, isNot(contains('startMoving')));
   });
+
+  test('should_readButtonsCentre_when_hostReportsTheButtons', () {
+    final caption = WindowCaption.fromMap({
+      'active': true,
+      'height': 52,
+      'buttonsRight': 0,
+      'buttonsWidth': 120,
+      'buttonsTop': 10,
+      'buttonsHeight': 32,
+    });
+    expect(caption.buttonsCentre, 26);
+    // An older host without the buttons' rows: the strip's middle.
+    expect(WindowCaption.fromMap({'active': true, 'height': 40}).buttonsCentre, 20);
+  });
 }

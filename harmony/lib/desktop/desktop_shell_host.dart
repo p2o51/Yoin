@@ -261,6 +261,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
           focusOpen: _controls.focusOpen,
           railExpanded: _controls.railExpanded,
           captionHeight: captionActive ? caption.height : 0,
+          captionButtonsCentre: captionActive ? caption.buttonsCentre : null,
           captionEndInset: captionEnd,
           titleRow: (context, insets) => ListenableBuilder(
             listenable: _history,

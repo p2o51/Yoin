@@ -118,17 +118,20 @@ double desktopRailWidth(double windowWidth, {required bool expanded, required bo
       : DesktopShellTokens.railWidth;
 }
 
-/// Where the title row sits: centred on a caption strip of [captionHeight] (at least
-/// [DesktopShellTokens.stripHeight] − 4 tall, so 40 keys fit), else [DesktopShellTokens.stripTop] below
-/// the top. Returns the row's top and height, and the rooms' top.
-({double top, double height, double roomsTop}) desktopTitleRow(double captionHeight) {
+/// Where the title row sits: in a caption strip of [captionHeight], centred on the window buttons' centre
+/// line [buttonsCentre] (default the strip's middle) — the row is 2 × that tall, so its keys and the
+/// system's buttons share one line — and at least [DesktopShellTokens.stripHeight] − 4 tall, so 40 keys
+/// fit (then it overhangs the line, never above the window's top). Without a caption,
+/// [DesktopShellTokens.stripTop] below the top. Returns the row's top and height, and the rooms' top.
+({double top, double height, double roomsTop}) desktopTitleRow(double captionHeight, {double? buttonsCentre}) {
   if (captionHeight <= 0) {
     const top = DesktopShellTokens.stripTop;
     const height = DesktopShellTokens.stripHeight;
     return (top: top, height: height, roomsTop: top + height + DesktopShellTokens.roomsGap);
   }
-  final height = math.max(captionHeight, DesktopShellTokens.stripHeight - 4);
-  final top = math.max(0.0, (captionHeight - height) / 2);
+  final centre = buttonsCentre != null && buttonsCentre > 0 ? buttonsCentre : captionHeight / 2;
+  final height = math.max(centre * 2, DesktopShellTokens.stripHeight - 4);
+  final top = math.max(0.0, centre - height / 2);
   return (top: top, height: height, roomsTop: math.max(captionHeight, top + height) + DesktopShellTokens.roomsGap);
 }
 

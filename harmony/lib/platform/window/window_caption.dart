@@ -16,7 +16,14 @@ const _windowChannel = MethodChannel('yoin/window');
 
 @immutable
 final class WindowCaption {
-  const WindowCaption({this.active = false, this.height = 0, this.buttonsRight = 0, this.buttonsWidth = 0});
+  const WindowCaption({
+    this.active = false,
+    this.height = 0,
+    this.buttonsRight = 0,
+    this.buttonsWidth = 0,
+    this.buttonsTop = 0,
+    this.buttonsHeight = 0,
+  });
 
   static const none = WindowCaption();
 
@@ -30,6 +37,14 @@ final class WindowCaption {
   final double buttonsRight;
   final double buttonsWidth;
 
+  /// The three buttons' top and height (vp, from the window's top edge); 0 when the host doesn't say.
+  final double buttonsTop;
+  final double buttonsHeight;
+
+  /// The buttons' centre line from the window's top (vp): the line the desktop shell's title row
+  /// centres on. The strip's middle when the host doesn't report the buttons.
+  double get buttonsCentre => buttonsHeight > 0 ? buttonsTop + buttonsHeight / 2 : height / 2;
+
   static WindowCaption fromMap(Object? raw) {
     if (raw is! Map) return none;
     double d(Object? v) => v is num ? v.toDouble() : 0;
@@ -38,6 +53,8 @@ final class WindowCaption {
       height: d(raw['height']),
       buttonsRight: d(raw['buttonsRight']),
       buttonsWidth: d(raw['buttonsWidth']),
+      buttonsTop: d(raw['buttonsTop']),
+      buttonsHeight: d(raw['buttonsHeight']),
     );
   }
 
@@ -47,10 +64,12 @@ final class WindowCaption {
       other.active == active &&
       other.height == height &&
       other.buttonsRight == buttonsRight &&
-      other.buttonsWidth == buttonsWidth;
+      other.buttonsWidth == buttonsWidth &&
+      other.buttonsTop == buttonsTop &&
+      other.buttonsHeight == buttonsHeight;
 
   @override
-  int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth);
+  int get hashCode => Object.hash(active, height, buttonsRight, buttonsWidth, buttonsTop, buttonsHeight);
 }
 
 /// The window host behind the caption: reads it, hears it change, and moves /

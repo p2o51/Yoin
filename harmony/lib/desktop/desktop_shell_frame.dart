@@ -67,6 +67,7 @@ class DesktopShellFrame extends StatefulWidget {
     required this.focus,
     required this.bar,
     this.captionHeight = 0,
+    this.captionButtonsCentre,
     this.captionEndInset = 0,
   });
 
@@ -84,6 +85,9 @@ class DesktopShellFrame extends StatefulWidget {
 
   /// The window's caption strip (HarmonyOS 2-in-1 / free window: `yoin/window`), 0 without one.
   final double captionHeight;
+
+  /// The window buttons' centre line from the top (vp): the title row centres on it. Null: the strip's middle.
+  final double? captionButtonsCentre;
 
   /// How much of the strip's end the system's window buttons take.
   final double captionEndInset;
@@ -203,7 +207,7 @@ class _DesktopShellFrameState extends State<DesktopShellFrame> with TickerProvid
     // With a caption strip the title row is drawn into it; otherwise below the status bar.
     final caption = widget.captionHeight;
     final statusTop = caption > 0 ? 0.0 : padding.top;
-    final row = desktopTitleRow(caption);
+    final row = desktopTitleRow(caption, buttonsCentre: widget.captionButtonsCentre);
     final navigationBottom = padding.bottom;
     const roomRadius = BorderRadius.all(Radius.circular(DesktopShellTokens.roomCorner));
     return Listener(
