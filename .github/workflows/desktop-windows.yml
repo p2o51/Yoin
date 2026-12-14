@@ -14,6 +14,8 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/desktop-windows.yml'
+      - 'scripts/windows/**'
+      - 'scripts/mac/mock_subsonic_desktop.py'
   workflow_dispatch:
 
 # A newer push to the same branch/PR cancels the older, still-running run.
@@ -32,7 +34,7 @@ jobs:
   windows:
     name: Desktop (Windows) tests and MSI
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Check out Yoin Symbols
@@ -72,6 +74,36 @@ jobs:
           name: yoin-windows-msi
           path: desktopApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
+          retention-days: 14
+      # Screenshots of the installed app's real window (title bar included) on Windows, light and dark, against the
+      # mock Subsonic server: what a reviewer without a Windows PC looks at (YOI-75). The password is a throwaway for
+      # the mock only.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the MSI and take UI screenshots
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display resolution unchanged: $_" }
+          $media = Join-Path $env:RUNNER_TEMP "yoin-mock"
+          $mock = Start-Process python -ArgumentList "scripts/mac/mock_subsonic_desktop.py","--port","4534","--password","ci-shots","--media",$media,"--quiet" -PassThru
+          Start-Sleep -Seconds 8
+          $msi = Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1
+          $p = Start-Process msiexec -ArgumentList "/i","`"$($msi.FullName)`"","/qn","/norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec exit $($p.ExitCode)" }
+          try {
+            ./scripts/windows/ui-shots.ps1 -Out ui-shots -Server http://127.0.0.1:4534 -Password ci-shots
+          } finally {
+            Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Upload the UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: yoin-windows-ui-shots
+          path: ui-shots/
+          if-no-files-found: warn
           retention-days: 14
       - name: Upload test reports
         if: ${{ !cancelled() }}
