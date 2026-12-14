@@ -478,6 +478,29 @@ final class PlaylistBackupTests: XCTestCase {
         XCTAssertEqual(model.phase, .choosing)
     }
 
+    /// YOI-54: the review sheet has no Cancel. Swiping it down keeps the review; Change account drops it and goes
+    /// back to the account list with the sheet still up.
+    func test_should_keepTheReviewOnDismiss_andChooseAnotherAccount() async throws {
+        let s = store()
+        s.save(PlaylistSnapshots.shared.backup(id: "b1", playlist: playlist([track("s1", "Creep", "Radiohead", 238)]),
+                                               provider: "spotify", profileId: nil, profileLabel: "Chen", now: 5))
+        let creep = MatchTrack(id: "subsonic:t1", title: "Creep", artist: "Radiohead", album: nil,
+                               durationSec: KotlinInt(int: 238), isrc: nil)
+        let target = StubDestination(results: ["Creep Radiohead": [creep]])
+        let model = PlaylistRestoreModel(backupId: "b1", store: s, destination: { _ in target })
+        model.open()
+        model.restore(to: RestoreTarget(id: "subsonic:demo", label: "demo", provider: "subsonic"))
+        try await waitFor { if case .review = model.phase { true } else { false } }
+        model.sheetClosed()
+        guard case .review = model.phase else { return XCTFail("a dismissed review is kept for later") }
+        model.open()
+        XCTAssertTrue(model.sheetOpen)
+        model.chooseAnotherTarget()
+        XCTAssertEqual(model.phase, .choosing)
+        XCTAssertTrue(model.sheetOpen)
+        XCTAssertTrue(target.created.isEmpty)
+    }
+
     /// Android RestoreLiveUpdate: matching shows outside the app as each song comes back, and goes once it's
     /// over (the review waits in the app); the write shows, then what came of it; a dropped restore goes.
     func test_should_showTheRestoreOutsideTheApp_whileMatchingAndWhileWriting() async throws {

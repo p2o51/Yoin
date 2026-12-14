@@ -29,6 +29,8 @@ import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
 import com.gpo.yoin.ui.landing.LandingGate
 import com.gpo.yoin.ui.landing.LandingHost
 import com.gpo.yoin.ui.landing.SharedPrefsLandingStore
+import com.gpo.yoin.ui.launch.LaunchSplash
+import com.gpo.yoin.ui.launch.SplashMarkFlight
 import com.gpo.yoin.ui.navigation.YoinNavHost
 import com.gpo.yoin.ui.navigation.keyboard.ShellKeyEvent
 import com.gpo.yoin.ui.navigation.keyboard.ShellKeyRoute
@@ -53,11 +55,11 @@ import kotlinx.coroutines.launch
  *
  * Cold start shows the system SplashScreen (`Theme.Yoin.Splash`): the three-arrow
  * mark blooms as the splash's animated icon WHILE the app loads (Gmail-style),
- * then the system hands off to the running app once the first frame is ready and
- * `postSplashScreenTheme` swaps the window to `Theme.Yoin`. The splash is the
- * launcher Activity's only — detail Activities never re-trigger it. On a first
- * launch it also holds until the landing knows whether to show (no account yet),
- * so an existing user never sees the landing flash.
+ * then `postSplashScreenTheme` swaps the window to `Theme.Yoin`. The splash is the
+ * launcher Activity's only — detail Activities never re-trigger it. It holds until
+ * the landing knows whether to show (no account yet), so an existing user never
+ * sees the landing flash; its hand-off then keeps it over the app until Home has
+ * its feed, and its mark flies into Home's header mark ([LaunchSplash], [SplashMarkFlight]).
  *
  * The first-run landing ([LandingHost]) sits above the shell in the same window,
  * so its pill can become the shell's bar. Settings › About › Welcome guide
@@ -107,8 +109,23 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
         if (savedInstanceState != null) {
             landingGate.restored = true
             landingGate.decided = true
+            LaunchSplash.idle()
+        } else {
+            // A fresh launch: Home's header mark waits for the splash's to fly into it (YOI-74).
+            LaunchSplash.begin()
+            SplashMarkFlight.install(this, splash)
         }
-        splash.setKeepOnScreenCondition { !landingGate.decided }
+        var splashReleased = false
+        splash.setKeepOnScreenCondition {
+            // The system splash holds until the landing is decided. Its hand-off (SplashMarkFlight) then
+            // keeps it over the drawing app until Home has its feed: no empty page in between.
+            val keep = !landingGate.decided
+            if (!keep && !splashReleased) {
+                splashReleased = true
+                if (savedInstanceState == null) SplashMarkFlight.onReleased(this)
+            }
+            keep
+        }
         lifecycleScope.launch {
             delay(SplashHoldLimitMs)
             if (!landingGate.decided) {

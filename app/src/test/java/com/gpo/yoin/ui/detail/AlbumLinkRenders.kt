@@ -24,12 +24,15 @@ import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
 import com.gpo.yoin.data.album.AlbumScrapbookPlays
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -49,11 +52,12 @@ class AlbumLinkRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("AlbumLink")
 
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun hintLightZh() = render("hint", "light", "zh") { Hint() }
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-night")
     @Test fun hintDarkZh() = render("hint", "dark", "zh") { Hint() }
 
@@ -69,6 +73,7 @@ class AlbumLinkRenders {
     @Config(qualifiers = "w393dp-h852dp-notnight")
     @Test fun pickerLightEn() = render("picker", "light", "en") { Picker() }
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun linkedLightZh() = render("linked", "light", "zh") { Linked(zh = true) }
 
@@ -80,7 +85,7 @@ class AlbumLinkRenders {
 
     private fun render(scene: String, theme: String, lang: String, content: @Composable () -> Unit) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         rule.setContent {
             YoinTheme {
@@ -97,7 +102,7 @@ class AlbumLinkRenders {
         rule.mainClock.advanceTimeBy(3_000)
         rule.waitForIdle()
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "album-link-$scene-$theme-$lang.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Goldens.saveRender(bitmap, File(dir, "album-link-$scene-$theme-$lang.png"), "AlbumLink/$scene-$theme-$lang")
     }
 
     // ── scenes ──────────────────────────────────────────────────────────────────────────────────────────

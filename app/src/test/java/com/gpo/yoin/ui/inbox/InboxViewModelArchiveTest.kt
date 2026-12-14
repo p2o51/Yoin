@@ -140,7 +140,7 @@ class InboxViewModelArchiveTest {
     }
 
     @Test
-    fun should_listAndFindArchived_onTheUnlimitedInbox_withoutTheNote() = runTest {
+    fun should_listAndRestoreArchived_onTheUnlimitedInbox_withoutTheNote() = runTest {
         unlimited.value = true
         val (vm, repository) = viewModel(backgroundScope)
         backgroundScope.launch { vm.state.collect {} }
@@ -155,13 +155,8 @@ class InboxViewModelArchiveTest {
         assertTrue(state.rows.isEmpty())
         assertFalse(state.isEmpty)
 
-        vm.openSheet()
-        vm.search("blue rev")
-        val sheet = eventually({ vm.sheet.value }) { it.archivedHits.isNotEmpty() }
-        assertEquals(blueRev.entryId, sheet.archivedHits.single().archivedId)
-
-        // Adding the archived hit puts it back on top of the list.
-        vm.add(sheet.archivedHits.single())
+        // 回到收件箱 puts it back on top of the list.
+        vm.unarchive(blueRev.entryId)
         val rows = runCatching {
             eventually({ repository.items.first().map { it.entry.title } }) { it == listOf("Blue Rev") }
         }

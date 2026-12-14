@@ -41,11 +41,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.ui.component.AddToPlaylistRow
-import com.gpo.yoin.ui.component.AddToPlaylistSheet
+import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerRow
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerSheet
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import kotlin.math.abs
@@ -185,14 +188,20 @@ class DesktopPlayerBarUiTest {
                     )
                 }
                 if (pickerOpen) {
-                    AddToPlaylistSheet(
-                        writablePlaylists = listOf(
-                            AddToPlaylistRow(MediaId.subsonic("42"), "Road Trip", 18, null),
-                            AddToPlaylistRow(MediaId.subsonic("43"), "深夜", 31, null),
+                    // Main's Saved in sheet (YOI-49), the one the heart's hold opens in both shells.
+                    val rows = listOf(
+                        PlaylistPickerRow("42", MediaId.subsonic("42"), "Road Trip", 18, null, null, 0, false),
+                        PlaylistPickerRow("43", MediaId.subsonic("43"), "深夜", 31, null, null, 1, false),
+                    )
+                    PlaylistPickerSheet(
+                        state = PlaylistPickerUiState(
+                            targets = listOf(MediaId.subsonic("7")),
+                            rows = rows.associateBy { it.key },
+                            order = rows.map { it.key },
+                            list = PlaylistPickerUiState.ListState.Ready,
+                            picks = PlaylistPicks(),
                         ),
-                        onCreateAndAdd = {},
-                        onAddToExisting = { pickerOpen = false },
-                        onDismiss = { pickerOpen = false },
+                        actions = PlaylistPickerActions({}, {}, {}, {}, {}, {}, onDismiss = { pickerOpen = false }),
                     )
                 }
             }
@@ -471,7 +480,7 @@ class DesktopPlayerBarUiTest {
     fun should_showTheScoreTip_when_theMouseRestsOnTheRing_but_notMidHold() {
         rating = 9.2f
         show()
-        val tip = "Your score 9.2 · long-press to rate or clear"
+        val tip = "Your score 9.2\nLong-press to rate or clear"
         fun tipShown() = runCatching { rule.onNodeWithText(tip).fetchSemanticsNode() }.isSuccess
         ring().performMouseInput { moveTo(center) }
         frames(900)
@@ -521,7 +530,7 @@ class DesktopPlayerBarUiTest {
     private fun heldHeartOpensThePicker(pointer: Pointer) {
         liked = true
         show()
-        rule.onNodeWithContentDescription("Unlike · long-press to add to a playlist").assertExists()
+        rule.onNodeWithContentDescription("Unlike\nLong-press to add to a playlist").assertExists()
         val before = heart().rect()
         pointer.hold()
         assertEquals(1, playlistRequests)

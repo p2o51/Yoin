@@ -28,4 +28,7 @@ class WidgetPreviewLayoutTest {
     @Test
     fun should_inflateAsRemoteViews_when_thePickerShowsContinuePlayingStaticPreview() =
         applies(R.layout.widget_preview_continue_playing)
+
+    @Test
+    fun should_inflateAsRemoteViews_when_thePickerShowsInboxStaticPreview() = applies(R.layout.widget_preview_inbox)
 }

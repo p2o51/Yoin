@@ -49,11 +49,12 @@ struct StorageSettingsSection: View {
         let summary = syncSummary
         if let list {
             Button { list.pick(.syncAndBackups) } label: {
-                SettingsRowLabel(title: String(localized: "Sync and backups"), summary: summary, app: app, trailing: "chevron_right")
+                SettingsRowLabel(title: String(localized: "Sync and backups"), summary: summary, app: app, icon: "cloud",
+                                 trailing: "chevron_right")
             }
             .buttonStyle(.plain).pointerHighlight()
         } else {
-            SettingsNavRow(title: String(localized: "Sync and backups"), summary: summary, app: app) {
+            SettingsNavRow(title: String(localized: "Sync and backups"), summary: summary, app: app, icon: "cloud") {
                 SyncAndBackupsPage()
             }
         }
@@ -64,11 +65,12 @@ struct StorageSettingsSection: View {
         let summary = storageSummary
         if let list {
             Button { list.pick(.storage) } label: {
-                SettingsRowLabel(title: String(localized: "Storage"), summary: summary, app: app, trailing: "chevron_right")
+                SettingsRowLabel(title: String(localized: "Storage"), summary: summary, app: app, icon: "storage",
+                                 trailing: "chevron_right")
             }
             .buttonStyle(.plain).pointerHighlight()
         } else {
-            SettingsNavRow(title: String(localized: "Storage"), summary: summary, app: app) {
+            SettingsNavRow(title: String(localized: "Storage"), summary: summary, app: app, icon: "storage") {
                 StorageSettingsPage()
             }
         }
@@ -78,7 +80,8 @@ struct StorageSettingsSection: View {
         let base = CloudSyncTexts.summary(sync)
         let count = backups.all.count
         guard count > 0 else { return base }
-        let playlists = count == 1 ? String(localized: "1 playlist") : String(localized: "\(count) playlists")
+        // Android settings_sync_backups_unit: "playlist backup(s)" / 份歌单备份.
+        let playlists = count == 1 ? String(localized: "1 playlist backup") : String(localized: "\(count) playlist backups")
         return "\(base)   \(playlists)"
     }
 
@@ -111,7 +114,9 @@ struct SyncAndBackupsPage: View {
     @State private var neodb = NeoDBAccount.shared
 
     private var neodbSummary: String {
-        neodb.isSignedIn ? String(localized: "Signed in") : String(localized: "Not signed in")
+        // Android settings_neodb_summary_on / _off.
+        neodb.isSignedIn ? String(localized: "Album ratings and reviews sync")
+                         : String(localized: "Sync album ratings and reviews")
     }
 
     var body: some View {
@@ -119,11 +124,11 @@ struct SyncAndBackupsPage: View {
             VStack(spacing: 2) {
                 SettingsNavRow(title: String(localized: "Cloud sync"),
                                summary: CloudSyncTexts.summary(sync),
-                               app: app) {
+                               app: app, icon: "devices") {
                     CloudSyncView()
                 }
                 .background(row, in: CloudSyncView.segment(0, 3))
-                SettingsNavRow(title: "NeoDB", summary: neodbSummary, app: app) {
+                SettingsNavRow(title: "NeoDB", summary: neodbSummary, app: app, icon: "reviews") {
                     NeoDBSettingsPage()
                 }
                 .background(row, in: CloudSyncView.segment(1, 3))
@@ -158,10 +163,11 @@ struct StorageSettingsPage: View {
     }
 
     private func cacheRow(app: CoverScheme) -> some View {
-        HStack {
+        HStack(spacing: SettingsRowMetrics.iconGap) {
+            SettingsRowIcon(name: "storage", app: app)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Playback cache")
-                    .yoinRole(Tokens.type.bodyLarge)
+                    .yoinRole(Tokens.type.titleMedium)
                     .foregroundStyle(app.onSurface)
                 Text(bytes.map(StorageSettingsSection.format) ?? " ")
                     .yoinRole(Tokens.type.bodyMedium)

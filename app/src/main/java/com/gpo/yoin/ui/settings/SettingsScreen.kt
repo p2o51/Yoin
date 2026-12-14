@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings
 
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ClipData
 import android.content.Intent
@@ -39,13 +40,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -836,7 +836,7 @@ private fun EmptyAccountsCard(onAddAccount: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.seamFade(),
             )
-            Button(
+            YoinButton(
                 onClick = {
                     haptics.performClick()
                     onAddAccount()
@@ -1200,7 +1200,7 @@ private fun AddAccountSheet(
             onPick(service)
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1395,7 +1395,7 @@ private fun NeoDbItem(
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { onOpenSignIn(draftInstance) }, modifier = Modifier.handPointer()) {
+            YoinButton(onClick = { onOpenSignIn(draftInstance) }, modifier = Modifier.handPointer()) {
                 Text(
                     stringResource(
                         if (signedIn) R.string.settings_neodb_sign_in_again else R.string.settings_neodb_sign_in,
@@ -2426,7 +2426,7 @@ private fun ProfileSwitchOverlay(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = onDismissError, modifier = Modifier.handPointer()) { Text(stringResource(R.string.settings_switch_ok)) }
+                        YoinButton(onClick = onDismissError, modifier = Modifier.handPointer()) { Text(stringResource(R.string.settings_switch_ok)) }
                     }
                     ProfileManager.SwitchState.Idle -> Unit
                 }

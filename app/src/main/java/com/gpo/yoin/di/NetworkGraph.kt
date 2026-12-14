@@ -87,10 +87,17 @@ internal class NetworkGraph(
         )
     }
 
+    /**
+     * Yoin's own developer JWT ([YoinTokenService]), one cache for every use: Apple Music's public catalogue and
+     * ShazamKit (the key behind the service has both MusicKit and ShazamKit enabled).
+     */
+    val yoinDeveloperTokens: AppleMusicDeveloperTokenProvider by lazy {
+        AppleMusicDeveloperTokenProvider(YoinTokenService.URL.toHttpUrl())
+    }
+
     // Yoin's developer token only, never a Music User Token: Apple Music's public catalogue, read with no account.
     private val publicAppleMusicCatalog: AppleMusicApiClient by lazy {
-        val tokens = AppleMusicDeveloperTokenProvider(YoinTokenService.URL.toHttpUrl())
-        AppleMusicApiClient(tokens::token, { null })
+        AppleMusicApiClient(yoinDeveloperTokens::token, { null })
     }
 
     // No cookies, no provider interceptors: the link reader and Share elsewhere's public searches share it.

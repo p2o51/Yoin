@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.Flow
 data class InboxEntryRow(
     /** A random UUID. */
     @PrimaryKey val id: String,
-    /** [com.gpo.yoin.data.inbox.InboxKind.token]: "song" or "album". */
+    /** [com.gpo.yoin.data.inbox.InboxKind.token]: "song", "album", "playlist" or "artist". */
     val kind: String,
     val title: String,
     val artist: String,
@@ -61,6 +61,11 @@ data class InboxEntryRow(
     val addedAt: Long,
     val listedAt: Long,
     val updatedAt: Long,
+    /**
+     * The music link a shared entry came from, as its canonical URL (`YoinMusicLink.canonicalUrl`): what the
+     * same link shared again is found by, and what a link not read yet is read from later. Null otherwise.
+     */
+    val linkUrl: String? = null,
 ) {
     companion object {
         const val STATE_INBOX = "inbox"
@@ -132,6 +137,16 @@ interface InboxDao {
     @Query("SELECT * FROM inbox_entries WHERE dedupeKey = :key")
     suspend fun byDedupeKey(key: String): InboxEntryRow?
 
+    /** The entry a link was kept as: the listed one first, else the one touched last. */
+    @Query(
+        "SELECT * FROM inbox_entries WHERE linkUrl = :url ORDER BY (state = 'inbox') DESC, updatedAt DESC LIMIT 1",
+    )
+    suspend fun byLinkUrl(url: String): InboxEntryRow?
+
+    /** Listed entries kept from a link whose title isn't read yet, oldest first. */
+    @Query("SELECT * FROM inbox_entries WHERE state = 'inbox' AND linkUrl IS NOT NULL AND title = '' ORDER BY listedAt ASC")
+    suspend fun listedPendingLinks(): List<InboxEntryRow>
+
     /** Every entry ever kept, listed or not: 回响's "you found" days. */
     @Query("SELECT * FROM inbox_entries")
     suspend fun all(): List<InboxEntryRow>
@@ -162,6 +177,76 @@ interface InboxDao {
 
     @Query("DELETE FROM inbox_matches WHERE profileId NOT IN (:profileIds)")
     suspend fun deleteMatchesOfOtherProfiles(profileIds: List<String>)
+
+    @Query("SELECT * FROM inbox_playlists WHERE entryId = :entryId")
+    suspend fun playlist(entryId: String): InboxPlaylistRow?
+
+    @Query("SELECT * FROM inbox_playlists WHERE entryId = :entryId")
+    fun observePlaylist(entryId: String): Flow<InboxPlaylistRow?>
+
+    /** Which of the listed entries have songs kept (a NetEase / QQ Music playlist read whole). */
+    @Query(
+        "SELECT p.entryId FROM inbox_playlists p JOIN inbox_entries e ON e.id = p.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedPlaylistIds(): Flow<List<String>>
+
+    @Upsert
+    suspend fun upsertPlaylist(row: InboxPlaylistRow)
+
+    @Query("DELETE FROM inbox_playlists WHERE entryId = :entryId")
+    suspend fun deletePlaylist(entryId: String)
+
+    @Query(
+        "SELECT pm.* FROM inbox_playlist_matches pm JOIN inbox_entries e ON e.id = pm.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedPlaylistMatches(): Flow<List<InboxPlaylistMatchRow>>
+
+    @Query("SELECT * FROM inbox_playlist_matches WHERE entryId = :entryId")
+    fun observePlaylistMatches(entryId: String): Flow<List<InboxPlaylistMatchRow>>
+
+    @Query("SELECT * FROM inbox_playlist_matches WHERE entryId = :entryId")
+    suspend fun playlistMatches(entryId: String): List<InboxPlaylistMatchRow>
+
+    @Query("SELECT * FROM inbox_playlist_matches WHERE entryId = :entryId AND profileId = :profileId")
+    suspend fun playlistMatch(entryId: String, profileId: String): InboxPlaylistMatchRow?
+
+    @Upsert
+    suspend fun upsertPlaylistMatch(row: InboxPlaylistMatchRow)
+
+    @Query("DELETE FROM inbox_playlist_matches WHERE entryId = :entryId")
+    suspend fun deletePlaylistMatches(entryId: String)
+
+    @Query("DELETE FROM inbox_playlist_matches WHERE profileId = :profileId")
+    suspend fun deletePlaylistMatchesOfProfile(profileId: String)
+
+    @Query("DELETE FROM inbox_playlist_matches WHERE profileId NOT IN (:profileIds)")
+    suspend fun deletePlaylistMatchesOfOtherProfiles(profileIds: List<String>)
+
+    // ── The audio an entry carries itself (Inbox phase 2) ─────────────────────────────────────────────
+
+    @Query("SELECT * FROM inbox_originals WHERE entryId = :entryId")
+    suspend fun original(entryId: String): InboxOriginalRow?
+
+    @Query("SELECT * FROM inbox_originals WHERE entryId = :entryId")
+    fun observeOriginal(entryId: String): Flow<InboxOriginalRow?>
+
+    /** The originals of the listed entries. */
+    @Query(
+        "SELECT o.* FROM inbox_originals o JOIN inbox_entries e ON e.id = o.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedOriginals(): Flow<List<InboxOriginalRow>>
+
+    @Query("SELECT * FROM inbox_originals")
+    suspend fun originals(): List<InboxOriginalRow>
+
+    @Upsert
+    suspend fun upsertOriginal(row: InboxOriginalRow)
+
+    @Query("DELETE FROM inbox_originals WHERE entryId = :entryId")
+    suspend fun deleteOriginal(entryId: String)
+
+    @Query("UPDATE inbox_originals SET expiredAt = :at WHERE entryId = :entryId")
+    suspend fun setOriginalExpired(entryId: String, at: Long?)
 
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +57,10 @@ import com.gpo.yoin.data.sync.SyncFileProps
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.formatTrackDurationMs
 import com.gpo.yoin.ui.component.handPointer
@@ -313,7 +314,11 @@ private fun FailedPanel(text: String, onRetry: () -> Unit) {
     SettingsSegments {
         item {
             ActionPanel(text = text) {
-                FilledTonalButton(onClick = onRetry, shapes = ButtonDefaults.shapes(), modifier = Modifier.handPointer()) {
+                YoinFilledTonalButton(
+                    onClick = onRetry,
+                    contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
+                    modifier = Modifier.handPointer(),
+                ) {
                     Text(stringResource(R.string.settings_sync_try_again))
                 }
             }
@@ -376,12 +381,12 @@ internal fun CloudAccountPage(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 8.dp),
                 ) {
-                    FilledTonalButton(
+                    YoinFilledTonalButton(
                         onClick = {
                             haptics.performClick()
                             onTransfer()
                         },
-                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                         modifier = Modifier.handPointer(),
                     ) {
                         Icon(YoinSymbols.Forward, contentDescription = null, modifier = Modifier.size(18.dp))

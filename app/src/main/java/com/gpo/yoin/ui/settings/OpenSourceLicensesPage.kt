@@ -9,7 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -113,7 +113,7 @@ private fun LicenseTextSheet(component: OssComponent, onDismiss: () -> Unit) {
     val text = remember(component.license) {
         resources.openRawResource(component.license.text).bufferedReader().use { it.readText() }
     }
-    ModalBottomSheet(
+    YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {

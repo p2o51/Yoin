@@ -109,6 +109,8 @@ data class SpotifyPlaylistObject(
     val images: List<SpotifyImageObject> = emptyList(),
     val owner: SpotifyOwnerObject? = null,
     val public: Boolean? = null,
+    /** Collaborators may add and remove its songs (`playlist-modify-*` scopes; not rename it). */
+    val collaborative: Boolean? = null,
     /**
      * The playlist's entries: their `total`, and on `GET /playlists/{id}` the
      * first page. The February 2026 migration renamed this from `tracks`
@@ -134,6 +136,24 @@ data class SpotifyPlaylistItemObject(
     val playable: SpotifyTrackObject?
         get() = item ?: track
 }
+
+/**
+ * A playlist entry as Add to playlist's Saved in scan reads it ([SpotifyApiClient.getPlaylistIndex]):
+ * only what it is and when it was added, so a page stays small.
+ */
+@Serializable
+data class SpotifyPlaylistIndexItem(
+    @SerialName("added_at") val addedAt: String? = null,
+    val item: SpotifyUriObject? = null,
+    val track: SpotifyUriObject? = null,
+) {
+    /** `spotify:track:…`, `spotify:episode:…` or `spotify:local:…`; the deprecated key as a fallback. */
+    val uri: String?
+        get() = item?.uri ?: track?.uri
+}
+
+@Serializable
+data class SpotifyUriObject(val uri: String? = null)
 
 @Serializable
 data class SpotifySavedTrackObject(

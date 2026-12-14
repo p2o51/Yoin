@@ -40,6 +40,7 @@ import com.gpo.yoin.data.openin.ClipboardLinkWatcher
 import com.gpo.yoin.data.openin.OpenInCoordinator
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
@@ -137,6 +138,25 @@ internal class FeatureGraph(
             detailCacheStore = storage.detailCacheStore,
             aiProviderStore = storage.aiProviderStore,
         )
+    }
+
+    /** One lyrics loader for the app: every Now Playing (and Focus) shares its memory and lookups. */
+    val lyricsLoader: LyricsLoadCoordinator by lazy {
+        val repo = repository
+        LyricsLoadCoordinator(
+            scope = scope,
+            fetch = { request, askAi ->
+                repo.getLoadedLyrics(
+                    request.trackId,
+                    request.title,
+                    request.artist,
+                    request.durationMs,
+                    album = request.album,
+                    askAi = askAi,
+                )
+            },
+            profileKey = repo::currentProfileId,
+        ).also { loader -> repo.addLyricsReplacedListener(loader::forget) }
     }
 
     val playlistDeletions: PlaylistDeletions by lazy {
@@ -333,6 +353,71 @@ internal class FeatureGraph(
                 }
             },
         )
+    }
+
+    /** Auto-matches shared NetEase / QQ Music playlists in the Inbox across accounts with Live Updates. */
+    val inboxPlaylistMatcher: com.gpo.yoin.data.inbox.InboxPlaylistMatcher by lazy {
+        val profiles = profileManager()
+        com.gpo.yoin.data.inbox.InboxPlaylistMatcher(
+            scope = scope,
+            repository = inboxRepository,
+            accounts = object : InboxAccounts {
+                override suspend fun profiles(): List<Profile> {
+                    val active = profiles.activeProfileId.value
+                    return profiles.profiles.first().sortedByDescending { it.id == active }
+                }
+
+                override fun activeProfileId(): String? = profiles.activeProfileId.value
+
+                override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                    profiles.withSourceFor(profileId, block)
+            },
+            progressSink = com.gpo.yoin.ui.inbox.InboxPlaylistLiveUpdate(context),
+        )
+    }
+
+    /** Share to Yoin: a shared link kept in the Inbox, then read (YOI-46). */
+    val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox by lazy {
+        com.gpo.yoin.data.inbox.ShareToInbox(
+            scope = scope,
+            repository = inboxRepository,
+            coordinator = inboxCoordinator,
+            lookup = network.musicLinkLookup,
+            serviceName = { service -> context.getString(com.gpo.yoin.ui.openin.serviceNameRes(service)) },
+            serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
+            scheduleRetry = { com.gpo.yoin.data.inbox.ShareToInboxWork.schedule(context) },
+            onPlaylistSaved = inboxPlaylistMatcher::enqueue,
+            navidrome = com.gpo.yoin.data.inbox.NavidromeShareReader.over(com.gpo.yoin.data.remote.YoinNetworkCore.apiClient),
+            ownHosts = ::ownServerHosts,
+            audioFiles = inboxAudioFiles,
+            artistLine = { artists ->
+                val distinct = artists.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
+                when (distinct.size) {
+                    0 -> ""
+                    1 -> distinct[0]
+                    2 -> context.getString(com.gpo.yoin.R.string.inbox_text_list_artists_two, distinct[0], distinct[1])
+                    else -> context.getString(com.gpo.yoin.R.string.inbox_text_list_artists_more, distinct[0], distinct[1])
+                }
+            },
+        )
+    }
+
+    /** The hosts of the listener's own Subsonic / Navidrome servers: a share there is in their library already. */
+    private suspend fun ownServerHosts(): Set<String> {
+        val profiles = profileManager()
+        return profiles.profiles.first().mapNotNullTo(HashSet()) { profile ->
+            (profiles.decodeCredentials(profile) as? com.gpo.yoin.data.profile.ProfileCredentials.Subsonic)
+                ?.serverUrl?.let(com.gpo.yoin.shared.openin.YoinNavidromeShareParser::hostOf)
+        }
+    }
+
+    /** Audio files shared into the Inbox (Inbox phase 2): their copies, kept while their entries are listed. */
+    val inboxAudioFiles: com.gpo.yoin.data.inbox.InboxAudioFiles by lazy {
+        com.gpo.yoin.data.inbox.InboxAudioFiles(
+            dir = java.io.File(context.noBackupFilesDir, "inbox-audio"),
+            repository = inboxRepository,
+            matchMissing = { inboxCoordinator.matchMissing(it) },
+        ).also { it.watch(scope) }
     }
 
     /** The Open in Yoin card's 加入收件箱. */

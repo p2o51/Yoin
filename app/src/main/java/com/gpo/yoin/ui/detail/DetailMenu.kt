@@ -60,6 +60,8 @@ class DetailMenu internal constructor(
     val offline: OfflineToggle? = null,
     /** An album page's 链接到… / 取消链接 (album links, owner 2026-11-29); null leaves the rows out. */
     val albumLink: DetailAlbumLink? = null,
+    /** 加入收件箱 (YOI-63): the page's album or artist into the Inbox; null leaves the row out. */
+    val onAddToInbox: (() -> Unit)? = null,
 )
 
 /**
@@ -83,6 +85,9 @@ internal fun ColumnScope.DetailMenuRows(menu: DetailMenu, dismissMenu: () -> Uni
     }
     menu.onAddToPlaylist?.let {
         PlayMenuItem(stringResource(R.string.detail_menu_add_to_playlist), YoinSymbols.Playlist, dismissMenu, it)
+    }
+    menu.onAddToInbox?.let {
+        PlayMenuItem(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater, dismissMenu, it)
     }
     val inLibrary = menu.inLibrary
     // The row waits for the album's saved state, which may land while the menu
@@ -233,6 +238,7 @@ internal fun rememberDetailMenu(
     queueAvailable: Boolean = true,
     offline: OfflineToggle? = null,
     albumLink: DetailAlbumLink? = null,
+    onAddToInbox: (() -> Unit)? = null,
 ): DetailMenu {
     val context = LocalContext.current
     val resources = context.resources
@@ -243,7 +249,9 @@ internal fun rememberDetailMenu(
     val latestOnToggleLibrary by rememberUpdatedState(onToggleLibrary)
     val canAddToPlaylist = onAddToPlaylist != null &&
         Capability.PLAYLISTS_WRITE in container.repository.currentCapabilities()
-    return remember(container, link, provider, canAddToPlaylist, inLibrary, queueAvailable, offline, albumLink) {
+    val latestOnAddToInbox by rememberUpdatedState(onAddToInbox)
+    val canAddToInbox = onAddToInbox != null
+    return remember(container, link, provider, canAddToPlaylist, inLibrary, queueAvailable, offline, albumLink, canAddToInbox) {
         fun queue(next: Boolean) {
             val source = container.profileManager.activeSource.value ?: return
             // The player reads and queues, not this composition: a rotation, or the
@@ -274,6 +282,15 @@ internal fun rememberDetailMenu(
             onToggleLibrary = inLibrary?.let { { latestOnToggleLibrary() } },
             offline = offline,
             albumLink = albumLink,
+            onAddToInbox = if (canAddToInbox) ({ latestOnAddToInbox?.invoke() }) else null,
         )
     }
 }
+
+/** The album page's ▾ 加入收件箱 ([com.gpo.yoin.ui.inbox.InboxQuickAdd]); null for an id that isn't one. */
+internal fun albumInboxAdd(container: AppContainer, albumId: String?): (() -> Unit)? =
+    albumId?.let(MediaId::parseOrNull)?.let { id -> { container.inboxQuickAdd.album(id) } }
+
+/** The artist page's ▾ 加入收件箱. */
+internal fun artistInboxAdd(container: AppContainer, artistId: String?): (() -> Unit)? =
+    artistId?.let(MediaId::parseOrNull)?.let { id -> { container.inboxQuickAdd.artist(id) } }

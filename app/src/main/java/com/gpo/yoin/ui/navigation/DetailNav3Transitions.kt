@@ -66,6 +66,12 @@ object DetailNav3Transitions {
         enabledState.value = enabled
     }
 
+    /** Test-only: forget the loaded value so the next [ensureLoaded] reads the preferences again. */
+    internal fun resetLoadedForTest() {
+        loaded = false
+        enabledState.value = false
+    }
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 

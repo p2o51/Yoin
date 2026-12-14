@@ -12,6 +12,7 @@ import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.MusicLibrary
+import com.gpo.yoin.data.source.PlaylistContents
 import com.gpo.yoin.util.runSuspendCatching
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,8 @@ internal class SpotifyLibraryFacade(
     private val savedTracks: suspend () -> List<SpotifySavedTrackObject>,
     private val savedAlbums: suspend () -> List<SpotifySavedAlbumObject>,
     private val currentUserPlaylists: suspend () -> List<SpotifyPlaylistObject>,
+    /** `/me/playlists` read within the last few seconds (Add to playlist needs current snapshot ids). */
+    private val recentUserPlaylists: suspend () -> List<SpotifyPlaylistObject> = currentUserPlaylists,
     private val followedArtists: suspend () -> List<SpotifyArtistObject>,
     private val recentlyPlayed: suspend () -> List<SpotifyPlayHistoryObject>,
     private val savedTrackIds: suspend () -> Set<String>,
@@ -109,6 +112,43 @@ internal class SpotifyLibraryFacade(
             .map { playlist ->
                 playlist.toPlaylist(canWrite = playlist.owner?.id == meId, ownedByMe = playlist.ownedBy(meId))
             }
+    }
+
+    /**
+     * The user's own and collaborative playlists in `/me/playlists` order. The Web API documents no
+     * order for that list; it comes back as the user's library lists it (newest created or followed
+     * first, or the order they dragged it into), which is the Recent sort's fallback. It keeps no
+     * modified time (`snapshot_id` is an opaque version), so the time comes from [playlistContents].
+     */
+    override suspend fun addablePlaylists(): List<Playlist> {
+        val meId = apiClient.getCurrentUserId()
+        return recentUserPlaylists()
+            .filter { it.owner?.id == meId || it.collaborative == true }
+            .map { playlist ->
+                playlist.toPlaylist(canWrite = playlist.owner?.id == meId, ownedByMe = playlist.ownedBy(meId))
+            }
+    }
+
+    /**
+     * Each entry's uri and `added_at` only ([SpotifyApiClient.getPlaylistIndex]), up to
+     * [PLAYLIST_INDEX_LIMIT] entries; the newest `added_at` is when a song last went in. Local files
+     * and episodes are left out of the ids. A playlist whose items Spotify refuses (403) is unreadable.
+     */
+    override suspend fun playlistContents(playlist: Playlist): PlaylistContents? = withSpotifyId(playlist.id) { rawId ->
+        val items = try {
+            apiClient.getPlaylistIndex(rawId, limit = PLAYLIST_INDEX_LIMIT)
+        } catch (e: SpotifyAuthException) {
+            if (e.code == HTTP_FORBIDDEN || e.code == HTTP_NOT_FOUND_CODE) return@withSpotifyId null
+            throw e
+        }
+        val total = playlist.songCount
+        PlaylistContents(
+            trackIds = items.mapNotNullTo(HashSet()) { item ->
+                item.uri?.takeIf { it.startsWith(TRACK_URI_PREFIX) }?.removePrefix(TRACK_URI_PREFIX)
+            },
+            latestAddedAt = items.mapNotNull { it.addedAt?.takeIf(String::isNotBlank) }.maxOrNull(),
+            complete = items.size < PLAYLIST_INDEX_LIMIT || (total != null && items.size >= total),
+        )
     }
 
     override suspend fun getPlaylist(id: MediaId): Playlist? = readPlaylist(id, limit = null)
@@ -288,6 +328,11 @@ internal class SpotifyLibraryFacade(
 
     companion object {
         private const val HTTP_FORBIDDEN = 403
+        private const val HTTP_NOT_FOUND_CODE = 404
+        private const val TRACK_URI_PREFIX = "spotify:track:"
+
+        /** Entries read per playlist for Saved in: 40 pages of 50; past it a playlist is "not fully checked". */
+        const val PLAYLIST_INDEX_LIMIT = 2_000
 
         /** Spotify's upper bound on playlist length, used by full backup reads. */
         private const val FULL_PLAYLIST_LIMIT = 10_000

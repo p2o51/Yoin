@@ -14,9 +14,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -51,6 +53,7 @@ import com.gpo.yoin.ui.home.edit.HomeSpanTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // Large-screen Home, stage 1 (owner 2026-11-16): the feed in rows of one full
@@ -258,11 +261,13 @@ private fun <T> HomeFeedCell(
         val info = remember(windowInfo, maxWidth, column) {
             if (column) windowInfo.forHomeColumn(maxWidth) else windowInfo
         }
+        val spanResizing: () -> Boolean = remember(place.span) { { place.span?.section != null } }
         CompositionLocalProvider(
             LocalYoinWindowInfo provides info,
             LocalHomeColumn provides HomeColumn(half = half),
             LocalHomeGridHeight provides place.grid,
             LocalHomeCellMorph provides morph,
+            LocalHomeSpanResizing provides spanResizing,
         ) { content(section, place) }
     }
 }
@@ -297,21 +302,52 @@ internal class HomeCellFlips(
     private val lastRow = HashMap<HomeSection, HomeSection>()
     private val lastBounds = HashMap<HomeSection, Rect>()
     private val pending = HashMap<HomeSection, Rect>()
-    private val offsets = HashMap<HomeSection, Animatable<androidx.compose.ui.geometry.Offset, AnimationVector2D>>()
-    private val widths = HashMap<HomeSection, Animatable<Float, AnimationVector1D>>()
+    private val offsets = mutableStateMapOf<HomeSection, Animatable<androidx.compose.ui.geometry.Offset, AnimationVector2D>>()
+    private val widths = mutableStateMapOf<HomeSection, Animatable<Float, AnimationVector1D>>()
+    private val widthJobs = HashMap<HomeSection, Job>()
+    private val offsetJobs = HashMap<HomeSection, Job>()
     private val lastTarget = HashMap<HomeSection, Int>()
 
     /** Cells whose move keeps their end edge nearer in place (a full row becoming the right half): content sits at the end. */
     private val endAnchored = HashSet<HomeSection>()
 
+    private fun clearWidth(section: HomeSection) {
+        widthJobs.remove(section)?.cancel()
+        widths.remove(section)
+    }
+
+    private fun clearOffset(section: HomeSection) {
+        offsetJobs.remove(section)?.cancel()
+        offsets.remove(section)
+    }
+
+    private fun animateWidth(section: HomeSection, w: Animatable<Float, AnimationVector1D>, to: Float) {
+        widthJobs.remove(section)?.cancel()
+        var job: Job? = null
+        job = scope.launch {
+            w.animateTo(to, spec())
+            if (widthJobs[section] === job) {
+                widthJobs.remove(section)
+                if (widths[section] === w) widths.remove(section)
+            }
+        }
+        widthJobs[section] = job
+    }
+
     /** The feed composed [section] in the row [rowKey]: a change of row arms a move from its last place. */
     fun compose(section: HomeSection, rowKey: HomeSection) {
         val was = lastRow[section] ?: return
         val from = lastBounds[section] ?: return
+        if (was == rowKey) {
+            if (pending.remove(section) != null) clearWidth(section)
+            return
+        }
         // Read without observing: the gate (edit mode, a carry's fold) must not recompose the cells.
-        if (was == rowKey || !androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { enabled() }) return
+        if (!Snapshot.withoutReadObservation { enabled() }) return
         pending[section] = from
-        widths[section] = Animatable(from.width)
+        val startWidth = Snapshot.withoutReadObservation { widths[section]?.value } ?: from.width
+        widthJobs.remove(section)?.cancel()
+        widths[section] = Animatable(startWidth)
     }
 
     /** [section] moved into [rowKey] from another row this composition: it appears without a fade. */
@@ -323,7 +359,12 @@ internal class HomeCellFlips(
         lastRow.keys.retainAll(keep)
         lastBounds.keys.retainAll(keep)
         lastTarget.keys.retainAll(keep)
+        pending.keys.retainAll(keep)
         endAnchored.retainAll(keep)
+        for (section in widthJobs.keys.toList()) if (section !in keep) clearWidth(section)
+        for (section in widths.keys.toList()) if (section !in keep) widths.remove(section)
+        for (section in offsetJobs.keys.toList()) if (section !in keep) clearOffset(section)
+        for (section in offsets.keys.toList()) if (section !in keep) offsets.remove(section)
     }
 
     internal fun shows(section: HomeSection, rowKey: HomeSection): Boolean =
@@ -336,16 +377,15 @@ internal class HomeCellFlips(
      */
     internal fun target(section: HomeSection, target: Int) {
         val last = lastTarget.put(section, target)
-        if (last != null && last != target && widths[section] == null && !spanDragging() &&
-            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { enabled() }
-        ) {
-            val w = Animatable(last.toFloat())
-            widths[section] = w
+        if (Snapshot.withoutReadObservation { spanDragging() || !enabled() }) {
+            if (Snapshot.withoutReadObservation { widths.containsKey(section) }) clearWidth(section)
+            return
+        }
+        if (last != null && last != target && section !in pending) {
+            val existing = Snapshot.withoutReadObservation { widths[section] }
+            val w = existing ?: Animatable(last.toFloat()).also { widths[section] = it }
             endAnchored.remove(section)
-            scope.launch {
-                w.animateTo(target.toFloat(), spec())
-                if (widths[section] === w) widths.remove(section)
-            }
+            animateWidth(section, w, target.toFloat())
         }
     }
 
@@ -373,7 +413,7 @@ internal class HomeCellFlips(
         if (!shows(section, rowKey)) return
         val box = box()?.takeIf { it.isAttached } ?: return
         val topLeft = box.localPositionOf(coordinates, androidx.compose.ui.geometry.Offset.Zero)
-        val width = widths[section]?.value ?: coordinates.size.width.toFloat()
+        val width = Snapshot.withoutReadObservation { widths[section]?.value } ?: coordinates.size.width.toFloat()
         val from = pending.remove(section)
         if (from != null) {
             val delta = from.topLeft - topLeft
@@ -383,22 +423,29 @@ internal class HomeCellFlips(
                 endAnchored -= section
             }
             if (section != pinned()) {
+                offsetJobs.remove(section)?.cancel()
                 val offset = Animatable(delta, androidx.compose.ui.geometry.Offset.VectorConverter)
                 offsets[section] = offset
-                scope.launch {
+                var job: Job? = null
+                job = scope.launch {
                     offset.animateTo(androidx.compose.ui.geometry.Offset.Zero, offsetSpec())
-                    if (offsets[section] === offset) offsets.remove(section)
+                    if (offsetJobs[section] === job) {
+                        offsetJobs.remove(section)
+                        if (offsets[section] === offset) offsets.remove(section)
+                    }
                 }
-            }
-            val w = widths[section]
-            if (w != null && abs(w.value - targetWidth) >= 1f) {
-                scope.launch {
-                    w.animateTo(targetWidth, spec())
-                    if (widths[section] === w) widths.remove(section)
-                }
+                offsetJobs[section] = job
             } else {
-                widths.remove(section)
+                clearOffset(section)
             }
+            val w = Snapshot.withoutReadObservation { widths[section] }
+            if (w != null && abs(w.value - targetWidth) >= 1f) {
+                animateWidth(section, w, targetWidth)
+            } else {
+                clearWidth(section)
+            }
+        } else if (Snapshot.withoutReadObservation { widths.containsKey(section) } && widthJobs[section] == null) {
+            clearWidth(section)
         }
         lastRow[section] = rowKey
         lastBounds[section] = Rect(topLeft, androidx.compose.ui.geometry.Size(width, coordinates.size.height.toFloat()))
@@ -460,6 +507,9 @@ internal fun homeCellAnchorsEnd(fromLeft: Float, fromRight: Float, toLeft: Float
 
 /** The morph of the cell a block sits in; null outside two columns' cells. */
 internal val LocalHomeCellMorph = staticCompositionLocalOf<HomeCellMorph?> { null }
+
+/** True while a horizontal span drag (or its settle spring) is resizing cells on the grid. */
+internal val LocalHomeSpanResizing = staticCompositionLocalOf<() -> Boolean> { { false } }
 
 /** The block of a cell [morph]s: as wide as the spring draws it, from the cell's start. */
 internal fun Modifier.homeCellMorphBlock(morph: HomeCellMorph?): Modifier = if (morph == null) {

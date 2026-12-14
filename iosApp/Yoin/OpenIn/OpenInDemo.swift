@@ -29,7 +29,7 @@ enum OpenInDemo {
                 try? await Task.sleep(for: .milliseconds(1200))
                 withAnimation(Yoin.spatial) { model.openIn.offerPaste() }
             }
-        case "share-confirm":
+        case "share-confirm", "share-nolink":
             // The share extension's confirmation as it shows over the app it was shared from.
             model.openIn.demoShareConfirm = true
         case "nolink":

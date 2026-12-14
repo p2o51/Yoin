@@ -140,7 +140,6 @@
     <string name="detail_playlist_delete">Delete</string>
     <string name="detail_playlist_cancel_delete">Cancel</string>
     <string name="detail_playlist_kind">Playlist</string>
-    <string name="detail_playlist_cd_more">More actions</string>
     <string name="detail_playlist_rename">Rename</string>
     <string name="detail_playlist_delete_menu">Delete</string>
     <string name="detail_playlist_rename_title">Rename playlist</string>

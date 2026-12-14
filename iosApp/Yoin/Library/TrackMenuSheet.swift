@@ -459,6 +459,12 @@ struct TrackMenuSheet: View {
             queue.append(Row(label: OfflineDownloads.rowLabel(demo), icon: OfflineDownloads.rowIcon(demo)) {})
         }
         #endif
+        // YOI-63 (Android #531): 加入收件箱, wherever the sheet opens; the toast that follows offers Undo.
+        if InboxQuickAdd.songDraft(track, activeId: nil) != nil {
+            queue.append(Row(label: InboxCopy.menuAdd, icon: "watch_later") { [track] in
+                InboxQuickAdd.shared.song(track)
+            })
+        }
         var go: [Row] = []
         if context.kind != .album, let album = goAlbum {
             go.append(Row(label: String(localized: "Go to album"), icon: "album") { [model] in
@@ -798,13 +804,11 @@ struct TrackMenuBody<Player: View>: View {
                 .frame(width: 56, height: 56)
                 .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
             VStack(alignment: .leading, spacing: 0) {
-                Text(track.track.title).lineLimit(1)
-                    .yoinRole(Tokens.type.titleMedium, weight: .semibold)
-                    .foregroundStyle(scheme.onSurface)
+                // The sheet's song and artist scroll rather than ending in "…" (YOI-71, Android TrackMenuHeader).
+                MarqueeText.card(track.track.title, role: Tokens.type.titleMedium, weight: .semibold,
+                                 color: scheme.onSurface)
                 if !artist.isEmpty {
-                    Text(artist).lineLimit(1)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(scheme.onSurfaceVariant)
+                    MarqueeText.card(artist, role: Tokens.type.bodyMedium, color: scheme.onSurfaceVariant)
                 }
                 // The file's own format (Subsonic); what is playing shows on Now Playing.
                 if !tags.isEmpty {
@@ -1043,8 +1047,10 @@ private struct PlaylistActionsHost: ViewModifier {
                             }
                     }
             }
-            .sheet(item: $actions.adding) { t in
-                AddToPlaylistSheet(entries: t.entries).environment(model).reportsSheetRise().ySolidSheet()
+            .sheet(item: $actions.picker) { session in
+                // Dismissed any way (a swipe, a tap outside, VoiceOver's escape): what it staged is written.
+                AddToPlaylistSheet(session: session).environment(model).reportsSheetRise().ySolidSheet()
+                    .onDisappear { PlaylistActions.shared.commitPicker(session) }
             }
             .alert("Rename playlist", isPresented: Binding(get: { actions.renaming != nil },
                                                            set: { if !$0 { actions.renaming = nil } }),

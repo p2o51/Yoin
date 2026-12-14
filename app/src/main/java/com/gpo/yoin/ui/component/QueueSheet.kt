@@ -34,7 +34,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -73,6 +72,8 @@ import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.QueueEdit
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.nowplaying.QueueItem
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -191,10 +192,10 @@ fun QueueSheet(
     val canRemove = edit != QueueEdit.None
     val canMove = edit == QueueEdit.Full && !shuffling
 
-    // Conventions for every ModalBottomSheet in this codebase: no outer
+    // Conventions for every YoinModalBottomSheet in this codebase: no outer
     // bottom padding and no height cap; the nav-bar inset is folded into the
     // list's contentPadding so the sheet runs edge to edge.
-    ModalBottomSheet(
+    YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -459,12 +460,12 @@ private fun QueueHeader(playingFrom: String?, hint: String?) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
+            // The album / playlist scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = playingFrom,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             )
         } else {
             Text(
@@ -550,22 +551,35 @@ private fun QueueTrackRow(
         QueueCover(url = item.coverArtUrl, size = 48.dp)
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = if (current) scheme.primary else scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            val titleStyle = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
             )
-            Text(
-                text = item.artist,
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (current) {
+                // Only the current song scrolls (YOI-71); the rest of the list keeps its ellipsis.
+                val running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+                MarqueeText(text = item.title, style = titleStyle, color = scheme.primary, running = running)
+                MarqueeText(
+                    text = item.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    running = running,
+                )
+            } else {
+                Text(
+                    text = item.title,
+                    style = titleStyle,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (current) {
             Icon(

@@ -9,7 +9,6 @@ struct PlaylistBackupsEntryRow: View {
     var app: CoverScheme
     var row: Color
     var shape: UnevenRoundedRectangle
-    @State private var backups = PlaylistBackupStore.shared
     /// DEBUG `-backupsOpenPage YES` (with `-syncOpenPage YES`): opens the list at launch for screenshots.
     @State private var open = {
         #if DEBUG
@@ -21,32 +20,13 @@ struct PlaylistBackupsEntryRow: View {
 
     var body: some View {
         Button { open = true } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Playlist cloud backup")
-                        .yoinRole(Tokens.type.bodyLarge)
-                        .foregroundStyle(app.onSurface)
-                    Text(summary)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.onSurfaceVariant)
-                        .contentTransition(.numericText())
-                }
-                Spacer(minLength: 16)
-                YoinIcon("chevron_right", size: 20).foregroundStyle(app.onSurfaceVariant)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .background(row, in: shape)
+            // Android PlaylistBackupsItem: the Playlist icon and the title alone.
+            SettingsRowLabel(title: String(localized: "Playlist cloud backup"), summary: nil, app: app, icon: "playlist")
+                .background(row, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(PressScale())
-        .animation(Yoin.effects, value: summary)
         .navigationDestination(isPresented: $open) { PlaylistBackupsView() }
-    }
-
-    private var summary: String {
-        let n = backups.all.count
-        return n == 0 ? String(localized: "No backups") : n == 1 ? String(localized: "1 playlist") : String(localized: "\(n) playlists")
     }
 }
 

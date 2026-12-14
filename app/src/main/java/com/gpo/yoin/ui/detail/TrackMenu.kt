@@ -8,7 +8,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.data.local.SongAboutEntry
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -391,6 +394,10 @@ internal fun TrackMenuSheet(
             TrackMenuRow(addToPlaylistLabel, YoinSymbols.Playlist, onClick = it.onClick)
         },
         offline?.let { TrackMenuRow(it.label, it.icon, onClick = it.onClick) },
+        // 加入收件箱 (YOI-63): the song as the sheet has it, into the Inbox (a notice says so, with Undo).
+        track?.takeIf { !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->
+            TrackMenuRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) { host.container.inboxQuickAdd.song(song) }
+        },
     )
     val goRows = listOfNotNull(
         host.onGoToAlbum?.let { go ->
@@ -519,20 +526,20 @@ private fun TrackMenuHeader(track: Track?, coverUrl: String?) {
         )
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            // The sheet's song and artist scroll rather than ending in "…" (YOI-71).
+            val running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+            MarqueeText(
                 text = track?.title.orEmpty(),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = running,
             )
             track?.artist?.takeIf { it.isNotBlank() }?.let { artist ->
-                Text(
+                MarqueeText(
                     text = artist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = running,
                 )
             }
             // The file's own format (Subsonic); what is playing shows on Now Playing.

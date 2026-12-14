@@ -36,7 +36,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,12 +86,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.unit.toSize
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.component.handPointer
@@ -112,6 +121,20 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/**
+ * What a row does with an entry's own audio and the versions its accounts found (Inbox phase 2): the cover's ▶,
+ * 播原件, a destination's row, 改名, 下载到手机文件 and 打开原链接. No-ops by default (previews, renders).
+ */
+@Stable
+internal class InboxOriginalActions(
+    val play: (rowId: String) -> Unit = {},
+    val playOriginal: (rowId: String) -> Unit = {},
+    val playOn: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    val rename: (rowId: String, title: String, artist: String) -> Unit = { _, _, _ -> },
+    val download: (rowId: String) -> Unit = {},
+    val openLink: (rowId: String) -> Unit = {},
+)
 
 /** How far a row is pulled (of its width) before letting go adds it; the haptic tick sits on the line. */
 private const val SwipeCommitFraction = 0.38f
@@ -259,6 +282,10 @@ internal fun InboxPane(
     onArchive: (rowId: String) -> Unit = {},
     onUnarchive: (rowId: String) -> Unit = {},
     onArchiveNoteDismiss: () -> Unit = {},
+    onOpen: (rowId: String) -> Unit = {},
+    onPlayPlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    onSavePlaylist: (rowId: String, profileId: String) -> Unit = { _, _ -> },
+    actions: InboxOriginalActions = InboxOriginalActions(),
     now: Long = rememberInboxNow(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
@@ -268,6 +295,13 @@ internal fun InboxPane(
     expandedOverride: (() -> String?)? = null,
     // Debug builds: the capacity page (its debug switch) stays one link away even when the Inbox has no cap.
     debugCapacityLink: Boolean = false,
+    // A recognized song flying in from the "+" sheet (听歌识曲's 加入收件箱): its row hides its cover until it lands.
+    landing: InboxLanding? = null,
+    landingTarget: InboxLandingTarget? = null,
+    onLandingShown: () -> Unit = {},
+    // False while the "+" sheet is up: on a tablet the sheet is a centred panel, and the button beside it under the
+    // scrim read as part of the sheet (YOI-65). It shrinks away and comes back as the sheet goes.
+    addVisible: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -317,27 +351,43 @@ internal fun InboxPane(
                     onArchive = onArchive,
                     onUnarchive = onUnarchive,
                     onArchiveNoteDismiss = onArchiveNoteDismiss,
+                    onOpen = onOpen,
+                    onPlayPlaylist = onPlayPlaylist,
+                    onSavePlaylist = onSavePlaylist,
+                    actions = actions,
                     archiveOpen = archiveOpen,
                     onArchiveOpenChange = { archiveOpen = it },
+                    landing = landing,
+                    landingTarget = landingTarget,
+                    onLandingShown = onLandingShown,
                 )
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = {
-                haptics.performTick()
-                onAddClick()
-            },
-            expanded = true,
-            icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
-            text = { Text(stringResource(R.string.inbox_add_fab)) },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        AnimatedVisibility(
+            visible = addVisible,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = .6f),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = .6f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = bottom)
-                .handPointer()
-                .demoTarget("inboxAdd"),
-        )
+                .padding(end = 16.dp, bottom = bottom),
+        ) {
+            YoinExtendedFloatingActionButton(
+                onClick = {
+                    haptics.performTick()
+                    onAddClick()
+                },
+                expanded = true,
+                icon = { Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_add_fab)) },
+                text = { Text(stringResource(R.string.inbox_add_fab)) },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .handPointer()
+                    .demoTarget("inboxAdd"),
+            )
+        }
     }
 }
 
@@ -378,9 +428,22 @@ private fun InboxList(
     onArchive: (String) -> Unit,
     onUnarchive: (String) -> Unit,
     onArchiveNoteDismiss: () -> Unit,
+    onOpen: (String) -> Unit,
+    onPlayPlaylist: (String, String) -> Unit,
+    onSavePlaylist: (String, String) -> Unit,
+    actions: InboxOriginalActions,
     archiveOpen: Boolean,
     onArchiveOpenChange: (Boolean) -> Unit,
+    landing: InboxLanding?,
+    landingTarget: InboxLandingTarget?,
+    onLandingShown: () -> Unit,
 ) {
+    // While a recognized song lands, the rows make room on the recognition's own spring.
+    val placement = if (landing != null) {
+        YoinMotion.recognitionRowSpring(IntOffset.VisibilityThreshold)
+    } else {
+        YoinMotion.itemPlacementSpring(IntOffset.VisibilityThreshold)
+    }
     val wide = LocalYoinWindowInfo.current.layoutMode != LayoutMode.Compact &&
         !LocalYoinWindowInfo.current.isCompactHeight
     val phase = rememberInboxDissolvePhase()
@@ -417,7 +480,24 @@ private fun InboxList(
                 onAddToLibrary = { profileId -> onAddToLibrary(row.id, profileId) },
                 onResearch = { profileId -> onResearch(row.id, profileId) },
                 onArchive = { onArchive(row.id) },
-                modifier = Modifier.animateItem().demoTarget("inboxRow-${row.id}"),
+                onOpen = { onOpen(row.id) },
+                onPlayPlaylist = { profileId -> onPlayPlaylist(row.id, profileId) },
+                onSavePlaylist = { profileId -> onSavePlaylist(row.id, profileId) },
+                actions = actions,
+                // The landing row itself doesn't slide or fade in: the flight brings its cover to wherever the grid
+                // puts it, so its reported place is always its real one.
+                modifier = Modifier
+                    .then(
+                        if (landing?.entryId == row.id && !landing.landed) {
+                            Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+                        } else {
+                            Modifier.animateItem(placementSpec = placement)
+                        },
+                    )
+                    .demoTarget("inboxRow-${row.id}"),
+                landing = landing?.takeIf { it.entryId == row.id },
+                landingTarget = landingTarget,
+                onLandingShown = onLandingShown,
             )
         }
         if ((limit != null || debugCapacityLink) && state.rows.isNotEmpty()) {
@@ -502,9 +582,15 @@ private fun InboxArchivedHeader(count: Int, open: Boolean, onOpenChange: (Boolea
         Icon(YoinSymbols.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Text(
-            "${stringResource(R.string.inbox_archived)} · $count",
+            stringResource(R.string.inbox_archived),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
             modifier = Modifier.weight(1f),
         )
         Icon(
@@ -527,8 +613,8 @@ private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier:
         Box(Modifier.size(48.dp).graphicsLayer { alpha = 0.72f }) {
             WidgetBackdropArtwork(
                 model = row.coverUrl,
-                kind = if (row.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
-                contentDescription = row.title,
+                kind = row.kind.shapeKind(),
+                contentDescription = rowTitle(row),
                 extractBackdropColors = true,
                 requestSizePx = 200,
                 pressMorph = false,
@@ -538,7 +624,7 @@ private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier:
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                row.title,
+                rowTitle(row),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -615,8 +701,25 @@ internal fun InboxRow(
     onResearch: (profileId: String) -> Unit,
     modifier: Modifier = Modifier,
     onArchive: () -> Unit = {},
+    onOpen: () -> Unit = {},
+    onPlayPlaylist: (profileId: String) -> Unit = {},
+    onSavePlaylist: (profileId: String) -> Unit = {},
+    actions: InboxOriginalActions = InboxOriginalActions(),
+    landing: InboxLanding? = null,
+    landingTarget: InboxLandingTarget? = null,
+    onLandingShown: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    // A recognized song landing here: its cover springs into place, then its words spring in cleanly.
+    val words = remember(row.id) { Animatable(if (landing != null && !landing.landed) 0f else 1f) }
+    val landed = landing?.landed
+    val wordsSpec = YoinMotion.recognitionRowSpring<Float>()
+    LaunchedEffect(landed) {
+        if (landed == true) {
+            words.animateTo(1f, wordsSpec)
+            onLandingShown()
+        }
+    }
     val haptics = rememberYoinHaptics()
     val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
@@ -645,6 +748,7 @@ internal fun InboxRow(
     }
     val addLabel = stringResource(R.string.inbox_add_to_library)
     val archiveLabel = stringResource(R.string.inbox_archive)
+    val playLabel = stringResource(R.string.inbox_play)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -694,21 +798,57 @@ internal fun InboxRow(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(RowCover).inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase)) {
+                val title = rowTitle(row)
+                Box(
+                    Modifier
+                        .size(RowCover)
+                        .then(
+                            if (landing != null) {
+                                Modifier
+                                    .onGloballyPositioned { landingTarget?.bounds = Rect(it.positionOnScreen(), it.size.toSize()) }
+                                    .graphicsLayer { alpha = if (landing.landed) 1f else 0f }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase)
+                        // The cover plays (Inbox phase 2): its own audio, else the version the account in use has.
+                        .then(
+                            if (row.canPlay) {
+                                Modifier
+                                    .clickable(role = Role.Button, onClickLabel = playLabel) {
+                                        haptics.performClick()
+                                        actions.play(row.id)
+                                    }
+                                    .handPointer()
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
                     WidgetBackdropArtwork(
                         model = row.coverUrl,
-                        kind = if (row.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
-                        contentDescription = row.title,
+                        kind = row.kind.shapeKind(),
+                        contentDescription = title,
                         extractBackdropColors = true,
                         requestSizePx = 256,
                         pressMorph = false,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    InboxCoverPlayMark(row.playState, Modifier.matchParentSize())
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            alpha = words.value.coerceIn(0f, 1f)
+                            translationX = (1f - words.value) * 10.dp.toPx()
+                        },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = row.title,
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -723,9 +863,31 @@ internal fun InboxRow(
                     InboxMarkLine(row, now)
                 }
                 Spacer(Modifier.width(8.dp))
-                if (canAdd) {
+                val playlistProgress = row.playlistProgress
+                if (playlistProgress != null) {
+                    InboxPlaylistWavyProgress(
+                        progress = playlistProgress,
+                        onClick = onOpen,
+                    )
+                } else if (canAdd) {
                     FilledTonalIconButton(onClick = commit, modifier = Modifier.handPointer()) {
                         Icon(YoinSymbols.LibraryAdd, contentDescription = stringResource(R.string.inbox_add_to_library))
+                    }
+                } else if (row.original?.playable == true) {
+                    // Nowhere to add it yet, but it plays (Inbox phase 2): ▶, or its songs for an album or playlist.
+                    FilledTonalIconButton(
+                        onClick = { if (row.opensTrackList) onOpen() else actions.play(row.id) },
+                        modifier = Modifier.handPointer(),
+                    ) {
+                        Icon(
+                            YoinSymbols.PlayFilled,
+                            contentDescription = stringResource(if (row.opensTrackList) R.string.inbox_open_tracks else R.string.inbox_play),
+                        )
+                    }
+                } else if (row.opensInYoin) {
+                    // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
+                    FilledTonalIconButton(onClick = onOpen, modifier = Modifier.handPointer()) {
+                        Icon(YoinSymbols.Launch, contentDescription = stringResource(R.string.inbox_open_in_yoin))
                     }
                 } else {
                     IconButton(onClick = onToggle, modifier = Modifier.handPointer()) {
@@ -744,28 +906,79 @@ internal fun InboxRow(
                 exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard) +
                     YoinMotion.fadeOut(role = YoinMotionRole.Standard),
             ) {
+                val original = row.original
+                if (original != null) {
+                    InboxOriginalPanel(
+                        row = row,
+                        original = original,
+                        startInset = 16.dp + RowCover + 14.dp,
+                        onPlayOriginal = { actions.playOriginal(row.id) },
+                        onRename = { title, artist -> actions.rename(row.id, title, artist) },
+                        onDownload = { actions.download(row.id) },
+                        onPlayOn = { profileId -> actions.playOn(row.id, profileId) },
+                        onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
+                        onPlayPlaylist = onPlayPlaylist,
+                        onArchive = archive,
+                        onOpenLink = { actions.openLink(row.id) }.takeIf { original.type == InboxOriginal.Type.NavidromeShare },
+                        onOpenTracks = onOpen.takeIf { row.opensTrackList },
+                    )
+                    return@AnimatedVisibility
+                }
                 InboxMatchPanel(
                     accounts = row.accounts,
+                    playlistAccounts = row.playlistAccounts,
                     onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
                     onResearch = { account -> onResearch(account.profileId) },
+                    onPlayPlaylist = onPlayPlaylist,
+                    onSavePlaylist = onSavePlaylist,
                     onArchive = archive,
+                    // (a list split from text has no link: it opens as its songs' page)
+                    onOpen = onOpen.takeIf { row.linkUrl != null || row.artistId != null || row.playlistAccounts.isNotEmpty() },
                 )
             }
         }
     }
 }
 
+/** The row's title; a link not read yet is named by its service ("Spotify link"). */
+@Composable
+internal fun rowTitle(row: InboxRowUi): String =
+    if (row.pending) stringResource(R.string.inbox_source_link, row.originService.orEmpty()).trim() else row.title
+
+/** The cover's shape for a kind: a song's circle, an album's bun, a playlist's and an artist's own, as in Library. */
+internal fun InboxKind.shapeKind(): WidgetShapeKind = when (this) {
+    InboxKind.Song -> WidgetShapeKind.Song
+    InboxKind.Album -> WidgetShapeKind.Album
+    InboxKind.Playlist -> WidgetShapeKind.Playlist
+    InboxKind.Artist -> WidgetShapeKind.Artist
+}
+
+/** The kind's word ("Album", "Playlist"); null for a song, whose line starts with its artist. */
+@Composable
+internal fun kindLabel(kind: InboxKind): String? = when (kind) {
+    InboxKind.Song -> null
+    InboxKind.Album -> stringResource(R.string.inbox_kind_album)
+    InboxKind.Playlist -> stringResource(R.string.inbox_kind_playlist)
+    InboxKind.Artist -> stringResource(R.string.inbox_kind_artist)
+}
+
 @Composable
 private fun bylineOf(row: InboxRowUi) = buildAnnotatedString {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val quieter = muted.copy(alpha = 0.72f)
-    withStyle(SpanStyle(color = muted)) {
-        append(if (row.kind == InboxKind.Album) stringResource(R.string.inbox_kind_album) else row.artist)
+    if (row.pending) {
+        withStyle(SpanStyle(color = muted)) { append(stringResource(R.string.share_inbox_match_later)) }
+        return@buildAnnotatedString
     }
-    val second = if (row.kind == InboxKind.Album) row.artist else row.album
+    val kindWord = kindLabel(row.kind)
+    withStyle(SpanStyle(color = muted)) {
+        append(kindWord ?: row.artist)
+    }
+    // Album · artist, Playlist · curator, Artist; a song's artist · album.
+    val second = if (kindWord != null) row.artist else row.album
     if (!second.isNullOrBlank()) {
         withStyle(SpanStyle(color = quieter)) {
-            append(" · ")
+            append("   ")
             append(second)
         }
     }
@@ -775,40 +988,140 @@ private fun bylineOf(row: InboxRowUi) = buildAnnotatedString {
 @Composable
 private fun InboxMarkLine(row: InboxRowUi, now: Long) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val original = row.original
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-        Icon(originIcon(row.origin), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
+        Icon(original?.let(::originalIcon) ?: originIcon(row.origin), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
-        Text(
-            text = "${originLabel(row.origin, row.originService)} · ${ageLabel(((now - row.listedAt) / MINUTE_MS).toInt())}",
-            style = MaterialTheme.typography.labelSmall,
-            color = muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f, fill = false),
-        )
-        Spacer(Modifier.width(8.dp))
-        row.accounts.forEach { account ->
-            val found = account.state is InboxAccountState.Found
-            Icon(
-                imageVector = providerGlyph(account.provider),
-                contentDescription = null,
-                tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(start = 3.dp).size(12.dp),
+        ) {
+            // Audio of its own (Inbox phase 2): where it is from, then whether it plays ("Navidrome 分享  可直接播").
+            if (original != null) {
+                Text(
+                    text = originalSourceLabel(original),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = originalStateLabel(original),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (original.expired) MaterialTheme.colorScheme.error.copy(alpha = 0.8f) else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = ageLabel(((now - row.listedAt) / MINUTE_MS).toInt()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted.copy(alpha = 0.72f),
+                    maxLines = 1,
+                )
+                return@Row
+            }
+            Text(
+                text = originLabel(row.origin, row.originService),
+                style = MaterialTheme.typography.labelSmall,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = ageLabel(((now - row.listedAt) / MINUTE_MS).toInt()),
+                style = MaterialTheme.typography.labelSmall,
+                color = muted.copy(alpha = 0.72f),
+                maxLines = 1,
             )
         }
+        Spacer(Modifier.width(8.dp))
+        if (row.playlistAccounts.isNotEmpty()) {
+            row.playlistAccounts.forEach { account ->
+                val found = account.foundCount > 0
+                Icon(
+                    imageVector = providerGlyph(account.provider),
+                    contentDescription = null,
+                    tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
+                )
+            }
+        } else {
+            row.accounts.forEach { account ->
+                val found = account.state is InboxAccountState.Found
+                Icon(
+                    imageVector = providerGlyph(account.provider),
+                    contentDescription = null,
+                    tint = if (found) muted else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 3.dp).size(12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** M3E wavy circular progress ring + tabular "32/64" counter while a shared playlist auto-matches. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun InboxPlaylistWavyProgress(
+    progress: InboxPlaylistProgressUi,
+    onClick: () -> Unit,
+) {
+    val fraction by animateFloatAsState(
+        targetValue = if (progress.total > 0) (progress.done.toFloat() / progress.total).coerceIn(0f, 1f) else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "inboxPlaylistProgress",
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(YoinShapeTokens.Medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .handPointer()
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        if (progress.done <= 0 || progress.total <= 0) {
+            CircularWavyProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        } else {
+            CircularWavyProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.size(28.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(R.string.inbox_playlist_progress, progress.done, progress.total),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
     }
 }
 
 /**
  * Where it is, account by account: found (as that account has it, with its own Add), already in that
- * library, not found (tap: search again), or searching.
+ * library, not found (tap: search again), or searching. For shared NetEase/QQ playlists, shows each
+ * account's matched track count with direct Play and Save playlist actions.
  */
 @Composable
 private fun InboxMatchPanel(
     accounts: List<InboxAccountUi>,
+    playlistAccounts: List<InboxPlaylistAccountUi> = emptyList(),
     onAdd: (InboxAccountUi) -> Unit,
     onResearch: (InboxAccountUi) -> Unit,
+    onPlayPlaylist: (profileId: String) -> Unit = {},
+    onSavePlaylist: (profileId: String) -> Unit = {},
     onArchive: () -> Unit,
+    onOpen: (() -> Unit)? = null,
 ) {
     Surface(
         shape = YoinContainerShapes.Card,
@@ -816,23 +1129,132 @@ private fun InboxMatchPanel(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp + RowCover + 14.dp, end = 16.dp, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
-            Text(
-                text = stringResource(R.string.inbox_matches_header),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 2.dp),
-            )
+            if (accounts.isNotEmpty() || playlistAccounts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.inbox_matches_header),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 2.dp),
+                )
+            }
             accounts.forEach { account ->
                 InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
             }
-            // 归档 as a button too, for those who don't pull.
-            TextButton(
-                onClick = onArchive,
-                modifier = Modifier.padding(start = 4.dp).handPointer(),
+            playlistAccounts.forEach { account ->
+                InboxPlaylistAccountRow(
+                    account = account,
+                    onPlay = { onPlayPlaylist(account.profileId) },
+                    onSave = { onSavePlaylist(account.profileId) },
+                )
+            }
+            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A shared entry opens from its link (InboxViewModel.open): a song or album on its service's account, else
+                // searched in the one in use; a playlist or artist on its service's account, else its songs' page (a
+                // NetEase / QQ Music playlist) or the link outside Yoin, never searched by its name.
+                if (onOpen != null) {
+                    TextButton(onClick = onOpen, modifier = Modifier.handPointer()) {
+                        Icon(
+                            if (playlistAccounts.isNotEmpty()) YoinSymbols.Playlist else YoinSymbols.Launch,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(
+                                if (playlistAccounts.isNotEmpty()) R.string.inbox_playlist_view else R.string.inbox_open_in_yoin,
+                            ),
+                        )
+                    }
+                }
+                // 归档 as a button too, for those who don't pull.
+                TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
+                    Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.inbox_archive))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InboxPlaylistAccountRow(
+    account: InboxPlaylistAccountUi,
+    onPlay: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val haptics = rememberYoinHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(start = 14.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = providerGlyph(account.provider),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = account.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtext = when {
+                account.isMatching -> stringResource(
+                    R.string.inbox_playlist_matching_count,
+                    account.checkedCount,
+                    account.totalCount,
+                )
+                account.isQueued -> stringResource(R.string.inbox_playlist_queued)
+                account.foundCount > 0 -> stringResource(
+                    R.string.inbox_playlist_found_count,
+                    account.foundCount,
+                    account.totalCount,
+                )
+                account.checkedCount > 0 -> stringResource(R.string.inbox_playlist_none_found)
+                else -> stringResource(R.string.inbox_playlist_queued)
+            }
+            Text(
+                text = subtext,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (account.foundCount > 0) {
+            YoinFilledTonalButton(
+                onClick = {
+                    haptics.performConfirm()
+                    onPlay()
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(34.dp).handPointer(),
             ) {
-                Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.inbox_archive))
+                Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.inbox_playlist_play), style = MaterialTheme.typography.labelMedium)
+            }
+            if (account.canSavePlaylist) {
+                Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = {
+                        haptics.performConfirm()
+                        onSave()
+                    },
+                    enabled = !account.savingPlaylist,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp).handPointer(),
+                ) {
+                    Text(stringResource(R.string.inbox_playlist_save), style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
@@ -1060,6 +1482,10 @@ internal fun originLabel(origin: InboxOrigin, service: String?): String = when (
     InboxOrigin.Searched -> stringResource(R.string.inbox_source_searched)
     InboxOrigin.Shared -> stringResource(R.string.inbox_source_shared, service.orEmpty())
     InboxOrigin.Link -> stringResource(R.string.inbox_source_link, service.orEmpty())
+    InboxOrigin.Added -> stringResource(R.string.inbox_source_added)
+    InboxOrigin.Text -> stringResource(R.string.inbox_source_text)
+    InboxOrigin.File -> service?.let { stringResource(R.string.inbox_original_file_from, it) }
+        ?: stringResource(R.string.inbox_original_file)
 }
 
 internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
@@ -1068,6 +1494,9 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Searched -> YoinSymbols.Search
     InboxOrigin.Shared -> YoinSymbols.Share
     InboxOrigin.Link -> YoinSymbols.Link
+    InboxOrigin.Added -> YoinSymbols.Add
+    InboxOrigin.Text -> YoinSymbols.Article
+    InboxOrigin.File -> YoinSymbols.MusicNote
 }
 
 @Composable

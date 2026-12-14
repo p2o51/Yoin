@@ -56,6 +56,27 @@ class InboxRowsTest {
     }
 
     @Test
+    fun should_openFromTheLink_when_aSharedPlaylistOrALinkNotReadYetIsListed() {
+        val url = "https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d"
+        val playlist = entry.copy(kind = InboxKind.Playlist, title = "City Pop Essentials", origin = InboxOrigin.Shared, linkUrl = url)
+        val pending = entry.copy(id = "e2", title = "", artist = "", origin = InboxOrigin.Shared, originService = "Spotify", linkUrl = url)
+        val rows = inboxRows(listOf(InboxItem(playlist, emptyMap()), InboxItem(pending, emptyMap())), profiles, "sp", emptySet()) { null }
+
+        // Not looked for per account: no lines, nothing to add here; the row's end opens it from its link.
+        rows.forEach { row ->
+            assertTrue(row.accounts.isEmpty())
+            assertFalse(row.canAddHere)
+            assertTrue(row.opensFromLink)
+        }
+        assertFalse(rows[0].pending)
+        assertTrue(rows[1].pending)
+        // A song shared and read is matched as any other.
+        val read = inboxRows(listOf(InboxItem(entry.copy(linkUrl = url), emptyMap())), profiles, "sp", emptySet()) { null }.single()
+        assertEquals(3, read.accounts.size)
+        assertFalse(read.opensFromLink)
+    }
+
+    @Test
     fun should_offerNoAdd_when_theAccountInUseHasNoMatch() {
         val item = InboxItem(entry, mapOf("sp" to InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.NotFound)))
         assertFalse(inboxRows(listOf(item), profiles, "sp", emptySet()) { null }.single().canAddHere)

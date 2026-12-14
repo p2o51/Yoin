@@ -5,4 +5,8 @@
     <color name="widget_preview_cover">@android:color/system_accent2_700</color>
     <color name="widget_preview_backing">@android:color/system_accent1_700</color>
     <color name="widget_preview_pill">@android:color/system_accent3_700</color>
+    <!-- Inbox (YOI-63): the widget's surface and its keys. -->
+    <color name="widget_preview_inbox_surface">@android:color/system_neutral1_900</color>
+    <color name="widget_preview_inbox_key">@android:color/system_accent2_700</color>
+    <color name="widget_preview_inbox_on_key">@android:color/system_accent2_100</color>
 </resources>

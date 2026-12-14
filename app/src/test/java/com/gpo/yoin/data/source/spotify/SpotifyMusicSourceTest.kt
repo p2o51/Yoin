@@ -2,6 +2,7 @@ package com.gpo.yoin.data.source.spotify
 
 import com.gpo.yoin.data.model.ContentRating
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.PlaylistItemRef
 import com.gpo.yoin.data.source.TrackNames
 import java.util.concurrent.ConcurrentHashMap
@@ -781,6 +782,53 @@ class SpotifyMusicSourceTest {
     }
 
     // ── Helpers ────────────────────────────────────────────────────────
+
+    @Test
+    fun should_offerOwnAndCollaborativePlaylistsInLibraryOrder_when_addingToPlaylist() = runTest {
+        routes["/v1/me/playlists"] = {
+            ok(
+                """{"items":[""" +
+                    """{"id":"z-new","name":"Zebra","owner":{"id":"me"},"snapshot_id":"s1"},""" +
+                    """{"id":"theirs","name":"Theirs","owner":{"id":"someone"}},""" +
+                    """{"id":"collab","name":"Band","owner":{"id":"someone"},"collaborative":true},""" +
+                    """{"id":"a-old","name":"Alpha","owner":{"id":"me"}}""" +
+                    """],"next":null,"total":4}""",
+            )
+        }
+        val playlists = newSource().library().addablePlaylists()
+
+        // /me/playlists order (the library's: newest first), not A–Z; the followed one is left out.
+        assertEquals(listOf("z-new", "collab", "a-old"), playlists.map { it.id.rawId })
+        assertEquals(listOf(true, false, true), playlists.map { it.canWrite })
+        assertEquals(listOf(false, true, false), playlists.map { it.collaborative })
+        assertEquals("s1", playlists.first().snapshotId)
+    }
+
+    @Test
+    fun should_readOnlyUrisAndAddedAt_when_checkingWhatAPlaylistHolds() = runTest {
+        routes["/v1/playlists/mine/items"] = {
+            ok(
+                """{"items":[""" +
+                    """{"added_at":"2026-11-02T10:00:00Z","item":{"uri":"spotify:track:t1"}},""" +
+                    """{"added_at":"2026-12-01T08:30:00Z","item":{"uri":"spotify:local:a:b:c:1"}},""" +
+                    """{"added_at":"2026-11-20T09:00:00Z","track":{"uri":"spotify:track:t2"}},""" +
+                    """{"added_at":"2026-11-21T09:00:00Z","item":{"uri":"spotify:episode:e1"}}""" +
+                    """],"next":null,"total":4}""",
+            )
+        }
+        routes["/v1/playlists/locked/items"] = { MockResponse().setResponseCode(403).setBody("""{"error":{"status":403}}""") }
+        val library = newSource().library()
+        val mine = Playlist(MediaId.spotify("mine"), "Mine", null, null, songCount = 4, durationSec = null)
+
+        val contents = library.playlistContents(mine)!!
+
+        assertEquals(setOf("t1", "t2"), contents.trackIds)
+        assertEquals("2026-12-01T08:30:00Z", contents.latestAddedAt)
+        assertTrue(contents.complete)
+        val fields = requests.last { it.requestUrl?.encodedPath == "/v1/playlists/mine/items" }.requestUrl?.queryParameter("fields")
+        assertEquals(SpotifyApiClient.PLAYLIST_INDEX_FIELDS, fields)
+        assertNull(library.playlistContents(mine.copy(id = MediaId.spotify("locked"))))
+    }
 
     /** The user's own playlist, one they follow, and one whose owner has no id. */
     private fun ownershipPlaylists(): String = """{"items":[""" +

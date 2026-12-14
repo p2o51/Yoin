@@ -66,6 +66,11 @@ struct RootView: View {
             if let link = WidgetLink(url: url) { return model.handleWidget(link) }
             // The Spotify app hands back here after waking (App Remote's token).
             if SpotifyRemote.shared.handle(url) { return }
+            // An audio file opened into Yoin (Files' Share › Yoin; Inbox phase 2): copied into the Inbox, plays at once.
+            if url.isFileURL, InboxAudioFiles.format(name: url.lastPathComponent) != nil {
+                Task { await InboxAudioFiles.shared.receive(url) }
+                return
+            }
             // A Spotoolfy export opened into Yoin: the welcome guide takes it (Android's share receiver).
             if url.isFileURL { SpotoolfyInbox.shared.receive(url, landingOpen: model.landing != nil); return }
             _ = CloudSync.handle(url: url)
@@ -151,7 +156,9 @@ struct RootView: View {
 
 /// Lyrics ahead of Now Playing, open or closed (`np-gaps-1116 #3`, shell-scoped prefetch):
 /// fetches the playing song's lyrics at once (and retries on play resume / backoff), plus the
-/// next song's lyrics (Yoin queue or Spotify's `me/player/queue`) with 15 s / 30 s retry backoff.
+/// next one or two songs' lyrics (Yoin queue or Spotify's `me/player/queue`), one after another after a 2 s
+/// settle, with 15 s / 30 s retry backoff; a new song or queue re-plans and cancels what it no longer wants
+/// (Android LyricsLoadCoordinator, YOI-48; rules in `LyricsPrefetch`).
 private struct LyricsPrefetchHost: View {
     let model: AppModel
 
@@ -200,7 +207,7 @@ private struct LyricsPrefetchHost: View {
                 #if DEBUG
                 if UserDefaults.standard.bool(forKey: "lyricsCreditsDemo") { return }
                 #endif
-                await NowPlayingData.shared.prefetchNext(model: model)
+                await NowPlayingData.shared.prefetchUpcoming(model: model)
             }
     }
 }

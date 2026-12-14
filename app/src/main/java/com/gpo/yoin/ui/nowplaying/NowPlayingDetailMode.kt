@@ -11,3 +11,7 @@ enum class NowPlayingStageMode { Compact, Expanded, Immersive }
  * Ordinal order drives pager indices.
  */
 enum class NowPlayingDetailPage { Lyrics, About, Note }
+
+/** Whether [this] page opens over the two-column player's left column (About, Notes); Lyrics stays on the right. */
+internal val NowPlayingDetailPage.opensSpine: Boolean
+    get() = this != NowPlayingDetailPage.Lyrics

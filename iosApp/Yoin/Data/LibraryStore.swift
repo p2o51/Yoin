@@ -398,6 +398,14 @@ final class LibraryStore {
         }
     }
 
+    #if DEBUG
+    /// `-madeForYouDemo radios` (screenshots, signed out): the shelf a Spotify account would see.
+    func showMadeForYouDemo(_ items: [LibraryItem]) {
+        madeForYou = items
+        phases["madeForYou"] = .loaded
+    }
+    #endif
+
     /// Stage 2 hook for Spotify App Remote ContentApi Made For You containers.
     func setSpotifyMadeForYou(_ items: [LibraryItem]) {
         guard spotify != nil else { return }
@@ -1568,8 +1576,17 @@ final class LibraryStore {
                     // Development Mode app. The page says to open it in Spotify instead of an empty "0 tracks",
                     // kept in memory only so the next visit asks again; any other 404 is a playlist gone.
                     guard SpotifySource.isSpotifyMade(id) else { throw PlaylistGone() }
-                    playlistDetails[id] = Self.spotifyMadeUnavailable(id, row: playlistSummary(id),
-                                                                      palette: placeholderPalette(coverId: id))
+                    // App Remote's content API reads its songs (Android spotifyMadePlaylist; a radio's 50): reads
+                    // only. Not connected, or nothing read: the page says to open it in Spotify.
+                    let items = await SpotifyRemote.shared.fetchContentChildren(SpotifyRadios.playlistURIPrefix + id)
+                    try ensureLive()
+                    guard let made = items.flatMap({ SpotifySource.madePlaylist(id, items: $0, row: playlistSummary(id)) }) else {
+                        playlistDetails[id] = Self.spotifyMadeUnavailable(id, row: playlistSummary(id),
+                                                                          palette: placeholderPalette(coverId: id))
+                        return nil
+                    }
+                    // In memory only, as the unavailable page: the next visit reads App Remote again.
+                    playlistDetails[id] = made
                     return nil
                 }
                 if var d = read {
@@ -2247,9 +2264,19 @@ final class LibraryStore {
         return albumDetails[album.id.rawId] ?? album
     }
 
+    /// A Subsonic song is scrobbled to its server; a temporary track (an Inbox entry's own audio) never is.
+    nonisolated static func scrobbles(_ track: PlayableTrack) -> Bool {
+        track.provider == MediaRef.companion.PROVIDER_SUBSONIC && !track.isTemporary
+    }
+
+    /// The account in use's songs are play rows; a temporary track (an Inbox entry's own audio) never is.
+    nonisolated static func recordsHistory(_ track: PlayableTrack, provider: String) -> Bool {
+        track.provider == provider && !track.isTemporary
+    }
+
     func scrobble(_ track: PlayableTrack, submission: Bool) {
         // Apple Music counts its own plays (ApplicationMusicPlayer reports them).
-        guard let client, track.provider == MediaRef.companion.PROVIDER_SUBSONIC else { return }
+        guard let client, Self.scrobbles(track) else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         guard submission else {
             scrobbleStarts[track.id] = nowMs
@@ -2329,7 +2356,8 @@ final class LibraryStore {
     /// The engine's scrobble hook: a song that starts (`submission == false`)
     /// is a play row; one heard long enough marks it completed.
     func recordHistory(_ t: PlayableTrack, submission: Bool, positionSec: Double) {
-        guard isReal, t.provider == provider else { return }
+        // A temporary track (an Inbox entry's own audio, Inbox phase 2) is never a play row.
+        guard isReal, Self.recordsHistory(t, provider: provider) else { return }
         let key = "\(t.provider):\(t.id)"
         if submission {
             if let id = openPlayId, lastRecordedSong == key {

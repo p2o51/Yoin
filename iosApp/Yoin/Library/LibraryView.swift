@@ -29,6 +29,12 @@ struct LibraryView: View {
     @State private var order = LibraryOrderMemo()
     /// The Albums view's kind filter (Android PR #343: All / Albums / Singles & EPs / Compilations).
     @State private var albumKind: ReleaseMarks.Filter = .all
+    /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
+    @State private var inboxAdding = false
+    /// The way the Inbox widget asked for (nil: the "+" button's sheet), and which launch it was.
+    @State private var inboxWay: WidgetLink.InboxWay?
+    @State private var inboxSheetSerial = 0
+    @State private var inboxCapacity = false
 
     /// Filter, sorts and positions outlive the page (Android keeps them in
     /// its ViewModel): Home → Library comes back to the same view.
@@ -173,6 +179,11 @@ struct LibraryView: View {
             // One collection for every view (Android LibraryCollection): the chips filter it, so a switch
             // moves the cells two views share instead of swapping pages. Grid contentPadding top 8.
             VStack(alignment: .leading, spacing: 0) {
+                // The Inbox chip on (Android #472): the collection's place takes the Inbox's own view.
+                if memory.inbox {
+                    InboxPane(width: width, scheme: scheme) { inboxCapacity = true }
+                        .transition(.opacity)
+                } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(laid.leading) { wideCell($0, ordered: ordered) }
                 }
@@ -186,7 +197,9 @@ struct LibraryView: View {
                 if model.store.isReal && collection.itemCount > 0 && filter != .songs && filter != .favorites {
                     loadState(empty: false)
                 }
+                }
             }
+            .animation(Yoin.effects, value: memory.inbox)
             .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
         }
         .offeredWidth { width = $0 }
@@ -249,7 +262,7 @@ struct LibraryView: View {
         }
         .overlay {
             // All, Artists, Albums and Playlists (a handle only), past three screens; not Songs nor Favorites.
-            if LibraryCollection.hasFastScroller(tab) {
+            if LibraryCollection.hasFastScroller(tab) && !memory.inbox {
                 LibraryScrollerOverlay(
                     scrollState: scrollState,
                     sections: collection.sections,
@@ -263,9 +276,36 @@ struct LibraryView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if filter == .playlists && canCreatePlaylist {
+            if memory.inbox {
+                InboxAddButton(scheme: scheme) { inboxAdding = true }
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else if filter == .playlists && canCreatePlaylist {
                 newPlaylistButton.transition(.scale(scale: 0.6).combined(with: .opacity))
             }
+        }
+        .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
+            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet == "barcode" ? .barcode
+                              : InboxDemo.sheet == "identify" ? .identify : .pick),
+                          pasteOnOpen: inboxWay == .paste,
+                          demoPaste: InboxDemo.paste)
+                // A new launch from the widget while the sheet is up opens it afresh in that way.
+                .id(inboxSheetSerial)
+        }
+        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the sheet in
+        // that way, once.
+        .onChange(of: memory.inboxLaunch, initial: true) { _, launch in
+            guard launch != nil, let taken = memory.takeInboxLaunch() else { return }
+            inboxCapacity = false
+            inboxWay = taken.way
+            inboxSheetSerial = taken.serial
+            inboxAdding = true
+        }
+        .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
+        .task {
+            // Screenshots (DEBUG): `-inboxSheetDemo pick|paste|pastefield|pastebad|barcode|identify`, `-inboxCapacityDemo YES`.
+            guard memory.inbox else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if InboxDemo.sheet != nil { inboxAdding = true } else if InboxDemo.capacity { inboxCapacity = true }
         }
         .alert("New playlist", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -373,8 +413,15 @@ struct LibraryView: View {
     private var chips: some View {
         LibraryChipsBar(
             scrollState: scrollState,
-            filter: Binding(get: { filter }, set: { select($0) }),
+            filter: Binding(get: { memory.inbox ? nil : filter }, set: { select($0) }),
             kinds: filterKinds,
+            inbox: Binding(get: { memory.inbox }, set: { on in
+                memory.offsets[tab] = scrollState.metrics.offset
+                memory.inbox = on
+                position.scrollTo(y: on ? 0 : memory.offsets[tab] ?? 0)
+            }),
+            inboxFull: InboxStore.shared.full,
+            onInboxFull: { inboxCapacity = true },
             byYou: filter == .playlists && byYouAvailable
                 ? Binding(get: { memory.byYou }, set: { memory.byYou = $0 }) : nil,
             scheme: scheme,
@@ -385,6 +432,7 @@ struct LibraryView: View {
     /// Another view: this one's place is kept, the new one's comes back.
     private func select(_ kind: LibraryKind?) {
         memory.offsets[tab] = scrollState.metrics.offset
+        memory.inbox = false
         memory.filter = kind
         position.scrollTo(y: memory.offsets[LibraryMemory.Tab(kind)] ?? 0)
     }
@@ -588,7 +636,7 @@ struct LibraryView: View {
         case .album: .album
         case .playlist: .playlist
         }
-        return SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) },
+        return SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) }, holdOpensMenu: true,
                                      onPrimaryTap: { open(item) }) {
             LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth,
                              centered: item.kind == .artist) {
@@ -597,7 +645,7 @@ struct LibraryView: View {
             } title: {
                 if let album = item.album, item.kind == .album {
                     AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
-                                      plainTag: true) { name in cellTitle(name) }
+                                      plainTag: true) { name in cellTitle(name, marquee: !listMode) }
                 } else {
                     cellTitle(item.title)
                 }
@@ -630,7 +678,8 @@ struct LibraryView: View {
         let reason = String(localized: "Apple Music doesn't stream this song in your region yet.")
         let artist = e.track.artist ?? e.album.artist
         return LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth) {
-            LibraryCover(entity: .song, palette: e.album.palette, seed: e.album.seed, stroke: scheme.primary)
+            LibraryCover(entity: .song, palette: e.album.palette, seed: e.album.seed, stroke: scheme.primary,
+                         current: current)
                 // Android SongListItem: the "?" on the cover's bottom-left corner.
                 .overlay(alignment: .bottomLeading) {
                     if e.track.notStreamed { NotStreamedBadge(scheme: scheme, action: explain) }
@@ -677,6 +726,8 @@ struct LibraryView: View {
                 Text(track.title)
                     .lineLimit(1)
                     .yoinRole(Tokens.type.titleSmall)
+                    // YOI-72: the playing song's title also goes bold, not only accent-colored.
+                    .fontWeight(current ? .bold : nil)
                     .foregroundStyle(current ? scheme.primary : scheme.onSurface)
             }
             // The song has notes (12, primary at 72 %, 6 after the title).
@@ -690,8 +741,17 @@ struct LibraryView: View {
         .animation(Yoin.effects, value: current)
     }
 
-    private func cellTitle(_ text: String) -> some View {
-        Text(text).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+    /// [marquee]: a grid album's title scrolls when it doesn't fit (Android AlbumCard's MarqueeText); list rows cut.
+    @ViewBuilder
+    private func cellTitle(_ text: String, marquee: Bool = false) -> some View {
+        if marquee {
+            MarqueeText.card(text, font: .gsf(Tokens.type.titleSmall.size.cg, Font.Weight(gsf: Tokens.type.titleSmall.weight)),
+                             color: scheme.onSurface)
+                .tracking(Tokens.type.titleSmall.letterSpacing.cg)
+                .frame(minHeight: Tokens.type.titleSmall.lineHeight.cg)
+        } else {
+            Text(text).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+        }
     }
 
     private func cellSubtitle(_ text: String) -> some View {
@@ -1297,6 +1357,9 @@ private struct LibraryChipsBar: View {
     var scrollState: LibraryScrollState
     var filter: Binding<LibraryKind?>
     var kinds: [LibraryKind]
+    var inbox: Binding<Bool>?
+    var inboxFull: Bool
+    var onInboxFull: () -> Void
     var byYou: Binding<Bool>?
     var scheme: CoverScheme
     var style: LibraryFilterRow.Style
@@ -1305,6 +1368,9 @@ private struct LibraryChipsBar: View {
         LibraryFilterRow(
             filter: filter,
             kinds: kinds,
+            inbox: inbox,
+            inboxFull: inboxFull,
+            onInboxFull: onInboxFull,
             byYou: byYou,
             scheme: scheme,
             style: style,
@@ -1450,6 +1516,30 @@ final class LibraryMemory {
     default: nil
     }
     /// Each view's chosen order, kept per account across launches (Android LibrarySortStore).
+    /// The Inbox chip (Library's first, Android #472): on, the collection gives way to the Inbox.
+    var inbox = LaunchConfig.screen == "library-inbox"
+    /// A way into the Inbox asked for from its widget (Android `InboxLaunches`), taken once by LibraryView; the
+    /// newest wins.
+    private(set) var inboxLaunch: InboxLaunch?
+    private var inboxLaunches = 0
+
+    struct InboxLaunch: Equatable {
+        var way: WidgetLink.InboxWay
+        var serial: Int
+    }
+
+    /// The Inbox chip on, and [way] left for Library's Inbox to take.
+    func openInbox(_ way: WidgetLink.InboxWay) {
+        inbox = true
+        inboxLaunches += 1
+        inboxLaunch = InboxLaunch(way: way, serial: inboxLaunches)
+    }
+
+    /// The launch waiting, once.
+    func takeInboxLaunch() -> InboxLaunch? {
+        defer { inboxLaunch = nil }
+        return inboxLaunch
+    }
     var sorts: [Tab: LibrarySortOrder] = [:] {
         didSet { if sorts != oldValue { Self.save(sorts, scope: scope, defaults: defaults) } }
     }
@@ -1506,10 +1596,12 @@ struct LibraryGridCellFace<Backdrop: View>: View {
             if let album = item.album, !isArtist {
                 AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
                                   plainTag: true) { name in
-                    Text(name)
-                        .lineLimit(1)
-                        .yoinRole(Tokens.type.titleSmall)
-                        .foregroundStyle(scheme.onSurface)
+                    // Android AlbumCard: the title scrolls when it doesn't fit.
+                    MarqueeText.card(name, font: .gsf(Tokens.type.titleSmall.size.cg,
+                                                      Font.Weight(gsf: Tokens.type.titleSmall.weight)),
+                                     color: scheme.onSurface)
+                        .tracking(Tokens.type.titleSmall.letterSpacing.cg)
+                        .frame(minHeight: Tokens.type.titleSmall.lineHeight.cg)
                 }
             } else {
                 Text(item.title)
@@ -1570,6 +1662,11 @@ struct LibraryFilterRow: View {
     @Binding var filter: LibraryKind?
     /// The views offered ([kinds(favorites:)]).
     var kinds: [LibraryKind] = LibraryFilterRow.kinds(favorites: true)
+    /// The Inbox chip, first in the row (Android #472); nil leaves it out. One chip on at a time with the views.
+    var inbox: Binding<Bool>? = nil
+    /// The Inbox is at its cap: a red "!" by the chip's label, which opens the capacity page.
+    var inboxFull = false
+    var onInboxFull: () -> Void = {}
     /// Playlists' By You sub-chip (Android LibraryByYouChip), where the
     /// playlists are mixed; nil hides it.
     var byYou: Binding<Bool>? = nil
@@ -1593,39 +1690,68 @@ struct LibraryFilterRow: View {
     }
 
     enum Chip: Hashable {
-        case kind(LibraryKind), byYou
+        case inbox, kind(LibraryKind), byYou
 
         var label: String {
             switch self {
+            case .inbox: InboxCopy.tab
             case .kind(let k): k.title
             case .byYou: String(localized: "By You")
             }
         }
     }
 
+    private var chipGroups: [[Chip]] {
+        let views: [Chip] = (inbox == nil ? [] : [Chip.inbox]) + kinds.map(Chip.kind)
+        return [views] + (byYou == nil ? [] : [[Chip.byYou]])
+    }
+
+    private var chipsOn: [Chip] {
+        var on: [Chip] = []
+        if inbox?.wrappedValue == true { on.append(.inbox) }
+        if let filter { on.append(.kind(filter)) }
+        if byYou?.wrappedValue == true { on.append(.byYou) }
+        return on
+    }
+
     var body: some View {
         SegmentChipRow(
-            groups: [kinds.map(Chip.kind)] + (byYou == nil ? [] : [[Chip.byYou]]),
-            selected: (filter.map { [Chip.kind($0)] } ?? []) + (byYou?.wrappedValue == true ? [.byYou] : []),
+            groups: chipGroups,
+            selected: chipsOn,
             label: \.label,
             onTap: { chip in
                 withAnimation(Yoin.spatial) {
                     switch chip {
-                    case .kind(let kind): filter = filter == kind ? nil : kind
+                    case .inbox:
+                        let on = !(inbox?.wrappedValue ?? false)
+                        if on { filter = nil }
+                        inbox?.wrappedValue = on
+                    case .kind(let kind):
+                        inbox?.wrappedValue = false
+                        filter = filter == kind ? nil : kind
                     case .byYou: byYou?.wrappedValue.toggle()
                     }
                 }
             },
-            onClear: filter == nil ? nil : { withAnimation(Yoin.spatial) { filter = nil } },
+            onClear: filter == nil && inbox?.wrappedValue != true ? nil : {
+                withAnimation(Yoin.spatial) {
+                    inbox?.wrappedValue = false
+                    filter = nil
+                }
+            },
             scheme: scheme,
             style: style,
             overContent: overContent,
             demoKey: { chip in
                 switch chip {
+                case .inbox: "libraryChip.inbox"
                 case .kind(let kind): "libraryChip.\(kind.rawValue)"
                 case .byYou: "libraryChip.byYou"
                 }
-            }
+            },
+            badge: { $0 == .inbox && inboxFull },
+            badgeLabel: InboxCopy.fullBadge,
+            onBadge: { _ in onInboxFull() }
         )
     }
 }
@@ -1685,6 +1811,10 @@ struct SegmentChipRow<ID: Hashable>: View {
     var overContent = true
     /// A chip's name for the tip page's demo touch (nothing outside a demo phone); the ✕ is "chipClear".
     var demoKey: ((ID) -> String)? = nil
+    /// A red "!" by a chip's label (the full Inbox), its VoiceOver name, and its own tap.
+    var badge: ((ID) -> Bool)? = nil
+    var badgeLabel: String = ""
+    var onBadge: ((ID) -> Void)? = nil
 
     @State private var fadeLeading = false
     @State private var fadeTrailing = false
@@ -1885,12 +2015,23 @@ struct SegmentChipRow<ID: Hashable>: View {
     private func chip(_ id: ID, accent: Bool) -> some View {
         let on = selected.contains(id)
         let pillShape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let badged = badge?(id) == true
         return Button { onTap(id) } label: {
-            Text(label(id))
-                .lineLimit(1)
-                .yoinRole(Tokens.type.labelLarge)
-                .foregroundStyle(ink(on: on, accent: accent))
-                .animation(Yoin.effects, value: on)
+            HStack(spacing: 6) {
+                Text(label(id))
+                    .lineLimit(1)
+                    .yoinRole(Tokens.type.labelLarge)
+                    .foregroundStyle(ink(on: on, accent: accent))
+                    .animation(Yoin.effects, value: on)
+                if badged {
+                    Text(verbatim: "!")
+                        .font(.gsf(11, .bold))
+                        .foregroundStyle(scheme.onError)
+                        .frame(width: 16, height: 16)
+                        .background(scheme.error, in: .circle)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
                 .padding(.horizontal, Tokens.library.CHIP_PADDING_H.cg)
                 .padding(.vertical, Tokens.library.CHIP_PADDING_V.cg)
                 .frame(minHeight: style.isTrack ? height - trackInset * 2 : height)
@@ -1907,6 +2048,19 @@ struct SegmentChipRow<ID: Hashable>: View {
                 .contentShape(.rect)
         }
         .buttonStyle(PressScale())
+        // The red mark's own tap: the capacity page (Android: the chip's "!" opens InboxCapacityActivity).
+        .overlay(alignment: .trailing) {
+            if badged {
+                Color.clear
+                    .frame(width: 32)
+                    .contentShape(.rect)
+                    .onTapGesture { onBadge?(id) }
+                    .accessibilityElement()
+                    .accessibilityLabel(badgeLabel)
+                    .accessibilityAddTraits(.isButton)
+            }
+        }
+        .animation(Yoin.spatial, value: badged)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -2156,22 +2310,52 @@ enum SecondaryMenuTarget {
 
 /// Button wrapper that consumes secondary clicks inside its label (matching `SecondaryClick.swift`)
 /// and opens a context popover anchored to the item without triggering the primary tap action.
+///
+/// [holdOpensMenu] (YOI-63, Android #531's album and artist long-press): on an iPhone a hold on an album or an
+/// artist opens the same menu (its 加入收件箱 among the rest); a tap still opens the page. Off where rows drag
+/// (`YoinDrag.available`: an iPad, the iPad app on a Mac), whose hold lifts the cell, and where a hold already means
+/// something else (Home's edit).
 struct SecondaryEntityButton<Label: View>: View {
     var target: SecondaryMenuTarget
     var onOpen: () -> Void
     var onSecondaryIntercept: (() -> Bool)? = nil
+    var holdOpensMenu = false
     var onPrimaryTap: () -> Void
     @ViewBuilder var label: () -> Label
 
     @State private var menuOpen = false
+    /// The hold opened the menu: the release that follows isn't a tap.
+    @State private var held = false
+    @State private var holds = 0
+
+    private var holdsMenu: Bool {
+        guard holdOpensMenu, !YoinDrag.available else { return false }
+        switch target {
+        case .album, .artist: return true
+        case .playlist: return false
+        }
+    }
 
     var body: some View {
-        Button(action: onPrimaryTap) {
+        Button {
+            if held { held = false; return }
+            onPrimaryTap()
+        } label: {
             label()
                 .onSecondaryClick {
                     if onSecondaryIntercept?() == true { return }
                     menuOpen = true
                 }
+        }
+        .simultaneousGesture(LongPressGesture(minimumDuration: HoldReleaseRecognizer.hold).onEnded { _ in
+            held = true
+            holds += 1
+            menuOpen = true
+        }, isEnabled: holdsMenu)
+        .sensoryFeedback(.impact(weight: .medium), trigger: holds)
+        .onChange(of: menuOpen) { _, open in
+            // The menu went without the hold's release reaching the button (the popover took the touch).
+            if !open { held = false }
         }
         .popover(isPresented: $menuOpen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             SecondaryEntityMenuContent(target: target, open: $menuOpen, onOpen: onOpen)
@@ -2209,6 +2393,8 @@ private struct SecondaryEntityMenuContent: View {
                         await MainActor.run { model.enqueue(entries, next: false) }
                     }
                 }
+                // YOI-63 (Android #531's album long-press): into the Inbox, a toast with Undo.
+                menuRow(icon: "watch_later", title: InboxCopy.menuAdd) { InboxQuickAdd.shared.album(album) }
                 menuRow(icon: "album", title: String(localized: "Go to album"), action: onOpen)
             case .playlist(let item):
                 menuRow(icon: "play_filled", title: String(localized: "Play")) {
@@ -2230,6 +2416,9 @@ private struct SecondaryEntityMenuContent: View {
                 }
                 menuRow(icon: "shuffle", title: String(localized: "Shuffle")) {
                     model.play(loading: { await artistEntries(name: name, id: id) }, shuffle: true)
+                }
+                menuRow(icon: "watch_later", title: InboxCopy.menuAdd) {
+                    InboxQuickAdd.shared.artist(ArtistRef(name, id: id), model: model)
                 }
                 menuRow(icon: "artist", title: String(localized: "Go to artist"), action: onOpen)
             }

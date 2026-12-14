@@ -217,6 +217,7 @@ internal fun InboxChip(
         shape = RoundedCornerShape(18.dp),
         contentPadding = PaddingValues(start = 16.dp, end = if (full) 8.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = container, contentColor = content),
+        elevation = null,
     ) {
         Text(
             stringResource(R.string.inbox_tab),

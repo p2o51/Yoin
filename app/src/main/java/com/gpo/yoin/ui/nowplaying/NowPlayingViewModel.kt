@@ -10,6 +10,7 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
+import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.SongLinks
 import com.gpo.yoin.player.CastManager
@@ -18,12 +19,15 @@ import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.PlaybackService
 import com.gpo.yoin.player.SpatialAudioState
 import com.gpo.yoin.player.dlna.DlnaManager
+import com.gpo.yoin.R
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.ui.component.AddToPlaylistRow
+import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
+import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +68,12 @@ class NowPlayingViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
     private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
+    /** The app's shared lyrics loader; null builds one for this model alone (tests). */
+    private val lyricsLoader: LyricsLoadCoordinator? = null,
+    /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
+    private val playlistWriteScope: CoroutineScope? = null,
+    /** Where a temporary track (an Inbox entry's own audio) can be kept: 收进资料库 (Inbox phase 2). */
+    private val temporaryKeep: TemporaryKeep = TemporaryKeep.None,
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -115,8 +125,10 @@ class NowPlayingViewModel(
 
     private val playlistController = NowPlayingPlaylistPickerController(
         scope = viewModelScope,
+        writeScope = playlistWriteScope ?: viewModelScope,
         currentSongId = currentSongId,
-        repository = repository,
+        currentTrack = { playbackManager.playbackState.value.currentTrack },
+        backend = RepositoryPlaylistPickerBackend(repository),
         onPlaylistMutated = onPlaylistMutated,
     )
 
@@ -126,7 +138,11 @@ class NowPlayingViewModel(
         currentSongId = currentSongId,
         repository = repository,
         onMessage = playlistController::emitMessage,
+        sharedLyricsLoader = lyricsLoader,
     )
+
+    /** The lyrics loader this model loads and prefetches through (the app's shared one in production). */
+    internal val lyricsLoaderInUse: LyricsLoadCoordinator get() = lyricsController.loader
 
     private val aboutController = NowPlayingAboutController(
         scope = viewModelScope,
@@ -164,11 +180,14 @@ class NowPlayingViewModel(
     val aboutRegenerated: SharedFlow<AboutRegenerated> = aboutController.aboutRegenerated
     val aboutUiState: StateFlow<AboutUiState> = aboutController.aboutUiState
     val devicesState: StateFlow<DevicesSheetState> = devicesController.devicesState
-    val addToPlaylistTarget: StateFlow<List<MediaId>?> = playlistController.addToPlaylistTarget
+    /** The Add to playlist sheet while it is open (YOI-49), or null. */
+    val playlistPicker: StateFlow<PlaylistPickerUiState?> = playlistController.picker
 
     /** One-shot confirmations and errors for the shell SnackbarHost. */
     val addToPlaylistMessages: SharedFlow<UiText> = playlistController.addToPlaylistMessages
-    val writablePlaylists: StateFlow<List<AddToPlaylistRow>> = playlistController.writablePlaylists
+
+    /** Add to playlist's Done summary (with Undo) and its per-playlist errors. */
+    val playlistNotices: SharedFlow<PlaylistNotice> = playlistController.playlistNotices
 
     /** A rating cleared back to "not rated" ([clearRating]), emitted for snackbar Undo. */
     val ratingCleared: SharedFlow<RatingCleared> = trackActionsController.ratingCleared
@@ -379,7 +398,53 @@ class NowPlayingViewModel(
     fun addCurrentToLibrary() = trackActionsController.addCurrentToLibrary(uiState.value)
 
     /** Saves a note under the song captured in [NoteSaveRequest.target] for the active profile. */
+    // ── A temporary track (Inbox phase 2) ─────────────────────────────────────────────────────────
+
+    private val keepEntryId = MutableStateFlow<String?>(null)
+
+    /** 收进资料库's sheet while it is open: where the playing temporary track can be kept. */
+    val keepSheet: StateFlow<TemporaryKeepUi?> = keepEntryId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else temporaryKeep.destinations(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 收进资料库: opens where the playing temporary track can go. */
+    fun openKeep() {
+        val track = playbackManager.playbackState.value.currentTrack ?: return
+        keepEntryId.value = com.gpo.yoin.data.inbox.InboxTemporaryTracks.entryIdOf(track) ?: return
+    }
+
+    fun closeKeep() {
+        keepEntryId.value = null
+    }
+
+    /** Keeps it in [profileId]'s library, as the Inbox's 加入资料库, and says so. */
+    fun keep(profileId: String) {
+        val entryId = keepEntryId.value ?: return
+        val name = keepSheet.value?.destinations?.firstOrNull { it.profileId == profileId }?.name
+        keepEntryId.value = null
+        (playlistWriteScope ?: viewModelScope).launch {
+            val result = temporaryKeep.keep(entryId, profileId)
+            playlistController.emitMessage(
+                if (result.isSuccess && name != null) {
+                    UiText.Res(R.string.np_temp_kept, listOf(name))
+                } else if (result.isSuccess) {
+                    UiText.Res(R.string.inbox_added_to_library)
+                } else {
+                    UiText.Res(R.string.np_temp_keep_failed)
+                },
+            )
+        }
+    }
+
+    /** The locked rating or notes, tapped: they open once it is kept. */
+    fun showLockedHint() = playlistController.emitMessage(UiText.Res(R.string.np_temp_locked))
+
     fun saveCurrentNote(request: NoteSaveRequest) {
+        // A temporary track (an Inbox entry's own audio) takes notes once it is kept in a library.
+        if (playbackManager.playbackState.value.currentTrack?.isTemporary == true) {
+            showLockedHint()
+            return
+        }
         if (request.content.isBlank()) return
         if (repository.currentProfileId() != noteDraftProfileId) return
         request.editingNoteId?.let { id ->
@@ -411,11 +476,20 @@ class NowPlayingViewModel(
 
     fun requestAddCurrentToPlaylist() = playlistController.requestAddCurrentToPlaylist()
 
-    fun dismissAddToPlaylistSheet() = playlistController.dismissAddToPlaylistSheet()
+    fun togglePickerPlaylist(key: String) = playlistController.toggle(key)
 
-    fun addTargetsToExistingPlaylist(playlistId: MediaId) = playlistController.addTargetsToExistingPlaylist(playlistId)
+    fun togglePickerLiked() = playlistController.toggleLiked()
 
-    fun createPlaylistAndAddTargets(name: String) = playlistController.createPlaylistAndAddTargets(name)
+    fun stagePickerNewPlaylist(name: String) = playlistController.stageNewPlaylist(name)
+
+    fun unstagePickerNewPlaylist(name: String) = playlistController.unstageNewPlaylist(name)
+
+    fun setPickerQuery(query: String) = playlistController.setQuery(query)
+
+    fun setPickerSort(sort: PlaylistPickerSort) = playlistController.setSort(sort)
+
+    /** The sheet was dismissed: writes its staged changes (nothing staged: it just closes). */
+    fun commitPlaylistPicker() = playlistController.commit()
 
     fun skipToQueueItem(index: Int) {
         playbackManager.skipToQueueItem(index)
@@ -455,6 +529,16 @@ class NowPlayingViewModel(
             }
             NowPlayingStageMode.Compact -> false
         }
+    }
+
+    /**
+     * YOI-47 (51): Focus belongs to the session it was entered in — a player closed from Focus opens again
+     * on the resting player (and lyrics opened from Focus step back to it no more). Called on a re-open
+     * only: a rotation or a pull-down that springs back keeps Focus.
+     */
+    fun resetFocusForOpen() {
+        if (_stageMode.value == NowPlayingStageMode.Immersive) _stageMode.value = NowPlayingStageMode.Compact
+        expandedFromFocus = false
     }
 
     fun setDetailPage(page: NowPlayingDetailPage) {
@@ -517,6 +601,9 @@ class NowPlayingViewModel(
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
                 panelPreference = container.nowPlayingPanelPreference,
+                lyricsLoader = container.lyricsLoader,
+                playlistWriteScope = container.backgroundScope,
+                temporaryKeep = com.gpo.yoin.ui.inbox.InboxTemporaryKeep(container),
             ) as T
     }
 }

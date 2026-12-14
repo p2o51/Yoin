@@ -22,15 +22,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
-import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.component.YoinButtonGroup
 import com.gpo.yoin.ui.inbox.InboxAccountState
 import com.gpo.yoin.ui.inbox.InboxAccountUi
 import com.gpo.yoin.ui.inbox.InboxAddSheetContent
-import com.gpo.yoin.ui.inbox.InboxHitUi
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxSheetMode
@@ -56,7 +58,7 @@ import kotlinx.coroutines.launch
  * so it isn't shown. Five steps:
  *
  * 1. Library at rest, then a tap on 收件箱: the list.
- * 2. 添加 → the sheet; a search; a result added (it lands on top).
+ * 2. 添加 → the sheet; 粘贴链接: the copied link kept (its receipt), the album on top of the list.
  * 3. A row opened: where it is in each account.
  * 4. A row pulled to the start: 加入资料库, the row folds away.
  * 5. A row pulled to the end: 归档, the row folds away.
@@ -76,7 +78,7 @@ internal fun InboxDemo(playing: Boolean) {
     val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val added = remember(covers) { demoInboxAdded(covers) }
-    val hits = remember(covers, added) { demoInboxHits(covers, added) }
+    val kept = remember(covers, added) { demoInboxKept(covers, added) }
     val library = remember(albums) {
         LibraryUiState.Content(
             selectedTab = LibraryTab.All,
@@ -120,21 +122,19 @@ internal fun InboxDemo(playing: Boolean) {
             delay(250)
             tap { inboxOn = true }
             delay(1_400)
-            // 2. Add: search, a result in.
+            // 2. Add: a copied link pasted, kept as a shared one is.
             step = 1
             moveTo("inboxAdd")
             delay(250)
             tap { sheet = InboxSheetState(open = true) }
             delay(1_000)
-            sheet = InboxSheetState(open = true, mode = InboxSheetMode.Search, query = DemoQuery, hits = hits)
-            delay(1_000)
-            moveTo("inboxHit-0", fx = 0.93f)
+            moveTo("inboxPaste", fx = 0.3f)
             delay(250)
             tap {
-                sheet = sheet?.copy(hits = hits.mapIndexed { i, hit -> if (i == 0) hit.copy(inInbox = true) else hit })
+                sheet = InboxSheetState(open = true, mode = InboxSheetMode.Link, shared = kept)
                 rows = listOf(added) + rows
             }
-            delay(900)
+            delay(1_800)
             sheet = null
             delay(1_200)
             // 3. Open a row: its accounts.
@@ -193,7 +193,7 @@ internal fun InboxDemo(playing: Boolean) {
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
                         Box(Modifier.padding(top = 28.dp, bottom = 24.dp)) {
-                            InboxAddSheetContent(shown, onQuery = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
+                            InboxAddSheetContent(shown, onPaste = {}, onPasteText = {}, onAdd = {}, onScan = {}, onModeChange = {}, autoFocus = false)
                         }
                     }
                 }
@@ -228,7 +228,6 @@ internal val InboxSteps = listOf(
 
 private const val DemoNow = 1_764_806_400_000L
 private const val MinuteMs = 60_000L
-private const val DemoQuery = "Golden"
 
 /** How far across the screen a pull goes, and over how long. */
 private const val PullShare = 0.42f
@@ -278,33 +277,26 @@ private fun demoInboxAdded(covers: List<String>): InboxRowUi {
         artist = album.artist,
         album = null,
         coverUrl = covers[4],
-        origin = InboxOrigin.Searched,
-        originService = null,
+        origin = InboxOrigin.Shared,
+        originService = "Spotify", // i18n-allow: service name
         listedAt = DemoNow,
         accounts = demoAccounts(found = true, title = album.name, detail = album.artist),
     )
 }
 
-private fun demoInboxHits(covers: List<String>, added: InboxRowUi): List<InboxHitUi> {
-    val album = DemoAlbums[4]
-    return listOf(
-        InboxHitUi(
-            key = "tip-hit-album",
-            kind = InboxKind.Album,
-            title = added.title,
-            line = album.artist,
-            coverUrl = covers[4],
-            inInbox = false,
-            draft = InboxDraft(InboxKind.Album, added.title, album.artist, origin = InboxOrigin.Searched),
-        ),
-        InboxHitUi(
-            key = "tip-hit-song",
-            kind = InboxKind.Song,
-            title = DemoTrackTitles[4 % DemoTrackTitles.size],
-            line = "${album.artist} · ${album.name}",
-            coverUrl = covers[4],
-            inInbox = false,
-            draft = InboxDraft(InboxKind.Song, DemoTrackTitles[4 % DemoTrackTitles.size], album.artist, origin = InboxOrigin.Searched),
-        ),
-    )
-}
+/** The pasted link, kept and read: the receipt the sheet shows. */
+private fun demoInboxKept(covers: List<String>, added: InboxRowUi) = ShareToInboxState.Kept(
+    entryId = added.id,
+    link = YoinMusicLink(
+        YoinMusicLinkService.Spotify,
+        YoinMusicLinkKind.Album,
+        "tip-inbox-added",
+        storefront = null,
+        url = "https://open.spotify.com/album/tip-inbox-added",
+    ),
+    kind = InboxKind.Album,
+    title = added.title,
+    artist = added.artist,
+    artworkUrl = covers[4],
+    resolving = false,
+)

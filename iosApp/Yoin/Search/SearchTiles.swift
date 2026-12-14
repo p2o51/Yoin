@@ -293,6 +293,7 @@ struct SearchTileView: View {
                         }
                 },
                 side: tile.memory.map { hit in AnyView(SearchMemorySide(hit: hit, mark: mark, scheme: scheme, lines: textLines)) },
+                menu: .album(album),
                 onTap: { actions.onAlbum(index, tile.attachment != nil) })
             .yoinDraggable { YoinDrag.album(album, model: .shared) }
         case .memory:
@@ -317,7 +318,7 @@ struct SearchTileView: View {
             SearchTileFrame(
                 width: width, cell: cell, query: query, scheme: scheme, title: a.name, subtitle: nil, centered: true,
                 art: { EntityBackdrop(entity: .artist, palette: a.palette, seed: a.seed, size: $0, stroke: scheme.primary) },
-                side: nil, onTap: { actions.onArtist(index) })
+                side: nil, menu: .artist(name: a.name, id: a.serverId), onTap: { actions.onArtist(index) })
         case .playlist where results.playlists.indices.contains(index):
             let p = results.playlists[index]
             SearchTileFrame(
@@ -345,42 +346,53 @@ private struct SearchTileFrame<Art: View>: View {
     var inlineMark: YoinLedgerMark? = nil
     @ViewBuilder var art: (CGFloat) -> Art
     var side: AnyView?
+    /// An album's or artist's menu (YOI-63): a hold on an iPhone, a secondary click anywhere (its 加入收件箱 among
+    /// the rest); nil: a plain tile.
+    var menu: SecondaryMenuTarget? = nil
     var onTap: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: centered ? .center : .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: SearchTileMetrics.gap) {
-                    art(cell)
-                    if let side {
-                        side
-                            .padding(.top, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                Spacer().frame(height: 6)
-                HStack(spacing: 4) {
-                    if let inlineMark { SearchInlineMark(mark: inlineMark, ink: scheme.tertiary) }
-                    MarkedText(text: title, query: query, role: Tokens.type.titleSmall, color: scheme.onSurface,
-                               ink: scheme.searchHighlighterInk, lines: 1)
-                }
-                if (subtitle?.nonBlank != nil) || otherAccount {
-                    HStack(spacing: 4) {
-                        if otherAccount {
-                            Circle().fill(scheme.secondary).frame(width: 8, height: 8)
-                        }
-                        if let subtitle, subtitle.nonBlank != nil {
-                            MarkedText(text: subtitle, query: query, role: Tokens.type.bodySmall,
-                                       color: scheme.onSurfaceVariant, ink: scheme.searchHighlighterInk, lines: 1)
-                        }
-                    }
-                }
+        Group {
+            if let menu {
+                SecondaryEntityButton(target: menu, onOpen: onTap, holdOpensMenu: true, onPrimaryTap: onTap) { face }
+            } else {
+                Button(action: onTap) { face }
             }
-            .frame(width: width, alignment: centered ? .center : .leading)
-            .contentShape(.rect)
         }
         .buttonStyle(PressScale())
         .pointerHighlight()
+    }
+
+    private var face: some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: SearchTileMetrics.gap) {
+                art(cell)
+                if let side {
+                    side
+                        .padding(.top, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Spacer().frame(height: 6)
+            HStack(spacing: 4) {
+                if let inlineMark { SearchInlineMark(mark: inlineMark, ink: scheme.tertiary) }
+                MarkedText(text: title, query: query, role: Tokens.type.titleSmall, color: scheme.onSurface,
+                           ink: scheme.searchHighlighterInk, lines: 1)
+            }
+            if (subtitle?.nonBlank != nil) || otherAccount {
+                HStack(spacing: 4) {
+                    if otherAccount {
+                        Circle().fill(scheme.secondary).frame(width: 8, height: 8)
+                    }
+                    if let subtitle, subtitle.nonBlank != nil {
+                        MarkedText(text: subtitle, query: query, role: Tokens.type.bodySmall,
+                                   color: scheme.onSurfaceVariant, ink: scheme.searchHighlighterInk, lines: 1)
+                    }
+                }
+            }
+        }
+        .frame(width: width, alignment: centered ? .center : .leading)
+        .contentShape(.rect)
     }
 }
 

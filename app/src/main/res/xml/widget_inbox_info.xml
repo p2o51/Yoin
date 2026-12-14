@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inbox (收件箱, YOI-63): the "+" sheet's ways in (paste a link, identify a song, scan an album barcode) as keys.
+     Default 4×1 (pills with their words); 2×1 shows round keys only, 2×2 a stack, 4×2 and up tiles under the name
+     (SizeMode.Exact; InboxWidgetLayout). No data, so no update period. Picker: a generated preview on Android 15+
+     (InboxWidget.providePreview), previewLayout on 12–14, previewImage before. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_inbox_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_inbox"
+    android:previewImage="@drawable/widget_preview_inbox"
+    android:minWidth="250dp"
+    android:minHeight="50dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="50dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:maxResizeWidth="900dp"
+    android:maxResizeHeight="600dp"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

@@ -52,6 +52,8 @@ import com.gpo.yoin.ui.detail.prefetchPlaylistDetail
 import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
 import com.gpo.yoin.ui.detail.rememberDetailIsPlaying
 import com.gpo.yoin.ui.detail.rememberDetailMenu
+import com.gpo.yoin.ui.detail.albumInboxAdd
+import com.gpo.yoin.ui.detail.artistInboxAdd
 import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerProgress
 import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerState
 import com.gpo.yoin.ui.detail.rememberDetailShare
@@ -213,6 +215,7 @@ internal fun Nav3AlbumDetailEntry(
             onMessage = nowPlayingViewModel::postMessage,
         ),
         albumLink = albumLink,
+        onAddToInbox = albumInboxAdd(app.container, albumId),
     )
     val currentOnPushArtist by rememberUpdatedState(onPushArtist)
     val trackMenu = remember(app.container, nowPlayingViewModel, viewModel) {
@@ -419,6 +422,7 @@ internal fun Nav3ArtistDetailEntry(
         tracks = { viewModel.getAllTracks() },
         onMessage = nowPlayingViewModel::postMessage,
         onAddToPlaylist = null,
+        onAddToInbox = artistInboxAdd(app.container, artistId),
     )
 
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {

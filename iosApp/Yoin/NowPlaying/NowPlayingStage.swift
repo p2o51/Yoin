@@ -447,6 +447,10 @@ enum NowPlayingStageLaunch {
 
     static var focusDemo: Bool { UserDefaults.standard.bool(forKey: "npFocusDemo") }
 
+    /// `-focusInkScript entry|interact|track|tour`: Focus v15's QA script on the mock song, for recordings
+    /// (FocusInkNowPlaying.swift: in and out; a lyric tap's seek, a summon, play / pause, a skip).
+    static var focusInkScript: String? { UserDefaults.standard.string(forKey: "focusInkScript") }
+
     /// `-npAsk YES`: open the Ask field once the page is up (screenshots of the quick questions).
     static var ask: Bool { UserDefaults.standard.bool(forKey: "npAsk") }
 

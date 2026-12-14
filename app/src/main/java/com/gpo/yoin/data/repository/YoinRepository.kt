@@ -42,6 +42,8 @@ import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzIsrcClient
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.PlaylistContents
+import com.gpo.yoin.data.playlist.PlaylistMembershipIndex
 import com.gpo.yoin.data.source.SongLinks
 import com.gpo.yoin.data.source.TrackNames
 import com.gpo.yoin.data.source.WebLinkKind
@@ -49,6 +51,7 @@ import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyPortraitPassEnd
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.shared.notes.MentionKind
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -101,6 +104,7 @@ class YoinRepository(
     private val isrcReleaseNames: suspend (isrc: String, durationMs: Long?) -> TrackNames? =
         MusicBrainzIsrcClient()::names,
 ) {
+    private val lyricsReplacedListeners = CopyOnWriteArrayList<(MediaId) -> Unit>()
     private val aiSettings = AiSettingsResolver(geminiConfigDao, aiProviderStore)
     private val detailCache = DetailCacheCoordinator(activeProfileId, detailCacheStore, repositoryScope, clock)
     private val homePoolCache = HomePoolCacheRepository(database, activeSource, activeProfileId, clock)
@@ -120,6 +124,7 @@ class YoinRepository(
         aiSettings = aiSettings,
         isrcReleaseNames = isrcReleaseNames,
         clock = clock,
+        onLyricsReplaced = { trackId -> lyricsReplacedListeners.forEach { it(trackId) } },
     )
     private val aboutRepository = AboutRepository(database, songAboutEntryDao, geminiService, aiSettings, clock)
     private val favoritesAndRatings = FavoritesAndRatingsRepository(
@@ -415,6 +420,19 @@ class YoinRepository(
         snapshotId: String? = null,
     ): Result<String?> = playlistRepository.removeTracksFromPlaylist(playlistId, items, snapshotId)
 
+    // Add to playlist (YOI-49)
+
+    /** What the user's playlists hold, for Add to playlist's Saved in; kept for the app's life. */
+    val playlistMembership: PlaylistMembershipIndex = PlaylistMembershipIndex(clock = clock)
+
+    suspend fun addablePlaylists(): List<Playlist> = libraryCatalog.requireSource().library().addablePlaylists()
+
+    suspend fun playlistContents(playlist: Playlist): PlaylistContents? =
+        libraryCatalog.requireSource().library().playlistContents(playlist)
+
+    suspend fun removeTracksEverywhere(playlistId: MediaId, tracks: List<MediaId>): Result<Unit> =
+        playlistRepository.removeTracksEverywhere(playlistId, tracks)
+
     // Favorites, library membership & ratings
 
     fun observeLibraryMembership(id: MediaId): Flow<LibraryMembership> =
@@ -575,6 +593,14 @@ class YoinRepository(
         durationMs: Long? = null,
         album: String? = null,
     ): Result<LyricsApplyResult> = lyricsRepository.searchAndApplyLyrics(trackId, title, artist, durationMs, album)
+
+    /**
+     * [listener] hears every track whose cached lyrics were replaced by hand (a search pick, pasted
+     * lyrics, a translation source switch), so a copy held in memory can be dropped.
+     */
+    fun addLyricsReplacedListener(listener: (MediaId) -> Unit) {
+        lyricsReplacedListeners += listener
+    }
 
     fun lyricsProviderNames(): List<String> = lyricsRepository.lyricsProviderNames()
     suspend fun searchLyricsProviderSections(query: String): Result<List<LyricsSearchProviderSection>> =

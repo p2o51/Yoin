@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.home
 
 import com.gpo.yoin.data.memory.MemoryGridScale
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.ReleaseType
+import com.gpo.yoin.shared.release.YoinReleaseMarks
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind
@@ -84,6 +87,26 @@ class HomeMemoryUnitsTest {
 
     private fun album(id: String, profile: String = "p") =
         MemoryLedgerAlbum(profileId = profile, provider = "subsonic", albumId = id, name = id, artist = "x", coverKey = null)
+
+    @Test
+    fun should_labelTheScoreOnTheBand_withTheKindFirst_whenTheAlbumHasOne() {
+        // YOI-53: the score is a plain band label, joined after an EP / Single tag as the band joins its labels.
+        assertEquals("8.0", memoryRatedBandLabel(kind = null, score = 8f))
+        assertEquals("7.1", memoryRatedBandLabel(kind = null, score = 7.06f))
+        assertEquals(YoinReleaseMarks.joinLabels(listOf("EP", "8.5")), memoryRatedBandLabel(kind = "EP", score = 8.5f))
+        assertEquals("EP " + YoinReleaseMarks.labelDot + " 8.5", memoryRatedBandLabel(kind = "EP", score = 8.5f))
+    }
+
+    @Test
+    fun should_readTheKindOffAnAppleMusicName_only() {
+        fun album(provider: String, name: String) =
+            MemoryLedgerAlbum(profileId = "p", provider = provider, albumId = "a", name = name, artist = "x", coverKey = null)
+        assertEquals(ReleaseType.EP, memoryAlbumReleaseType(album(MediaId.PROVIDER_APPLE_MUSIC, "SUPER REAL ME - EP")))
+        assertEquals(ReleaseType.Single, memoryAlbumReleaseType(album(MediaId.PROVIDER_APPLE_MUSIC, "Sequence 01 - Single")))
+        assertEquals(null, memoryAlbumReleaseType(album(MediaId.PROVIDER_APPLE_MUSIC, "Charm")))
+        // A Subsonic album may really end in " - EP": its name is its own.
+        assertEquals(null, memoryAlbumReleaseType(album(MediaId.PROVIDER_SUBSONIC, "Live - EP")))
+    }
 
     private fun entry(kind: MemoryLedgerKind, album: MemoryLedgerAlbum, at: Long, score: Float?, profile: String = "p") =
         MemoryLedgerEntry(id = "$kind-$at", kind = kind, at = at, profileId = profile, album = album, score = score)

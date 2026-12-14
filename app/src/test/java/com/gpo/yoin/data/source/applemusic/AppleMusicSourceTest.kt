@@ -1117,6 +1117,16 @@ class AppleMusicSourceTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun should_linkSongsToAppleMusicSongPages() = runTest {
+        reply("""{"data":[{"id":"jp"}]}""")
+
+        // music.apple.com serves songs at /song/<id>; "track" is only Spotify's word.
+        assertEquals(
+            "https://music.apple.com/jp/song/1488408568",
+            source.webUrl(WebLinkKind.Track, MediaId("applemusic", "1488408568"))
+        )
+    }
+
     @Test fun should_roundTripAppleCredentials_withProviderDiscriminator() {
         val credentials = ProfileCredentials.AppleMusic("https://token.test/token", "user")
         val codec = PlaintextProfileCredentialsCodec()

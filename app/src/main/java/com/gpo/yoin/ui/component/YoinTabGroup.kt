@@ -124,6 +124,7 @@ private fun ButtonGroupScope.TabButton(
             containerColor = container,
             contentColor = content,
         ),
+        elevation = null,
     ) {
         Text(
             text = label,

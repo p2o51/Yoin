@@ -36,10 +36,10 @@ abstract final class HomeDragRuleTokens {
   static const double rowGapZone = .25;
 
   /// Over a full row's middle: left of this fraction across the content pairs as [dragged | row]…
-  static const double pairLeft = .30;
+  static const double pairLeft = .35;
 
-  /// …right of this one as [row | dragged]. Between the two the half-travel rule decides.
-  static const double pairRight = .70;
+  /// …right of this one as [row | dragged]. Between the two the target row stays put.
+  static const double pairRight = .65;
 }
 
 /// Numbers of the in-place drag (dp unless noted).
@@ -294,7 +294,7 @@ DragSideStep dragSideStep({
       return DragSideStepArrange(dragPlaceBeside(ids, pairs, dragged, partner, next), next);
     }
   } else if (own != null && fingerY >= own.top && fingerY <= own.bottom) {
-    return const DragSideStepVertical();
+    return const DragSideStepStay();
   }
   DragRowBand? under;
   for (final b in bands) {
@@ -305,7 +305,6 @@ DragSideStep dragSideStep({
   }
   DragSideStepArrange ownRow(DragRowBand band, bool below) => _ownRowBy(ids, pairs, dragged, band, below);
   if (under == null) {
-    if (partner == null) return const DragSideStepVertical();
     DragRowBand? above;
     for (final b in bands) {
       if (b.bottom < fingerY) above = b;
@@ -317,8 +316,13 @@ DragSideStep dragSideStep({
         break;
       }
     }
-    if (above != null) return ownRow(above, true);
-    if (belowBand != null) return ownRow(belowBand, false);
+    if (partner != null) {
+      if (above != null) return ownRow(above, true);
+      if (belowBand != null) return ownRow(belowBand, false);
+      return const DragSideStepStay();
+    }
+    if (above != null && !identical(above, own)) return ownRow(above, true);
+    if (belowBand != null && !identical(belowBand, own)) return ownRow(belowBand, false);
     return const DragSideStepStay();
   }
   final row = under.row;
@@ -331,7 +335,7 @@ DragSideStep dragSideStep({
       case DragRowPart.middle:
         final zone = pairing ? dragPairZone(rel) : null;
         if (zone != null) return DragSideStepArrange(dragPlaceBeside(ids, pairs, dragged, row.section, zone), zone);
-        if (partner == null) return const DragSideStepVertical();
+        if (partner == null && pairing) return const DragSideStepStay();
         return ownRow(under, fingerY > under.center);
     }
   }

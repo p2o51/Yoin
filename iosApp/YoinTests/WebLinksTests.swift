@@ -26,6 +26,20 @@ final class WebLinksTests: XCTestCase {
         XCTAssertNil(WebLinks.url(kind: .track, id: id("applemusic", "1440857786"), appleStorefront: nil))
     }
 
+    /// Android #480: Apple's song pages are /song/<id>; /track/ was Spotify's word and opened no page.
+    func test_should_link_an_apple_music_song_to_its_song_page_when_the_kind_is_track() {
+        XCTAssertEqual(WebLinks.url(kind: .track, id: id("applemusic", "1440857786"), appleStorefront: "us")?.absoluteString,
+                       "https://music.apple.com/us/song/1440857786")
+        XCTAssertEqual(WebLinks.url(kind: .track, id: id("applemusic", "1508562516"), appleStorefront: "jp")?.absoluteString,
+                       "https://music.apple.com/jp/song/1508562516")
+        XCTAssertNil(WebLinks.url(kind: .track, id: id("applemusic", "i.abcDEF"), appleStorefront: "us"),
+                     "a library song has no public page")
+        XCTAssertEqual(WebLinks.url(kind: .artist, id: id("applemusic", "159260351"), appleStorefront: "us")?.absoluteString,
+                       "https://music.apple.com/us/artist/159260351", "only songs change their segment")
+        XCTAssertEqual(WebLinks.url(kind: .track, id: id("spotify", "4uLU6hMCjMI75M1A2tKUQC"))?.absoluteString,
+                       "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", "Spotify keeps /track/")
+    }
+
     func test_should_have_no_link_when_the_provider_is_a_subsonic_server_or_the_mock() {
         XCTAssertNil(WebLinks.url(kind: .album, id: id("subsonic", "al-1"), appleStorefront: "us"))
         XCTAssertNil(WebLinks.url(kind: .track, id: id("mock", "t1")))

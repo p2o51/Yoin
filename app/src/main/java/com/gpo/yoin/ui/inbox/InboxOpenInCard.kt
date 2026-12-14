@@ -5,14 +5,15 @@ package com.gpo.yoin.ui.inbox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,31 +31,44 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 
 /**
- * The Open in Yoin card's second action: the Inbox's mark (a clock — "later" — until yoin-symbols has an in-tray)
- * on the card's lifted tone, beside the Split Button. Tapping it swaps the card for [InboxAddedCard].
+ * The Open in Yoin card's second action (Option A): a tonal pill with explicit "加入收件箱 / Add to Inbox"
+ * label beside the Split Button, matching its 40dp height. Tapping it swaps the card for [InboxAddedCard].
  */
 @Composable
 internal fun InboxCardAction(onClick: () -> Unit) {
     val haptics = rememberYoinHaptics()
-    IconButton(
+    YoinFilledTonalButton(
         onClick = {
             haptics.performConfirm()
             onClick()
         },
-        colors = IconButtonDefaults.iconButtonColors(
+        colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        modifier = Modifier.size(40.dp).handPointer(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        modifier = Modifier.height(40.dp).handPointer(),
     ) {
-        Icon(YoinSymbols.WatchLater, contentDescription = stringResource(R.string.inbox_card_add), modifier = Modifier.size(20.dp))
+        Icon(YoinSymbols.WatchLater, contentDescription = null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.inbox_card_add),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
     }
 }
 
@@ -81,12 +95,12 @@ internal fun InboxAddedCard(title: String, artist: String, onUndo: () -> Unit, m
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.inbox_card_added), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        listOf(title, artist).filter(String::isNotBlank).joinToString(" · "),
+                    // What was added scrolls rather than ending in "…" (YOI-71).
+                    MarqueeText(
+                        text = listOf(title, artist).filter(String::isNotBlank).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                     )
                 }
                 TextButton(

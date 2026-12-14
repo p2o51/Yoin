@@ -394,7 +394,7 @@ struct TransferFlowView: View {
 
     var body: some View {
         let close = model.step == model.firstStep || model.step == .done || model.step == .failed || model.step == .loading
-        SyncFlowPage(app: s, close: close, onBack: back) {
+        SyncFlowPage(app: s, close: close, hasFooter: hasFooter, onBack: back) {
             VStack(alignment: .leading, spacing: 0) {
                 if ![.done, .failed, .loading].contains(model.step) { stepBar }
                 stepContent
@@ -454,6 +454,13 @@ struct TransferFlowView: View {
 
     // MARK: Footer
 
+    private var hasFooter: Bool {
+        switch model.step {
+        case .source, .target, .summary, .matching, .review, .done, .failed: true
+        default: false
+        }
+    }
+
     @ViewBuilder private var footer: some View {
         switch model.step {
         case .source:
@@ -469,11 +476,13 @@ struct TransferFlowView: View {
                                 enabled: ready, badge: ready ? model.remainingItems : nil) { model.start() }
             }
         case .matching:
-            Spacer()
+            // Kept, in the pill (Android YOI-54, flagged): confirmed first, it ends the whole transfer; while
+            // matching it is the only way to stop.
             Button(SyncCopy.s("settings_xfer_cancel")) { confirmCancel = true }
                 .font(.gsf(16, .medium))
                 .foregroundStyle(s.primary)
-                .frame(minHeight: 56)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 56)
         case .review:
             kit.flowButtons(SyncCopy.s("settings_xfer_start_copy"), enabled: model.canCopyReviewed,
                             badge: model.songsToCopy > 0 ? model.songsToCopy : nil,

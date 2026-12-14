@@ -105,10 +105,10 @@ class TipSteppedScenesTest {
         assertTrue(advanceUntil(1_000) { captionShown(R.string.tip_inbox_step_1) })
         assertTrue("the list", advanceUntil(5_000) { shown(rowTitle) })
 
-        // 2. The sheet: a search, a result added.
+        // 2. The sheet: a link pasted, kept (the share sheet's receipt).
         assertTrue(advanceUntil(8_000) { captionShown(R.string.tip_inbox_step_2) })
-        assertTrue("the sheet", advanceUntil(9_000) { shown(context.getString(R.string.inbox_sheet_title)) })
-        assertTrue("added", advanceUntil(11_000) { shown(context.getString(R.string.inbox_sheet_added)) })
+        assertTrue("the sheet", advanceUntil(9_000) { shown(context.getString(R.string.inbox_sheet_paste)) })
+        assertTrue("kept", advanceUntil(11_000) { shown(context.getString(R.string.share_inbox_saved)) })
 
         // 3. A row opened: its accounts.
         assertTrue(advanceUntil(14_000) { captionShown(R.string.tip_inbox_step_3) })

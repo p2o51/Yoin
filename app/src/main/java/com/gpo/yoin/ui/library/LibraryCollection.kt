@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,12 +63,14 @@ import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.RowEndBadges
 import com.gpo.yoin.ui.component.UnavailableTrackAlpha
+import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
@@ -154,6 +155,7 @@ internal fun LibraryCollection(
     modifier: Modifier = Modifier,
 ) {
     val tab = state.selectedTab
+    val entityLongClick = LocalLibraryEntityLongClick.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -258,7 +260,10 @@ internal fun LibraryCollection(
                     contentType = { it.contentType },
                 ) { cell ->
                     val itemModifier = Modifier.animateItem(
-                        fadeInSpec = effects,
+                        // A cell coming in (the first page, the next page as the grid scrolls on, a
+                        // filter) is simply there: fading in, its cover and colours came up see-through
+                        // (YOI-74). Moving and leaving keep their springs.
+                        fadeInSpec = null,
                         placementSpec = if (reducedMotion) null else placement,
                         fadeOutSpec = effects,
                     )
@@ -325,6 +330,16 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onArtistClick(cell.artist.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.ArtistTarget(
+                                            cell.artist,
+                                            libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.AlbumCell -> AlbumCell(
@@ -339,6 +354,18 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onAlbumClick(cell.album.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.AlbumTarget(
+                                            cell.album,
+                                            libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
+                                                ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
+                                                    ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.PlaylistCell -> PlaylistCell(
@@ -412,7 +439,7 @@ internal fun LibraryCollection(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = bottomPadding),
         ) {
-            ExtendedFloatingActionButton(
+            YoinExtendedFloatingActionButton(
                 onClick = {
                     haptics.performTick()
                     showCreateDialog = true
@@ -518,8 +545,22 @@ private fun LibraryTab.emptyMessageRes(): Int = when (this) {
 
 // ── Cells ───────────────────────────────────────────────────────────────
 
+/**
+ * A cell's name. In the grid it scrolls when it doesn't fit (YOI-71, 51: no more "…"; iOS's grid does the same);
+ * list rows, many to a screen, keep the cut.
+ */
 @Composable
-private fun CellTitle(text: String, modifier: Modifier = Modifier) {
+private fun CellTitle(text: String, marquee: Boolean = false, modifier: Modifier = Modifier) {
+    if (marquee) {
+        MarqueeText(
+            text = text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = modifier.seamFade(),
+            running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+        )
+        return
+    }
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
@@ -567,6 +608,7 @@ private fun ArtistCell(
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val albumCount = artist.albumCount
@@ -576,6 +618,7 @@ private fun ArtistCell(
         metrics = metrics,
         interactionSource = interactionSource,
         onClick = onClick,
+        onLongClick = onLongClick,
         centered = true,
         artwork = {
             WidgetBackdropArtwork(
@@ -587,7 +630,7 @@ private fun ArtistCell(
                 requestSizePx = requestSizePx,
             )
         },
-        title = { CellTitle(artist.name) },
+        title = { CellTitle(artist.name, marquee = !list) },
         gridSubtitle = albumCount?.let { count ->
             {
                 Text(
@@ -626,6 +669,7 @@ private fun AlbumCell(
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val kindTag = coverKindTag(album.releaseType)
@@ -636,6 +680,7 @@ private fun AlbumCell(
         metrics = metrics,
         interactionSource = interactionSource,
         onClick = onClick,
+        onLongClick = onLongClick,
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,
@@ -652,7 +697,7 @@ private fun AlbumCell(
             )
         },
         // The name alone: the kind, the version and the "E" are marks of their own.
-        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType)) },
+        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = !list) },
         gridSubtitle = album.artist?.let { artist -> { CellSubtitle(artist) } },
         listSubtitle = if (inAll) {
             { KindLine(kind = kindTag ?: stringResource(R.string.library_kind_album), creator = album.artist) }
@@ -709,7 +754,7 @@ private fun PlaylistCell(
                 pressMorph = false,
             )
         },
-        title = { CellTitle(playlist.name) },
+        title = { CellTitle(playlist.name, marquee = !list) },
         gridSubtitle = { CellSubtitle(owner ?: fallback) },
         listSubtitle = if (inAll) {
             { KindLine(kind = fallback, creator = owner) }
@@ -722,7 +767,8 @@ private fun PlaylistCell(
 
 /**
  * Home's song circle behind the cover. The song playing now says so (its
- * title in the accent, the equalizer before it); a song Yoin can't play is
+ * circle turns into the rounded triangle, its title in the accent, the
+ * equalizer before it); a song Yoin can't play is
  * dimmed, and a tap says why in place of its line.
  */
 @Composable
@@ -776,6 +822,7 @@ private fun SongCell(
                 interactionSource = interactionSource,
                 requestSizePx = requestSizePx,
                 pressMorph = false,
+                current = isCurrent,
             )
         },
         title = {

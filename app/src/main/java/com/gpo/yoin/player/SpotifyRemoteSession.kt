@@ -3,14 +3,12 @@ package com.gpo.yoin.player
 import android.content.Context
 import android.util.Log
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
-import com.gpo.yoin.data.source.spotify.SpotifyContentItem
 import com.gpo.yoin.data.source.spotify.SpotifyContentPage
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.protocol.client.Subscription
 import com.spotify.protocol.types.LibraryState
-import com.spotify.protocol.types.ListItem
 import com.spotify.protocol.types.PlayerContext
 import com.spotify.protocol.types.PlayerState
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,8 +27,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Low-level App Remote IPC session: manages the SDK connection handshake, `PlayerState` and
- * `PlayerContext` subscriptions, and read-only IPC queries (`libraryState`, `contentChildren`,
- * and debug probe connections).
+ * `PlayerContext` subscriptions, and read-only IPC queries (`libraryState`, `contentChildren` and
+ * `contentRecommended` through [SpotifyContentReader], and debug probe connections).
  */
 internal class SpotifyRemoteSession(
     private val scope: CoroutineScope,
@@ -131,6 +129,12 @@ internal class SpotifyRemoteSession(
         }
     }
 
+    /** Home's content reads ([SpotifyContentReader]): ContentApi's two reads, never anything that plays. */
+    private val contentReader = SpotifyContentReader(
+        reads = { current?.takeIf { it.isConnected }?.contentApi?.readsOnly() },
+        readTimeoutMs = CONTENT_READ_TIMEOUT_MS,
+    )
+
     /** Reads children of [uri] via App Remote's ContentApi, waiting briefly for an active connection. */
     suspend fun contentChildren(
         uri: String,
@@ -139,40 +143,25 @@ internal class SpotifyRemoteSession(
         wantsConnection: () -> Boolean,
         ensureConnecting: () -> Unit,
     ): Result<SpotifyContentPage> = withContext(Dispatchers.Main.immediate) {
-        if (!isConnected && wantsConnection()) {
-            ensureConnecting()
-            withTimeoutOrNull(CONTENT_CONNECT_WAIT_MS) {
-                while (!isConnected) delay(CONNECTION_POLL_MS)
-            }
-        }
-        val connected = current?.takeIf { it.isConnected }
-            ?: return@withContext Result.failure(IllegalStateException("App Remote is not connected"))
-        val parent = ListItem(uri, uri, null, "", "", false, true)
-        try {
-            val page = withTimeout(CONTENT_READ_TIMEOUT_MS) {
-                connected.contentApi.getChildrenOfItem(parent, limit, offset).awaitData()
-            } ?: return@withContext Result.failure(IllegalStateException("No content for $uri"))
-            Result.success(
-                SpotifyContentPage(
-                    items = page.items.orEmpty().mapNotNull { item ->
-                        val itemUri = item?.uri ?: return@mapNotNull null
-                        SpotifyContentItem(
-                            uri = itemUri,
-                            title = item.title.orEmpty(),
-                            subtitle = item.subtitle.orEmpty(),
-                            imageUrl = item.imageUri?.raw?.takeIf { it.startsWith("https://") },
-                            playable = item.playable,
-                        )
-                    },
-                    total = page.total,
-                ),
-            )
-        } catch (timeout: TimeoutCancellationException) {
-            Result.failure(timeout)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (error: Exception) {
-            Result.failure(error)
+        awaitContentConnection(wantsConnection, ensureConnecting)
+        contentReader.children(uri, limit, offset)
+    }
+
+    /** Reads ContentApi's recommended items for [type] (Spotify's Home sections), waiting briefly for a connection. */
+    suspend fun contentRecommended(
+        type: String,
+        wantsConnection: () -> Boolean,
+        ensureConnecting: () -> Unit,
+    ): Result<SpotifyContentPage> = withContext(Dispatchers.Main.immediate) {
+        awaitContentConnection(wantsConnection, ensureConnecting)
+        contentReader.recommended(type)
+    }
+
+    private suspend fun awaitContentConnection(wantsConnection: () -> Boolean, ensureConnecting: () -> Unit) {
+        if (isConnected || !wantsConnection()) return
+        ensureConnecting()
+        withTimeoutOrNull(CONTENT_CONNECT_WAIT_MS) {
+            while (!isConnected) delay(CONNECTION_POLL_MS)
         }
     }
 

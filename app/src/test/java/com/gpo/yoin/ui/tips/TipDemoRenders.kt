@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.tips
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -24,13 +26,21 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.ui.home.HomeBubbleTip
+import androidx.test.core.app.ApplicationProvider
+import coil3.SingletonImageLoader
+import com.gpo.yoin.buildYoinImageLoader
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.component.YoinPageWidths
+import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
+import kotlin.coroutines.EmptyCoroutineContext
+import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -45,6 +55,12 @@ import org.robolectric.annotation.GraphicsMode
  * stepped demos' captions. YOIN_TIPS (comma-separated tip names)
  * picks a few; every tip in [Moments] otherwise.
  *
+ * Nothing runs off the test clock, so every run takes the same frames: the covers load (Coil, no memory cache)
+ * and the demos read their colours ([LocalDemoWorkContext]) on the composition's own dispatcher, and the demos'
+ * Now Playing leaves Focus v15's stage out ([DemoNowPlayingScreen]). On background threads that work landed
+ * whenever the thread finished, and the frames after it moved with it (the note's hold ring and its sheet came
+ * out a few frames apart from run to run).
+ *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*TipDemoRenders'`
  */
 @RunWith(RobolectricTestRunner::class)
@@ -54,7 +70,7 @@ class TipDemoRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("TipDemo")
 
     @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
     @Test fun phoneDark() = render("phone", "dark")
@@ -68,16 +84,30 @@ class TipDemoRenders {
     @Config(qualifiers = "zh-rCN-w360dp-h800dp-night-xhdpi")
     @Test fun phoneZhDark() = render("phone-zh", "dark")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w360dp-h800dp-notnight-xhdpi")
     @Test fun phoneZhLight() = render("phone-zh", "light")
 
+    @After
+    fun resetImageLoader() = SingletonImageLoader.reset()
+
     private fun render(window: String, theme: String) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         val only = System.getenv("YOIN_TIPS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
         val tips = Moments.keys.filter { only == null || it.name in only }
         rule.mainClock.autoAdvance = false
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        SingletonImageLoader.setUnsafe(
+            buildYoinImageLoader(context).newBuilder()
+                .coroutineContext(EmptyCoroutineContext)
+                // Each cover decoded at the size its own view asks: a shared cache handed one view the bitmap
+                // another tip's read (a palette, on a thread of its own) had left there, and its edges came out
+                // a little different depending on which read got there first.
+                .memoryCache(null)
+                .build(),
+        )
         var shown by mutableStateOf<HomeBubbleTip?>(null)
         rule.setContent {
             YoinTheme {
@@ -96,7 +126,9 @@ class TipDemoRenders {
                         if (tip != null) {
                             key(tip) {
                                 Box(modifier = Modifier.testTag("demo")) {
-                                    TipIllustration(tip = tip, playing = true)
+                                    CompositionLocalProvider(LocalDemoWorkContext provides EmptyCoroutineContext) {
+                                        TipIllustration(tip = tip, playing = true)
+                                    }
                                 }
                             }
                         }
@@ -142,9 +174,10 @@ class TipDemoRenders {
                     x += it.width + gap
                 }
             }
-            File(dir, "tip-${tip.name}-$window-$theme.png").outputStream().use {
-                strip.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
+            // Goldens: the demos of the scrapbook, the rating and the note (the rest stay review only).
+            val golden = tip.name in setOf("AlbumAbout", "ClearRating", "LongPressNote")
+            val file = File(dir, "tip-${tip.name}-$window-$theme.png")
+            Goldens.saveRender(strip, file, "TipDemo/${tip.name}-$window-$theme".takeIf { golden })
         }
     }
 

@@ -4,6 +4,8 @@
     <string name="open_in_share_label">在 Yoin 中打开</string>
 
     <string name="open_in_open">打开</string>
+    <string name="open_in_from_clipboard">来自剪贴板</string>
+    <string name="open_in_from_share">来自分享</string>
     <string name="open_in_link_in_clipboard">剪贴板里有 %1$s 链接</string>
     <string name="open_in_link_shared">分享的 %1$s 链接</string>
     <string name="open_in_search">搜索</string>

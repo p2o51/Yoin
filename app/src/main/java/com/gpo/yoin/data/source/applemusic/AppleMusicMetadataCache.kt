@@ -87,7 +87,10 @@ internal class AppleMusicMetadataCache(
         val catalog = rawId.all(Char::isDigit) || (kind == WebLinkKind.Playlist && rawId.startsWith("pl."))
         if (rawId.isBlank() || !catalog) return null
         val shop = runSuspendCatching { storefront() }.getOrNull() ?: return null
-        return "https://music.apple.com/$shop/${kind.path}/$rawId"
+        // Apple's web pages call songs "song" (music.apple.com/us/song/<id>); WebLinkKind.Track's
+        // "track" is Spotify's word.
+        val path = if (kind == WebLinkKind.Track) "song" else kind.path
+        return "https://music.apple.com/$shop/$path/$rawId"
     }
 
     companion object {

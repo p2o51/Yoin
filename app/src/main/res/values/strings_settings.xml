@@ -628,7 +628,6 @@
     <string name="settings_sync_import_rule_rating_summary">Clearing a rating counts as a change too</string>
     <string name="settings_sync_import_rule_review">Keep both reviews</string>
     <string name="settings_sync_import_rule_review_summary">When the two differ, both are kept, marked with device and date</string>
-    <string name="settings_sync_import_cancel">Cancel</string>
     <string name="settings_sync_import_confirm">Merge and import</string>
     <string name="settings_sync_import_running">Importing</string>
     <string name="settings_sync_import_done">Imported</string>

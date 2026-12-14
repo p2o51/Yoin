@@ -13,6 +13,8 @@ struct YoinWidgetsBundle: WidgetBundle {
     var body: some Widget {
         PlayWidget()
         MemoryWidget()
+        // The Inbox's ways in: paste a link, identify a song, scan a barcode (InboxWidgetView.swift).
+        InboxWidget()
         // A playlist restore on the Lock Screen and in the Dynamic Island (RestoreActivityViews.swift).
         RestoreActivityWidget()
         // Offline downloads on the Lock Screen and in the Dynamic Island (DownloadActivityViews.swift).

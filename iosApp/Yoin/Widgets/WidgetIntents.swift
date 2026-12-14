@@ -30,6 +30,29 @@ struct PlayFromWidgetIntent: AppIntent {
     }
 }
 
+/// The Inbox widget's keys (Android InboxWidget, #530): open Yoin on Library › Inbox and its "+" sheet's way in —
+/// paste the link on the clipboard, identify a song, scan an album's barcode. Runs in the app (openAppWhenRun), so a
+/// small widget's three keys each work. Compiled into both targets.
+struct OpenInboxIntent: AppIntent {
+    static let title: LocalizedStringResource = "Inbox"
+    static let openAppWhenRun: Bool = true
+    static let isDiscoverable: Bool = false
+
+    @Parameter(title: "Way") var way: String
+
+    init() {}
+
+    init(_ way: WidgetLink.InboxWay) {
+        self.way = way.rawValue
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let w = WidgetLink.InboxWay(rawValue: way) { WidgetRequests.deliver(.inbox(w)) }
+        return .result()
+    }
+}
+
 /// Widget taps for the app: handled at once once the app's model is up, else kept for it.
 @MainActor
 enum WidgetRequests {

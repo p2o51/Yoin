@@ -160,7 +160,7 @@ internal object HomeDragGolden {
 
     const val ABOUT = "Golden vectors for Home edit's drag (com.gpo.yoin.shared.home, parity p4; Android PR #292, " +
         "owner 2026-11-22): the drop rules (a half's own row ± 16dp only changes sides across 0.45 / 0.55; over " +
-        "another full row its top and bottom quarters make a row of its own, its middle's outer 30% pairs; over a " +
+        "another full row its top and bottom quarters make a row of its own, its middle's outer 35% pairs; over a " +
         "pair of two others a row of its own by the row's middle; never three across; no pairing while the edge " +
         "scroll runs), the half-travel swap, the anchor, the edge scroll (96dp bands, never over a quarter of the " +
         "area, 200 → 1400dp/s eased by depth²; owner 2026-11-27) and its start guard (4dp push or 120ms rest), the exit rule, the layout catch-up check, the span " +
@@ -299,7 +299,7 @@ internal object HomeDragGoldenFixtures {
         v("$y over 100..500", "fingerY" to n(y), "band" to band(100f, 500f, "memory_grid"))
     } + listOf(49f, 50f, 51f).map { y -> v("$y over an empty band at 50", "fingerY" to n(y), "band" to band(50f, 50f, "memory_grid")) }
 
-    private val pairZone = listOf(0f, .29f, .3f, .31f, .5f, .69f, .7f, .71f, 1f, Float.NaN).map { r -> v("$r", "rel" to n(r)) }
+    private val pairZone = listOf(0f, .29f, .34f, .35f, .36f, .5f, .64f, .65f, .66f, .71f, 1f, Float.NaN).map { r -> v("$r", "rel" to n(r)) }
 
     private val sideAllowed = listOf(
         listOf("activities") to "jump_back_in", listOf("jump_back_in") to "jump_back_in",

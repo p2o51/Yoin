@@ -19,11 +19,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.experience.topBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -61,7 +62,6 @@ import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
-import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.launch
 
@@ -121,7 +121,7 @@ internal fun InboxCapacityPage(
     val snackbar = remember { SnackbarHostState() }
     val unavailable = stringResource(R.string.inbox_full_unavailable)
     ExpressivePageBackground(modifier = modifier) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().topBarsPadding().navigationBarsPadding()) {
             Row(Modifier.padding(start = 4.dp, top = 4.dp)) {
                 IconButton(
                     onClick = {
@@ -150,7 +150,7 @@ internal fun InboxCapacityPage(
                 Box(Modifier.size(148.dp).inboxEdgeDissolve(amount = { InboxPageDissolve }, phase = phase)) {
                     WidgetBackdropArtwork(
                         model = oldest?.coverUrl,
-                        kind = if (oldest?.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
+                        kind = (oldest?.kind ?: InboxKind.Song).shapeKind(),
                         contentDescription = oldest?.title.orEmpty(),
                         extractBackdropColors = true,
                         requestSizePx = 512,
@@ -189,7 +189,7 @@ internal fun InboxCapacityPage(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    YoinButton(
                         onClick = {
                             haptics.performConfirm()
                             if (onUnlock != null) {
@@ -201,7 +201,7 @@ internal fun InboxCapacityPage(
                                 }
                             }
                         },
-                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                         modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 56.dp).handPointer(),
                     ) {
                         Icon(YoinSymbols.Sparkle, contentDescription = null, modifier = Modifier.size(20.dp))
