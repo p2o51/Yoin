@@ -491,6 +491,8 @@
     <string name="album_about_show_less">收起</string>
     <string name="album_about_asked">问过的问题</string>
     <string name="album_about_from_phone">由手机上的 Yoin 写成，经云同步而来。</string>
+    <string name="album_about_service_apple">Apple Music</string>
+    <string name="album_about_from_service">Apple Music 自己的专辑介绍。</string>
     <string name="album_about_empty">AI 对这张专辑知道得太少，没能写出介绍。可以在手机上重新生成。</string>
     <string name="album_released">%1$s 发行</string>
     <string name="credit_label">厂牌</string>

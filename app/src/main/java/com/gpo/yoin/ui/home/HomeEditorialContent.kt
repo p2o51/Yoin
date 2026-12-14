@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.foundation.layout.IntrinsicSize
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.shared.home.HomeFeedRow
 import com.gpo.yoin.shared.home.homeGridPack
@@ -2954,18 +2955,18 @@ private fun ActivityPosterCard(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+            // Centred when it fits; a long one scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = entry.title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 17.sp,
                 ),
                 color = colors.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .width(IntrinsicSize.Max)
                     .seamFade(),
             )
             // Type and time as two plain lines, no separator dot (as on the small card).
@@ -3094,13 +3095,13 @@ private fun ActivityStripCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                // Scrolls rather than ending in "…" (YOI-71), hugging its text so the subtitle follows it.
+                MarqueeText(
                     text = entry.title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                    modifier = Modifier.weight(1f, fill = false).width(IntrinsicSize.Max),
                 )
                 if (entry.subtitle.isNotBlank()) {
                     Text(

@@ -417,7 +417,7 @@ internal class FeatureGraph(
             dir = java.io.File(context.noBackupFilesDir, "inbox-audio"),
             repository = inboxRepository,
             matchMissing = { inboxCoordinator.matchMissing(it) },
-        )
+        ).also { it.watch(scope) }
     }
 
     /** The Open in Yoin card's 加入收件箱. */

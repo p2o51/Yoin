@@ -141,7 +141,7 @@ struct InboxBook: Codable, Hashable, Sendable {
     /// full Inbox comes back ([evicted]). Returns the id the entry lives under now.
     mutating func fillLink(_ id: String, kind: InboxKind, title: String, artist: String, album: String?,
                            artworkUrl: String?, isrc: String?, durationSec: Int?, evicted: [InboxEntry],
-                           now: Int64) -> String {
+                           resolvedUrl: String? = nil, now: Int64) -> String {
         guard var row = entries[id] else { return id }
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -177,10 +177,18 @@ struct InboxBook: Codable, Hashable, Sendable {
         row.artworkUrl = artworkUrl ?? row.artworkUrl
         row.isrc = isrc ?? row.isrc
         row.durationSec = durationSec ?? row.durationSec
+        // A short link (a NetEase / QQ Music share code) is kept as what it led to, so the entry knows it's a
+        // playlist whose songs Yoin reads (keepsSongs) and opens that, not the short link again.
+        if let resolvedUrl, Self.isShortLink(row.linkUrl) { row.linkUrl = resolvedUrl }
         row.dedupeKey = key
         row.updatedAt = now
         entries[id] = row
         return id
+    }
+
+    static func isShortLink(_ url: String?) -> Bool {
+        guard let url, let link = OpenInLink.parse(url) ?? OpenInLink.findFirst(url) else { return false }
+        return link.needsRedirectResolution
     }
 
     /// Rolls the oldest listed entries off until the list fits the cap; returns them as they were.
@@ -462,11 +470,11 @@ final class InboxStore {
 
     @discardableResult
     func fillLink(_ id: String, kind: InboxKind, title: String, artist: String, album: String?, artworkUrl: String?,
-                  isrc: String?, durationSec: Int?, evicted: [InboxEntry]) -> String {
+                  isrc: String?, durationSec: Int?, evicted: [InboxEntry], resolvedUrl: String? = nil) -> String {
         let now = clock()
         return change {
             $0.fillLink(id, kind: kind, title: title, artist: artist, album: album, artworkUrl: artworkUrl, isrc: isrc,
-                        durationSec: durationSec, evicted: evicted, now: now)
+                        durationSec: durationSec, evicted: evicted, resolvedUrl: resolvedUrl, now: now)
         }
     }
 

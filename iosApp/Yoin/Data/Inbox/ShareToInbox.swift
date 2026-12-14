@@ -151,7 +151,8 @@ final class ShareToInbox {
         let id = coordinator.store.fillLink(entryId, kind: kind, title: meta.title ?? "", artist: meta.artist ?? "",
                                             album: kind == .song ? meta.album : nil,
                                             artworkUrl: meta.artworkUrl?.absoluteString, isrc: meta.isrc,
-                                            durationSec: meta.durationSec, evicted: evicted)
+                                            durationSec: meta.durationSec, evicted: evicted,
+                                            resolvedUrl: link.needsRedirectResolution ? resolved.canonicalUrl : nil)
         lastRead[entryId] = nil
         if let songs, coordinator.store.entry(id) != nil {
             coordinator.store.savePlaylist(id, InboxPlaylist.shared(songs, now: coordinator.store.clock()))

@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -36,7 +39,10 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.source.spotify.SpotifyElsewhere
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.settings.ServiceMarks
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -144,12 +150,14 @@ internal fun HomeSpotifyElsewherePill(
                 }
             }
             Column(verticalArrangement = Arrangement.Center) {
-                Text(
+                // The song and artist scroll rather than ending in "…" (YOI-71), hugging their text.
+                val running = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+                MarqueeText(
                     text = item.trackTitle,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = running,
+                    modifier = Modifier.width(IntrinsicSize.Max),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -161,12 +169,12 @@ internal fun HomeSpotifyElsewherePill(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(12.dp),
                     )
-                    Text(
+                    MarqueeText(
                         text = item.artistName,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = running,
+                        modifier = Modifier.width(IntrinsicSize.Max),
                     )
                 }
             }

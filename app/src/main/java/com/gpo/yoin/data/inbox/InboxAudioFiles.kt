@@ -8,7 +8,12 @@ import java.io.InputStream
 import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What a shared file's tags say; each null when the file doesn't say. */
@@ -69,6 +74,8 @@ class InboxAudioFiles(
     private val matchMissing: (entryId: String) -> Unit = {},
     private val tags: InboxAudioTagReader = InboxAudioTagReader.Platform,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** How long [watch] waits after an entry leaves before it sweeps (tests shorten it). */
+    private val sweepDelayMs: Long = GRACE_MS + SWEEP_MARGIN_MS,
 ) {
     /** A shared file: its display [name] and [mimeType] as the sharing app gave them, and how to read it. */
     class SharedAudio(
@@ -187,6 +194,25 @@ class InboxAudioFiles(
         }
     }
 
+    /**
+     * Sweeps whenever an entry with a copy leaves the list, whichever way it went (archived, added to a library,
+     * rolled off by a new share, deleted), once its Undo has had its time; and once now, for what left while Yoin
+     * wasn't running. App-scoped: shares that evict older ones while the Inbox is never opened are cleaned up too.
+     */
+    fun watch(scope: CoroutineScope): Job = scope.launch {
+        sweep()
+        var listed: Set<String> = emptySet()
+        repository.originals.map { it.keys }.collect { now ->
+            if ((listed - now).isNotEmpty()) {
+                launch {
+                    delay(sweepDelayMs)
+                    sweep()
+                }
+            }
+            listed = now
+        }
+    }
+
     private fun copyAtMost(input: InputStream, file: File, max: Long): Boolean {
         var total = 0L
         file.outputStream().use { output ->
@@ -205,6 +231,9 @@ class InboxAudioFiles(
     companion object {
         /** How long a copy outlives its entry leaving the list: the archive's Undo (a long snackbar) has had its time. */
         const val GRACE_MS: Long = 30_000L
+
+        /** A beat past [GRACE_MS] before a watched sweep, so the entry that left is surely past its grace. */
+        const val SWEEP_MARGIN_MS: Long = 1_000L
 
         /** The largest file kept (a long lossless live set fits). */
         const val MAX_BYTES: Long = 600L * 1024 * 1024

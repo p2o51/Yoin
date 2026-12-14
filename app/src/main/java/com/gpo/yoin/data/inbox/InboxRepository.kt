@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -218,6 +220,9 @@ class InboxRepository(
      * key they make. When that key is already another entry's (the same song searched before, or shared from
      * another service), the two become one ([mergeInto]) and no second row is left.
      */
+    private fun isShortLink(url: String?): Boolean =
+        url?.let(YoinMusicLinkParser::parse)?.kind == YoinMusicLinkKind.ShortLink
+
     suspend fun fillLink(id: String, draft: InboxDraft): InboxLinkFilled? = database.withTransaction {
         val row = dao.byId(id) ?: return@withTransaction null
         val key = InboxDedupe.key(draft.kind, draft.title, draft.artist)
@@ -232,6 +237,9 @@ class InboxRepository(
                 artworkUrl = draft.artworkUrl ?: row.artworkUrl,
                 isrc = draft.isrc ?: row.isrc,
                 durationSec = draft.durationSec ?: row.durationSec,
+                // A short link (a NetEase / QQ Music share code) is kept as what it led to, so the entry knows it's a
+                // playlist whose songs Yoin reads (keepsSongs) and opens that, not the short link again.
+                linkUrl = if (isShortLink(row.linkUrl)) draft.linkUrl ?: row.linkUrl else row.linkUrl,
                 dedupeKey = key,
                 updatedAt = clock(),
             ),
@@ -455,7 +463,7 @@ class InboxRepository(
         val result = add(draft)
         val now = clock()
         dao.upsertOriginal(InboxOriginalCodec.toRow(original(result.entryId, now)))
-        songs?.let { dao.upsertPlaylist(InboxPlaylistCodec.originalRow(result.entryId, it, now)) }
+        songs?.let { replaceOriginalSongs(result.entryId, it, now) }
         result
     }
 
@@ -469,8 +477,19 @@ class InboxRepository(
         val filled = fillLink(id, draft) ?: return@withTransaction null
         val now = clock()
         dao.upsertOriginal(InboxOriginalCodec.toRow(original(filled.entryId, now)))
-        songs?.let { dao.upsertPlaylist(InboxPlaylistCodec.originalRow(filled.entryId, it, now)) }
+        songs?.let { replaceOriginalSongs(filled.entryId, it, now) }
         filled
+    }
+
+    /**
+     * Keeps [songs] as [entryId]'s playlist. When they differ from the songs it had (another share with the same
+     * title and artist line joined this entry), each account's matches are dropped: they're by position, so the old
+     * ones would play and save the previous share's songs, and matching (enqueued after) only fills what's unchecked.
+     */
+    private suspend fun replaceOriginalSongs(entryId: String, songs: List<InboxPlaylistTrack>, now: Long) {
+        val before = dao.playlist(entryId)?.let(InboxPlaylistCodec::fromRow)?.tracks
+        if (before != null && before != songs) dao.deletePlaylistMatches(entryId)
+        dao.upsertPlaylist(InboxPlaylistCodec.originalRow(entryId, songs, now))
     }
 
     /** A share read again: its tracks (fresh tokens) and cover, and it plays again. */

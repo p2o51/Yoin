@@ -614,9 +614,9 @@ private fun Scrapbook(
         t.key == selected || store.ratings[t.key] != null || liked(t) || store.notes[t.key].orEmpty().isNotEmpty()
     }
     val list = rememberLazyListState()
-    // The phone's About for the album (cloud sync, read only) and the credits line (Mac 0.8 WP6).
-    val about = remember(store.albumAbouts, albumKey, c.labels, c.releaseDate) {
-        com.gpo.yoin.desktop.data.AlbumAboutView.of(store.albumAbouts, albumKey, c.labels, c.releaseDate)
+    // The phone's About for the album (cloud sync, read only), Apple Music's own notes, and the credits line (WP6, YOI-34).
+    val about = remember(store.albumAbouts, albumKey, c.labels, c.releaseDate, c.editorialNotes) {
+        com.gpo.yoin.desktop.data.AlbumAboutView.of(store.albumAbouts, albumKey, c.labels, c.releaseDate, c.editorialNotes)
     }
     val hasAbout = about.form != com.gpo.yoin.desktop.data.AlbumAboutView.Form.NONE
     val leading = if (hasAbout) 3 else 2 // the head, the stickies, the About
