@@ -651,7 +651,7 @@ private fun InboxPlaylistOriginalGroup(
                 color = if (original.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             )
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = { onPlay(0) },
                 enabled = original.playable,
                 modifier = Modifier.handPointer(),
