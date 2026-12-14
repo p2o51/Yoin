@@ -40,15 +40,43 @@ so read the file, e.g. `Start-Process -Wait -PassThru "$env:LOCALAPPDATA\Yoin\Yo
 '--selftest'` then `Get-Content "$env:LOCALAPPDATA\Yoin\Logs\selftest.txt"`. CI runs the same check
 (`VlcSmokeTest.theHeadlessSelfTestPasses`).
 
+## Now Playing and media keys
+
+`player/WindowsMediaControls.kt` (YOI-80): Windows' System Media Transport Controls for the main window — the media
+flyout, the lock screen and keyboard media keys show the song (title, artist, album, cover) and send Play, Pause, Next
+and Previous back to the player as `MacPlayerEvent.Remote`, as NowPlaying.swift does on the Mac. No native code of
+Yoin's: WinRT through JNA (`player/WinRt.kt`: `RoGetActivationFactory`, `ISystemMediaTransportControlsInterop`
+`GetForWindow` with the AWT window's HWND, vtable calls; the ButtonPressed handler is a COM object of JNA callbacks).
+The cover is `RandomAccessStreamReference.CreateFromUri(<cover URL>)`: Windows fetches it. Any WinRT failure turns the
+controls off for the run (logged as `smtc` in yoin.log); playback never depends on them. `SystemMediaControlsTest`
+drives the real SMTC on the CI runner. Not done: the flyout's timeline (position / seek bar) and shuffle / repeat.
+
+## Signing in (loopback redirect)
+
+The Mac gets the browser back through URL schemes in Info.plist; Windows registers none, so off the Mac both sign-ins
+use a loopback redirect (RFC 8252, `auth/LoopbackRedirect.kt`): a one-shot listener on 127.0.0.1 that takes the code,
+shows "You can close this tab and go back to Yoin." and stops (5 minutes at most). PKCE as on the Mac.
+
+- **Google Drive (cloud sync)**: `http://127.0.0.1:<OS-assigned port>/`. Google blocks loopback redirects for the
+  Mac's iOS-type client "Yoin Mac" ("The loopback flow has been blocked"), so Windows needs a **Desktop app** OAuth
+  client in the same Google Cloud project (yoin-510700, same appDataFolder). Its id and secret are never committed:
+  the build reads `yoin.google.desktopClientId` / `yoin.google.desktopClientSecret` (Gradle property or
+  local.properties) or `YOIN_GOOGLE_DESKTOP_CLIENT_ID` / `YOIN_GOOGLE_DESKTOP_CLIENT_SECRET` (the Windows workflow
+  passes the repository secrets of those names) into yoin-build.properties. Without them, Turn on says "Google Drive
+  sign-in isn't set up in this build of Yoin."
+- **Spotify**: `http://127.0.0.1:43819/callback` (`SpotifyAuthConfig.LOOPBACK_REDIRECT_URI`). Spotify only redirects
+  to URIs registered in the Spotify app, so add that URI in the app's dashboard (developer.spotify.com, Redirect URIs)
+  next to `yoin://auth/spotify/callback`; Settings › Add Spotify shows the one to copy on each OS. If 43819 is taken,
+  any free port is used (Spotify accepts any loopback port for PKCE requests whose path matches a registered loopback
+  URI).
+
 ## Not on Windows (yet)
 
-- **Now Playing / media keys**: no System Media Transport Controls yet; the `NowPlaying` calls do nothing.
 - **Apple Music**: MusicKit is Mac-only. Settings shows no Add Apple Music on Windows (`DesktopOs.isMac`); an Apple
   Music song that reaches the player is skipped with a notice. The devices popover names Windows' sound settings
   (`ms-settings:sound`), not AirPlay.
-- **Spotify**: Spotify Connect over the Web API works as on the Mac, but sign-in comes back through the `yoin://`
-  URL scheme, which only the Mac app registers (Info.plist). On Windows the sign-in (and Google's for sync) can't
-  finish until the MSI registers the scheme or the flow moves to a loopback redirect. Open Spotify launches the app through `spotify:`.
+- **Spotify**: Spotify Connect over the Web API works as on the Mac; sign-in uses the loopback redirect above. Open
+  Spotify launches the app through `spotify:`.
 - **Menus**: none (51, YOI-75: Windows apps don't have a menu bar). Every command is a shortcut, a control in the
   window, or in Settings (About, licenses, Show Error Log at the bottom). Shortcuts use Ctrl instead of ⌘. Closing the
   main window quits (there is no Dock icon or app menu to come back from).

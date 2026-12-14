@@ -11,8 +11,9 @@ import kotlin.random.Random
  * [VlcPlayerNative], which plays the part of the Mac's AVQueuePlayer engine on libVLC. What libVLC decodes as it is
  * ([MacStreams.vlcPlayable]: Ogg, Opus, APE, WMA… too) streams as the file; DSD is transcoded.
  *
- * Off the Mac there is no MusicKit (Apple Music songs are skipped with a notice), no system Now Playing entry or media
- * keys yet, and no gapless hand-over (libVLC opens the next song when one ends).
+ * Off the Mac there is no MusicKit (Apple Music songs are skipped with a notice) and no gapless hand-over (libVLC opens
+ * the next song when one ends). Now Playing and media keys are Windows' System Media Transport Controls
+ * ([WindowsMediaControls]).
  */
 class VlcDesktopPlayer internal constructor(
     private val engine: VlcPlayerNative,
@@ -33,7 +34,7 @@ class VlcDesktopPlayer internal constructor(
     companion object {
         /** The player over the bundled (or an installed) libVLC; null when no libVLC loads. */
         fun createOrNull(): VlcDesktopPlayer? = runCatching {
-            VlcLibrary.loadOrNull()?.let { vlc -> VlcDesktopPlayer(VlcPlayerNative(JnaVlcBackend(vlc))) }
+            VlcLibrary.loadOrNull()?.let { vlc -> VlcDesktopPlayer(VlcPlayerNative(JnaVlcBackend(vlc), mediaControls = SystemMediaControls.forThisOs)) }
         }.onFailure { System.err.println("[VlcPlayer] not available: $it") }.getOrNull()
     }
 }

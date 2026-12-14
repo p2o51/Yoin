@@ -24,7 +24,8 @@ import kotlin.math.roundToInt
  * while a file the server can't send is skipped.
  *
  * MusicKit isn't here: a queue for it fails at once (the songs are skipped with a notice). Now Playing and media keys
- * are not wired up yet on Windows (System Media Transport Controls): those calls do nothing.
+ * go to [mediaControls] (System Media Transport Controls on Windows, [WindowsMediaControls]); its Play / Pause / Next /
+ * Previous come back as [MacPlayerEvent.Remote], as the Mac's MPRemoteCommandCenter's do.
  *
  * Every call returns at once and runs on [thread]; events go to the listener from there.
  */
@@ -32,6 +33,8 @@ class VlcPlayerNative(
     private val backend: VlcBackend,
     private val thread: VlcThread = VlcThread.single(),
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** The system's Now Playing entry and media keys (nothing off Windows). */
+    private val mediaControls: SystemMediaControls = NoSystemMediaControls,
     /** Whether the server behind [url] answers at all (blocking; called on [VlcThread.background]). */
     private val reachable: (url: String) -> Boolean = ::serverAnswers,
 ) : MacPlayerNative {
@@ -69,6 +72,7 @@ class VlcPlayerNative(
 
     init {
         backend.setListener { event -> thread.post { onBackend(event) } }
+        mediaControls.setListener { command -> thread.post { if (!released) emit(MacPlayerEvent.Remote(command, 0)) } }
     }
 
     override fun setListener(listener: ((MacPlayerEvent) -> Unit)?) {
@@ -217,11 +221,11 @@ class VlcPlayerNative(
         applyVolume()
     }
 
-    // Now Playing / media keys: not on Windows yet (System Media Transport Controls would be the place).
-    override fun setNowPlaying(info: NowPlayingInfo) {}
-    override fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean) {}
-    override fun clearNowPlaying() {}
-    override fun setRemoteCommandsEnabled(enabled: Boolean) {}
+    // Now Playing / media keys: the system's controls (SMTC on Windows), as NowPlaying.swift on the Mac.
+    override fun setNowPlaying(info: NowPlayingInfo) = mediaControls.show(info)
+    override fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean) = mediaControls.update(positionMs, durationMs, playing)
+    override fun clearNowPlaying() = mediaControls.clear()
+    override fun setRemoteCommandsEnabled(enabled: Boolean) = mediaControls.setEnabled(enabled)
 
     // endregion
 
@@ -232,6 +236,8 @@ class VlcPlayerNative(
             released = true
             active = false
             stopTicker()
+            mediaControls.setListener(null)
+            mediaControls.clear()
             backend.setListener(null)
             runCatching { backend.stop() }
             runCatching { backend.release() }
