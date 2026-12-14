@@ -98,6 +98,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import com.gpo.yoin.ui.desktop.LocalDesktopShell
+import com.gpo.yoin.ui.home.edit.HomeEditHeaderTitle
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -118,6 +120,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -393,6 +396,11 @@ internal fun HomeEditorialContent(
     // Edit mode's "not now" on a Jump Back In card; null = no bubble.
     onHideJbiCard: ((HomeWidgetCard, JbiHideSpan) -> Unit)? = null,
 ) {
+    val desktopShell = LocalDesktopShell.current
+    // The desktop header's hand of memory covers (HomeMemoryDeck).
+    val memoryDeck = remember(desktopShell, memoryPill, widgetGrid) {
+        if (desktopShell) memoryDeckCards(memoryPill, widgetGrid) else emptyList()
+    }
     val listState = rememberLazyListState()
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -1081,13 +1089,13 @@ internal fun HomeEditorialContent(
                     // Remembered, like every argument below: the feed
                     // recomposes on edit-mode flags, and fresh lists, specs
                     // or modifiers would recompose the whole bento with it.
-                    val bentoSpec = remember(columnInfo.feedUnits, isLandscapePhone, heroEntry) {
+                    val bentoSpec = remember(columnInfo.feedUnits, isLandscapePhone, heroEntry, desktopShell) {
                         activityBentoSpec(
                             feedUnits = columnInfo.feedUnits,
                             isCompactHeight = isLandscapePhone,
                             seed = activityLayoutSeed(heroEntry?.layoutKey),
                             hasHero = heroEntry != null,
-                        )
+                        ).let { spec -> if (desktopShell) spec.forDesktopShell() else spec }
                     }
                     val candidates = remember(bentoEntries, heroEntry) {
                         bentoEntries.filterNot { it === heroEntry }
@@ -1586,6 +1594,7 @@ internal fun HomeEditorialContent(
                         onNavigateToMemories = onNavigateToMemories,
                         memoriesHintProgress = memoriesHintProgress,
                         memoryPill = memoryPill,
+                        memoryDeck = memoryDeck,
                         spotifyElsewhere = spotifyElsewhere,
                         spotifyElsewhereUp = spotifyElsewhereUp,
                         onSpotifyElsewhereClick = onSpotifyElsewhereClick,
@@ -1640,7 +1649,8 @@ internal fun HomeEditorialContent(
                             alpha = { motion.footerAlpha.value },
                         )
                     }
-                    homeEditFooterEntry(
+                    // The desktop shell has Edit Home in Home's header (and the account card).
+                    if (!desktopShell) homeEditFooterEntry(
                         newBadge = footerNewBadge,
                         deps = editDeps,
                         onEnter = { controller.enter(motion.displayed.lastOrNull(), lifted = false) },
@@ -2121,6 +2131,7 @@ private fun HomeContentHeader(
     // header only reports the span it leaves between the title and Settings.
     bubbleController: MemoryBubbleController? = null,
     memoryPill: HomeMemoryPill? = null,
+    memoryDeck: List<MemoryDeckCard> = emptyList(),
     memoryPillReveal: () -> Float = { 1f },
     spotifyElsewhere: SpotifyElsewhere? = null,
     spotifyElsewhereUp: Boolean = false,
@@ -2135,6 +2146,24 @@ private fun HomeContentHeader(
     // composed (the row keeps its 48dp) and stop taking input and focus.
     val iconsEnabled = rememberHomeEditIconsEnabled(editProgress)
     val iconSemantics = if (iconsEnabled) Modifier else Modifier.clearAndSetSemantics {}
+    if (LocalDesktopShell.current) {
+        HomeDesktopHeader(
+            editProgress = editProgress,
+            editTargets = editTargets,
+            onEnterEdit = onEnterEdit,
+            iconsEnabled = iconsEnabled,
+            editEngine = editEngine,
+            memoryPill = memoryPill,
+            memoryDeck = memoryDeck,
+            memoriesHintProgress = memoriesHintProgress,
+            memoryPillReveal = memoryPillReveal,
+            extractBackdropColors = extractBackdropColors,
+            onOpenMemoryFocus = onOpenMemoryFocus,
+            onNavigateToMemories = onNavigateToMemories,
+            modifier = modifier,
+        )
+        return
+    }
     Row(
         modifier = modifier
             // The page the Memories arrow centres on.
@@ -2281,6 +2310,101 @@ private fun HomeContentHeader(
 
 /** Between the greeting's last letter and the account button. */
 private val HomeGreetingEndGap = 8.dp
+
+/**
+ * Home's header in the desktop shell (owner 2026-12-03): no "Home" title and
+ * no greeting (the title row has a small one beside the account), just the
+ * Memories entry — its latest covers as a fanned hand of cards
+ * ([HomeMemoryDeck]) beside the pill — and a compact Edit Home key. In edit mode the "Edit Home"
+ * title and the list ⇄ full switch come in where they do on a phone.
+ */
+@Composable
+private fun HomeDesktopHeader(
+    editProgress: () -> Float,
+    editTargets: HomeEditTargets,
+    onEnterEdit: () -> Unit,
+    iconsEnabled: Boolean,
+    editEngine: HomeDragEngine?,
+    memoryPill: HomeMemoryPill?,
+    memoryDeck: List<MemoryDeckCard>,
+    memoriesHintProgress: () -> Float,
+    memoryPillReveal: () -> Float,
+    extractBackdropColors: Boolean,
+    onOpenMemoryFocus: (sessionId: Long) -> Unit,
+    onNavigateToMemories: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberYoinHaptics()
+    val iconSemantics = if (iconsEnabled) Modifier else Modifier.clearAndSetSemantics {}
+    Row(
+        modifier = modifier
+            .padding(top = 12.dp)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            HomeMemoryDeck(
+                cards = memoryDeck,
+                onOpenMemoryFocus = onOpenMemoryFocus,
+                onNavigateToMemories = onNavigateToMemories,
+                modifier = Modifier
+                    .homeEditExclusion(editTargets, MemoriesEntryTarget) { iconsEnabled }
+                    .homeEditHeaderIcon(editProgress)
+                    .padding(end = 12.dp)
+                    .then(iconSemantics),
+            )
+            HomeMemoryEntry(
+                pill = memoryPill,
+                hintProgress = memoriesHintProgress,
+                revealProgress = memoryPillReveal,
+                extractBackdropColors = extractBackdropColors,
+                onOpenMemoryFocus = onOpenMemoryFocus,
+                onNavigateToMemories = onNavigateToMemories,
+                modifier = Modifier
+                    .homeEditExclusion(editTargets, MemoriesEntryTarget) { iconsEnabled }
+                    .homeEditHeaderIcon(editProgress)
+                    .then(iconSemantics),
+            )
+            }
+            // "Edit Home" only while editing.
+            HomeEditHeaderTitle(
+                progress = editProgress,
+                style = MaterialTheme.typography.headlineSmall,
+                onEnterEdit = onEnterEdit,
+                modifier = Modifier.graphicsLayer { alpha = editProgress().coerceIn(0f, 1f) },
+            )
+        }
+        val editIconsShown = rememberHomeEditOnlyIconsShown(editProgress)
+        val editIconsEnabled = rememberHomeEditOnlyIconsEnabled(editProgress)
+        Box(contentAlignment = Alignment.Center) {
+            TextButton(
+                onClick = {
+                    haptics.performContextClick()
+                    onEnterEdit()
+                },
+                enabled = iconsEnabled,
+                modifier = Modifier
+                    .homeEditExclusion(editTargets, SettingsTarget) { iconsEnabled }
+                    .homeEditHeaderIcon(editProgress)
+                    .handPointer(enabled = iconsEnabled)
+                    .then(iconSemantics),
+            ) {
+                Icon(imageVector = YoinSymbols.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.home_edit_action_header))
+            }
+            if (editEngine != null && editIconsShown) {
+                HomeEditViewToggle(
+                    engine = editEngine,
+                    targets = editTargets,
+                    enabled = editIconsEnabled,
+                    modifier = Modifier.homeEditOnlyHeaderIcon(editProgress),
+                )
+            }
+        }
+    }
+}
 
 // The header's controls, as edit-mode exclusions: presses on them stay theirs.
 private const val SettingsTarget = "gear"
@@ -2573,6 +2697,22 @@ private fun ActivityUnitGrid(
         val entry = if (slot.kind == SlotKind.Hero) hero else supporting.getOrNull(slot.entryIndex)
         entry?.let { slot to it }
     }
+    // The desktop shell's row 1: what the second card needs to show its title whole (ActivityWideCard:
+    // 12dp padding either side, the 80dp cover and a 12dp gap before the widest of its lines).
+    val textMeasurer = rememberTextMeasurer()
+    val wideTitleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+    val wideSubtitleStyle = MaterialTheme.typography.bodySmall
+    val secondNaturalPx = if (spec.desktopFirstRow) {
+        placed.filter { it.first.row == 0 }.getOrNull(1)?.second?.let { entry ->
+            val lines = maxOf(
+                textMeasurer.measure(entry.title, wideTitleStyle, maxLines = 1, softWrap = false).size.width,
+                textMeasurer.measure(entry.subtitle, wideSubtitleStyle, maxLines = 1, softWrap = false).size.width,
+            )
+            lines + with(LocalDensity.current) { ActivityWideCardChrome.roundToPx() }
+        } ?: 0
+    } else {
+        0
+    }
     Layout(
         content = {
             placed.forEachIndexed { index, (slot, entry) ->
@@ -2636,9 +2776,25 @@ private fun ActivityUnitGrid(
             if (inRow.isEmpty()) continue
             if (index > 0) y += gap
             var rowHeight = 0
-            inRow.forEach { i ->
+            // The desktop shell's row 1: the newest card wide, 3 : 2, off the unit lines.
+            val desktopWidths = if (row == 0 && spec.desktopFirstRow) {
+                if (inRow.size == 1) {
+                    listOf(width)
+                } else {
+                    val avail = width - gap
+                    val second = activitiesSecondWidth(avail, secondNaturalPx)
+                    listOf(avail - second, second)
+                }
+            } else {
+                null
+            }
+            inRow.forEachIndexed { k, i ->
                 val slot = placed[i].first
-                val placeable = if (slot.kind != SlotKind.Strip) {
+                val desktopWidth = desktopWidths?.getOrNull(k)
+                val placeable = if (desktopWidth != null) {
+                    xs[i] = if (k == 0) 0 else width - desktopWidth
+                    measurables[i].measure(Constraints.fixed(desktopWidth, row1Height))
+                } else if (slot.kind != SlotKind.Strip) {
                     val cell = JbiCellPlacement(startColumn = slot.startUnit, span = slot.span)
                     xs[i] = cell.cellLeft(pitch)
                     val w = cell.cellWidth(pitch, gapPx).coerceAtLeast(0)
@@ -2664,6 +2820,9 @@ private fun ActivityUnitGrid(
 }
 
 private val ActivityBentoGap = 10.dp
+
+/** ActivityWideCard around its lines: 12dp padding either side, the 80dp cover, a 12dp gap, 2dp slack. */
+private val ActivityWideCardChrome = 12.dp + 80.dp + 12.dp + 12.dp + 2.dp
 
 internal data class ActivityCardColors(
     val container: Color,
@@ -3934,7 +4093,7 @@ internal fun selectHomeHeroActivity(
  *      `/v1/albums/...` 返回 400
  * 只剥本 provider 的前缀：Apple Music 资料库 rawId 自带冒号（`library:l.xxx`）。
  */
-private fun activityEntityRawId(activity: ActivityEvent, raw: String): String =
+internal fun activityEntityRawId(activity: ActivityEvent, raw: String): String =
     MediaId.storedRawId(activity.provider, raw)
 
 private fun homeActivityDedupKey(activity: ActivityEvent): String {
@@ -4026,7 +4185,7 @@ private fun ActivityEvent.asSong(): Track = Track(
  * sense on Subsonic; Spotify provider rows without a storage key have no
  * useful id to hand to `buildCoverArtUrl`.
  */
-private fun buildActivityCoverArtUrl(
+internal fun buildActivityCoverArtUrl(
     activity: ActivityEvent,
     buildCoverArtUrl: (String) -> String,
 ): String? {
