@@ -94,11 +94,11 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
     val bridge = LocalTitleBar.current
     val dark = MaterialTheme.colorScheme.surfaceContainer.luminance() < 0.5f
     LaunchedEffect(bridge, dark) { bridge?.setControlsDark(dark) }
-    Box(modifier.fillMaxWidth().height(ShellLayout.TOP_ROW.dp).titleRowHitTest(bridge)) {
+    Box(modifier.fillMaxWidth().height(ShellLayout.TOP_ROW.dp)) {
         // The chrome under everything: drag / zoom where nothing else takes the press.
         Box(Modifier.fillMaxSize().dragRegion(bridge))
         Row(
-            Modifier.align(Alignment.CenterStart).padding(start = (bridge?.leftInset ?: 78f).dp + 6.dp),
+            Modifier.align(Alignment.CenterStart).padding(start = (bridge?.leftInset ?: 78f).dp + 6.dp).titleKeys(bridge),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -106,7 +106,7 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.nav_forward), { app.nav.forward() }, keys = "$CMD ]", enabled = app.nav.canGoForward, size = 36.dp, fire = ClickFire.Press)
         }
         Row(
-            Modifier.align(Alignment.Center),
+            Modifier.align(Alignment.Center).titleKeys(bridge),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -115,7 +115,7 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             SearchBox(app, m)
         }
         Row(
-            Modifier.align(Alignment.CenterEnd).padding(end = 16.dp + (bridge?.rightInset ?: 0f).dp),
+            Modifier.align(Alignment.CenterEnd).padding(end = 16.dp + (bridge?.rightInset ?: 0f).dp).titleKeys(bridge),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {

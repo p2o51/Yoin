@@ -332,7 +332,13 @@ object CoverImages {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val req = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).GET().build()
-                    val res = http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+                    // One more try after a refused connection: a busy server's full accept queue refuses at once.
+                    val res = try {
+                        http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+                    } catch (e: java.net.ConnectException) {
+                        kotlinx.coroutines.delay(400)
+                        http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+                    }
                     if (res.statusCode() !in 200..299) logFailure("HTTP ${res.statusCode()}", null)
                     res.body().takeIf { res.statusCode() in 200..299 && it.isNotEmpty() }
                 }.onFailure { logFailure(it.javaClass.simpleName, it) }.getOrNull()?.also { b ->

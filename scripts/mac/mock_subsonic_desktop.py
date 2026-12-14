@@ -614,7 +614,11 @@ def main():
         print(f"scaled library: {len(ALBUMS)} albums, {len(ALL_SONGS)} songs, {len(ARTISTS)} artists, {len(PLAYLISTS)} playlists "
               f"({time.time() - t0:.1f} s)", flush=True)
     make_media(a.media)
-    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes, a.delay, a.no_shares))
+    # A deep accept queue: the app opens several cover connections at once, and Windows refuses a connection outright
+    # once the default queue of 5 is full (Windows CI: most covers empty, ConnectException).
+    class Server(ThreadingHTTPServer):
+        request_queue_size = 128
+    srv = Server((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes, a.delay, a.no_shares))
     print(f"mock navidrome on http://{a.bind}:{a.port} (user {USER})", flush=True)
     srv.serve_forever()
 
