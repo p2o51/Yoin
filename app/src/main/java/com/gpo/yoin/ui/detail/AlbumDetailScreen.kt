@@ -104,8 +104,8 @@ import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
-import com.gpo.yoin.ui.component.AlbumVersionTag
-import com.gpo.yoin.ui.component.ExplicitBadge
+import com.gpo.yoin.ui.component.AlbumVersionTitle
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.BarExtraAction
 import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
@@ -1125,34 +1125,31 @@ private fun AlbumTopHeader(
             // flush against the arrow it read as one crowded blob.
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f).albumBarTitleSettle(lift, rtl)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        // The version is its own tag here, not repeated in the title.
-                        text = nameWithoutKindSuffix(
-                            albumNameWithoutVersion(albumName, albumVersion),
-                            releaseType,
-                        ),
-                        style = MaterialTheme.typography.headlineSmall,
+                // A long name scrolls rather than ending in "…" (YOI-71); the version tag and then the
+                // E (the whole release's mark, Apple Music's order) follow its end. The white twin
+                // starts with the header and resizes with it, so the two scroll in step.
+                val titleStyle = MaterialTheme.typography.headlineSmall
+                AlbumVersionTitle(
+                    // The version is its own tag here, not repeated in the title.
+                    name = nameWithoutKindSuffix(
+                        albumNameWithoutVersion(albumName, albumVersion),
+                        releaseType,
+                    ),
+                    version = albumVersion,
+                    titleStyle = titleStyle,
+                    tagStyle = MaterialTheme.typography.labelMedium,
+                    nameEllipsizes = false,
+                    explicit = albumExplicit,
+                    tagOnBar = visualOnly,
+                    tagGap = 8.dp,
+                ) { text, titleModifier ->
+                    MarqueeText(
+                        text = text,
+                        style = titleStyle,
                         color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                        modifier = titleModifier,
                     )
-                    if (albumVersion != null) {
-                        AlbumVersionTag(
-                            version = albumVersion,
-                            style = MaterialTheme.typography.labelMedium,
-                            onBar = visualOnly,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                    if (albumExplicit) {
-                        // After the version tag: the mark is the whole release's (Apple Music's order).
-                        ExplicitBadge(
-                            textStyle = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
                 }
                 // Artist name links directly to the artist page, or opens a chooser when multiple artists are credited.
                 var artistChooser by remember { mutableStateOf(false) }

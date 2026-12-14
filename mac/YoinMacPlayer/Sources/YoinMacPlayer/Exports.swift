@@ -110,13 +110,22 @@ public func yoin_player_move(_ engine: Int32, _ from: Int32, _ to: Int32) {
 
 /// Replaces every item from segment index [index] on (after the current one) with [items] (newline-separated), in one
 /// step: a play-mode change's new order. AVQueuePlayer keeps the enqueued items that still match (gapless); MusicKit
-/// ends after its current entry instead (the JVM loads what follows at the song's end).
+/// swaps the entries after its current one (and ends after it if it refuses, sending `cut`).
 @_cdecl("yoin_player_replace_after")
 public func yoin_player_replace_after(_ engine: Int32, _ index: Int32, _ items: UnsafePointer<CChar>?) {
     let list = items.map { String(cString: $0) }?
         .split(separator: "\n", omittingEmptySubsequences: true).map(String.init) ?? []
     let i = Int(index)
-    engineCall(engine, musicKit: { $0.endAfterCurrent() }, av: { $0.replace(from: i, with: list) })
+    engineCall(engine, musicKit: { $0.replace(from: i, with: list) }, av: { $0.replace(from: i, with: list) })
+}
+
+/// Repeat one on (1) or off (0) for the loaded queue, mid-song: AVQueuePlayer enqueues the song again after itself,
+/// MusicKit uses its own repeat mode. Either way the song starts over without a reload and sends `looped`. A new queue
+/// ([yoin_player_set_queue]) starts with it off.
+@_cdecl("yoin_player_set_repeat_one")
+public func yoin_player_set_repeat_one(_ engine: Int32, _ on: Int32) {
+    let flag = on != 0
+    engineCall(engine, musicKit: { $0.setRepeatOne(flag) }, av: { $0.setRepeatOne(flag) })
 }
 
 // MARK: Now Playing + remote commands

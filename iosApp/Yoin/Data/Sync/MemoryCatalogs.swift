@@ -69,7 +69,11 @@ final class SubsonicMemoryCatalog: MemoryCatalog {
     }
 
     func searchTracks(_ query: String) async -> [CatalogTrack] {
-        guard let found = try? await client.get().search3(query: query, artistCount: 0, albumCount: 0, songCount: 20) else { return [] }
+        (try? await searchTracksOrThrow(query)) ?? []
+    }
+
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] {
+        let found = try await client.get().search3(query: query, artistCount: 0, albumCount: 0, songCount: 20)
         return found.songs.map { s in
             CatalogTrack(track: SubsonicRestoreDestination.track(s), albumProvider: s.ref.provider, albumId: s.albumId)
         }
@@ -101,7 +105,11 @@ final class AppleMusicMemoryCatalog: MemoryCatalog {
     }
 
     func searchTracks(_ query: String) async -> [CatalogTrack] {
-        ((try? await apple.searchSongs(query)) ?? []).map(Self.track)
+        (try? await searchTracksOrThrow(query)) ?? []
+    }
+
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] {
+        try await apple.searchSongs(query).map(Self.track)
     }
 
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]] {
@@ -137,7 +145,11 @@ final class SpotifyMemoryCatalog: MemoryCatalog {
     }
 
     func searchTracks(_ query: String) async -> [CatalogTrack] {
-        ((try? await spotify.search(query, kinds: [.songs]))?.songs ?? []).map(Self.track)
+        (try? await searchTracksOrThrow(query)) ?? []
+    }
+
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] {
+        try await spotify.search(query, kinds: [.songs]).songs.map(Self.track)
     }
 
     /// One `isrc:` search per code (Android `tracksByIsrc`), keeping the album each song is on.

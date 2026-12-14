@@ -6,6 +6,9 @@ import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalRating
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.data.TrackMarks
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.shared.sync.CloudSyncPhase
 import com.gpo.yoin.shared.sync.SyncAccountStatus
 import java.nio.file.Files
@@ -661,6 +664,59 @@ class MacCloudSyncTest {
         other.store.settings { it.copy(spotifyClientId = "own-client-id") }
         other.on()
         assertEquals("own-client-id", other.store.data.value.settings.spotifyClientId, "never overwrites one set here")
+    }
+
+    /**
+     * YOI-34: a score set where the Mac's UI sets it ([TrackMarks], the bar's ring and the menus) reaches the phone as
+     * Android's own `track_rating` record — provider + Android's song id, a real 0.0 marked `zero`, a clear as a bare 0
+     * — and the phone's change comes back into what the Mac's UI reads ([com.gpo.yoin.desktop.data.StoreData.ratings]).
+     */
+    @Test
+    fun should_roundTripScoresSetInTheMacsUi_throughAndroidsTrackRatingRecords(): Unit = runBlocking {
+        val apple = Account("applemusic", AccountKind.APPLE_MUSIC, "Apple Music", createdAt = 1L)
+        val mac = Device("Mac", listOf(subsonic("m1"), apple))
+        val pixel = Device("Pixel", listOf(subsonic("p1")))
+        var t = 1_800_000_000_000L
+        val marks = TrackMarks(mac.store, { null }, scope, clock = { t })
+        val navSong = DesktopTrack("s-1", DesktopSource.SUBSONIC, "One", "Band")
+        val zeroSong = DesktopTrack("s-0", DesktopSource.SUBSONIC, "Zero", "Band")
+        val librarySong = DesktopTrack("i.abc", DesktopSource.APPLE_MUSIC, "Library", "Band")
+        pixel.on()
+        mac.on()
+        mac.sync.startSyncing("applemusic")
+
+        marks.setRating(navSong, 8.6f).join()
+        marks.setRating(zeroSong, 0f).join()
+        marks.setRating(librarySong, 9.2f).join()
+        mac.sync.syncNow()
+        val published = records(google.stateOf(mac.deviceId), "track_rating").associate { r ->
+            r["id"]!!.jsonPrimitive.content to r["v"]!!.jsonObject
+        }
+        assertEquals("8.6", published["subsonic\u001Fs-1"]!!["rating"]!!.jsonPrimitive.content)
+        assertEquals("true", published["subsonic\u001Fs-0"]!!["zero"]!!.jsonPrimitive.content, "a real 0.0 is marked as Android does")
+        assertEquals("library:i.abc", published["applemusic\u001Flibrary:i.abc"]!!["songId"]!!.jsonPrimitive.content, "Android's library song id")
+
+        pixel.sync.syncNow()
+        assertEquals(8.6f, pixel.rating("s-1")?.rating)
+        assertEquals(0f, pixel.rating("s-0")?.rating, "0.0 stays a score, not a clear")
+
+        // A clear on the Mac travels as Android's bare 0 (no `zero`) and reads as "not rated" on the phone.
+        t += 60_000
+        marks.clearRating(navSong).join()
+        mac.sync.syncNow()
+        val cleared = records(google.stateOf(mac.deviceId), "track_rating").single { it["id"]!!.jsonPrimitive.content == "subsonic\u001Fs-1" }["v"]!!.jsonObject
+        assertNull(cleared["zero"])
+        pixel.sync.syncNow()
+        assertNotNull(pixel.rating("s-1"))
+        assertNull(pixel.rating("s-1")?.rating)
+
+        // The phone rescoring comes back to what the Mac's bar, rows and scrapbook read.
+        pixel.rate("p1", "s-1", 6.4f, at = System.currentTimeMillis() + 120_000)
+        pixel.sync.syncNow()
+        mac.sync.syncNow()
+        assertEquals(6.4f, mac.store.data.value.ratings["subsonic:s-1"])
+        assertEquals(9.2f, mac.store.data.value.ratings["apple_music:i.abc"], "the library song reads back under the id the Mac plays")
+        assertFalse(mac.rating("s-1")!!.needsSync, "a synced score isn't sent to the server again")
     }
 
     @Test

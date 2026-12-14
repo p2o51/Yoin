@@ -245,8 +245,10 @@ final class InboxCatalogDestination: RestoreDestination {
 
     init(catalog: MemoryCatalog) { self.catalog = catalog }
 
+    /// Throws what the service threw, so a restore stops with `RestoreInterrupted` on a lost sign-in or a rate limit
+    /// and the songs left stay unchecked (retried later) instead of being recorded as not found.
     func search(_ query: String) async throws -> [MatchTrack] {
-        let hits = await catalog.searchTracks(query)
+        let hits = try await catalog.searchTracksOrThrow(query)
         for hit in hits { found[hit.track.id] = hit }
         return hits.map(\.track)
     }
