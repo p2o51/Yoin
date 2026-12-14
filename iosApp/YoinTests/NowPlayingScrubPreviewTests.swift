@@ -69,6 +69,21 @@ final class NowPlayingScrubPreviewTests: XCTestCase {
         XCTAssertEqual(p.shownSec(12), 12)
     }
 
+    /// Codex review on #556: Focus's clock stands still while the shown time is held by hand.
+    func test_should_holdTheClock_whileAPreviewOrAnUnlandedReleaseHoldsTheTime() {
+        let scrub = NowPlayingScrubPreview()
+        var now = 100.0
+        scrub.clock = { now }
+        XCTAssertFalse(scrub.holdsTime)
+        scrub.preview(120)
+        XCTAssertTrue(scrub.holdsTime, "a finger held on the bar")
+        scrub.released(120)
+        XCTAssertTrue(scrub.holdsTime, "the seek hasn't landed")
+        now = 100.5
+        _ = scrub.shownSec(119.8)
+        XCTAssertFalse(scrub.holdsTime, "landed: the clock runs on the live time")
+    }
+
     func test_should_countTheHandMadeJumps() {
         let p = preview { 0 }
         let e0 = p.epoch

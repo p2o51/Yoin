@@ -120,6 +120,10 @@ final class NowPlayingScrubPreview {
         }
     }
 
+    /// The shown time is held by hand (a finger on the bar, or a release whose seek hasn't landed): Focus's stage
+    /// clock must not run on from it, or it drifts past the finger's time (Codex review on #556).
+    var holdsTime: Bool { previewSec != nil && !landed }
+
     /// What Now Playing shows for the live position `live` (s).
     func shownSec(_ live: Double) -> Double {
         guard let preview = previewSec else { return live }

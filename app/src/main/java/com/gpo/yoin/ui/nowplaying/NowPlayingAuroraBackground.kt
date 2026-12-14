@@ -158,6 +158,10 @@ class NowPlayingTransportSignal {
     private var scrubReleasedAtMs = 0L
 
     internal fun scrubPreview(ms: Long?) {
+        // The bar clears its own preview 650 ms after a release; a seek still landing (a slow Spotify App Remote)
+        // keeps its hold rather than flashing back to the old time (Codex review on #556). A cancel (the ×) comes
+        // during a drag, never after a release, so it still clears.
+        if (ms == null && scrubReleasedAtMs != 0L) return
         scrubPreviewMs = ms
         scrubReleasedAtMs = 0L
     }

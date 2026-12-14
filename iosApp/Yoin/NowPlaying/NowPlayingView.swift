@@ -1026,7 +1026,8 @@ struct NowPlayingView: View, Equatable {
             // YOI-70: the stage's clock follows a progress-bar drag too
             focusInk.position = { scrub.shownSec(player.progress.positionSec) }
             focusInk.positionEpoch = { scrub.epoch }
-            focusInk.playing = { player.isPlaying }
+            // a held preview stands still: the clock doesn't extrapolate past the finger's time
+            focusInk.playing = { player.isPlaying && !scrub.holdsTime }
             focusMockClock = nil
         } else {
             let clock = FocusInkMockClock(activeLine: p.activeLyric, lineCount: p.lyrics.count)
