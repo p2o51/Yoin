@@ -42,14 +42,21 @@ so read the file, e.g. `Start-Process -Wait -PassThru "$env:LOCALAPPDATA\Yoin\Yo
 ## Not on Windows (yet)
 
 - **Now Playing / media keys**: no System Media Transport Controls yet; the `NowPlaying` calls do nothing.
-- **Apple Music**: MusicKit is Mac-only. Settings hides Apple Music (`AppleMusicTokens.isAvailable` is false); an Apple
-  Music song that reaches the player is skipped with a notice.
+- **Apple Music**: MusicKit is Mac-only. Settings shows no Add Apple Music on Windows (`DesktopOs.isMac`); an Apple
+  Music song that reaches the player is skipped with a notice. The devices popover names Windows' sound settings
+  (`ms-settings:sound`), not AirPlay.
 - **Spotify**: Spotify Connect over the Web API works as on the Mac, but sign-in comes back through the `yoin://`
   URL scheme, which only the Mac app registers (Info.plist). On Windows the sign-in (and Google's for sync) can't
   finish until the MSI registers the scheme or the flow moves to a loopback redirect. Open Spotify launches the app through `spotify:`.
-- **Menus**: the Swing menu bar shows inside the window; shortcuts use Ctrl instead of ⌘. Closing the main window quits
-  (there is no Dock icon or app menu to come back from).
-- **Title bar**: Windows' own (no merged top row).
+- **Menus**: none (51, YOI-75: Windows apps don't have a menu bar). Every command is a shortcut, a control in the
+  window, or in Settings (About, licenses, Show Error Log at the bottom). Shortcuts use Ctrl instead of ⌘. Closing the
+  main window quits (there is no Dock icon or app menu to come back from).
+- **Title bar**: one row, as on the Mac (YOI-75): JBR's custom title bar (the MSI bundles the JetBrains Runtime) puts
+  Back / Forward, Home + search, Settings and the avatar on the same line as Windows' own minimise / maximise / close.
+  The row's empty space is the caption (drag, double-click maximise, Snap); its keys keep their presses
+  (`TitleBar.kt` `titleKeys`). No icon or title is drawn. CI checks it with real mouse input
+  (`scripts/windows/ui-checks.ps1`: drag, a press-drag on search, a click on Settings, double-click maximise, the
+  narrowest window, covers), next to the light / dark screenshots (`ui-shots.ps1`).
 - **Secrets**: DPAPI-encrypted files in `%APPDATA%\Yoin\secrets` (`DpapiSecretStore`) instead of the Keychain.
 - **Folders**: data in `%APPDATA%\Yoin`, cache and logs in `%LOCALAPPDATA%\Yoin\{Cache,Logs}` (`DesktopOs`).
 

@@ -442,6 +442,8 @@
     <string name="devices_airplay_section">AirPlay &amp; Bluetooth</string>
     <string name="devices_choose_macos">Choose in macOS…</string>
     <string name="devices_follows_macos">Follows macOS Sound settings</string>
+    <string name="devices_sound_section_win">Sound output</string>
+    <string name="devices_choose_win">Choose in Windows…</string>
     <string name="devices_open_spotify_sub">Adds this Mac as a Spotify device</string>
     <string name="devices_open_spotify_sub_win">Adds this PC as a Spotify device</string>
     <string name="devices_volume">Volume</string>

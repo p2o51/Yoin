@@ -57,6 +57,9 @@ import com.gpo.yoin.desktop.res.devices_open_spotify_sub_win
 import com.gpo.yoin.desktop.res.devices_this_mac_win
 import com.gpo.yoin.desktop.res.devices_airplay_section
 import com.gpo.yoin.desktop.res.devices_choose_macos
+import com.gpo.yoin.desktop.res.devices_choose_win
+import com.gpo.yoin.desktop.res.devices_note_win
+import com.gpo.yoin.desktop.res.devices_sound_section_win
 import com.gpo.yoin.desktop.res.devices_current
 import com.gpo.yoin.desktop.res.devices_follows_macos
 import com.gpo.yoin.desktop.res.devices_open_spotify_sub
@@ -227,13 +230,14 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
 
 @Composable
 private fun HandOff(app: YoinApp) {
-    SectionLabel(stringResource(Res.string.devices_airplay_section))
+    // Windows: its own sound settings, no AirPlay (YOI-80: the Mac's wording showed on Windows).
+    SectionLabel(stringResource(osRes(Res.string.devices_airplay_section, Res.string.devices_sound_section_win)))
     val c = MaterialTheme.colorScheme
     PlainRow(Modifier.testTag(DevicesTags.HANDOFF), onClick = { app.soundSettings() }) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(YoinSymbols.Headphones, null, Modifier.size(20.dp), tint = c.onSurfaceVariant) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(stringResource(Res.string.devices_choose_macos), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
-            Text(stringResource(Res.string.devices_follows_macos), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Text(stringResource(osRes(Res.string.devices_choose_macos, Res.string.devices_choose_win)), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+            Text(stringResource(osRes(Res.string.devices_follows_macos, Res.string.devices_note_win)), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
         Icon(YoinSymbols.Launch, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
     }

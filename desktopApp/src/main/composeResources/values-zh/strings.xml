@@ -436,6 +436,8 @@
     <string name="devices_airplay_section">隔空播放和蓝牙</string>
     <string name="devices_choose_macos">在 macOS 中选择…</string>
     <string name="devices_follows_macos">跟随 macOS 声音设置</string>
+    <string name="devices_sound_section_win">声音输出</string>
+    <string name="devices_choose_win">在 Windows 中选择…</string>
     <string name="devices_open_spotify_sub">把这台 Mac 加为 Spotify 设备</string>
     <string name="devices_open_spotify_sub_win">把这台电脑加为 Spotify 设备</string>
     <string name="devices_volume">音量</string>

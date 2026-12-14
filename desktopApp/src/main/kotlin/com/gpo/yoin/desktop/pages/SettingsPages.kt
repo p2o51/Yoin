@@ -193,7 +193,9 @@ fun SettingsPage(app: YoinApp) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 YoinButton(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_add_subsonic)) }
-                if (store.accounts.none { it.kind == AccountKind.APPLE_MUSIC }) {
+                // Apple Music only where MusicKit is (the Mac); Windows has no MusicKit (YOI-80: the button showed and
+                // could only say it's unavailable).
+                if (com.gpo.yoin.desktop.DesktopOs.isMac && store.accounts.none { it.kind == AccountKind.APPLE_MUSIC }) {
                     YoinTonalButton(onClick = {
                         scope.launch {
                             if (!AppleMusicTokens.isAvailable) {
