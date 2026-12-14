@@ -295,6 +295,7 @@ class GridRediscoverSection extends StatelessWidget {
     required this.frame,
     required this.cell,
     required this.scrollable,
+    this.title,
   });
 
   final List<HomeRediscoverItem> items;
@@ -302,6 +303,9 @@ class GridRediscoverSection extends StatelessWidget {
   final HomeFeedFrame frame;
   final HomeColumnCell cell;
   final bool scrollable;
+
+  /// The section's title; null = Rediscover's (回响's fallback passes its own).
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -311,7 +315,7 @@ class GridRediscoverSection extends StatelessWidget {
         : math.min(frame.content * HomeRediscoverMetrics.shelfCardFraction, HomeGridUnitsTokens.rediscoverMaxWidth);
     final stacks = homeGridStacks(items, rows);
     return HomeGridShelf(
-      title: HomeStrings.of(context).sectionRediscover,
+      title: title ?? HomeStrings.of(context).sectionRediscover,
       frame: frame,
       half: cell.half,
       cardWidth: width,
