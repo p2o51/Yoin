@@ -201,9 +201,12 @@ class InboxAudioFiles(
      */
     fun watch(scope: CoroutineScope): Job = scope.launch {
         sweep()
-        var listed: Set<String> = emptySet()
+        var listed: Set<String>? = null
         repository.originals.map { it.keys }.collect { now ->
-            if ((listed - now).isNotEmpty()) {
+            // The first look also sweeps once the grace has passed: an entry that left just before the watch began
+            // (or before its first look arrived) is otherwise never seen leaving.
+            val left = listed?.let { (it - now).isNotEmpty() } ?: true
+            if (left) {
                 launch {
                     delay(sweepDelayMs)
                     sweep()
