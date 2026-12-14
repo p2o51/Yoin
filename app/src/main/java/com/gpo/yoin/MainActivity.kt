@@ -304,6 +304,9 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
                 item(ShellShortcut.Search, R.string.shortcut_search),
                 item(ShellShortcut.Back, R.string.shortcut_back),
                 item(ShellShortcut.Settings, R.string.shortcut_settings),
+                item(ShellShortcut.Focus, R.string.desktop_focus),
+                item(ShellShortcut.WriteNote, R.string.cmp_note_write_bar_cd),
+                item(ShellShortcut.ToggleRail, R.string.cmp_bar_cd_library),
             ),
         )
         data += KeyboardShortcutGroup(

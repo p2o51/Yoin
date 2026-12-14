@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.onSecondaryClick
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
@@ -500,6 +501,8 @@ internal fun AlbumTrackRow(
     isPlaying: Boolean = false,
     // Highlights a track opened directly from a song link without starting playback.
     isHighlighted: Boolean = false,
+    // The desktop shell: a double click plays while a click selects.
+    onDoubleClick: (() -> Unit)? = null,
 ) {
     val haptics = rememberYoinHaptics()
     var showUnavailableReason by remember { mutableStateOf(false) }
@@ -515,6 +518,8 @@ internal fun AlbumTrackRow(
             .background(rowBackground, YoinContainerShapes.ListRow)
             .clip(YoinContainerShapes.ListRow)
             .handPointer()
+            // A right click opens the song's menu, as a long press does.
+            .onSecondaryClick(onLongClick)
             .combinedClickable(
                 onClick = if (song.isUnavailable) {
                     { showUnavailableReason = !showUnavailableReason }
@@ -524,6 +529,7 @@ internal fun AlbumTrackRow(
                         onClick()
                     }
                 },
+                onDoubleClick = if (song.isUnavailable) null else onDoubleClick,
                 onLongClick = {
                     haptics.performLongPress()
                     onLongClick()
