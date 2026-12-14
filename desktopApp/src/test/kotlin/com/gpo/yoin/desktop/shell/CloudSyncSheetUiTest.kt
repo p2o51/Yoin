@@ -89,6 +89,8 @@ class CloudSyncSheetUiTest {
         syncDir = tmp.resolve("sync"), backupDir = tmp.resolve("backups"),
         oauth = GoogleOAuthClient(tokenUrl = "${google.base}/token", authorizeBase = "${google.base}/authorize"),
         driveBase = "${google.base}/",
+        // The Mac's URL-scheme redirect on every OS: the test hands it to the app as macOS would.
+        loopback = false,
     )
     private val app = YoinApp(store, InMemorySecretStore(), NoTokens, FakeDesktopPlayer(), scope, cloudSync = sync)
 

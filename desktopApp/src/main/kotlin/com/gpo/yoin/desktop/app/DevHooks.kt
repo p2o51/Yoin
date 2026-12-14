@@ -322,7 +322,14 @@ object DevHooks {
                     c.instanceFollowRedirects = false
                     val location = c.getHeaderField("Location")
                     c.disconnect()
-                    if (location != null) app.handleOpenUri(location)
+                    // Off the Mac the fake page redirects to the loopback listener: GET it, as the browser would.
+                    if (location != null) {
+                        if (com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(location)) {
+                            com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(location)
+                        } else {
+                            app.handleOpenUri(location)
+                        }
+                    }
                     return@launch
                 }
                 delay(50)

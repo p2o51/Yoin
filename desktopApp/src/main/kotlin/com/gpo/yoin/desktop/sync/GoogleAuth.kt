@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.sync
 
+import com.gpo.yoin.desktop.auth.LoopbackRedirect
 import com.gpo.yoin.desktop.data.SecretStore
 import com.gpo.yoin.desktop.spotify.SpotifyPkce
 import com.gpo.yoin.shared.sync.SyncTokenProvider
@@ -30,6 +31,12 @@ import kotlinx.serialization.json.Json
  * flow — what GoogleSignIn does underneath: the browser signs in, Google redirects to the client's custom URL scheme
  * (registered in Info.plist next to `yoin`), macOS hands the URL to the app (AWT open-URI handler), the code is
  * swapped for tokens. iOS-type clients have no secret. Scope drive.appdata only, as on Android and iOS.
+ *
+ * Off the Mac (Windows, YOI-80) no URL scheme is registered, so the browser comes back through a loopback redirect
+ * (RFC 8252 §7.3, as HarmonyOS does): a one-shot listener on 127.0.0.1 with an OS-assigned port
+ * ([com.gpo.yoin.desktop.auth.LoopbackRedirect]), PKCE as on the Mac. Google refuses loopback redirects for iOS-type
+ * clients ("The loopback flow has been blocked"), so this needs a "Desktop app" client of the same project, set at
+ * build time ([GoogleAuthConfig.desktopClientId]); without one, sign-in on Windows says it isn't set up in this build.
  */
 object GoogleAuthConfig {
     /** Public identifier of the iOS-type client for bundle com.gpo.yoin.mac (not a secret). */
@@ -44,6 +51,29 @@ object GoogleAuthConfig {
 
     const val DEFAULT_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
     const val DEFAULT_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+    /**
+     * Off the Mac: the "Desktop app" OAuth client (project yoin-510700) that takes loopback redirects. Never committed:
+     * `-Dyoin.google.desktopClientId` / `YOIN_GOOGLE_DESKTOPCLIENTID` at run time, else what the build baked into
+     * yoin-build.properties (Gradle property `yoin.google.desktopClientId`, env `YOIN_GOOGLE_DESKTOP_CLIENT_ID`, or
+     * local.properties). Blank: not set up in this build.
+     */
+    val desktopClientId: String
+        get() = setting("yoin.google.desktopClientId") ?: com.gpo.yoin.desktop.about.BuildInfo.googleDesktopClientId
+
+    /** The Desktop app client's secret (Google issues one and documents it as not confidential for installed apps). */
+    val desktopClientSecret: String?
+        get() = (setting("yoin.google.desktopClientSecret") ?: com.gpo.yoin.desktop.about.BuildInfo.googleDesktopClientSecret).takeIf { it.isNotBlank() }
+
+    /** The browser comes back through a loopback listener (off the Mac; `-Dyoin.google.loopback` on the Mac to try it). */
+    val usesLoopback: Boolean get() = !com.gpo.yoin.desktop.DesktopOs.isMac || setting("yoin.google.loopback") != null
+
+    /**
+     * The client this build signs in with: "Yoin Mac" with its URL scheme on the Mac; off the Mac the Desktop app
+     * client (blank when none was set up). Against a fake Google (development) the Mac client id, whichever the OS.
+     */
+    fun defaultClient(): GoogleOAuthClient =
+        if (usesLoopback && !isFake) GoogleOAuthClient(clientId = desktopClientId, clientSecret = desktopClientSecret) else GoogleOAuthClient()
 
     /** Keychain account (service com.gpo.yoin.desktop) of the refresh token. */
     const val SECRET_ACCOUNT = "google-drive-sync"
@@ -96,7 +126,7 @@ class GoogleAuthException(val code: Int, message: String, val oauthError: String
     val isNetwork: Boolean get() = code == 0
 }
 
-/** What `com.googleusercontent.apps.…:/oauthredirect?…` carried. */
+/** What `com.googleusercontent.apps.…:/oauthredirect?…` (or the loopback redirect's query) carried. */
 sealed interface GoogleCallback {
     data class Code(val code: String, val state: String) : GoogleCallback
     data class Error(val error: String, val state: String?) : GoogleCallback
@@ -110,6 +140,11 @@ sealed interface GoogleCallback {
                 val (k, v) = it.split('=', limit = 2)
                 URLDecoder.decode(k, Charsets.UTF_8) to URLDecoder.decode(v, Charsets.UTF_8)
             }
+            return fromQuery(q)
+        }
+
+        /** The redirect's decoded query: a code, or Google's error. */
+        fun fromQuery(q: Map<String, String>): GoogleCallback {
             q["error"]?.let { return Error(it, q["state"]) }
             val code = q["code"] ?: return Error("missing_code", q["state"])
             return Code(code, q["state"].orEmpty())
@@ -117,16 +152,23 @@ sealed interface GoogleCallback {
     }
 }
 
-/** Google's token endpoint over java.net.http (no secret: an iOS-type client). */
+/**
+ * Google's token endpoint over java.net.http. The Mac's iOS-type client has no secret; the Desktop app client used off
+ * the Mac sends [clientSecret]. [redirectUri] is the URL scheme's on the Mac, the loopback listener's off it.
+ */
 class GoogleOAuthClient(
     private val tokenUrl: String = GoogleAuthConfig.tokenUrl(),
     private val authorizeBase: String = GoogleAuthConfig.authorizeUrl(),
-    private val clientId: String = GoogleAuthConfig.CLIENT_ID,
+    val clientId: String = GoogleAuthConfig.CLIENT_ID,
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build(),
+    private val clientSecret: String? = null,
 ) {
-    fun authorizeUrl(challenge: String, state: String): String = "$authorizeBase?" + listOf(
+    /** A client id is set (off the Mac it comes from the build; see [GoogleAuthConfig.desktopClientId]). */
+    val isConfigured: Boolean get() = clientId.isNotBlank()
+
+    fun authorizeUrl(challenge: String, state: String, redirectUri: String = GoogleAuthConfig.REDIRECT_URI): String = "$authorizeBase?" + listOf(
         "client_id" to clientId,
-        "redirect_uri" to GoogleAuthConfig.REDIRECT_URI,
+        "redirect_uri" to redirectUri,
         "response_type" to "code",
         "scope" to GoogleAuthConfig.SCOPE_DRIVE_APPDATA,
         "code_challenge" to challenge,
@@ -134,11 +176,11 @@ class GoogleOAuthClient(
         "state" to state,
     ).joinToString("&") { (k, v) -> "$k=${enc(v)}" }
 
-    suspend fun exchangeCode(code: String, verifier: String): GoogleTokenResponse = post(
+    suspend fun exchangeCode(code: String, verifier: String, redirectUri: String = GoogleAuthConfig.REDIRECT_URI): GoogleTokenResponse = post(
         "grant_type" to "authorization_code",
         "code" to code,
         "client_id" to clientId,
-        "redirect_uri" to GoogleAuthConfig.REDIRECT_URI,
+        "redirect_uri" to redirectUri,
         "code_verifier" to verifier,
     )
 
@@ -149,10 +191,11 @@ class GoogleOAuthClient(
     )
 
     private suspend fun post(vararg form: Pair<String, String>): GoogleTokenResponse {
+        val fields = form.toList() + listOfNotNull(clientSecret?.takeIf { it.isNotBlank() }?.let { "client_secret" to it })
         val request = HttpRequest.newBuilder(URI(tokenUrl))
             .timeout(Duration.ofSeconds(30))
             .header("Content-Type", "application/x-www-form-urlencoded")
-            .POST(HttpRequest.BodyPublishers.ofString(form.joinToString("&") { (k, v) -> "$k=${enc(v)}" }))
+            .POST(HttpRequest.BodyPublishers.ofString(fields.joinToString("&") { (k, v) -> "$k=${enc(v)}" }))
             .build()
         val reply = try {
             http.sendAsync(request, HttpResponse.BodyHandlers.ofString()).await()
@@ -249,12 +292,15 @@ class GoogleTokens(
 
 /**
  * The sign-in round trip: open Google's consent page in the browser with a fresh PKCE pair and state, wait for the
- * redirect ([handleCallback], from the URL-scheme handler), check the state, swap the code for tokens, check that
- * Drive (appDataFolder) access was granted. One sign-in at a time; a new one cancels the old.
+ * redirect, check the state, swap the code for tokens, check that Drive (appDataFolder) access was granted. On the Mac
+ * the redirect comes through the URL-scheme handler ([handleCallback]); with [loopback] (off the Mac) a
+ * [LoopbackRedirect] on 127.0.0.1 takes it, for [LoopbackRedirect.SIGN_IN_TIMEOUT_MS]. One sign-in at a time; a new
+ * one cancels the old.
  */
 class GoogleSignIn(
     private val oauth: GoogleOAuthClient,
     private val openUrl: (String) -> Unit,
+    private val loopback: Boolean = GoogleAuthConfig.usesLoopback,
 ) {
     sealed interface Result {
         data class Success(val tokens: GoogleTokenResponse) : Result
@@ -275,13 +321,23 @@ class GoogleSignIn(
 
     val inProgress: Boolean get() = pending != null
 
-    suspend fun signIn(timeoutMs: Long = 10 * 60_000L): Result {
+    suspend fun signIn(timeoutMs: Long = if (loopback) LoopbackRedirect.SIGN_IN_TIMEOUT_MS else 10 * 60_000L): Result {
         cancel()
+        if (!oauth.isConfigured) return Result.Failed(NOT_SET_UP)
         val pkce = SpotifyPkce.generate()
         val p = Pending(SpotifyPkce.state(), pkce.verifier)
         pending = p
+        var listener: LoopbackRedirect? = null
         try {
-            val url = oauth.authorizeUrl(pkce.challenge, p.state)
+            if (loopback) {
+                listener = try {
+                    LoopbackRedirect.open(path = "/") { q -> p.callback.complete(GoogleCallback.fromQuery(q)) }
+                } catch (e: java.io.IOException) {
+                    return Result.Failed("Yoin couldn't wait for Google's sign-in page (${e.message}). Try again.")
+                }
+            }
+            val redirectUri = listener?.redirectUri ?: GoogleAuthConfig.REDIRECT_URI
+            val url = oauth.authorizeUrl(pkce.challenge, p.state, redirectUri)
             lastAuthorizeUrl = url
             openUrl(url)
             val cb = withTimeoutOrNull(timeoutMs) { p.callback.await() } ?: return Result.Cancelled
@@ -290,7 +346,7 @@ class GoogleSignIn(
                     if (cb.error == "access_denied" || cb.error == "cancelled") Result.Cancelled else Result.Failed("Google sign-in failed: ${cb.error}")
                 is GoogleCallback.Code -> {
                     if (cb.state != p.state) return Result.Failed("Google sign-in didn't match (state). Try again.")
-                    val tokens = withContext(Dispatchers.IO) { oauth.exchangeCode(cb.code, p.verifier) }
+                    val tokens = withContext(Dispatchers.IO) { oauth.exchangeCode(cb.code, p.verifier, redirectUri) }
                     val granted = tokens.scope?.split(' ').orEmpty()
                     // Google's consent screen lets the user untick Drive: then there's nothing to sync with (iOS copy).
                     if (tokens.scope != null && GoogleAuthConfig.SCOPE_DRIVE_APPDATA !in granted) {
@@ -304,11 +360,12 @@ class GoogleSignIn(
         } catch (e: GoogleAuthException) {
             return Result.Failed(if (e.isNetwork) "Couldn't reach Google. Try again in a moment." else e.message ?: "Google sign-in failed")
         } finally {
+            listener?.close()
             if (pending === p) pending = null
         }
     }
 
-    /** The redirect arrived. True when it was Google's (even one no sign-in waits for). */
+    /** The redirect arrived through the URL scheme (the Mac). True when it was Google's (even one no sign-in waits for). */
     fun handleCallback(uri: String): Boolean {
         val cb = GoogleCallback.parse(uri) ?: return false
         pending?.callback?.complete(cb)
@@ -318,6 +375,11 @@ class GoogleSignIn(
     fun cancel() {
         pending?.callback?.complete(GoogleCallback.Error("cancelled", null))
         pending = null
+    }
+
+    companion object {
+        /** Off the Mac without a Desktop app client in the build ([GoogleAuthConfig.desktopClientId]). */
+        const val NOT_SET_UP = "Google Drive sign-in isn't set up in this build of Yoin."
     }
 }
 

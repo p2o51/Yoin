@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
@@ -90,18 +91,35 @@ val yoinCommit: Provider<String> = providers.exec {
     isIgnoreExitValue = true
 }.standardOutput.asText.map { it.trim() }
 
-/** Writes yoin-build.properties (version, build number, commit) onto the classpath for the About window. */
+// Google's "Desktop app" OAuth client for cloud sync sign-in off the Mac (loopback redirect, YOI-80; the Mac's iOS-type
+// client can't take one). Never committed: a Gradle property, the environment (CI secrets) or local.properties.
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+fun buildSecret(key: String, env: String): Provider<String> = providers.gradleProperty(key)
+    .orElse(providers.environmentVariable(env))
+    .orElse(providers.provider { localProperties.getProperty(key).orEmpty() })
+
+/** Writes yoin-build.properties (version, build number, commit, Google's desktop client) onto the classpath. */
 abstract class YoinBuildInfo : DefaultTask() {
     @get:Input abstract val version: Property<String>
     @get:Input abstract val buildNumber: Property<String>
     @get:Input abstract val commit: Property<String>
+    @get:Input abstract val googleDesktopClientId: Property<String>
+    @get:Input abstract val googleDesktopClientSecret: Property<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun write() {
         val f = outputDir.file("yoin-build.properties").get().asFile
         f.parentFile.mkdirs()
-        f.writeText("version=${version.get()}\nbuild=${buildNumber.get()}\ncommit=${commit.get()}\n")
+        val props = Properties()
+        props["version"] = version.get()
+        props["build"] = buildNumber.get()
+        props["commit"] = commit.get()
+        googleDesktopClientId.get().trim().takeIf { it.isNotEmpty() }?.let { props["googleDesktopClientId"] = it }
+        googleDesktopClientSecret.get().trim().takeIf { it.isNotEmpty() }?.let { props["googleDesktopClientSecret"] = it }
+        f.outputStream().use { props.store(it, null) }
     }
 }
 
@@ -114,6 +132,8 @@ val generateBuildInfo = tasks.register<YoinBuildInfo>("generateBuildInfo") {
     )
     buildNumber.set(yoinBuildNumber)
     commit.set(yoinCommit)
+    googleDesktopClientId.set(buildSecret("yoin.google.desktopClientId", "YOIN_GOOGLE_DESKTOP_CLIENT_ID"))
+    googleDesktopClientSecret.set(buildSecret("yoin.google.desktopClientSecret", "YOIN_GOOGLE_DESKTOP_CLIENT_SECRET"))
     outputDir.set(layout.buildDirectory.dir("generated/yoin-build-info"))
 }
 

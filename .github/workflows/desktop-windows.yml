@@ -76,6 +76,11 @@ jobs:
           vlc_dir="$(cygpath -w "$GITHUB_WORKSPACE/desktopApp/build/app-resources/windows-x64/vlc")"
           ./gradlew :desktopApp:test :shared:jvmTest -PyoinSymbolsDir=yoin-symbols "-Pyoin.vlcDir=$vlc_dir"
       - name: Build the MSI (unsigned)
+        # Google's Desktop app OAuth client for cloud sync sign-in (loopback redirect, docs/windows.md); empty when the
+        # repository has no such secrets (sign-in then says it isn't set up in this build).
+        env:
+          YOIN_GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.YOIN_GOOGLE_DESKTOP_CLIENT_ID }}
+          YOIN_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.YOIN_GOOGLE_DESKTOP_CLIENT_SECRET }}
         run: ./gradlew :desktopApp:packageMsi -PyoinSymbolsDir=yoin-symbols -Pyoin.buildNumber=${{ github.run_number }} "-Pyoin.jpackageJdk=${{ steps.jbr.outputs.path }}"
       - name: Upload the MSI
         uses: actions/upload-artifact@v7

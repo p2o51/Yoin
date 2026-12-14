@@ -189,14 +189,14 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    SpotifyAuthConfig.REDIRECT_URI, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    SpotifyAuthConfig.redirectUri, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).testTag(SpotifyTags.REDIRECT),
                 )
                 RoundKey(
                     if (copied) YoinSymbols.Check else YoinSymbols.Copy, stringResource(if (copied) Res.string.spotify_copied else Res.string.spotify_copy),
                     {
                         runCatching {
-                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(SpotifyAuthConfig.REDIRECT_URI), null)
+                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(SpotifyAuthConfig.redirectUri), null)
                         }
                         copied = true
                     },

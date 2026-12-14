@@ -146,7 +146,7 @@ class SpotifySheetsUiTest {
         setContent { Harness(dark = false) { AddSpotifySheet(app) } }
         frames()
         onNodeWithText("Continue with Spotify").assertExists()
-        onNodeWithText(SpotifyAuthConfig.REDIRECT_URI).assertExists()
+        onNodeWithText(SpotifyAuthConfig.redirectUri).assertExists()
         onNodeWithTag(SpotifyTags.CONTINUE).assertIsNotEnabled()
         onNodeWithTag(SpotifyTags.NEED_CLIENT).assertExists()
         shoot("spotify-add-empty-light")
@@ -161,8 +161,14 @@ class SpotifySheetsUiTest {
         val url = synchronized(opened) { opened.single() }
         assertTrue(url.startsWith(server.base + "/authorize?"))
         assertTrue("client_id=client-123" in url)
-        // macOS hands the app yoin://auth/spotify/callback?code=…&state=… (Main's URL-scheme handler).
-        assertTrue(app.handleOpenUri(browserRedirect(url)))
+        // macOS hands the app yoin://auth/spotify/callback?code=…&state=… (Main's URL-scheme handler); on Windows the
+        // browser goes to the loopback listener (http://127.0.0.1:…/callback).
+        val redirect = browserRedirect(url)
+        if (com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(redirect)) {
+            assertEquals(200, com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(redirect))
+        } else {
+            assertTrue(app.handleOpenUri(redirect))
+        }
         until("the account") { app.store.data.value.accounts.any { it.kind == AccountKind.SPOTIFY } }
         until("the sheet closes") { app.overlay == null }
         val account = app.store.data.value.accounts.single()

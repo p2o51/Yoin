@@ -155,7 +155,8 @@ fun main(args: Array<String>) {
     appRef = app
     bringToFront = { app.windows.showMain() }
     // yoin://auth/spotify/callback and Google's com.googleusercontent.apps.…:/oauthredirect come back here
-    // (CFBundleURLTypes in the app's Info.plist).
+    // (CFBundleURLTypes in the app's Info.plist). Windows registers no scheme: its sign-ins come back to a loopback
+    // listener instead (auth/LoopbackRedirect.kt).
     runCatching {
         val desktop = java.awt.Desktop.getDesktop()
         if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) desktop.setOpenURIHandler { e -> app.handleOpenUri(e.uri.toString()) }
@@ -182,7 +183,10 @@ private fun followFakeGoogle(url: String, handle: (String) -> Unit) {
             c.instanceFollowRedirects = false
             val location = c.getHeaderField("Location")
             c.disconnect()
-            if (location != null) handle(location)
+            // Off the Mac it redirects to the loopback listener: GET it, as the browser would.
+            if (location != null) {
+                if (com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(location)) com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(location) else handle(location)
+            }
         }.onFailure { System.err.println("yoin.google: fake sign-in page failed: ${it.message}") }
     }.start()
 }
