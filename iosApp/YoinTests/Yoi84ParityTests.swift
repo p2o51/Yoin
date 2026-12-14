@@ -2,8 +2,10 @@ import XCTest
 @testable import Yoin
 import YoinShared
 
-/// Unit tests for YOI-84 iOS / iPadOS P1 batch A:
+/// Unit tests for YOI-84 iOS / iPadOS P1 parity (all 7 items):
 /// - MentionSearchSheet model state (open, pick, close)
+/// - Cloud data inspection (summary, per-account browser, global browser, device files)
+/// - Memories transfer polish (item counts, `.zip` backup file as transfer source)
 /// - Track-level NoteBacklinks (empty Now Playing Note pane hint)
 /// - Focus v15 no-lyrics centred layout geometry & loading hold
 /// - iPad Home YOI-53 helpers (half-track columns, LyricBackdropSpec, MemoryUnitLayout, rated albums)
@@ -139,5 +141,108 @@ final class Yoi84ParityTests: XCTestCase {
         let rated = memoryRatedAlbums(entries: entries, activeAccount: acc)
         XCTAssertEqual(rated.map(\.album.albumId), ["1", "2"])
         XCTAssertEqual(rated[0].score, 8.8, accuracy: 0.001)
+    }
+
+    // MARK: - Cloud Data Inspection (P1-2)
+
+    func test_cloudDataInspector_summarizesAccountsAndGlobalAndIgnoresTombstones() {
+        let sep = String(UnicodeScalar(0x1F))
+        let globalScope = SyncFormat.shared.GLOBAL_SCOPE
+        let records = [
+            record(kind: SyncKinds.shared.SONG_NOTE, scope: "acc1", key: "n1", ts: 100,
+                   payload: #"{"provider":"subsonic","trackId":"t1","title":"Harbour","artist":"Mira","content":"Late night","positionMs":42000,"updatedAt":100}"#),
+            record(kind: SyncKinds.shared.SONG_NOTE, scope: "acc1", key: "n-deleted", ts: 200, deleted: true,
+                   payload: #"{"provider":"subsonic","trackId":"t2","title":"Gone","artist":"Mira","content":"Deleted"}"#),
+            record(kind: SyncKinds.shared.ALBUM_NOTE, scope: "acc1", key: "an1", ts: 150,
+                   payload: #"{"provider":"subsonic","albumId":"al1","albumName":"Harbour Lights","artist":"Mira","content":"Warm vinyl","updatedAt":150}"#),
+            record(kind: SyncKinds.shared.ALBUM_RATING, scope: "acc1", key: "subsonic\(sep)al1", ts: 160,
+                   payload: #"{"rating":8.5}"#),
+            record(kind: SyncKinds.shared.ALBUM_REVIEW, scope: "acc1", key: "subsonic\(sep)al1", ts: 170,
+                   payload: #"{"review":"Great flow"}"#),
+            record(kind: SyncKinds.shared.TRACK_RATING, scope: "acc1", key: "subsonic\(sep)t1", ts: 180,
+                   payload: #"{"provider":"subsonic","songId":"t1","rating":9.0}"#),
+            record(kind: SyncKinds.shared.ALBUM_TITLE, scope: "acc1", key: "subsonic\(sep)al1", ts: 190,
+                   payload: #"{"title":"Midnight Pier"}"#),
+            record(kind: SyncKinds.shared.PLAYLIST_BACKUP, scope: globalScope, key: "pl1", ts: 300,
+                   payload: #"{"name":"Evening Mix","sourceProvider":"spotify","sourceProfileLabel":"51","lastBackedUpAt":300,"content":"{\"tracks\":[{\"title\":\"A\"},{\"title\":\"B\"}]}"}"#),
+            record(kind: SyncKinds.shared.LYRICS_TRANSLATION, scope: globalScope, key: "tr1", ts: 310,
+                   payload: #"{"trackProvider":"subsonic","trackRawId":"t1","targetLanguage":"zh-Hans"}"#),
+            record(kind: SyncKinds.shared.LYRICS_TRANSLATION, scope: globalScope, key: "tr2", ts: 320,
+                   payload: #"{"trackProvider":"subsonic","trackRawId":"t1","targetLanguage":"zh-Hans"}"#),
+            record(kind: SyncKinds.shared.SONG_ABOUT, scope: globalScope, key: "ab1", ts: 330,
+                   payload: #"{"titleDisplay":"Harbour","artistDisplay":"Mira","titleText":"Inspiration","answerText":"Written by the sea.","updatedAt":330}"#),
+        ]
+
+        let summary = CloudDataInspector.summary(records: records)
+        let acc1 = summary.scopes["acc1"]
+        XCTAssertEqual(acc1?.notes, 2)
+        XCTAssertEqual(acc1?.albums, 1, "Rating and review on the same album count once")
+        XCTAssertEqual(acc1?.songRatings, 1)
+        XCTAssertEqual(acc1?.memoryTitles, 1)
+        XCTAssertEqual(summary.global, CloudGlobalCounts(playlistBackups: 1, translations: 1, songAbout: 1))
+
+        let content = CloudDataInspector.accountContent(records: records, scope: "acc1")
+        XCTAssertEqual(content.notes.count, 2)
+        XCTAssertEqual(content.notes.first?.id, "album:an1", "Newest note first")
+        XCTAssertEqual(content.albums.count, 1)
+        XCTAssertEqual(content.albums[0].name, "Harbour Lights")
+        XCTAssertEqual(content.albums[0].rating, 8.5)
+        XCTAssertEqual(content.albums[0].review, "Great flow")
+        XCTAssertEqual(content.songRatings.count, 1)
+        XCTAssertEqual(content.songRatings[0].title, "Harbour")
+        XCTAssertEqual(content.titles.count, 1)
+        XCTAssertTrue(content.titles[0].custom)
+        XCTAssertEqual(content.titles[0].subject, "Harbour Lights")
+
+        let global = CloudDataInspector.globalContent(records: records)
+        XCTAssertEqual(global.playlistBackups.count, 1)
+        XCTAssertEqual(global.playlistBackups[0].trackCount, 2)
+        XCTAssertEqual(global.translations.count, 1, "Duplicate track+language translations deduplicate")
+        XCTAssertEqual(global.translations[0].title, "Harbour")
+        XCTAssertEqual(global.about.count, 1)
+        XCTAssertEqual(global.about[0].question, "Inspiration")
+    }
+
+    func test_cloudDataInspector_groupsDeviceFilesWithThisDeviceFirst() {
+        let files = [
+            SyncRemoteFileEntity(fileId: "f-other-art", deviceId: "dev-other", fileKind: "artifacts", shard: 1, version: 2,
+                                 modifiedTime: KotlinLong(value: 500), deviceName: "Pixel Tablet", writtenAt: KotlinLong(value: 500), own: false),
+            SyncRemoteFileEntity(fileId: "f-other-state", deviceId: "dev-other", fileKind: "state", shard: 0, version: 3,
+                                 modifiedTime: KotlinLong(value: 600), deviceName: "Pixel Tablet", writtenAt: KotlinLong(value: 600), own: false),
+            SyncRemoteFileEntity(fileId: "f-mine-state", deviceId: "dev-mine", fileKind: "state", shard: 0, version: 4,
+                                 modifiedTime: KotlinLong(value: 400), deviceName: "iPhone", writtenAt: KotlinLong(value: 400), own: true),
+        ]
+        let grouped = CloudDataInspector.deviceFiles(remoteFiles: files, devices: [], thisDeviceId: "dev-mine", thisDeviceName: "My iPhone")
+        XCTAssertEqual(grouped.map(\.deviceId), ["dev-mine", "dev-other"])
+        XCTAssertTrue(grouped[0].isThisDevice)
+        XCTAssertEqual(grouped[0].deviceName, "My iPhone")
+        XCTAssertEqual(grouped[1].files.map(\.kind), ["state", "artifacts"], "State file sorted before artifacts")
+    }
+
+    // MARK: - Memories Transfer Backup Source & Counts (P1-3)
+
+    @MainActor
+    func test_transferFlowModel_loadsZipBackupAsSourceWithCountsAndRejectsInvalidZip() async throws {
+        let model = TransferFlowModel()
+        await model.loadBackupData(Data("not a zip".utf8), fileName: "bad.txt")
+        XCTAssertEqual(model.backupError, .notABackup)
+        XCTAssertTrue(model.backupAccounts.isEmpty)
+
+        // Export a real backup zip via YoinBackup and feed it back as a transfer source.
+        let exported = try await Portability.export()
+        await model.loadBackupData(exported.zip, fileName: exported.fileName)
+        XCTAssertNil(model.backupError)
+        XCTAssertNotNil(model.parsedBackup)
+        XCTAssertEqual(model.backupFileName, exported.fileName)
+        for account in model.backupAccounts {
+            XCTAssertTrue(account.isBackup)
+            XCTAssertNotNil(account.counts)
+            XCTAssertTrue(account.id.hasPrefix("backup:"))
+        }
+    }
+
+    private func record(kind: String, scope: String, key: String, ts: Int64, deleted: Bool = false, payload: String?) -> SyncRecordEntity {
+        SyncRecordEntity(kind: kind, scope: scope, key: key, kindVersion: 1, ts: ts, device: "dev-1",
+                         prevTs: nil, prevDevice: nil, deleted: deleted, payload: payload, payloadHash: nil)
     }
 }

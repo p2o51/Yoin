@@ -54,13 +54,9 @@ private struct NoteCompactMentionedHint: View {
             (albumName ?? "", String(localized: "notes_source_review", defaultValue: "review"))
         }
         let text: String = if more > 0 {
-            String(format: String(localized: "notes_mentioned_in_more",
-                                  defaultValue: "Mentioned in a %2$@ on %1$@, and %3$lld more"),
-                   name, kind, Int64(more))
+            SyncCopy.s("notes_mentioned_in_more", name, kind, more)
         } else {
-            String(format: String(localized: "notes_mentioned_in",
-                                  defaultValue: "Mentioned in a %2$@ on %1$@"),
-                   name, kind)
+            SyncCopy.s("notes_mentioned_in", name, kind)
         }
         Button(action: action) {
             HStack(alignment: .center, spacing: 8) {
