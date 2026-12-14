@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -81,6 +82,7 @@ import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -441,6 +443,7 @@ fun YoinButtonGroup(
                                         YoinSymbols.Home
                                     },
                                     label = homeLabel,
+                                    labelWeight = g.idleWeight,
                                     labelAlpha = idleLabelAlpha,
                                     contentDescription = homeDescription,
                                     modifier = Modifier
@@ -566,6 +569,7 @@ fun YoinButtonGroup(
                         containerColor = doneContainer,
                         contentColor = doneContent,
                         labelAlpha = idleLabelAlpha,
+                        labelWeight = g.idleWeight,
                         editSwap = editSwap,
                         editing = editing,
                         interactionSource = libraryInteraction,
@@ -747,6 +751,7 @@ private fun LibraryButton(
     containerColor: Color,
     contentColor: Color,
     labelAlpha: Float,
+    labelWeight: Float = labelAlpha,
     editSwap: Float,
     editing: Boolean,
     interactionSource: MutableInteractionSource,
@@ -791,6 +796,7 @@ private fun LibraryButton(
                 BarIconLabelRow(
                     icon = if (selected) YoinSymbols.LibraryFilled else YoinSymbols.Library,
                     label = libraryLabel,
+                    labelWeight = labelWeight,
                     labelAlpha = labelAlpha,
                     contentDescription = libraryDescription,
                     modifier = Modifier
@@ -818,6 +824,7 @@ private fun BarIconLabelRow(
     icon: ImageVector,
     label: String,
     labelAlpha: Float,
+    labelWeight: Float = labelAlpha,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     color: Color = LocalContentColor.current,
@@ -826,7 +833,6 @@ private fun BarIconLabelRow(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
             imageVector = icon,
@@ -834,14 +840,27 @@ private fun BarIconLabelRow(
             tint = color,
             modifier = Modifier.size(iconSize),
         )
-        if (labelAlpha > 0.01f) {
+        if (labelWeight > 0f) {
             Text(
                 text = label,
                 color = color,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.graphicsLayer { alpha = labelAlpha },
+                // Collapse the gap with the label so the centred icon never
+                // jumps by half a label when the last transparent frame leaves.
+                modifier = Modifier
+                    .then(if (labelAlpha == 0f) Modifier.clearAndSetSemantics {} else Modifier)
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val labelWithGap = measurable.measure(constraints)
+                        val width = (labelWithGap.width * labelWeight.coerceIn(0f, 1f)).roundToInt()
+                        layout(width, labelWithGap.height) {
+                            labelWithGap.placeRelative(0, 0)
+                        }
+                    }
+                    .padding(start = 8.dp)
+                    .graphicsLayer { alpha = labelAlpha },
             )
         }
     }

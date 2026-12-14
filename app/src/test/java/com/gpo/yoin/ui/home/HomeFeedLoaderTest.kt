@@ -29,6 +29,35 @@ import org.junit.Test
 class HomeFeedLoaderTest {
 
     @Test
+    fun should_releaseSnapshotAfterMemoryRead_when_networkIsStillPending() = runTest {
+        val signals = CompletableDeferred<MemorySignals?>()
+        val playlists = CompletableDeferred<Result<List<Playlist>>>()
+        val sink = FakeFeedSink(
+            initialContent = HomeUiState.Content(activities = emptyList(), awaitingLaunchMemory = true),
+        )
+        val loader = HomeFeedLoader(
+            scopeKey = "subsonic|p1",
+            providerId = MediaId.PROVIDER_SUBSONIC,
+            profileId = "p1",
+            signalTicksBeforeLoad = 0,
+            dataSource = FakeFeedDataSource(memorySignals = { signals.await() }, playlists = { playlists.await() }),
+            snapshotState = FakeSnapshotState(),
+            sink = sink,
+        )
+        val job = launch { loader.run() }
+        runCurrent()
+        assertTrue(sink.currentContent!!.awaitingLaunchMemory)
+
+        // Even a failed memory read must let the existing snapshot through.
+        signals.complete(null)
+        runCurrent()
+        assertFalse(sink.currentContent!!.awaitingLaunchMemory)
+        assertTrue(job.isActive)
+        playlists.complete(Result.success(emptyList()))
+        job.join()
+    }
+
+    @Test
     fun should_publishLocalTierFirstThenSpliceRemoteBlocksIncrementally_when_coldLoadRuns() = runTest {
         val playlistsGate = CompletableDeferred<Result<List<Playlist>>>()
         val recentlyAddedGate = CompletableDeferred<Result<RecentlyAdded>>()

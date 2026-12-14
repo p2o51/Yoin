@@ -126,4 +126,5 @@ internal object LaunchSplash {
 
     /** The longest the splash waits for Home's feed, counted from the launch ([sinceLaunchMs]). */
     const val HoldLimitMs = 2_500L
+    const val MemoryGraceMs = 250L
 }
