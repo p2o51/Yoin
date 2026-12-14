@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,10 @@ import 'artwork_retry.dart';
 ImageProvider artworkImageProvider(String url, {int? cacheWidth, int? cacheHeight}) {
   final demo = DemoArtwork.parse(url);
   if (demo != null) return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, demo);
+  // A cover kept on the device (an audio file shared into the Inbox): read from the file.
+  if (url.startsWith('file://')) {
+    return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, FileImage(File(Uri.parse(url).toFilePath())));
+  }
   return CachedArtworkImage(url, width: cacheWidth, height: cacheHeight);
 }
 

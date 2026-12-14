@@ -52,6 +52,11 @@
                 "scheme": "file",
                 "utd": "general.hyperlink",
                 "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "general.audio",
+                "maxFileSupported": 9
               }
             ]
           }

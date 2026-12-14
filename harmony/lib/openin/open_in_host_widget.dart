@@ -20,6 +20,13 @@ import '../settings/account_switch.dart';
 import '../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
 import '../shell/shell_state.dart';
 import '../ui/adaptive/edge_split.dart';
+import '../data/inbox/inbox_audio_files.dart';
+import '../data/inbox/inbox_models.dart';
+import '../data/inbox/inbox_providers.dart';
+import '../inbox/inbox_strings.dart';
+import '../playback/playback_controller.dart';
+import '../inbox/inbox_texts.dart';
+import '../inbox/share_receipt.dart';
 import 'clipboard_links.dart';
 import 'open_in_card.dart';
 import 'paste_offer_card.dart';
@@ -54,11 +61,73 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
     final coordinator = ref.read(openInCoordinatorProvider.notifier);
     _subscriptions
       ..add(coordinator.requests.listen((r) => unawaited(_handle(r))))
-      ..add(host.shared.listen((text) => unawaited(coordinator.offerShared(text))))
+      // Share to Yoin saves to the Inbox (YOI-46): the receipt offers Open in Yoin (the card) after.
+      ..add(host.shared.listen((text) => unawaited(_shareToInbox(text))))
+      ..add(host.sharedFiles.listen((files) => unawaited(_shareFilesToInbox(files))))
       ..add(host.pasted.listen((text) => unawaited(ref.read(clipboardLinksProvider.notifier).pasted(text))));
     unawaited(host.ready());
     _lifecycle = AppLifecycleListener(onResume: _checkClipboard);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkClipboard());
+  }
+
+  /// Text shared to Yoin kept in the Inbox, its receipt over the app (a cold start's waits for the navigator).
+  Future<void> _shareToInbox(String text) async {
+    final navigator = await _navigatorContext();
+    if (navigator == null || !navigator.mounted || !mounted) {
+      // No window to show a receipt in: the card, as before.
+      await ref.read(openInCoordinatorProvider.notifier).offerShared(text);
+      return;
+    }
+    _clearCovering();
+    await showShareToInboxSheet(navigator, ProviderScope.containerOf(context, listen: false), text);
+  }
+
+  /// Audio files shared to Yoin (already copied in by the platform) kept in the Inbox.
+  Future<void> _shareFilesToInbox(SharedFiles shared) async {
+    final navigator = await _navigatorContext();
+    if (navigator == null || !navigator.mounted || !mounted) return;
+    final zh = Localizations.maybeLocaleOf(navigator)?.languageCode == 'zh';
+    final files = [for (final f in shared.files) ?SharedAudio.fromMap(f)];
+    if (files.isEmpty) return;
+    _clearCovering();
+    await showShareFilesToInboxSheet(
+      navigator,
+      ProviderScope.containerOf(context, listen: false),
+      files,
+      appName: inboxAppName(shared.appBundle, zh: zh),
+    );
+  }
+
+  /// The card's 加入收件箱: the song or album kept instead of opened, the card gone, Undo in the snackbar.
+  Future<void> _addToInbox(OpenInPrompt prompt) async {
+    final meta = prompt.metadata;
+    if (meta == null || !openInCanAddToInbox(prompt)) return;
+    final strings = InboxStrings.of(context);
+    final kind = prompt.link.kind == MusicLinkKind.album ? InboxKind.album : InboxKind.song;
+    ref.read(openInCoordinatorProvider.notifier).dismiss();
+    final coordinator = ref.read(inboxCoordinatorProvider);
+    final result = await coordinator.add(
+      InboxDraft(
+        kind: kind,
+        title: meta.title!.trim(),
+        artist: meta.artist?.trim() ?? '',
+        album: kind == InboxKind.song ? meta.album : null,
+        artworkUrl: meta.artworkUrl,
+        isrc: meta.isrc,
+        durationSec: meta.durationSec,
+        origin: prompt.fromShare ? InboxOrigin.shared : InboxOrigin.link,
+        originService: prompt.link.service.wire,
+        linkUrl: prompt.link.canonicalUrl,
+      ),
+    );
+    if (!mounted) return;
+    ref
+        .read(playbackControllerProvider.notifier)
+        .showMessage(
+          result.wasListed ? strings.quickAddMoved : strings.cardAdded,
+          actionLabel: strings.undo,
+          onAction: () => unawaited(coordinator.undo(result)),
+        );
   }
 
   void _checkClipboard() {
@@ -191,6 +260,7 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
             onAccept: coordinator.accept,
             onAcceptProfile: coordinator.acceptProfile,
             onDismiss: coordinator.dismiss,
+            onAddToInbox: _addToInbox,
           ),
         ],
       ),

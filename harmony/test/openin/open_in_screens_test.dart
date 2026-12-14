@@ -45,6 +45,9 @@ const _blinding = MusicLinkMetadata(
 );
 
 class _RecordingHost implements OpenInHost {
+  @override
+  Stream<SharedFiles> get sharedFiles => const Stream.empty();
+
   final shown = <Rect>[];
   int hides = 0;
 
