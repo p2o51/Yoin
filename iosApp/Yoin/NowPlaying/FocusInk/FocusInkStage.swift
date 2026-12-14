@@ -189,6 +189,8 @@ final class FocusInkEngine {
     private var seekTarget = Double.nan
     private var seekHoldUntil = 0.0
     private var motionSec = Double.nan
+    /// YOI-70: the host's position source's jump count last seen (a progress-bar drag moved it).
+    private var positionEpochSeen = 0
     // YOI-47: the like's heart and ring (stage points, its clock in s; NaN = none)
     private var likeX: Float = 0, likeY: Float = 0
     private var likeT = Double.nan
@@ -737,6 +739,13 @@ final class FocusInkEngine {
         perf.mark("D")
         let songRaw = lyricsNow?.key == host.song?.id
             ? songClock(dt, reported: host.position(), playing: playing, now: now) : songSec
+        let epoch = host.positionEpoch()
+        if epoch != positionEpochSeen {
+            // YOI-70: a progress-bar drag moved the time (either way, a cancel back too): the lines go with it, even
+            // a little backwards, which the motion clock otherwise holds off
+            positionEpochSeen = epoch
+            motionSec = songRaw
+        }
         let song = lyricsNow.map { motionClock($0, raw: songRaw, dt: dt, playing: playing) } ?? songRaw
         let lyr = lyricsNow
         let songAt = song
