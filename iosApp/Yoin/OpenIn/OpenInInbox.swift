@@ -69,6 +69,102 @@ enum OpenInInbox {
         defaults.set(try? JSONEncoder().encode(queue), forKey: queueKey)
     }
 
+    // MARK: Audio files (Inbox phase 2)
+
+    static let filesKey = "openIn.inboxFiles"
+    /// The extension's copies wait here (the App Group's container) until Yoin moves them into its own Inbox folder.
+    static let incomingFolder = "InboxIncoming"
+
+    /// An audio file the extension copied for the Inbox: its copy's name in [incomingFolder] and the name it was
+    /// shared under.
+    struct QueuedFile: Codable, Equatable {
+        var copy: String
+        var name: String
+        var at: TimeInterval
+    }
+
+    /// A file waiting, where it is now.
+    struct IncomingFile: Equatable {
+        var url: URL
+        var name: String
+    }
+
+    /// The audio formats the Inbox keeps and iOS plays, by extension (Android's set without Ogg and Opus).
+    static let audioFormats: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "alac", "aif", "aiff", "caf"]
+    /// Audio Android keeps that iOS can't play: refused with a word of why ("iOS 暂不支持这种格式").
+    static let unsupportedAudioFormats: Set<String> = ["ogg", "oga", "opus"]
+    /// The largest file kept (a long lossless live set fits; Android MAX_BYTES).
+    static let maxAudioBytes: Int64 = 600 * 1024 * 1024
+
+    static var incomingDirectory: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appendingPathComponent(incomingFolder, isDirectory: true)
+    }
+
+    /// The extension: keeps [copy] (already in [incomingDirectory]) for the Inbox, shared as [name].
+    static func enqueueFile(copy: String, name: String, now: Date = Date(),
+                            into defaults: UserDefaults? = OpenInInbox.defaults) {
+        guard let defaults else { return }
+        var queue = queuedFiles(defaults)
+        queue.append(QueuedFile(copy: copy, name: name, at: now.timeIntervalSince1970))
+        defaults.set(try? JSONEncoder().encode(Array(queue.suffix(queueLimit))), forKey: filesKey)
+    }
+
+    /// The app: every waiting file, oldest first, removed from the queue as it is read (the copies stay where they
+    /// are until the app moves them). Copies no longer there are skipped.
+    static func takeQueuedFiles(now: Date = Date(), from defaults: UserDefaults? = OpenInInbox.defaults,
+                                directory: URL? = OpenInInbox.incomingDirectory) -> [IncomingFile] {
+        guard let defaults, let directory else { return [] }
+        let queue = queuedFiles(defaults)
+        defaults.removeObject(forKey: filesKey)
+        return queue.compactMap { file in
+            guard !file.copy.contains("/") else { return nil }
+            let url = directory.appendingPathComponent(file.copy)
+            guard now.timeIntervalSince1970 - file.at <= queueMaxAge, FileManager.default.fileExists(atPath: url.path) else {
+                try? FileManager.default.removeItem(at: url)
+                return nil
+            }
+            return IncomingFile(url: url, name: file.name)
+        }
+    }
+
+    private static func queuedFiles(_ defaults: UserDefaults) -> [QueuedFile] {
+        guard let data = defaults.data(forKey: filesKey) else { return [] }
+        return (try? JSONDecoder().decode([QueuedFile].self, from: data)) ?? []
+    }
+
+    // MARK: Own servers (Inbox phase 2)
+
+    /// The hosts of the listener's own Subsonic / Navidrome servers (no addresses, users or keys): the extension says
+    /// "Already in your library" for a share link from one of them.
+    static let ownHostsKey = "openIn.ownHosts"
+
+    static func setOwnHosts(_ hosts: Set<String>, into defaults: UserDefaults? = OpenInInbox.defaults) {
+        defaults?.set(hosts.sorted(), forKey: ownHostsKey)
+    }
+
+    static func ownHosts(from defaults: UserDefaults? = OpenInInbox.defaults) -> Set<String> {
+        Set(defaults?.stringArray(forKey: ownHostsKey) ?? [])
+    }
+
+    /// A Navidrome public share link's or web-app link's host as the extension tells it without Yoin's parser
+    /// (`…/share/<id>` or `…/app/#/album/…`): [login] when it needs a login. nil when [text] holds neither.
+    static func navidromeGlance(_ text: String) -> (host: String, login: Bool)? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let range = NSRange(text.startIndex..., in: text)
+        for url in detector?.matches(in: text, range: range).compactMap(\.url) ?? [] {
+            guard let host = url.host?.lowercased(), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
+            let parts = url.path.split(separator: "/").map(String.init)
+            if let at = parts.lastIndex(of: "share"), at + 1 < parts.count,
+               !["s", "d", "img", "static", "assets", "app"].contains(parts[at + 1]),
+               parts.count - at - 2 <= 1 {
+                return (host, false)
+            }
+            if url.absoluteString.contains("/app/#/") { return (host, true) }
+        }
+        return nil
+    }
+
     /// What the extension can say about a shared link without Yoin's parser (it carries none of Yoin's code): the
     /// service by the host, the kind by the path. nil when it doesn't look like a music link; Yoin's own parser
     /// decides later.

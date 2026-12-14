@@ -19,16 +19,21 @@ struct InboxBook: Codable, Hashable, Sendable {
     var playlists: [String: InboxPlaylist] = [:]
     /// entry id → profile id → where that playlist's songs are in that account.
     var playlistMatches: [String: [String: InboxPlaylistMatch]] = [:]
+    /// The audio an entry carries itself (Inbox phase 2: a Navidrome public share, a file shared in), by entry id
+    /// (Android's `inbox_originals`). It follows its entry by id and goes once the entry leaves the list for good.
+    var originals: [String: InboxOriginal] = [:]
 
     init(entries: [String: InboxEntry] = [:], matches: [String: [String: InboxMatch]] = [:],
-         playlists: [String: InboxPlaylist] = [:], playlistMatches: [String: [String: InboxPlaylistMatch]] = [:]) {
+         playlists: [String: InboxPlaylist] = [:], playlistMatches: [String: [String: InboxPlaylistMatch]] = [:],
+         originals: [String: InboxOriginal] = [:]) {
         self.entries = entries
         self.matches = matches
         self.playlists = playlists
         self.playlistMatches = playlistMatches
+        self.originals = originals
     }
 
-    /// A file an older build wrote has no playlists: read as none (every key may be missing).
+    /// A file an older build wrote has no playlists or originals: read as none (every key may be missing).
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         entries = try c.decodeIfPresent([String: InboxEntry].self, forKey: .entries) ?? [:]
@@ -36,6 +41,7 @@ struct InboxBook: Codable, Hashable, Sendable {
         playlists = (try? c.decodeIfPresent([String: InboxPlaylist].self, forKey: .playlists)) ?? [:]
         playlistMatches = (try? c.decodeIfPresent([String: [String: InboxPlaylistMatch]].self,
                                                   forKey: .playlistMatches)) ?? [:]
+        originals = (try? c.decodeIfPresent([String: InboxOriginal].self, forKey: .originals)) ?? [:]
     }
 
     // MARK: Reads
@@ -153,6 +159,12 @@ struct InboxBook: Codable, Hashable, Sendable {
             // Songs read with it go with the entry it joined (unless that one has its own).
             if playlists[other.id] == nil, let songs = playlists[id] { playlists[other.id] = songs }
             playlists[id] = nil
+            // Audio of its own (a share read late) goes with it too, unless [other] has its own.
+            if originals[other.id] == nil, var own = originals[id] {
+                own.entryId = other.id
+                originals[other.id] = own
+            }
+            originals[id] = nil
             playlistMatches[id] = nil
             // The room the kept row took goes back to what it pushed off.
             for e in evicted where entries[e.id]?.state == .evicted { entries[e.id] = e }
@@ -206,11 +218,22 @@ struct InboxBook: Codable, Hashable, Sendable {
             matches[result.entryId] = nil
             playlists[result.entryId] = nil
             playlistMatches[result.entryId] = nil
+            originals[result.entryId] = nil
             entries[result.entryId] = nil
         } else if let previous = result.previous {
             entries[previous.id] = previous
         }
         for row in result.evicted { entries[row.id] = row }
+    }
+
+    /// Drops [id] and what it holds when it is still a link that was never read (a share found dead later).
+    mutating func discardPending(_ id: String) {
+        guard entries[id]?.pending == true else { return }
+        matches[id] = nil
+        playlists[id] = nil
+        playlistMatches[id] = nil
+        originals[id] = nil
+        entries[id] = nil
     }
 
     mutating func markInLibrary(_ id: String, now: Int64) { setState(id, .library, now) }
@@ -449,6 +472,8 @@ final class InboxStore {
 
     func undo(_ result: InboxAddResult) { change { $0.undo(result) } }
 
+    func discardPending(_ id: String) { change { $0.discardPending(id) } }
+
     @discardableResult
     func addLink(_ draft: InboxDraft) -> InboxAddResult {
         let (limit, now) = (limit, clock())
@@ -537,6 +562,10 @@ final class InboxStore {
 
     /// Everything gone (the demo, tests).
     func replace(with book: InboxBook) { change { $0 = book } }
+
+    /// One change of the whole book, written once (the originals' half, `InboxStore+Originals.swift`).
+    @discardableResult
+    func mutate<T>(_ body: (inout InboxBook) -> T) -> T { change(body) }
 
     @discardableResult
     private func change<T>(_ body: (inout InboxBook) -> T) -> T {

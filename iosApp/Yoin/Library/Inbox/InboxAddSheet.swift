@@ -21,6 +21,19 @@ enum InboxPasteProblem: Equatable {
     case clipboardHasNoLink
     /// Text pasted into the field held no music link (said in the error colour).
     case noLink
+    /// A link Yoin reads but doesn't keep (Inbox phase 2): a share on the listener's own server, a link into a
+    /// Navidrome web app, a share that is gone.
+    case refused(ShareRefusal)
+
+    /// What the field says (Android PasteLink's line for each problem).
+    var text: String {
+        switch self {
+        case .clipboardHasNoLink: InboxCopy.pasteClipboardEmpty
+        case .noLink: InboxCopy.pasteNoLink
+        case .refused(.ownServer): InboxOriginalCopy.refusalBody(.ownServer)
+        case .refused(let why): InboxOriginalCopy.refusalTitle(why)
+        }
+    }
 }
 
 /// A pasted link, kept (Android ShareToInboxState.Kept in the sheet): the receipt follows its read.
@@ -29,7 +42,8 @@ struct InboxPasted: Equatable {
     var entryId: String
     /// It was in the Inbox already: "Already in your Inbox".
     var again: Bool
-    var link: OpenInLink
+    /// The music link kept; nil for a Navidrome public share (Inbox phase 2: no link Yoin opens, it plays as it is).
+    var link: OpenInLink?
     /// Its read is under way.
     var reading: Bool
 }
@@ -58,6 +72,8 @@ final class InboxSheetModel {
     @ObservationIgnored var lookup: @Sendable (String) async throws -> BarcodeRelease?
     /// Share to Yoin's pipeline (`ShareToInbox.keep`): a pasted link goes in as a shared one.
     @ObservationIgnored var keep: @MainActor (String) -> ShareToInbox.Kept
+    /// Why a share read late wasn't kept after all (`ShareToInbox.refusal(for:)`).
+    @ObservationIgnored var refusal: @MainActor (String) -> ShareRefusal? = { ShareToInbox.shared.refusal(for: $0) }
     /// Keeps a confirmed text list (`InboxCoordinator.keepTextPlaylist`): name, artist line, the ticked songs.
     @ObservationIgnored var keepText: @MainActor (String, String, [InboxPlaylistTrack]) -> Void = { name, artists, tracks in
         InboxCoordinator.shared.keepTextPlaylist(name: name, artistLine: artists, tracks: tracks)
@@ -85,7 +101,12 @@ final class InboxSheetModel {
             return
         }
         let kept = keep(pastedText)
-        guard case let .saved(entryId, again) = kept.outcome, let link = kept.link else {
+        if case .refused(let why) = kept.outcome {
+            pasteField = true
+            pasteProblem = .refused(why)
+            return
+        }
+        guard case let .saved(entryId, again) = kept.outcome, kept.link != nil || kept.navidrome else {
             if let list = InboxTextListDraft.parse(pastedText) {
                 textList = list
                 pasteField = false
@@ -97,7 +118,7 @@ final class InboxSheetModel {
             pasteProblem = noLink
             return
         }
-        pasted = InboxPasted(entryId: entryId, again: again, link: link, reading: kept.reading != nil)
+        pasted = InboxPasted(entryId: entryId, again: again, link: kept.link, reading: kept.reading != nil)
         pasteField = false
         pasteProblem = nil
         mode = .link
@@ -105,6 +126,14 @@ final class InboxSheetModel {
         pasteTask = Task { [weak self] in
             let id = await reading.value
             guard let self, !Task.isCancelled, var shown = pasted, shown.entryId == entryId else { return }
+            // A Navidrome share that turned out gone, or no share at all (Inbox phase 2): nothing kept, the field says why.
+            if kept.navidrome, id == nil, InboxStore.shared.entry(entryId) == nil {
+                pasted = nil
+                mode = .pick
+                pasteField = true
+                pasteProblem = refusal(entryId).map(InboxPasteProblem.refused) ?? .noLink
+                return
+            }
             if let id { shown.entryId = id }
             shown.reading = false
             pasted = shown
@@ -404,9 +433,9 @@ struct InboxAddSheet: View {
             }
             .transition(.opacity)
             if let problem = sheet.pasteProblem {
-                Text(problem == .noLink ? InboxCopy.pasteNoLink : InboxCopy.pasteClipboardEmpty)
+                Text(problem.text)
                     .yoinRole(Tokens.type.bodySmall)
-                    .foregroundStyle(problem == .noLink ? scheme.error : scheme.onSurfaceVariant)
+                    .foregroundStyle(problem != .clipboardHasNoLink ? scheme.error : scheme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
@@ -565,7 +594,10 @@ struct InboxAddSheet: View {
 
     /// 在 Yoin 中打开: the sheet goes, then the link opens through Open in Yoin's routing (no card), as its row does.
     private func open(_ pasted: InboxPasted) {
-        let link = InboxStore.shared.entry(pasted.entryId)?.linkUrl.flatMap(OpenInLink.findFirst) ?? pasted.link
+        // A Navidrome share has no link Yoin opens: its row is right there (Inbox phase 2).
+        guard let link = InboxStore.shared.entry(pasted.entryId)?.linkUrl.flatMap(OpenInLink.findFirst) ?? pasted.link else {
+            return dismiss()
+        }
         dismiss()
         let openIn = model.openIn
         Task {

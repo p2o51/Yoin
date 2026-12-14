@@ -1,7 +1,8 @@
 import SwiftUI
 import YoinShared
 
-/// Debug: `-inboxDemo YES|few|empty|unlimited` (with `-screen library-inbox`) fills a memory-only Inbox from the mock
+/// Debug: `-inboxDemo YES|few|empty|unlimited|originals` (with `-screen library-inbox`; `originals`: see
+/// InboxOriginalsDemo) fills a memory-only Inbox from the mock
 /// library and two made-up accounts, so the list, its per-account lines, the full mark and the footnote show
 /// signed out. `-inboxSheetDemo pick|barcode|identify` opens the "+" sheet (`paste`: a Spotify playlist link pasted, the
 /// receipt; `pastefield`: an empty clipboard, the field; `pastebad`: text with no link in the field), `-inboxExpand YES`
@@ -109,6 +110,12 @@ enum InboxDemo {
 
     static func book(_ mode: String) -> InboxBook {
         guard mode != "empty" else { return InboxBook() }
+        // `originals` (Inbox phase 2): a few rows, and the entries with audio of their own on top.
+        if mode == "originals" {
+            var book = book("few")
+            InboxOriginalsDemo.add(to: &book, accounts: accounts)
+            return book
+        }
         let albums = MockLibrary.allAlbums
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let origins: [(InboxOrigin, String?)] = [(.searched, nil), (.link, "Spotify"), (.scanned, nil), (.shared, "QQ 音乐"),

@@ -66,9 +66,10 @@ struct InboxPastedReceipt: View {
     // MARK: Words (pure, for tests)
 
     /// Its title once read; until then the service's link ("Spotify link").
-    static func title(_ entry: InboxEntry?, link: OpenInLink) -> String {
+    static func title(_ entry: InboxEntry?, link: OpenInLink?) -> String {
         if let entry, !entry.pending { return entry.title }
-        return InboxCopy.origin(.link, service: link.service.displayName).trimmingCharacters(in: .whitespaces)
+        let service = link?.service.displayName ?? NavidromeShares.service
+        return InboxCopy.origin(.link, service: service).trimmingCharacters(in: .whitespaces)
     }
 
     /// "Reading the link…" while it is read, then the artist (nothing when there is none, or it couldn't be read).
@@ -79,7 +80,12 @@ struct InboxPastedReceipt: View {
     }
 
     /// The kind (once known) and where the link is from: "Playlist · Spotify".
-    static func kindLine(_ entry: InboxEntry?, link: OpenInLink) -> String {
+    static func kindLine(_ entry: InboxEntry?, link: OpenInLink?) -> String {
+        // A Navidrome share (no music link, Inbox phase 2): its kind once read, and "Navidrome".
+        guard let link else {
+            let kind = entry.flatMap { $0.pending ? nil : kindWord($0.kind) }
+            return [kind, NavidromeShares.service].compactMap { $0 }.joined(separator: " · ")
+        }
         let known = (entry.map { !$0.pending } ?? false) || link.kind != .shortLink
         let kind = known ? (entry?.kind ?? ShareToInbox.kind(link.kind)).map(kindWord) : nil
         return [kind, link.service.displayName].compactMap { $0 }.joined(separator: " · ")
@@ -92,9 +98,9 @@ struct InboxPastedReceipt: View {
     // MARK: Pieces
 
     private func cover(_ entry: InboxEntry?) -> some View {
-        let kind = entry?.kind ?? ShareToInbox.kind(pasted.link.kind) ?? .song
+        let kind = entry?.kind ?? pasted.link.flatMap { ShareToInbox.kind($0.kind) } ?? .song
         let palette = entry.map { InboxCovers.palette($0, store: model.store, activeId: model.profiles.activeId) }
-            ?? AppleMusicMapping.palette(nil, key: pasted.link.key)
+            ?? AppleMusicMapping.palette(nil, key: pasted.link?.key ?? pasted.entryId)
         let arrived = entry?.artworkUrl != nil || !pasted.reading
         return InboxCover(kind: kind, palette: palette, size: Self.cover, stroke: scheme.onSurface)
             .overlay {

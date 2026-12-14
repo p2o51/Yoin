@@ -24,9 +24,27 @@ final class ShareViewController: UIViewController {
         handled = true
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         Task { @MainActor in
+            // Audio files (Inbox phase 2: WeChat, Files): copied for Yoin, which keeps them on its next return.
+            if let files = await Self.keepAudio(items) {
+                showConfirmation(files)
+                return
+            }
             guard let text = await Self.sharedText(items) else {
                 // Nothing Yoin can take (no link, no text): the share ends without a word.
                 extensionContext?.completeRequest(returningItems: nil)
+                return
+            }
+            // A Navidrome public share (Inbox phase 2): kept, unless it is on the listener's own server or a link into
+            // the web app that needs a login (Yoin reads the share itself, and says so if it is gone).
+            if let navidrome = OpenInInbox.navidromeGlance(text) {
+                let own = OpenInInbox.ownHosts().contains(navidrome.host)
+                if navidrome.login || own {
+                    showConfirmation(.refused(own ? .ownServer : .needsPublicShare))
+                } else {
+                    OpenInInbox.enqueue(text)
+                    OpenInInbox.postShared()
+                    showConfirmation(.saved(OpenInInbox.Glance(service: "Navidrome", kind: nil)))
+                }
                 return
             }
             let glance = OpenInInbox.glance(text)
@@ -35,6 +53,80 @@ final class ShareViewController: UIViewController {
                 OpenInInbox.postShared()
             }
             showConfirmation(glance.map(ShareConfirmation.Outcome.saved) ?? .noLink)
+        }
+    }
+
+    /// The shared audio files, each copied into the App Group's incoming folder and queued for Yoin; what the card
+    /// says (the last file kept, else why none was). nil when nothing shared is a file.
+    static func keepAudio(_ items: [NSExtensionItem]) async -> ShareConfirmation.Outcome? {
+        let providers = items.flatMap { $0.attachments ?? [] }
+        let files = providers.compactMap(fileType)
+        guard !files.isEmpty else { return nil }
+        var kept: String?
+        var refusals: [ShareConfirmation.Refusal] = []
+        for (provider, type) in files {
+            switch await keepFile(provider, type: type) {
+            case .success(let format): kept = format
+            case .failure(let why): refusals.append(why.refusal)
+            }
+        }
+        if let kept { OpenInInbox.postShared(); return .savedFile(kept.uppercased()) }
+        if !refusals.isEmpty, refusals.allSatisfy({ $0 == .unsupportedFormat }) { return .refused(.unsupportedFormat) }
+        if !refusals.isEmpty, refusals.allSatisfy({ $0 == .notAudio || $0 == .unsupportedFormat }) {
+            return .refused(refusals.contains(.notAudio) ? .notAudio : .unsupportedFormat)
+        }
+        return .refused(.fileUnreadable)
+    }
+
+    /// A shared attachment that is a file (audio, or a file of any kind that isn't a web link) and the type to load
+    /// it as; nil for a link or text.
+    private static func fileType(_ provider: NSItemProvider) -> (NSItemProvider, String)? {
+        let types = provider.registeredTypeIdentifiers
+        if let audio = types.first(where: { id in
+            UTType(id).map { $0.conforms(to: .audio) } ?? false || id.hasPrefix("org.xiph.")
+        }) {
+            return (provider, audio)
+        }
+        if types.contains(where: { UTType($0)?.conforms(to: .url) == true || UTType($0)?.conforms(to: .text) == true }) {
+            return nil
+        }
+        if let data = types.first(where: { UTType($0)?.conforms(to: .data) == true }) { return (provider, data) }
+        return nil
+    }
+
+    struct FileProblem: Error {
+        var refusal: ShareConfirmation.Refusal
+    }
+
+    /// Copies one shared file into the incoming folder and queues it; its format, or why it wasn't kept.
+    private static func keepFile(_ provider: NSItemProvider, type: String) async -> Result<String, FileProblem> {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                guard let url else { return continuation.resume(returning: .failure(FileProblem(refusal: .fileUnreadable))) }
+                let shownName = provider.suggestedName.map { name in
+                    (name as NSString).pathExtension.isEmpty ? "\(name).\(url.pathExtension)" : name
+                } ?? url.lastPathComponent
+                let ext = (shownName as NSString).pathExtension.lowercased()
+                let format = OpenInInbox.audioFormats.contains(ext) ? ext
+                    : (OpenInInbox.audioFormats.contains(url.pathExtension.lowercased()) ? url.pathExtension.lowercased() : nil)
+                if OpenInInbox.unsupportedAudioFormats.contains(ext) || OpenInInbox.unsupportedAudioFormats.contains(url.pathExtension.lowercased()) {
+                    return continuation.resume(returning: .failure(FileProblem(refusal: .unsupportedFormat)))
+                }
+                guard let format else { return continuation.resume(returning: .failure(FileProblem(refusal: .notAudio))) }
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size > 0, Int64(size) <= OpenInInbox.maxAudioBytes, let dir = OpenInInbox.incomingDirectory else {
+                    return continuation.resume(returning: .failure(FileProblem(refusal: .fileUnreadable)))
+                }
+                let copy = "\(UUID().uuidString.lowercased()).\(format)"
+                do {
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: url, to: dir.appendingPathComponent(copy))
+                } catch {
+                    return continuation.resume(returning: .failure(FileProblem(refusal: .fileUnreadable)))
+                }
+                OpenInInbox.enqueueFile(copy: copy, name: shownName)
+                continuation.resume(returning: .success(format))
+            }
         }
     }
 
