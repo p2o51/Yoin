@@ -196,6 +196,8 @@ Legend: **Shipped** | **Partial** (scoped difference noted) | **Planned / Absent
 
 ---
 
+**Android Home on cold start.** When the disk snapshot contains a Jump Back In memory card, the splash gives the local memory selection up to 250 ms to replace it within the existing 2.5 s launch limit. Network shelves load independently. The 56 dp Yoin mark draws across the 48 dp header slot so the feed stays in place when Home appears. Navigation labels and their spacing shrink with the buttons while the player expands.
+
 ## 4. Known Provider & Platform Limits
 
 ### Spotify Limits & 2026-02 Development Mode Changes
