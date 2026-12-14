@@ -189,7 +189,7 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     p.uLmin = v1(Float(FocusInkParams.lmin))
     p.uLmax = v1(Float(0.44 + (shown.darkMean - 0.30)))
     p.uZone = v2((c[1] + c[3] * 0.86) * px, c[3] * 0.26 * px)
-    p.uLay = v1(lay.general ? 1 : 0)
+    p.uLay = v1(lay.effectiveLayK)
     p.uReadK = v1(lay.readable)
     p.uCalmX = v3(lay.calmX[0] * px, lay.calmX[1] * px, 90 * px)
     let fr = input.frame

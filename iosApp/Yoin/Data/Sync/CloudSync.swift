@@ -385,6 +385,57 @@ final class CloudSync {
         Task { await syncNow() }
     }
 
+    // MARK: Cloud data inspection (read-only over replica)
+
+    /// Per-account and global live record counts from this device's sync replica.
+    func cloudDataSummary() async -> CloudDataSummary? {
+        guard let kit else { return nil }
+        guard let records = try? await kit.store.allRecords() else { return nil }
+        return CloudDataInspector.summary(records: records)
+    }
+
+    /// Tracked sync files grouped by device from this device's sync replica.
+    func cloudDeviceFiles() async -> [CloudDeviceFilesSummary] {
+        guard let kit else { return [] }
+        let remote = (try? await kit.store.remoteFiles()) ?? []
+        let thisId = try? await kit.store.meta(key: SyncMetaKeys.shared.DEVICE_ID)
+        return CloudDataInspector.deviceFiles(
+            remoteFiles: remote,
+            devices: state.devices,
+            thisDeviceId: thisId,
+            thisDeviceName: UIDevice.current.model
+        )
+    }
+
+    /// Read-only browser snapshot for one synced account scope.
+    func cloudAccountContent(scope: String, localProfileId: String? = nil) async -> CloudAccountContent {
+        guard let kit else { return CloudAccountContent() }
+        let records = (try? await kit.store.recordsInScope(scope: scope)) ?? []
+        let (tracks, albums) = knownNameMaps(profileId: localProfileId)
+        return CloudDataInspector.accountContent(records: records, scope: scope, knownTracks: tracks, knownAlbums: albums)
+    }
+
+    /// Read-only browser snapshot for the global scope (playlist backups, lyric translations, song About).
+    func cloudGlobalContent() async -> CloudGlobalContent {
+        guard let kit else { return CloudGlobalContent() }
+        let records = (try? await kit.store.allRecords()) ?? []
+        let (tracks, _) = knownNameMaps(profileId: nil)
+        return CloudDataInspector.globalContent(records: records, knownTracks: tracks)
+    }
+
+    private func knownNameMaps(profileId: String?) -> ([String: (title: String, artist: String)], [String: (name: String, artist: String)]) {
+        let (albums, tracks) = Portability.knownNames()
+        var trackMap: [String: (title: String, artist: String)] = [:]
+        var albumMap: [String: (name: String, artist: String)] = [:]
+        for t in tracks where profileId == nil || t.profileId == profileId {
+            trackMap["\(t.provider):\(t.trackId)"] = (t.title, t.artist ?? "")
+        }
+        for a in albums where profileId == nil || a.profileId == profileId {
+            albumMap["\(a.provider):\(a.albumId)"] = (a.name, a.artist ?? "")
+        }
+        return (trackMap, albumMap)
+    }
+
     /// A backup's device id where Cloud sync never ran (Android MemoriesPortability.exportDeviceId).
     private static func backupDeviceId() -> String {
         let key = "backup.deviceId"

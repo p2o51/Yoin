@@ -18,7 +18,8 @@
       "supportDimensions": [
         "1*2",
         "2*2",
-        "2*4"
+        "2*4",
+        "4*4"
       ]
     },
     {
@@ -34,13 +35,15 @@
       "colorMode": "auto",
       "isDynamic": true,
       "isDefault": false,
-      "updateEnabled": false,
+      "updateEnabled": true,
       "defaultDimension": "2*2",
       "supportDimensions": [
-        "1*2",
         "2*2",
-        "2*4"
-      ]
+        "2*4",
+        "4*4"
+      ],
+      "scheduledUpdateTime": "00:00",
+      "updateDuration": 0
     }
   ]
 }

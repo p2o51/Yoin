@@ -24,6 +24,15 @@ struct BacklinkAlbum: Equatable {
     var tracks: [Song]
 }
 
+/// The song a track-level Mentioned in hint is for (Android BacklinkTarget.Track).
+struct BacklinkTrack: Equatable {
+    var provider: String
+    var id: String
+    var title: String
+    var artist: String?
+    var album: String? = nil
+}
+
 /// Where a backlink was written (all on the account's own provider).
 enum BacklinkSource: Hashable {
     /// [albumId]: the song's album when Yoin knows it (a play); [coverKey]: a play's stored cover.
@@ -118,6 +127,42 @@ enum NoteBacklinks {
         }
     }
 
+    /// The writings among [writings] that mention [track], newest first. Pure.
+    static func find(_ writings: [BacklinkWriting], track: BacklinkTrack) -> [NoteBacklink] {
+        let reader = YoinNoteReader.shared
+        return writings
+            .filter { !owns(track, $0.source) && reader.hasMentions(text: $0.text) }
+            .compactMap { writing -> NoteBacklink? in
+                guard reader.mentions(text: writing.text).contains(where: { isMentioned(track, by: $0) }) else { return nil }
+                let snippet = reader.snippetWithMentions(text: writing.text)
+                let marks = snippet.mentions.filter { isMentioned(track, by: $0.mention) }
+                    .map { Int($0.start)..<Int($0.end) }
+                return NoteBacklink(source: writing.source, text: writing.text, snippet: snippet.text, at: writing.at,
+                                    marks: marks)
+            }
+            .sorted { $0.at != $1.at ? $0.at > $1.at : $0.source.sortKey < $1.source.sortKey }
+    }
+
+    /// Whether [mention] points at [track] (Android BacklinkTarget.Track.isMentionedBy).
+    static func isMentioned(_ track: BacklinkTrack, by mention: YoinNoteMention) -> Bool {
+        guard mention.kind == .track else { return false }
+        let sameProvider = mention.provider == track.provider
+        if sameProvider {
+            if mention.id == track.id { return true }
+            if !nameMatchedServices.contains(track.provider) { return false }
+        }
+        return YoinNoteReader.shared.namesMatchTrack(mention: mention, title: track.title,
+                                                     artist: track.artist, album: track.album)
+    }
+
+    /// A writing already on the track's own note page.
+    private static func owns(_ track: BacklinkTrack, _ source: BacklinkSource) -> Bool {
+        if case .songNote(_, let trackId, _, _, _, _, _) = source {
+            return trackId == track.id
+        }
+        return false
+    }
+
     /// A writing already on the album's own page.
     private static func owns(_ album: BacklinkAlbum, _ source: BacklinkSource) -> Bool {
         switch source {
@@ -172,5 +217,14 @@ enum NoteBacklinks {
         let target = BacklinkAlbum(provider: provider, id: album.id.rawId, title: album.title, artist: album.artist,
                                    tracks: album.tracks.map { .init(id: $0.id.rawId, title: $0.title, artist: $0.artist) })
         return find(writings(provider: provider, scope: store.isReal ? store.historyScope : ""), album: target)
+    }
+
+    /// The Mentioned in clippings for a single track on the account in use (Now Playing empty Note pane).
+    @MainActor
+    static func currentTrack(provider: String, id: String, title: String, artist: String?, album: String?) -> [NoteBacklink] {
+        let store = AppModel.shared.store
+        guard !id.isEmpty, provider == (store.isReal ? store.provider : "mock") else { return [] }
+        let target = BacklinkTrack(provider: provider, id: id, title: title, artist: artist, album: album)
+        return find(writings(provider: provider, scope: store.isReal ? store.historyScope : ""), track: target)
     }
 }
