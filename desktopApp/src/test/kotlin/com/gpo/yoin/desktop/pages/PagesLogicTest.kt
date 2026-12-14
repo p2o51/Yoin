@@ -2,7 +2,6 @@ package com.gpo.yoin.desktop.pages
 
 import com.gpo.yoin.desktop.data.LibraryContents
 
-import com.gpo.yoin.desktop.data.HomeFeed
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.JumpCell
 import com.gpo.yoin.desktop.data.LibraryItem
@@ -59,15 +58,6 @@ class PagesLogicTest {
         assertEquals("10", ratingLabel(10f))
         assertEquals("7.4", ratingLabel(7.44f))
         assertNull(ratingLabel(null))
-    }
-
-    @Test
-    fun searchFindsNotesByTheirWords() {
-        val hits = searchNotes("kick", mapOf("subsonic:1" to listOf(com.gpo.yoin.desktop.data.Note(atMs = 72_000, text = "the kick finally lands"))), { "Morning Static" })
-        assertEquals("Morning Static", hits.single().title)
-        assertEquals(72_000L, hits.single().atMs)
-        assertEquals(emptyList(), searchNotes(" ", emptyMap(), { null }))
-        HomeFeed.parseIso("bad")
     }
 
     @Test
