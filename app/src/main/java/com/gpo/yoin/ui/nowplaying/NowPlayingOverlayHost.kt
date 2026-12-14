@@ -154,6 +154,7 @@ fun NowPlayingOverlayHost(
     val nowPlayingUiState by viewModel.uiState.collectAsState()
     val aboutUiState by viewModel.aboutUiState.collectAsState()
     val askState by viewModel.askState.collectAsState()
+    val queueSheetOpen by viewModel.queueSheetOpen.collectAsState()
     val stageMode by viewModel.stageMode.collectAsState()
     val panelPreferred by viewModel.panelPreferred.collectAsState()
     val detailPage by viewModel.detailPage.collectAsState()
@@ -871,6 +872,8 @@ fun NowPlayingOverlayHost(
                         NowPlayingTemporaryActions(onKeep = viewModel::openKeep, onLockedHint = viewModel::showLockedHint)
                     },
                     LocalFocusInkHost provides focusInkHost,
+                    LocalNowPlayingQueueSheet provides
+                        NowPlayingQueueSheetHost(queueSheetOpen, viewModel::setQueueSheetOpen),
                 ) {
                     NowPlayingScreen(
                         // Playing.isPlaying is overridden with the EAGER projection:

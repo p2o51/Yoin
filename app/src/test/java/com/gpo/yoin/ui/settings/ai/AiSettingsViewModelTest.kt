@@ -9,6 +9,7 @@ import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.PlayHistory
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.ai.AiProvider
+import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSearchService
 import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.testutil.MainDispatcherRule
@@ -23,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -42,8 +44,8 @@ class AiSettingsViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
-    private val dao = FakeGeminiConfigDao(GeminiConfig(apiKey = "old", targetLanguage = "Japanese"))
-    private val store = AiProviderStore.InMemory()
+    private val dao = FakeGeminiConfigDao(GeminiConfig(targetLanguage = "Japanese"))
+    private val store = CountingAiProviderStore(AiProviderPrefs(geminiKey = "old"))
     private val service = mockk<GeminiService>(relaxed = true)
     private val recent = MutableStateFlow<List<RecentTestSong>>(emptyList())
 
@@ -80,12 +82,15 @@ class AiSettingsViewModelTest {
         runCurrent()
 
         assertEquals(" new-key ", vm.state.value.key)
-        assertEquals("old", dao.config.value?.apiKey)
+        assertEquals("old", store.prefs.value.geminiKey)
 
         advanceTimeBy(601)
         runCurrent()
 
-        assertEquals(GeminiConfig(apiKey = "new-key", targetLanguage = "Japanese"), dao.config.value)
+        // Into the no-backup store with the other keys; the Room row (the language) is left alone.
+        assertEquals("new-key", store.prefs.value.geminiKey)
+        assertEquals(GeminiConfig(targetLanguage = "Japanese"), dao.config.value)
+        assertEquals(0, dao.writes)
     }
 
     @Test
@@ -98,13 +103,13 @@ class AiSettingsViewModelTest {
         advanceTimeBy(400)
         runCurrent()
 
-        assertEquals("old", dao.config.value?.apiKey)
+        assertEquals("old", store.prefs.value.geminiKey)
 
         advanceTimeBy(201)
         runCurrent()
 
-        assertEquals("new-key", dao.config.value?.apiKey)
-        assertEquals(1, dao.writes)
+        assertEquals("new-key", store.prefs.value.geminiKey)
+        assertEquals(1, store.updates)
     }
 
     @Test
@@ -116,8 +121,8 @@ class AiSettingsViewModelTest {
         page.clear()
         advanceUntilIdle()
 
-        assertEquals(GeminiConfig(apiKey = "new-key", targetLanguage = "Japanese"), dao.config.value)
-        assertEquals(1, dao.writes)
+        assertEquals("new-key", store.prefs.value.geminiKey)
+        assertEquals(1, store.updates)
     }
 
     @Test
@@ -126,28 +131,29 @@ class AiSettingsViewModelTest {
         vm.setKey(AiProvider.Gemini, "new-key")
         advanceTimeBy(601)
         runCurrent()
-        assertEquals(1, dao.writes)
+        assertEquals(1, store.updates)
 
         page.clear()
         advanceUntilIdle()
 
-        assertEquals(1, dao.writes)
+        assertEquals(1, store.updates)
     }
 
     @Test
-    fun should_keepAnotherServicesKeyOutOfRoom_when_typed() = runTest {
+    fun should_keepEachServicesKeyApart_when_anotherServicesKeyIsTyped() = runTest {
         val vm = viewModel()
 
         vm.setKey(AiProvider.DeepSeek, " sk-1 ")
         advanceUntilIdle()
 
         assertEquals("sk-1", store.prefs.value.deepSeekKey)
+        assertEquals("old", store.prefs.value.geminiKey)
         assertEquals(0, dao.writes)
     }
 
     @Test
-    fun should_tryWithTheKeyJustTyped_when_roomDoesNotHaveItYet() = runTest {
-        dao.config.value = null
+    fun should_tryWithTheKeyJustTyped_when_theStoreDoesNotHaveItYet() = runTest {
+        store.update { it.copy(geminiKey = "") }
         val used = slot<AiSettings>()
         coEvery { service.runCanonicalAbout(capture(used), any(), any(), any(), any()) } returns
             GeminiService.AboutRun(
@@ -170,7 +176,7 @@ class AiSettingsViewModelTest {
 
         assertTrue(vm.test.value is TestRun.Done)
         assertEquals("typed-key", used.captured.apiKey)
-        assertNull(dao.config.value)
+        assertEquals("", store.prefs.value.geminiKey)
     }
 
     @Test
@@ -296,6 +302,18 @@ class AiSettingsViewModelTest {
         assertEquals("db-key", store.prefs.value.searchKeyDoubao)
         assertEquals("br-key", store.prefs.value.searchKeyBrave)
         assertEquals("exa-key", store.prefs.value.searchKeyExa)
+    }
+}
+
+/** [AiProviderStore.InMemory] that counts its writes. */
+private class CountingAiProviderStore(initial: AiProviderPrefs) : AiProviderStore {
+    private val inner = AiProviderStore.InMemory(initial)
+    override val prefs: StateFlow<AiProviderPrefs> = inner.prefs
+    var updates = 0
+
+    override fun update(transform: (AiProviderPrefs) -> AiProviderPrefs) {
+        updates++
+        inner.update(transform)
     }
 }
 

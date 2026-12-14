@@ -158,6 +158,7 @@ import com.gpo.yoin.ui.home.LyricHighlightViewModel
 import com.gpo.yoin.ui.home.MadeForYouViewModel
 import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.home.OtherProfilesViewModel
+import com.gpo.yoin.ui.memories.ledger.MemoryLedgerActivity
 import com.gpo.yoin.ui.memories.ledger.MemoryLedgerViewModel
 import com.gpo.yoin.ui.home.edit.HomeEditExitReason
 import com.gpo.yoin.ui.home.edit.rememberHomeEditController
@@ -184,6 +185,7 @@ import com.gpo.yoin.ui.navigation.back.rememberDetailBackEnteringModifier
 import com.gpo.yoin.ui.navigation.back.rememberShellBarChromeMorph
 import com.gpo.yoin.ui.navigation.back.noteShellSurface
 import com.gpo.yoin.ui.navigation.back.resolveShellBackOwner
+import com.gpo.yoin.ui.navigation.keyboard.KeyboardSeek
 import com.gpo.yoin.ui.navigation.keyboard.ShellShortcut
 import com.gpo.yoin.ui.navigation.keyboard.ShellShortcutHost
 import com.gpo.yoin.ui.navigation.keyboard.ShellShortcutSink
@@ -661,6 +663,8 @@ private fun YoinShell(
     val backRecency = remember { mutableStateListOf<ShellBackOwner>() }
     val memoriesOpen = selectedSection == YoinSection.HOME && homeSurface == HomeSurface.Memories
     LaunchedEffect(showNowPlaying) { backRecency.noteShellSurface(ShellBackOwner.NowPlaying, showNowPlaying) }
+    // A closed player leaves no Queue sheet to come back with it (Ctrl+Alt+U holds it in the view model).
+    LaunchedEffect(showNowPlaying) { if (!showNowPlaying) nowPlayingViewModel.setQueueSheetOpen(false) }
     LaunchedEffect(paneOpen) { backRecency.noteShellSurface(ShellBackOwner.DetailPane, paneOpen) }
     LaunchedEffect(memoriesOpen) { backRecency.noteShellSurface(ShellBackOwner.Memories, memoriesOpen) }
     // Going further inside a surface that is already open is the newest thing
@@ -932,9 +936,24 @@ private fun YoinShell(
             ShellShortcut.PlayPause -> nowPlayingViewModel.togglePlayPause()
             ShellShortcut.Next -> nowPlayingViewModel.skipNext()
             ShellShortcut.Previous -> nowPlayingViewModel.skipPrevious()
+            // Home's edit mode keeps ← → for its handles (resizing a row from the keyboard).
+            ShellShortcut.SeekBack -> if (homeEdit.isEditing) {
+                return@ShellShortcutSink false
+            } else {
+                nowPlayingViewModel.seekByFromKeyboard(-KeyboardSeek.STEP_MS)
+            }
+            ShellShortcut.SeekForward -> if (homeEdit.isEditing) {
+                return@ShellShortcutSink false
+            } else {
+                nowPlayingViewModel.seekByFromKeyboard(KeyboardSeek.STEP_MS)
+            }
             ShellShortcut.Shuffle -> {
                 val mode = playbackManager.playbackState.value.playMode
                 nowPlayingViewModel.setPlayMode(mode.withShuffle(!mode.shuffle))
+            }
+            ShellShortcut.Repeat -> {
+                val mode = playbackManager.playbackState.value.playMode
+                nowPlayingViewModel.setPlayMode(mode.nextRepeat())
             }
             ShellShortcut.Like -> nowPlayingViewModel.toggleFavoriteOfPlaying()
             ShellShortcut.NowPlaying -> if (showNowPlaying) {
@@ -942,6 +961,17 @@ private fun YoinShell(
                 experienceSessionStore.setNowPlayingExpanded(false)
             } else {
                 openNowPlayingFromShell()
+            }
+            // The player opens first when it is closed, on the page the key asks for.
+            ShellShortcut.Lyrics -> {
+                if (!showNowPlaying) openNowPlayingFromShell()
+                nowPlayingViewModel.toggleLyricsPage()
+            }
+            ShellShortcut.Queue -> if (nowPlayingViewModel.queueSheetOpen.value) {
+                nowPlayingViewModel.setQueueSheetOpen(false)
+            } else {
+                if (!showNowPlaying) openNowPlayingFromShell()
+                nowPlayingViewModel.setQueueSheetOpen(true)
             }
             ShellShortcut.Search -> {
                 closeCoveringNowPlaying()
@@ -960,12 +990,18 @@ private fun YoinShell(
                 homeEdit.snapExit()
                 showLibraryHome()
             }
-            ShellShortcut.AllMemories -> {
+            ShellShortcut.Memories -> {
                 // Memories never opens over edit mode (as Home's own way in).
                 if (homeEdit.isEditing) return@ShellShortcutSink false
                 closeCoveringNowPlaying()
                 experienceSessionStore.setSelectedSection(YoinSection.HOME)
                 experienceSessionStore.setHomeSurface(HomeSurface.Memories)
+            }
+            // The All Memories page, as Home's Memories grid opens it (the desktop app's ⌘4).
+            ShellShortcut.AllMemories -> {
+                closeCoveringNowPlaying()
+                homeEdit.snapExit()
+                shellContext.startActivity(MemoryLedgerActivity.intent(shellContext))
             }
         }
         true

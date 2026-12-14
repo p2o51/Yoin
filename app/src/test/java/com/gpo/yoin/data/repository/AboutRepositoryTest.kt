@@ -4,7 +4,8 @@ import app.cash.turbine.test
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
 import com.gpo.yoin.data.local.AlbumAboutEntry
 import com.gpo.yoin.data.local.AlbumAboutEntryDao
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.AiProviderStore
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongAboutEntryDao
@@ -27,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AboutRepositoryTest {
+    private val aiStore = AiProviderStore.InMemory()
 
     private val database = mockk<YoinDatabase>(relaxed = true)
     private val songAboutDao = mockk<SongAboutEntryDao>(relaxed = true)
@@ -41,7 +43,7 @@ class AboutRepositoryTest {
             database = database,
             songAboutEntryDao = songAboutDao,
             geminiService = geminiService,
-            aiSettings = AiSettingsResolver(geminiConfigDao = geminiConfigDao, aiProviderStore = null),
+            aiSettings = AiSettingsResolver(geminiConfigDao = geminiConfigDao, aiProviderStore = aiStore),
             clock = { now },
         )
     }
@@ -130,7 +132,7 @@ class AboutRepositoryTest {
 
     @Test
     fun should_rethrowCancellationException_when_ensureCanonicalAboutCancelled() = runTest {
-        every { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key-1"))
+        every { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key-1"))
         coEvery { songAboutDao.getCanonical(any(), any(), any()) } returns emptyList()
         coEvery {
             geminiService.generateCanonicalAbout(any(), any(), any(), any(), any())
@@ -152,7 +154,7 @@ class AboutRepositoryTest {
         val album = testAlbum(id = albumId, name = "Album", artist = "Artist")
         val rowsFlow = MutableStateFlow<List<AlbumAboutEntry>>(emptyList())
         every { albumAboutDao.observe(MediaId.PROVIDER_SPOTIFY, "al1") } returns rowsFlow
-        every { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key-1"))
+        every { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key-1"))
         val oldRow = AlbumAboutEntry(
             provider = MediaId.PROVIDER_SPOTIFY,
             albumId = "al1",

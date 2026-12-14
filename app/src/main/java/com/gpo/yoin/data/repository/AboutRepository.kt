@@ -119,7 +119,7 @@ internal class AboutRepository(
             ?: return YoinRepository.AboutRegenerateResult.NothingNew
         if (row.kind == SongAboutEntry.KIND_OWN) return YoinRepository.AboutRegenerateResult.NothingNew
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config) ?: return YoinRepository.AboutRegenerateResult.ApiKeyMissing
+        val ai = aiSettings.readyAi() ?: return YoinRepository.AboutRegenerateResult.ApiKeyMissing
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         return runSuspendCatching {
             val (title, answer) = if (row.kind == SongAboutEntry.KIND_ASK) {
@@ -177,7 +177,7 @@ internal class AboutRepository(
         }
 
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config)
+        val ai = aiSettings.readyAi()
         if (ai == null) {
             return if (existing.isNotEmpty()) {
                 YoinRepository.AboutLoadResult.Success
@@ -234,7 +234,7 @@ internal class AboutRepository(
         }
 
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config) ?: return YoinRepository.AskTitleResult.ApiKeyMissing
+        val ai = aiSettings.readyAi() ?: return YoinRepository.AskTitleResult.ApiKeyMissing
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
 
         return runSuspendCatching {
@@ -268,7 +268,7 @@ internal class AboutRepository(
         }
 
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config) ?: return YoinRepository.AskAboutResult.ApiKeyMissing
+        val ai = aiSettings.readyAi() ?: return YoinRepository.AskAboutResult.ApiKeyMissing
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
 
         val titleKey = SongAboutEntry.normalize(title)
@@ -318,7 +318,7 @@ internal class AboutRepository(
         val existing = albumAboutDao.getCanonical(album.id.provider, album.id.rawId)
         if (!retry && existing.isNotEmpty()) return YoinRepository.AboutLoadResult.Success
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config)
+        val ai = aiSettings.readyAi()
             ?: return if (existing.isNotEmpty()) {
                 YoinRepository.AboutLoadResult.Success
             } else {
@@ -338,7 +338,7 @@ internal class AboutRepository(
     suspend fun regenerateAlbumAbout(album: Album): YoinRepository.AlbumAboutRegenerateResult {
         val before = albumAboutDao.getCanonical(album.id.provider, album.id.rawId)
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config) ?: return YoinRepository.AlbumAboutRegenerateResult.ApiKeyMissing
+        val ai = aiSettings.readyAi() ?: return YoinRepository.AlbumAboutRegenerateResult.ApiKeyMissing
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         return runSuspendCatching {
             val run = geminiService.runAlbumAbout(ai, album.toAboutGrounding(), targetLanguage)
@@ -392,7 +392,7 @@ internal class AboutRepository(
         val trimmed = question.trim()
         if (trimmed.isEmpty()) return YoinRepository.AskAboutResult.Error("Question is empty")
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi(config) ?: return YoinRepository.AskAboutResult.ApiKeyMissing
+        val ai = aiSettings.readyAi() ?: return YoinRepository.AskAboutResult.ApiKeyMissing
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         val key = YoinAlbumAbout.questionKey(trimmed)
         return runSuspendCatching {

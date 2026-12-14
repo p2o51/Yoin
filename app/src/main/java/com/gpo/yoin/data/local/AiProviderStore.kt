@@ -11,11 +11,12 @@ import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 /**
- * The AI settings v2 choices (service, tier, the non-Gemini keys, Custom).
- * The Gemini key stays in `gemini_config` where it always was.
+ * The AI settings v2 choices (service, tier, every key, Custom). The Gemini
+ * key joined them in v46: until then it sat in Room's `gemini_config`, and so
+ * in Auto Backup ([geminiKeyOutMigration] moved it here once).
  *
- * Kept as one small file in `noBackupFilesDir`: out of Room (no migration,
- * not in the cloud sync) and out of every backup, because it holds API keys.
+ * Kept as one small file in `noBackupFilesDir`: out of Room (not in the cloud
+ * sync) and out of every backup, because it holds API keys.
  */
 interface AiProviderStore {
     val prefs: StateFlow<AiProviderPrefs>
@@ -53,6 +54,7 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
         internal fun encode(p: AiProviderPrefs): JSONObject = JSONObject()
             .put("provider", p.provider.name)
             .put("tier", p.tier.name)
+            .put("geminiKey", p.geminiKey)
             .put("deepSeekKey", p.deepSeekKey)
             .put("qwenKey", p.qwenKey)
             .put("customFormat", p.customFormat.name)
@@ -72,6 +74,7 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
             val prefs = AiProviderPrefs(
                 provider = enumOr(o.optString("provider"), d.provider),
                 tier = enumOr(o.optString("tier"), d.tier),
+                geminiKey = o.optString("geminiKey", d.geminiKey),
                 deepSeekKey = o.optString("deepSeekKey", d.deepSeekKey),
                 qwenKey = o.optString("qwenKey", d.qwenKey),
                 customFormat = enumOr(o.optString("customFormat"), d.customFormat),
@@ -101,6 +104,5 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
     }
 }
 
-/** The settings for one AI call: the stored choices plus the Gemini key. */
-fun AiProviderStore?.settingsFor(config: GeminiConfig?): AiSettings =
-    AiSettings(this?.prefs?.value ?: AiProviderPrefs(), config?.apiKey.orEmpty())
+/** The settings for one AI call: the stored choices and keys (none without a store). */
+fun AiProviderStore?.aiSettings(): AiSettings = AiSettings(this?.prefs?.value ?: AiProviderPrefs())

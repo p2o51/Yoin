@@ -154,7 +154,7 @@ interface SyncDomainDao {
     @Query("DELETE FROM home_layout WHERE profileId = :profileId")
     suspend fun deleteHomeLayout(profileId: String): Int
 
-    // ---- gemini_config (targetLanguage only; apiKey is never read into a projection nor overwritten)
+    // ---- gemini_config (targetLanguage only; the Gemini key left this table in v46 for AiProviderStore)
 
     @Query("SELECT * FROM gemini_config WHERE id = 1 LIMIT 1")
     suspend fun geminiConfig(): GeminiConfig?
@@ -162,7 +162,7 @@ interface SyncDomainDao {
     @Query("UPDATE gemini_config SET targetLanguage = :targetLanguage WHERE id = 1")
     suspend fun updateGeminiTargetLanguage(targetLanguage: String): Int
 
-    /** Use with `apiKey = ""` only: seeds the row when absent, never replaces an existing key. */
+    /** Seeds the row when absent; never replaces an existing one. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertGeminiConfigIfAbsent(config: GeminiConfig): Long
 

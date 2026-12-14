@@ -1490,7 +1490,7 @@ private fun CompactPlayingContent(
         YoinMotion.fastSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     }
 
-    var showQueue by remember { mutableStateOf(false) }
+    val queueSheet = rememberNowPlayingQueueSheet()
     var showDevicesSheet by remember(state.songId) { mutableStateOf(false) }
     // The Note page's write bar; the Write pill asks it for the keyboard.
     val noteBar = rememberNoteWriteBarState(noteDraft)
@@ -2567,7 +2567,7 @@ private fun CompactPlayingContent(
                             BottomPills(
                                 showDevices = state.serviceFeatures.hasDevices,
                                 playingOn = state.playingOn,
-                                onQueueClick = { showQueue = true },
+                                onQueueClick = { queueSheet.setOpen(true) },
                                 onDevicesClick = { showDevicesSheet = true },
                                 onWriteClick = {
                                     noteBar.requestWriting()
@@ -2724,7 +2724,7 @@ private fun CompactPlayingContent(
     }
 
     // Queue bottom sheet
-    if (showQueue) {
+    if (queueSheet.open) {
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             QueueSheet(
                 queue = state.queue,
@@ -2736,10 +2736,10 @@ private fun CompactPlayingContent(
                 shuffling = state.playMode.shuffle,
                 onItemClick = { index ->
                     onSkipToQueueItem(index)
-                    showQueue = false
+                    queueSheet.setOpen(false)
                 },
                 editor = queueEditor,
-                onDismiss = { showQueue = false },
+                onDismiss = { queueSheet.setOpen(false) },
             )
         }
     }
@@ -2870,7 +2870,7 @@ private fun TwoColumnPlayingContent(
 ) {
     val dense = form == TwoColumnForm.Dense
     val lyricsSearchBarState = rememberSearchBarState()
-    var showQueue by remember { mutableStateOf(false) }
+    val queueSheet = rememberNowPlayingQueueSheet()
     var showDevicesSheet by remember(state.songId) { mutableStateOf(false) }
     // The Note page's write bar; the Write icon asks it for the keyboard.
     val noteBar = rememberNoteWriteBarState(noteDraft)
@@ -3214,7 +3214,7 @@ private fun TwoColumnPlayingContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TopBarActionIcons(
                 showDevices = state.serviceFeatures.hasDevices,
-                onQueueClick = { showQueue = true },
+                onQueueClick = { queueSheet.setOpen(true) },
                 onDevicesClick = { showDevicesSheet = true },
                 onWriteClick = {
                     noteBar.requestWriting()
@@ -3989,8 +3989,8 @@ private fun TwoColumnPlayingContent(
         showApplyDialog = showApplyDialog,
         onDismissApplyDialog = { showApplyDialog = false },
         onApplyLyrics = onApplyLyrics,
-        showQueue = showQueue,
-        onDismissQueue = { showQueue = false },
+        showQueue = queueSheet.open,
+        onDismissQueue = { queueSheet.setOpen(false) },
         onSkipToQueueItem = onSkipToQueueItem,
         queueEditor = queueEditor,
         showDevices = showDevicesSheet,

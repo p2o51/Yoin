@@ -7,15 +7,25 @@
     <string name="shortcut_pause">Pause</string>
     <string name="shortcut_next">Next</string>
     <string name="shortcut_previous">Previous</string>
+    <string name="shortcut_seek_forward">Skip Forward 5 Seconds</string>
+    <string name="shortcut_seek_back">Skip Back 5 Seconds</string>
     <string name="shortcut_shuffle_on">Shuffle On</string>
     <string name="shortcut_shuffle_off">Shuffle Off</string>
+    <!-- Ctrl+R, named for the repeat mode it turns on (as Shuffle On / Off). -->
+    <string name="shortcut_repeat_all">Repeat All</string>
+    <string name="shortcut_repeat_one">Repeat One</string>
+    <string name="shortcut_repeat_off">Repeat Off</string>
     <string name="shortcut_like">Like</string>
     <string name="shortcut_now_playing">Now Playing</string>
+    <string name="shortcut_lyrics">Lyrics</string>
+    <string name="shortcut_queue">Queue</string>
     <string name="shortcut_search">Search</string>
     <string name="shortcut_back">Back</string>
     <string name="shortcut_settings">Settings</string>
     <string name="shortcut_home">Home</string>
     <string name="shortcut_library">Library</string>
+    <!-- Ctrl+3 / Ctrl+4, the desktop app's ⌘3 / ⌘4: Home's Memories, then the All Memories page. -->
+    <string name="shortcut_memories">Memories</string>
     <string name="shortcut_all_memories">All Memories</string>
     <!-- Home tip (copy: Gemini 4 Carbon, as given) and its demo's keycap. -->
     <string name="home_tip_keyboard_shortcuts_title">Keyboard shortcuts</string>

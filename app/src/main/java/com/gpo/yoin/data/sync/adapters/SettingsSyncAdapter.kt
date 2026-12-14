@@ -148,7 +148,7 @@ class SettingsSyncAdapter(
         if (dao.geminiConfig() != null) {
             dao.updateGeminiTargetLanguage(value)
         } else if (value != GeminiConfig.DEFAULT_TARGET_LANGUAGE) {
-            dao.insertGeminiConfigIfAbsent(GeminiConfig(apiKey = "", targetLanguage = value))
+            dao.insertGeminiConfigIfAbsent(GeminiConfig(targetLanguage = value))
         }
         return ApplyOutcome.Applied(languageValue(tracked)?.let(::projection).hashOrNull())
     }

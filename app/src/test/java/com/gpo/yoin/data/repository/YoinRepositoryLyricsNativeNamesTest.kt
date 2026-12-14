@@ -2,7 +2,8 @@ package com.gpo.yoin.data.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.AiProviderStore
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.lyrics.LyricProvider
@@ -37,6 +38,7 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class YoinRepositoryLyricsNativeNamesTest {
+    private val aiStore = AiProviderStore.InMemory()
 
     private lateinit var database: YoinDatabase
     private val provider = NamedProvider()
@@ -58,7 +60,7 @@ class YoinRepositoryLyricsNativeNamesTest {
         coEvery { metadata.isrc(any()) } returns null
         coEvery { metadata.nativeNames(ferriesWheel) } returns listOf(TrackNames("Ferries wheel", "田馥甄"))
         coEvery { geminiConfigDao.getConfig() } returns
-            flowOf(GeminiConfig(apiKey = "key", targetLanguage = "Simplified Chinese"))
+            flowOf(geminiConfigWithKey(aiStore, "key", targetLanguage = "Simplified Chinese"))
         coEvery {
             geminiService.resolveReleaseNames(any(), "Ferries wheel", "ヒビ・ティエン", any(), any(), any())
         } returns ("摩天輪" to "田馥甄")
@@ -185,7 +187,7 @@ class YoinRepositoryLyricsNativeNamesTest {
 
     @Test
     fun should_stillWork_when_aiIsNotSetUp() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "", targetLanguage = "English"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = "English"))
 
         val loaded = repository().getLoadedLyrics(ferriesWheel, "Ferries wheel", "ヒビ・ティエン", durationMs, askAi = true)
 
@@ -198,6 +200,7 @@ class YoinRepositoryLyricsNativeNamesTest {
         every { source.id } returns MediaId.PROVIDER_SPOTIFY
         every { source.metadata() } returns metadata
         return testYoinRepository(
+            aiProviderStore = aiStore,
             activeSource = MutableStateFlow(source),
             activeProfileId = MutableStateFlow("profile"),
             database = database,
