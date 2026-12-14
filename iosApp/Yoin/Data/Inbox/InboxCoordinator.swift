@@ -138,12 +138,21 @@ final class InboxCoordinator {
         searching.insert(key)
         return Task { [weak self] in
             guard let self else { return }
-            defer { self.searching.remove(key) }
+            var renamed = false
+            defer {
+                self.searching.remove(key)
+                // Renamed while this search ran: its answer was for the old name, so look again under the new one.
+                if renamed { self.search(entryId, profileId) }
+            }
             guard let entry = store.entry(entryId) else { return }
             if !force, store.matches(entryId)[profileId] != nil { return }
             guard let account = accounts().first(where: { $0.id == profileId }) else { return }
             // Unreachable for now: say not found, so a tap searches again.
             let found = (try? await find(entry, account)) ?? nil
+            if let now = store.entry(entryId), now.title != entry.title || now.artist != entry.artist {
+                renamed = true
+                return
+            }
             // An answer that landed meanwhile (a known match, a tap's search) stands.
             if !force, store.matches(entryId)[profileId] != nil { return }
             store.saveMatch(entryId, profileId: profileId,

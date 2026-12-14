@@ -226,6 +226,16 @@ struct InboxBook: Codable, Hashable, Sendable {
         for row in result.evicted { entries[row.id] = row }
     }
 
+    /// Drops [id] and what it holds when it is still a link that was never read (a share found dead later).
+    mutating func discardPending(_ id: String) {
+        guard entries[id]?.pending == true else { return }
+        matches[id] = nil
+        playlists[id] = nil
+        playlistMatches[id] = nil
+        originals[id] = nil
+        entries[id] = nil
+    }
+
     mutating func markInLibrary(_ id: String, now: Int64) { setState(id, .library, now) }
 
     /// Back in the list where it was (a library write that failed).
@@ -461,6 +471,8 @@ final class InboxStore {
     }
 
     func undo(_ result: InboxAddResult) { change { $0.undo(result) } }
+
+    func discardPending(_ id: String) { change { $0.discardPending(id) } }
 
     @discardableResult
     func addLink(_ draft: InboxDraft) -> InboxAddResult {

@@ -240,6 +240,51 @@ final class InboxOriginalsTests: XCTestCase {
         XCTAssertEqual(store.original(id)?.tracks.first?.source, "tok-1")
     }
 
+    /// Codex review on #560: a share kept offline that later answers gone leaves the Inbox and says it expired.
+    func test_should_dropAPendingShare_andSayExpired_whenALaterReadFindsItGone() async throws {
+        let store = makeStore()
+        let pages = Pages()
+        pages.offline = true
+        let share = makeShare(store, pages: pages)
+        var refused: [ShareRefusal] = []
+        share.onRefused = { refused.append($0) }
+        let kept = share.keep("\(Self.base)/share/Gone1234")
+        guard case .saved(let id, _) = kept.outcome else { return XCTFail() }
+        _ = await kept.reading?.value
+        XCTAssertEqual(store.entry(id)?.pending, true, "offline: kept as the link")
+        pages.offline = false // and the server says 410
+        share.now = { Date(timeIntervalSinceNow: 3600) }
+        share.rereadPending()
+        await settle()
+        XCTAssertNil(store.entry(id), "a dead share doesn't stay as an unread link")
+        XCTAssertEqual(refused, [.shareExpired])
+    }
+
+    /// Codex review on #560: a rename while an account search is under way searches again under the new name.
+    func test_should_searchAgain_whenRenamedWhileASearchRuns() async throws {
+        let store = makeStore()
+        let c = InboxCoordinator(store: store)
+        c.accounts = { [InboxAccount(id: "p1", provider: "subsonic", name: "Server")] }
+        c.activeId = { "p1" }
+        var asked: [String] = []
+        c.find = { entry, account in
+            asked.append(entry.title)
+            if asked.count == 1 { try? await Task.sleep(for: .milliseconds(150)) }
+            return InboxFound(match: InboxMatch(provider: account.provider,
+                                                state: .found(mediaId: "m-\(entry.title)", title: entry.title, detail: nil)))
+        }
+        let added = store.add(InboxDraft(kind: .song, title: "track01", artist: "", origin: .searched))
+        let search = c.search(added.entryId, "p1")
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertTrue(store.rename(added.entryId, title: "晴天", artist: "周杰伦"))
+        _ = await search?.value
+        await settle()
+        try? await Task.sleep(for: .milliseconds(100))
+        await settle()
+        XCTAssertEqual(asked, ["track01", "晴天"], "the old name's answer is dropped and the new name is looked for")
+        XCTAssertEqual(store.matches(added.entryId)["p1"]?.found?.mediaId, "m-晴天")
+    }
+
     // MARK: Playing a share
 
     func test_should_readTheShareAgainAtPlay_andSayWhenItIsGone() async throws {

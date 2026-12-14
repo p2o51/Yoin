@@ -224,7 +224,16 @@ final class ShareToInbox {
             return id
         case .gone, .notAShare:
             if case .gone = read { refusals[entryId] = .shareExpired }
-            if let added, store.entry(entryId)?.pending == true { store.undo(added) }
+            if store.entry(entryId)?.pending == true {
+                if let added {
+                    store.undo(added)
+                } else {
+                    // A later read (rereadPending) of a share kept offline: the dead link leaves too, and an expired
+                    // share says so, instead of staying unread, taking room and being fetched on every visit.
+                    store.discardPending(entryId)
+                    if case .gone = read { onRefused(.shareExpired) }
+                }
+            }
             lastRead[entryId] = nil
             return nil
         case .unreachable:
