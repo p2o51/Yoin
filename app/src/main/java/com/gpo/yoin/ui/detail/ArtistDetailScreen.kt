@@ -72,6 +72,7 @@ import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
@@ -391,12 +392,12 @@ private fun ArtistTopHeader(
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             if (showIdentity) {
-                Text(
+                // A long name scrolls rather than ending in "…" (YOI-71).
+                MarqueeText(
                     text = artistName,
                     style = MaterialTheme.typography.headlineSmall,
                     color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                 )
                 if (activeSpan != null) {
                     DetailMetaLine(

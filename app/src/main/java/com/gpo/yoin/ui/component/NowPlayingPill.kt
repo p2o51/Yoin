@@ -199,6 +199,7 @@ fun NowPlayingPill(
         shape = MaterialTheme.shapes.extraLarge,
         contentPadding = PaddingValues(0.dp),
         colors = pillButtonColors(containerColor, contentColor),
+        elevation = null,
     ) {
         // Fill the whole button, not just the content: the bar forces a 48dp
         // height while the content row is ~42dp — a wrap-content Box here lets
@@ -477,6 +478,8 @@ fun NowPlayingPillVertical(
         }
     }
 
+    // No hover shadow; nothing around it answers a press, so it squeezes (YoinButtons.kt).
+    val pressInteraction = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = {
             haptics.performContextClick()
@@ -492,11 +495,14 @@ fun NowPlayingPillVertical(
                     onClick()
                     true
                 }
-            }.handPointer(enabled = enabled),
+            }.handPointer(enabled = enabled)
+            .pressSqueeze(pressInteraction),
         enabled = enabled,
         shape = shape,
         contentPadding = PaddingValues(0.dp),
         colors = pillButtonColors(containerColor, contentColor),
+        elevation = null,
+        interactionSource = pressInteraction,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (currentTrackTitle != null && clampedProgress > 0f) {
@@ -557,7 +563,17 @@ fun NowPlayingPillVertical(
                         color = contentColor,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        // As the bar's pill: a track title scrolls (YOI-71); the idle / error status ends in "…".
+                        overflow = if (shown.title != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = if (shown.title != null) {
+                            Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2000,
+                                initialDelayMillis = 1500,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     Text(
                         text = shown.artist ?: connectionErrorMessage.orEmpty(),
@@ -568,7 +584,16 @@ fun NowPlayingPillVertical(
                         color = contentColor.copy(alpha = 0.8f),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = if (shown.artist != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = if (shown.artist != null) {
+                            Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                repeatDelayMillis = 2000,
+                                initialDelayMillis = 2500,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                 }
             }

@@ -1,5 +1,8 @@
 package com.gpo.yoin.ui.spotoolfy
 
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -33,10 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -793,9 +793,9 @@ private fun JoinCard(fromSettings: Boolean, onJoin: () -> Unit, onDone: () -> Un
     ) {
         if (fromSettings) {
             Text(stringResource(R.string.spotoolfy_recap_done_body), style = MaterialTheme.typography.bodyMedium)
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = onDone,
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp)
@@ -815,9 +815,9 @@ private fun JoinCard(fromSettings: Boolean, onJoin: () -> Unit, onDone: () -> Un
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Button(
+            YoinButton(
                 onClick = onJoin,
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp)

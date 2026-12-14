@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.about
 
+import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.handCursor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -130,10 +132,10 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
             modifier = Modifier.padding(top = 16.dp),
         )
         Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = openLicenses, modifier = Modifier.testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
+        FilledTonalButton(onClick = openLicenses, modifier = Modifier.handCursor().testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { openUrl(YOIN_SITE) }) { Text(stringResource(Res.string.app_about_website)) }
-            TextButton(onClick = { openUrl(YOIN_SOURCE) }) { Text(stringResource(Res.string.app_about_source)) }
+            TextButton(onClick = { openUrl(YOIN_SITE) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.app_about_website)) }
+            TextButton(onClick = { openUrl(YOIN_SOURCE) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.app_about_source)) }
         }
         Spacer(Modifier.weight(1f))
         Text(
@@ -235,7 +237,8 @@ private fun ComponentDetail(comp: OssComponent, openUrl: (String) -> Unit, modif
     val c = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     LaunchedEffect(comp.id) { list.scrollToItem(0) }
-    LazyColumn(modifier.fillMaxHeight(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 28.dp)) {
+    Box(modifier.fillMaxHeight()) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 28.dp)) {
         item(key = "head.${comp.id}") {
             Text(
                 comp.name,
@@ -252,7 +255,7 @@ private fun ComponentDetail(comp: OssComponent, openUrl: (String) -> Unit, modif
                         Text(l, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                     }
                 }
-                comp.url?.let { url -> TextButton(onClick = { openUrl(url) }) { Text(stringResource(Res.string.licenses_project)) } }
+                comp.url?.let { url -> TextButton(onClick = { openUrl(url) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.licenses_project)) } }
             }
             if (comp.modules.isNotEmpty()) {
                 Text(
@@ -295,5 +298,7 @@ private fun ComponentDetail(comp: OssComponent, openUrl: (String) -> Unit, modif
                 }
             }
         }
+    }
+    PageScrollbar(list)
     }
 }

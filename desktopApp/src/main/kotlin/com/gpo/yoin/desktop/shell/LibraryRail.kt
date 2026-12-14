@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.pages.prefetchOnHover
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -76,19 +77,26 @@ import com.gpo.yoin.desktop.res.rail_collapse
 import com.gpo.yoin.desktop.res.rail_expand
 import com.gpo.yoin.desktop.res.rail_title
 import com.gpo.yoin.symbols.YoinSymbols
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyTarget
 import androidx.compose.foundation.LocalIndication
 
-/** The rail's shelf: what was played lately first, then the playlists, then a few artists. */
+/** The rail's shelf: what was played lately first, then the playlists, then a few artists (loaded in parallel). */
 suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
     val lib = app.library.value ?: return emptyList()
-    val recent = runCatching { lib.recentlyPlayed(24) }.getOrDefault(emptyList())
-    val playlists = runCatching { lib.playlists() }.getOrDefault(emptyList())
-    val newest = runCatching { lib.recentlyAdded(16) }.getOrDefault(emptyList())
-    val artists = runCatching { lib.artists() }.getOrDefault(emptyList()).take(6)
-    return (recent.take(10) + playlists.take(8) + newest + recent.drop(10) + artists).distinctBy { it.key }
+    return coroutineScope {
+        val recent = async { runCatching { lib.recentlyPlayed(24) }.getOrDefault(emptyList()) }
+        val playlists = async { runCatching { lib.playlists() }.getOrDefault(emptyList()) }
+        val newest = async { runCatching { lib.recentlyAdded(16) }.getOrDefault(emptyList()) }
+        val artists = async { runCatching { lib.artists() }.getOrDefault(emptyList()).take(6) }
+        val r = recent.await()
+        (r.take(10) + playlists.await().take(8) + newest.await() + r.drop(10) + artists.await()).distinctBy { it.key }
+    }
 }
 
 /**
@@ -97,18 +105,27 @@ suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
  */
 @Composable
 fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("rail") }
     val (load, _) = rememberLoad(app.libraryEpoch) { loadShelf(app) }
+    val rawItems = (load as? Load.Ready)?.value.orEmpty()
     // A playlist deleted here leaves at once; one renamed shows its new name (Mac 0.8 WP12).
-    val items = (load as? Load.Ready)?.value.orEmpty().filterNot { it.kind == ItemKind.PLAYLIST && it.id in app.hiddenPlaylists }.map(app::shownPlaylist)
-    val store by app.store.data.collectAsState()
-    val playing by app.playback.collectAsState()
-    val playingAlbum = playing.current?.let { app.itemFor(it).albumId }
+    val hiddenPlaylists = app.hiddenPlaylists.toSet()
+    val items = remember(rawItems, hiddenPlaylists, app.playlistsEpoch) {
+        rawItems.filterNot { it.kind == ItemKind.PLAYLIST && it.id in hiddenPlaylists }.map(app::shownPlaylist)
+    }
+    // YOI-61 phase 4: narrow store & playback slices so clicks (libraryOpens), plays and volume drags never recompose the rail.
+    val shownAlbumScores by remember(app) { app.store.data.map { it.shownAlbumScores }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.shownAlbumScores)
+    val playingAlbum by remember(app) { app.playback.map { it.current?.let { t -> app.itemFor(t).albumId } }.distinctUntilChanged() }
+        .collectAsState(app.playback.value.current?.let { app.itemFor(it).albumId })
     var filter by remember { mutableStateOf("all") }
-    val shown = if (!m.railExpanded || filter == "all") items else items.filter {
-        when (filter) {
-            "albums" -> it.kind == ItemKind.ALBUM
-            "playlists" -> it.kind == ItemKind.PLAYLIST
-            else -> it.kind == ItemKind.ARTIST
+    val shown = remember(items, m.railExpanded, filter) {
+        if (!m.railExpanded || filter == "all") items else items.filter {
+            when (filter) {
+                "albums" -> it.kind == ItemKind.ALBUM
+                "playlists" -> it.kind == ItemKind.PLAYLIST
+                else -> it.kind == ItemKind.ARTIST
+            }
         }
     }
     val labels = menuLabels()
@@ -127,22 +144,26 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                     }
                 }
             }
+            val railList = androidx.compose.foundation.lazy.rememberLazyListState()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                Modifier.fillMaxSize(), state = railList,
                 contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
             ) {
                 items(shown, key = { it.key }) { item ->
                     // An album's score (yours, else the mean of its rated songs): the collapsed rail's tooltip only — the
                     // rail itself shows no score, collapsed or expanded (YOI-43 round 2: "keep it minimal").
-                    val score = store.shownAlbumScore(item.key)?.takeIf { item.kind == ItemKind.ALBUM }
+                    val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
                     val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                     RailItem(
                         app, item, m.railExpanded, now, score,
-                        modifier = Modifier.animateItem().latencyTarget("rail:" + item.key).contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
+                        modifier = itemPlacement().latencyTarget("rail:" + item.key).contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
                         onPlay = { scope.launch { app.playItem(item) } },
                     )
                 }
+            }
+            if (m.railExpanded) PageScrollbar(railList)
             }
         }
         // The pull handle on the edge (prototype .rl-h).
@@ -231,6 +252,7 @@ private fun RailItem(
     val content = @Composable {
         Row(
             modifier.fillMaxWidth().padding(horizontal = if (expanded) 8.dp else 0.dp)
+                .prefetchOnHover(app, item)
                 .clip(RoundedCornerShape(12.dp))
                 // YOI-61: the press opens; the second click of a double-click (macOS's click count) plays, the page
                 // staying put — the first click is never held back to wait for it.

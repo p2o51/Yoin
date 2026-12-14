@@ -34,7 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +64,8 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.brand.ServiceLogo
 import com.gpo.yoin.ui.component.FloatingActionsBox
 import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamDissolve
@@ -388,13 +389,13 @@ internal fun FriendsAppsPromptPage(
                 // The bottom is the pill's: it clears the navigation bar and the keyboard itself.
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
             actions = { buttonHeight ->
-                Button(
+                YoinButton(
                     onClick = {
                         haptics.performConfirm()
                         if (picked.isEmpty()) onSkip() else onDone(picked)
                     },
                     colors = ButtonDefaults.buttonColors(),
-                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                     modifier = Modifier
                         .weight(1f)
                         .height(buttonHeight)
@@ -464,6 +465,8 @@ fun FriendsAppsPromptHost(landingShowing: Boolean) {
     androidx.compose.runtime.LaunchedEffect(landingShowing) {
         if (showing == null) showing = shouldAskFriendsAppsNow(landing.isDone(), landingShowing, store)
     }
+    // Over Home: the launch splash's mark has no header mark to land on (it fades instead).
+    if (showing == true) androidx.compose.runtime.SideEffect { com.gpo.yoin.ui.launch.LaunchSplash.onHomeCovered() }
     AnimatedVisibility(
         visible = showing == true,
         enter = YoinMotion.fadeIn(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) +

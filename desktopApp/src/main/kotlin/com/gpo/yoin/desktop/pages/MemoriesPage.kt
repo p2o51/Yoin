@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -386,7 +387,9 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
     val item = app.memories.item(m)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val pageScroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val side = minOf(maxWidth - 40.dp, if (spread) 340.dp else 300.dp).coerceAtLeast(160.dp)
             Box(Modifier.padding(top = 8.dp, bottom = 22.dp)) {
@@ -423,6 +426,8 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
         }
         m.otherAccount?.let { FromLine(it, Modifier.padding(top = 10.dp)) }
         Spacer(Modifier.height(24.dp))
+    }
+    PageScrollbar(pageScroll)
     }
 }
 
@@ -648,7 +653,9 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
     val c = MaterialTheme.colorScheme
     val cover = app.memories.coverUrl(m, 120)
     val colors = rememberBackdropColors(cover)
-    Column(Modifier.fillMaxSize().testTag(MemoriesTags.DIARY).verticalScroll(rememberScrollState())) {
+    val pageScroll = rememberScrollState()
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().testTag(MemoriesTags.DIARY).verticalScroll(pageScroll)) {
         if (header) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).pointerHoverIcon(PointerIcon.Hand)
@@ -736,6 +743,8 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
             m.otherAccount?.let { FromLine(it, Modifier.padding(start = 12.dp)) }
         }
         Spacer(Modifier.height(32.dp))
+    }
+    PageScrollbar(pageScroll)
     }
 }
 

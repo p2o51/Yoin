@@ -250,7 +250,7 @@ class ShareToInboxActivityTest {
             },
             openText = {},
         )
-        val controller = Robolectric.buildActivity(ShareToInboxActivity::class.java, send(read.link.url)).setup()
+        val controller = Robolectric.buildActivity(ShareToInboxActivity::class.java, send(read.link!!.url)).setup()
         val activity = controller.get()
         activity.open(read)
         shadowOf(android.os.Looper.getMainLooper()).idle()

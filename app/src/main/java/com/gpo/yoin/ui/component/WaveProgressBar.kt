@@ -30,11 +30,19 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -112,7 +120,13 @@ fun WaveProgressBar(
     // The fraction under a finger on the bar while it presses or drags, null
     // once it lifts (Now Playing's background lights the spot).
     onScrubPreview: ((Float?) -> Unit)? = null,
+    // YOI-70 (51): while the bar is dragged, an oval × rides above the finger; slide up onto it and let go, and the
+    // drag is called off (no seek; the preview goes back to the song's own time while the finger is on it). The ×
+    // is drawn by the screen (nothing clips it there): [onCancelMark] gets its centre in root px and whether the
+    // finger is on it, null once the drag ends. Null = no ×.
+    onCancelMark: ((center: Offset?, hot: Boolean) -> Unit)? = null,
 ) {
+    val cancelMark = onCancelMark != null
     val haptics = rememberYoinHaptics()
     val noteAnchorFractions = remember(noteAnchorsMs, durationMs) {
         if (durationMs <= 0L) emptyList()
@@ -131,6 +145,10 @@ fun WaveProgressBar(
     var rawDragFraction by remember { mutableFloatStateOf(0f) }
     var snappedAnchor by remember { mutableStateOf<Float?>(null) }
     var previewFraction by remember { mutableStateOf<Float?>(null) }
+    // YOI-70: the finger is on the ×, and where it is along the bar (px) for the × to ride above
+    var cancelHover by remember { mutableStateOf(false) }
+    var fingerX by remember { mutableFloatStateOf(0f) }
+    var barRoot by remember { mutableStateOf(Offset.Zero) }
     val latestOnScrubPreview by rememberUpdatedState(onScrubPreview)
     LaunchedEffect(Unit) {
         snapshotFlow { previewFraction }.collect { latestOnScrubPreview?.invoke(it) }
@@ -159,11 +177,27 @@ fun WaveProgressBar(
     }
     var trackWidthPx by remember { mutableIntStateOf(1) }
     var labelWidthPx by remember { mutableIntStateOf(0) }
+    val latestOnCancelMark by rememberUpdatedState(onCancelMark)
+    val density = LocalDensity.current
+    LaunchedEffect(cancelMark) {
+        if (!cancelMark) return@LaunchedEffect
+        snapshotFlow {
+            if (!isDragging) {
+                null
+            } else {
+                val lift = with(density) { CancelMarkLift.toPx() }
+                val half = with(density) { (CancelMarkWidth / 2).toPx() }
+                val x = fingerX.coerceIn(half, (trackWidthPx - half).coerceAtLeast(half))
+                Offset(barRoot.x + x, barRoot.y - lift) to cancelHover
+            }
+        }.collect { mark -> latestOnCancelMark?.invoke(mark?.first, mark?.second == true) }
+    }
     val acted = actedScrub?.invoke()?.let { magnetized(it.coerceIn(0f, 1f)) }
     val latestActed = rememberUpdatedState(acted)
 
     val settledProgress = progress.coerceIn(0f, 1f)
     val displayProgress = when {
+        isDragging && cancelHover -> settledProgress
         isDragging -> dragFraction
         acted != null -> acted
         previewFraction != null -> previewFraction!!.coerceIn(0f, 1f)
@@ -262,6 +296,25 @@ fun WaveProgressBar(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
+            .onGloballyPositioned { barRoot = it.positionInRoot() }
+            // YOI-70: the finger's height, seen on the way in (the horizontal drag only reports sideways moves)
+            .pointerInput(cancelMark) {
+                if (!cancelMark) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch = ev.changes.firstOrNull() ?: continue
+                        if (!isDragging || !ch.pressed) continue
+                        fingerX = ch.position.x.coerceIn(0f, size.width.toFloat())
+                        val onMark = ch.position.y <= -(CancelMarkLift - CancelMarkReach).toPx()
+                        if (onMark != cancelHover) {
+                            cancelHover = onMark
+                            previewFraction = if (onMark) null else dragFraction
+                            haptics.performTick()
+                        }
+                    }
+                }
+            }
             .pointerInput(durationMs) {
                 detectTapGestures(
                     onPress = { offset ->
@@ -282,27 +335,38 @@ fun WaveProgressBar(
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
+                        cancelHover = false
+                        fingerX = offset.x
                         rawDragFraction = (offset.x / size.width).coerceIn(0f, 1f)
                         dragFraction = magnetized(rawDragFraction)
                         previewFraction = dragFraction
                     },
                     onDragEnd = {
-                        haptics.performTick()
-                        onSeek(dragFraction)
+                        if (cancelHover) {
+                            // let go on the ×: nothing changes
+                            haptics.performLightTick()
+                            previewFraction = null
+                        } else {
+                            haptics.performTick()
+                            onSeek(dragFraction)
+                        }
                         isDragging = false
+                        cancelHover = false
                         snappedAnchor = null
                     },
                     onDragCancel = {
                         isDragging = false
+                        cancelHover = false
                         previewFraction = null
                         snappedAnchor = null
                     },
-                    onHorizontalDrag = { _, dragAmount ->
+                    onHorizontalDrag = { change, dragAmount ->
+                        fingerX = change.position.x.coerceIn(0f, size.width.toFloat())
                         val beforeRaw = rawDragFraction
                         rawDragFraction =
                             (rawDragFraction + dragAmount / size.width).coerceIn(0f, 1f)
                         dragFraction = magnetized(rawDragFraction)
-                        previewFraction = dragFraction
+                        previewFraction = if (cancelHover) null else dragFraction
                         // Light tick the moment a note captures the thumb…
                         val captured = noteAnchorFractions
                             .minByOrNull { kotlin.math.abs(it - rawDragFraction) }
@@ -424,3 +488,11 @@ private fun WaveProgressBarPreview() {
         }
     }
 }
+
+// YOI-70: the drag's ×, centred this far above the bar's top, and how far below its centre the finger already counts as on it
+private val CancelMarkLift = 72.dp
+private val CancelMarkReach = 30.dp
+
+/** The drag's × (an oval, YOI-70). */
+internal val CancelMarkWidth = 64.dp
+internal val CancelMarkHeight = 44.dp

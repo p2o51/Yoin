@@ -447,7 +447,7 @@ place, so the song that plays never stops or jumps (`docs/mac-player.md`, "Queue
 | **Move**: drag a row's handle within its part (queued or the rest); Media3 `moveMediaItem(from, to)` | drag the row (hover shows the handle) within its part; same semantics |
 | **Clear** (Next in queue): removes every user-added song still to play | the same (`clearQueued`) |
 | **Tap a song**: plays it from its start | click a row (or right-click → Play) |
-| **Shuffle**: Media3 inserts added songs at random points of its shuffle order; no reordering while shuffled ("Shuffle is on: turn it off to reorder songs."), removing works | the Mac's queue *is* the play order while shuffled, so Play next plays next and Add to queue lands after Next in queue; added songs join the unshuffled order right after the song they follow, so turning shuffle off keeps them there; no reordering while shuffled (same hint), removing works |
+| **Shuffle**: Media3 inserts added songs at random points of its shuffle order; no reordering while shuffled ("Shuffle is on: turn it off to reorder songs."), removing works | the Mac's queue *is* the play order while shuffled, so Play next plays next and Add to queue lands after Next in queue; added songs join the unshuffled order right after the song they follow, so turning shuffle off keeps them there; turning shuffle **on** keeps Next in queue right after the current song, in order, and shuffles only the rest (YOI-34: Media3 and iOS deal them out with the rest) — the engine keeps what it preloaded for them; no reordering while shuffled (same hint), removing works |
 | Apple Music: remove only, no reordering (MusicKit for Android) | Apple Music can be reordered too (MusicKit's entries on macOS) |
 | Spotify: Play next and Add to queue both append to Spotify's queue (App Remote `queue(uri)`: after earlier additions, before the rest); the sheet is read only | the same (`POST /me/player/queue?uri=`); the queue card shows Spotify's queue read only (no ✕, drag or Clear); a click restarts the album / playlist at that row (Android `restartAt`) |
 
@@ -512,7 +512,9 @@ longer rows (`AppleMusicMapper.song`).
   a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
   lost. “…” carries on from here when it's back." and resumes where it was.
 - **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
-- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs.
+- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs, and on Apple Music
+  songs since YOI-34 (MusicKit's entries rewritten in place); repeat one loops in the engine without a reload or a gap
+  (`docs/mac-player.md`, "Routing and queues").
 - **The phone's album About on the scrapbook**, read only (no AI on the Mac): cloud sync now keeps `album_about`
   (`MacAlbumAboutSyncAdapter`: :shared's `AlbumAboutSyncAdapter` per language over the store's `albumAbouts`; every
   language kept, never rewritten — the Mac relays the phone's versions as they are; the language shown is the one
@@ -522,6 +524,13 @@ longer rows (`AppleMusicMapper.song`).
   whole paragraph, the questions asked on the phone and where it came from), the newest question as the card when
   there's no paragraph, or the dashed ✦ circle (its tooltip says to generate it again on the phone) when the AI knew
   nothing. Dark themes with a bright tertiary container get a deep card with light ink (Android `albumAboutRoles`).
+- **Apple Music's own album notes** (YOI-34): an Apple Music album's `editorialNotes` (a library album's through its
+  `catalog` relationship, `include=tracks,catalog`; `standard`, else `short`, as plain text by :shared
+  `YoinAlbumAbout.editorialNotes`) are the card's paragraph before the phone's AI one, as on Android: no ✦, "Apple
+  Music" after About, "Apple Music's own notes on the album." when opened; the label falls back to the catalog's too.
+  The Mac still writes no AI About or Ask itself: there is no AI provider (Gemini key, on-device model) on the Mac, so
+  generating, regenerating and asking stay on the phone. `AppleMusicEditorialNotesTest`,
+  `PlaybackAboutUiTest.scrapbookAboutFromApplesNotes` (PNGs light and dark).
 - **Checked**: `MacPlayerRobustnessTest` (stream URLs per quality and format; skip, three in a row, a song ahead;
   reconnect with back-off, pause while reconnecting, a stall; gapless mode changes), `MacScrobblerTest`,
   `MacCloudSyncTest.should_showThePhonesAlbumAbout_readOnly_andRelayItUnchanged` (Android-format records from a seeded
@@ -532,7 +541,7 @@ longer rows (`AppleMusicMapper.song`).
   rewrote the queue in place (`YOIN_AV_DEBUG`: "replace from 1", no reload); `scrobble` submission=false at the
   start and submission=true at 95 s of the 190 s song in the record; the 404 song was skipped to the next.
 - **Not verified**: a real network drop or sleep / wake (the reconnect path ran in tests only); a real Navidrome's
-  transcodes and seeking inside one; Apple Music's editorial notes on the Mac's card (not read yet).
+  transcodes and seeking inside one; Apple Music's editorial notes against the real API (read from a fake only).
 
 ## Mac basics: menu bar, About, licenses, window (Mac 0.8 WP7, 2026-12-05)
 
@@ -1036,9 +1045,83 @@ ms from the press; "before" = `claude/mac-ui` with the probe only):
 | Queue popover | 121 / 294 | 17 / 17 |
 | Switch rail item | 417 / 598 | 16 / 16 |
 
-Phase 2 (not here): page caching with scroll restore on Back / Forward, the album header drawn from the clicked item,
-album cache and prefetch on hover, Focus mode's recomposition on every mouse move; and the sweep of the remaining
-`clickable` sites, `animateItem` placement and the Material buttons' hand cursor.
+### Phase 2: instant pages, Back / Forward with their scroll, scroll bars, cursors (2026-12-08)
+
+| Piece | Where | Rule |
+|---|---|---|
+| Page cache | `data/DetailCache.kt`, `YoinApp.loadDetail` | the album / playlist / artist pages read this session, for the account in use: an LRU of 48 pages, one read per page at a time (a page opened while its hover read is on the wire waits for that read), reads run in the app's scope so leaving a page doesn't throw its answer away; failures aren't kept; a page older than 2 min is shown, then read again quietly; everything is forgotten on an account switch, a sign-in again and Settings › Reload library, and every playlist page on a playlist write. Play / Shuffle / Add to queue of a card read through it too |
+| Instant head | `pages/AlbumPage.kt`, `pages/ArtistSearchPages.kt`, `pages/DetailLoad.kt` | a page not kept yet stands on the item it was opened from (`DetailCache.rememberItem`: a card, a rail row, a menu; Go to album from a song uses the song's album, artist and cover): the head (cover, title, artist, kind, year, the song count and length when the list had them) in the click's frame, the songs when they come; nothing for 400 ms, then a quiet ring (`QuietLoading`; also the other pages' `LoadingState` on the desktop profile); a failure shows in place of the songs with Retry. Play and Shuffle work before the songs are there |
+| Hover prefetch | `app/HoverPrefetch.kt`, `Modifier.prefetchOnHover` (cards via `itemGestures`, rail rows) | the pointer resting 150 ms on a card reads its page; leaving cancels the wait (a read already on the wire finishes into the cache); held while the wheel or trackpad scrolled in the last 150 ms (`ScrollActivity`); two reads at a time and eight per 5 s at most; nothing for a kept page, a song or another account's item |
+| Back / Forward | `app/Navigation.kt` (`currentKey`), `shell/YoinShell.kt` (`SaveableStateHolder`) | each place in the history keeps its saved state (scroll positions, the artist's kind filter) under its own key: Back and Forward land where the page was left; opening a page anew starts at the top (a browser's rule); places that leave the history (forward history cleared, beyond 100) let theirs go. Home draws its last read at once and reads again quietly |
+| Scroll bars | `shell/Common.kt` (`PageScrollbar`, `FittedScrollbar`, `YoinScrollbar`), `theme/ScrollbarMode.kt` | they follow macOS (`+[NSScroller preferredScrollerStyle]`, read at launch, on focus and every 5 s): with overlay scrollers (a trackpad, "When scrolling") a bar shows the moment its list scrolls or the pointer reaches it and fades 900 ms after (draw-only); with "Always" or a mouse they're always shown, as in phase 1. Now also on Artist, Settings, Memories (deck and diary), All Memories, the Inbox, the scrapbook, the expanded rail, the playlist popover and the licenses. `-Pyoin.dev.scrollbars=overlay\|always` overrides |
+| Wheel | `Main.kt` | per notch, drawn in the next frame, no animation (phase 1's `compose.scrolling.smooth.enabled=false`). No extra glide after a wheel or trackpad burst: Compose 1.13 only flings after the wheel for a non-default `FlingBehavior` (`ScrollingLogic.onScrollStopped` → `shouldBeTriggeredByMouseWheel` is false for `ScrollableDefaultFlingBehavior`, checked in the bytecode), and Yoin's lists use the default; the trackpad's momentum is macOS's own events. Only the Echoes pager snaps after the wheel (a pager should) |
+| Cursors | `shell/DesktopClickable.kt` (`Modifier.handCursor`) | the hand on every Material button and switch (Settings, sign-in, Cloud sync, Spotify, Edit Home, About, licenses, Retry), the rating bar, the Cloud sync row and a lyric note's ⋯; a disabled button keeps the arrow; menu rows keep the arrow (macOS) |
+
+The latency probe has a navigation run: `-Pyoin.dev.latency=auto,nav[,rounds=N][,quit]` starts each round cold
+(`LatencyProbe.resetCaches`), then opens an album card with no dwell, Back, the same album again, Back, another card
+after resting 500 ms on it, scrolls its songs, Back, ⌘] Forward, ⌘[ Back, one wheel notch on Home, scrolls Home, opens
+a card and goes Back; `phase` lines group the results, `restore <slot> <before> <after>` says whether a scroll came
+back. New marks: `page.tracks` (the first song row), `home.scroll` / `album.scroll` (read while drawing,
+`Modifier.latencyLive`).
+
+Measured 2026-12-09 on this Mac (gradle run, fake player, the demo Subsonic server — directly, and behind a proxy that
+answers every API call 80 ms later, a server across a network; 1280×820; 8 rounds each; medians, ms from the press or
+key reaching the event thread; "before" = main with only the probe; the Mac was otherwise quiet, load ≈ 12):
+
+| Step | before, 80 ms server | after, 80 ms server | before, local | after, local |
+|---|---|---|---|---|
+| Open an album card (cold): head / songs | 119 / 120 | **8** / 112 | 24 / 25 | **8** / 27 |
+| Open the same album again: songs | 119 | **13** | 27 | **12** |
+| Open a card rested on 500 ms: songs | 126 | **18** | 38 | **18** |
+| Back to Home: content | 126 | **21** | 35 | **22** |
+| ⌘] Forward to the album: songs | 126 | **17** | 26 | **17** |
+| One wheel notch: moved / settled | 2 / 2 | 2 / 2 | 2 / 2 | 2 / 2 |
+| Home's scroll after Back | lost (8 / 8) | **kept (8 / 8)** | lost | **kept** |
+
+### Phase 3: nothing redraws for nothing (2026-12-09)
+
+| Piece | Where | Rule |
+|---|---|---|
+| Focus | `shell/FocusMode.kt` | the pointer moving only nudges a conflated channel (no state write): the idle timer restarts in a `collectLatest`, and `idle` changes only when the controls fade out or come back; the controls' fade is read in layers (and through a `derivedStateOf` for showing the bar); the 5 Hz position reaches the lyrics through `derivedStateOf` on the current line (`rememberPositionState`). Moving the mouse over Focus recomposes nothing |
+| Seek | `ported/component/WaveProgressBar.kt` | Spotify's bar: the **press** seeks (the playhead and the sound go there at once), the pointer drags the playhead from the first pixel (one gesture, no slop), the release commits where it ended (a press and release in place seeks once); after a seek the bar shows the new spot until the player reports it (no flash back to the old one). Only the time bubble reads the pointer, so hovering the bar recomposes the bubble alone |
+| Menu rows | `shell/ContextMenu.kt` | the highlight moves in the row's pointer handler (it came from a `LaunchedEffect` on the hover state, a recomposition and an effect later); a move over a row takes the highlight back after the keys moved it away |
+| List placement | `shell/Common.kt` (`itemPlacement`) | Library's grid and list, the rail and the Inbox lay out a sort, filter or view change at once on the desktop profile; the phone profile keeps `animateItem` |
+| Toasts | `shell/Toasts.kt` | the time left is an `Animatable` run down linearly (held while hovered) and read only in the hairline's draw: the countdown recomposes nothing (it was a `withFrameMillis` loop recomposing the toast every frame) |
+
+Probe: `-Pyoin.dev.latency=auto,feel3[,rounds=N][,quit]` — recompositions per second of Focus with the pointer still
+and moving, and of a toast left alone (`LatencyProbe.count`, a `SideEffect` in each composable); a press held 300 ms
+on the paused wave (`wave` slot = the shown fraction ×1000); a 30 px drag in 6 px steps; four menu rows hovered
+(`menu.hl`). Measured 2026-12-09 on this Mac (gradle run, fake player, the demo Subsonic server, 1280×820, 16 rounds,
+medians; "before" = phase 2 with the probe only):
+
+| Measure | before | after |
+|---|---|---|
+| Focus, pointer moving: recompositions / s | 59.8 | **0** |
+| Press on the wave → playhead there | 318 ms (on the release) | **8.8 ms** |
+| Drag release: playhead flashes back to the old spot | every time | **never** |
+| Hover → menu row lit | 5.6 ms | **2.4 ms** |
+| A toast counting down: recompositions / s | 60.5 | **0** |
+
+### Phase 4: zero-waste ticks, instant covers & 0 ms local search (2026-12-09)
+
+| Piece | Where | Rule |
+|---|---|---|
+| Playback & store slicing | `Main.kt`, `shell/BottomBar.kt`, `shell/FocusMode.kt`, `shell/RightPanel.kt`, `shell/QueuePanel.kt`, `shell/LibraryRail.kt`, `shell/TitleRow.kt`, `pages/HomePage.kt`, `pages/AlbumPage.kt`, `pages/LibraryPage.kt` | the window root collects only `(current?.coverUrl, settings.themeMode)`; `BottomBar`, `FocusMode`, `LyricsTab`, `QueueCard` and `LibraryRail` exclude the player's 4 Hz `positionMs` samples from their state slices (`rememberPositionState(app.playback)` collects inside `produceState` so only `TransportProgressRow`, `NoteComposerRow` and lyric line changes recompose); Home / Library / TitleRow ignore `libraryOpens` and unrelated settings; `MenuLabels` is provided once via `LocalMenuLabels` in `YoinShell` (removing 26 `stringResource` calls per card/cell) |
+| Cover image engine | `image/CoverImages.kt`, `app/YoinApp.kt` | 4 decode buckets (`128 / 256 / 512 / 1024`) with an O(1) cross-bucket fallback (`cachedOrBest`) so opening an album header paints the already-decoded cover on frame 0 with zero placeholder flash and upgrades quietly; in-flight deduplication for bytes, Skia decode and palette seeds on an independent cache scope; explicit `.use {}` Skia native disposal (`SkImage`, `Surface`, `Paint`, snapshot); `diskName` cached with a thread-local SHA-256; disk mtime touched at most once per session off the read path; synchronous frame-0 `rememberCoverSeed`; hover prefetch and current-track observer pre-warm the hovered item's and next queued song's cover & seed |
+| Home lazy rows & caches | `pages/HomePage.kt`, `data/LibraryCache.kt`, `data/LocalStore.kt`, `app/LibraryFeed.kt` | `HomeContent` composes rows lazily in a `LazyColumn` and caches computed Echoes & Memory Ledger across Back/Forward (`keptHomeEchoes`, `keptMemoryLedger`); `LibraryCache.keptAlbums` caches disk reads in memory and `LibraryFeed.attach` exposes in-memory libraries synchronously; `LocalStore.update` skips full `.migrated()` scans on routine hot updates once no migration is pending |
+| Instant 0 ms local search & parallel reads | `pages/ArtistSearchPages.kt`, `data/SubsonicLibrary.kt`, `shell/LibraryRail.kt` | `SearchPage` runs `localSearch` over in-memory `LibraryContents` and `store.notes` synchronously at 0 ms on every keystroke (prefix matches before substring) and merges debounced server hits seamlessly (`mergeSearchHits`); `SubsonicLibrary.search` runs `search3` + `playlists()` in parallel (2× faster remote search); `LibraryRail.loadShelf` runs its 4 cold shelf fetches in parallel |
+
+Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar`, window root and `LibraryRail` recompositions/s while playing, recompositions on album-card clicks (`libraryOpens`), and instant local Search keystroke → first rendered result latency (`search.results`). Measured 2026-12-09 on this Mac (gradle run, fake player, `mock_subsonic_desktop.py --delay 150`, 1440×900, medians):
+
+| Measure | before (phase 3) | after (phase 4) |
+|---|---|---|
+| `BottomBar` while playing: recompositions / s | 4.0–5.0 | **0.0** |
+| Window root / `LibraryRail` while playing: recompositions / s | 4.0 | **0.0** |
+| Album click (`libraryOpens` write): root / bar / rail recompositions | ≥ 1 each | **0 / 0 / 0** |
+| Search keystroke → first rendered results (150 ms server) | ~420 ms | **15.7–23.8 ms** (~20× faster) |
+| Back to Home (scrolled / all Back, `auto,nav`) | 39.1 / 41.1 ms | **25.7 / 33.0 ms** (1.52× / 1.25×) |
+| ⌘] Forward to album (`auto,nav`) | 26.3 ms | **19.1 ms** (1.38×) |
+| Open hovered card (`auto,nav`) | 32.2 ms | **25.5 ms** (1.26×) |
 
 ## Not done yet
 

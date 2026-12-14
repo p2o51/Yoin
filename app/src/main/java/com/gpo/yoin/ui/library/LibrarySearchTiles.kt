@@ -156,7 +156,7 @@ internal fun SearchAllTiles(
                         actions = actions,
                         coverArtUrlBuilder = coverArtUrlBuilder,
                         modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
+                            fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         ),
@@ -184,7 +184,7 @@ internal fun SearchAllTiles(
                         actions = actions,
                         coverArtUrlBuilder = coverArtUrlBuilder,
                         modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
+                            fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         ),

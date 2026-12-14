@@ -2,6 +2,9 @@
 
 package com.gpo.yoin.ui.settings.backup
 
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.gpo.yoin.ui.component.seamScrolledPx
@@ -14,7 +17,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,7 +46,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -318,13 +319,13 @@ private fun LazyListScope.backupBody(
                 .padding(top = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            Button(
+            YoinButton(
                 onClick = {
                     haptics.performConfirm()
                     onRestore()
                 },
                 enabled = backup.trackCount > 0,
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 56.dp)
@@ -338,13 +339,13 @@ private fun LazyListScope.backupBody(
             }
             // Only the device that follows the playlist can read it again.
             if (backup.following && backup.sourceProfileId != null) {
-                FilledTonalButton(
+                YoinFilledTonalButton(
                     onClick = {
                         haptics.performClick()
                         onBackUpNow()
                     },
                     enabled = !backingUp,
-                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                     modifier = Modifier.heightIn(min = 56.dp).handPointer(enabled = !backingUp),
                 ) {
                     if (backingUp) {
@@ -841,12 +842,11 @@ private fun VersionRow(
             }
         },
         trailing = {
-            FilledTonalButton(
+            YoinFilledTonalButton(
                 onClick = {
                     haptics.performClick()
                     onRestore()
                 },
-                shapes = ButtonDefaults.shapes(),
                 contentPadding = PaddingValues(horizontal = 14.dp),
                 modifier = Modifier.handPointer(),
             ) { Text(stringResource(R.string.playlist_backup_restore)) }

@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -141,6 +143,8 @@ fun RatingSlider(
         thickness = thickness,
         modifier = modifier
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
+            // A control you press and drag: the hand, as every Yoin control (YOI-61 phase 2).
+            .pointerHoverIcon(PointerIcon.Hand)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -199,6 +203,8 @@ fun RatingSliderHorizontal(
                     true
                 }
             }
+            // A control you press and drag: the hand, as every Yoin control (YOI-61 phase 2).
+            .pointerHoverIcon(PointerIcon.Hand)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
