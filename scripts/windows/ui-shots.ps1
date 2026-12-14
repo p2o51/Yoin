@@ -56,9 +56,18 @@ foreach ($theme in @("LIGHT", "DARK")) {
         $env:YOIN_WINDOWHEIGHT = "$Height"
         $p = Start-Process -FilePath $Exe -PassThru
         try {
-            $deadline = (Get-Date).AddSeconds(40)
+            # A cold first start (Defender scanning the bundled DLLs, the JVM warming up) can take a while.
+            $deadline = (Get-Date).AddSeconds(120)
             do { Start-Sleep -Milliseconds 500; $p.Refresh() } while ($p.MainWindowHandle -eq [IntPtr]::Zero -and -not $p.HasExited -and (Get-Date) -lt $deadline)
-            if ($p.MainWindowHandle -eq [IntPtr]::Zero) { Write-Warning "${name}: no window"; $failed++; continue }
+            if ($p.MainWindowHandle -eq [IntPtr]::Zero) {
+                $state = if ($p.HasExited) { "exited with $($p.ExitCode)" } else { "still running" }
+                Write-Warning "${name}: no window ($state)"
+                Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host "  window: $($_.ProcessName) '$($_.MainWindowTitle)'" }
+                Get-ChildItem "$env:LOCALAPPDATA\Yoin" -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Write-Host "  $($_.FullName)" }
+                $failed++
+                if ($failed -ge 2) { break }
+                continue
+            }
             Start-Sleep -Seconds $SettleSeconds
             $h = $p.MainWindowHandle
             [YoinWin]::SetForegroundWindow($h) | Out-Null
