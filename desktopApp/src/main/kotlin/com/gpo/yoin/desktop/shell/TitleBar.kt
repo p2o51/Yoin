@@ -64,6 +64,18 @@ class TitleBarBridge(private val window: Window) {
         titleBar?.forceHitTest(false)
     }
 
+    /** Called for events a key of the row takes: the press stays in the app (Windows' title bar takes it otherwise). */
+    fun keepInApp() {
+        titleBar?.forceHitTest(true)
+    }
+
+    /**
+     * Windows: JBR's title bar area is the window's caption unless the app says otherwise for each event, so the
+     * whole row decides after its keys had the event ([titleRowHitTest]). The Mac's is the app's by default, and
+     * only the empty parts hand events over ([dragRegion]).
+     */
+    val decidesPerEvent: Boolean get() = isNative && com.gpo.yoin.desktop.DesktopOs.isWindows
+
     fun manualDrag(start: Point, windowStart: Point) {
         val now = MouseInfo.getPointerInfo()?.location ?: return
         window.setLocation(windowStart.x + now.x - start.x, windowStart.y + now.y - start.y)
@@ -83,7 +95,7 @@ val LocalTitleBar = staticCompositionLocalOf<TitleBarBridge?> { null }
  * Marks a part of the top row as window chrome: with the native title bar every pointer event there is
  * handed to the system; without it, a drag moves the window and a double-click zooms it.
  */
-fun Modifier.dragRegion(bridge: TitleBarBridge?): Modifier = if (bridge == null) this else pointerInput(bridge) {
+fun Modifier.dragRegion(bridge: TitleBarBridge?): Modifier = if (bridge == null || bridge.decidesPerEvent) this else pointerInput(bridge) {
     if (bridge.isNative) {
         awaitPointerEventScope {
             while (true) {
@@ -108,3 +120,28 @@ fun Modifier.dragRegion(bridge: TitleBarBridge?): Modifier = if (bridge == null)
         }
     }
 }
+
+/**
+ * Windows' one-row title bar (51, YOI-75): put on the whole top row. After the row's keys (search box, Settings,
+ * the avatar, Back / Forward) had each event, one they took — and the rest of a press that began on one — stays in
+ * the app; anything else goes to Windows as the caption (drag to move, double-click to maximise, Snap). CI checks it
+ * with real mouse input (scripts/windows/ui-checks.ps1). A no-op elsewhere.
+ */
+fun Modifier.titleRowHitTest(bridge: TitleBarBridge?): Modifier =
+    if (bridge == null || !bridge.decidesPerEvent) this else pointerInput(bridge) {
+        awaitPointerEventScope {
+            var inKey = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val taken = event.changes.any { it.isConsumed }
+                when (event.type) {
+                    androidx.compose.ui.input.pointer.PointerEventType.Press -> inKey = taken
+                    androidx.compose.ui.input.pointer.PointerEventType.Release -> {
+                        if (inKey) { bridge.keepInApp(); inKey = false; continue }
+                    }
+                    else -> {}
+                }
+                if (taken || inKey) bridge.keepInApp() else bridge.passToSystem()
+            }
+        }
+    }

@@ -94,7 +94,7 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
     val bridge = LocalTitleBar.current
     val dark = MaterialTheme.colorScheme.surfaceContainer.luminance() < 0.5f
     LaunchedEffect(bridge, dark) { bridge?.setControlsDark(dark) }
-    Box(modifier.fillMaxWidth().height(ShellLayout.TOP_ROW.dp)) {
+    Box(modifier.fillMaxWidth().height(ShellLayout.TOP_ROW.dp).titleRowHitTest(bridge)) {
         // The chrome under everything: drag / zoom where nothing else takes the press.
         Box(Modifier.fillMaxSize().dragRegion(bridge))
         Row(
