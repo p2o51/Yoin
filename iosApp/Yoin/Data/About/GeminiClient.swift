@@ -18,6 +18,10 @@ struct GeminiClient: Sendable {
     private static let braveBaseURL = "https://api.search.brave.com"
     private static let braveFallbackCodes: Set<Int> = [403, 404, 422]
     private static let adaptiveThinkingWords = ["thinking", "adaptive", "effort", "output_config"]
+    /// A 400 naming one of these refuses a deep-thinking request (Android `AiClient.THINKING_WORDS`).
+    private static let thinkingWords = ["think", "reason", "effort", "budget", "stream", "output_config"]
+    /// Gemini 2.x's thinking budget for a deep-thinking request; Gemini 3 takes a level instead.
+    static let geminiThinkingBudget = 8_192
 
     var baseURL: URL = GeminiClient.defaultBaseURL
     var session: URLSession = .shared
@@ -116,7 +120,8 @@ struct GeminiClient: Sendable {
                 temperature: nil,
                 useSearch: true,
                 timeout: 45,
-                requireNonEmpty: false
+                requireNonEmpty: false,
+                deep: false
             )
         } else {
             rawText = try await generateText(
@@ -146,7 +151,8 @@ struct GeminiClient: Sendable {
         artist: String,
         album: String,
         question: String,
-        targetLanguage: String
+        targetLanguage: String,
+        context: AskContext = .none
     ) async throws -> AskAnswer {
         let settings = resolvedAi(apiKey: apiKey)
         let searched = try await searchFor(ai: settings, queries: ["\(title) \(artist) \(question)"])
@@ -156,7 +162,8 @@ struct GeminiClient: Sendable {
             album: album,
             question: question,
             targetLanguage: targetLanguage,
-            searchLead: Self.searchLead(for: settings, pages: searched.pages)
+            searchLead: Self.searchLead(for: settings, pages: searched.pages),
+            context: context
         ) + searched.appendix
         let raw = try await generateText(
             ai: settings,
@@ -164,7 +171,8 @@ struct GeminiClient: Sendable {
             temperature: 0.8,
             useSearch: true,
             timeout: 45,
-            requireNonEmpty: true
+            requireNonEmpty: true,
+            deepThinking: context.wantsDeepThinking
         )
         return Self.parseAsk(raw, fallbackQuestion: question)
     }
@@ -360,13 +368,40 @@ struct GeminiClient: Sendable {
         return .geminiOnly(apiKey: apiKey)
     }
 
+    /// Sends `prompt`. `deepThinking` turns the service's thinking on for this one request (Android
+    /// `AiClient.generate`, YOI-94: an Ask question with lyrics or notes attached); see `geminiBody` and
+    /// `openAIPayload` for what each service gets. Where the model refuses it (a 400 about thinking), the
+    /// request goes again as it would have without. Without it every request is what it always was.
     func generateText(
         ai settings: AiSettings,
         prompt: String,
         temperature: Double?,
         useSearch: Bool,
         timeout: TimeInterval,
-        requireNonEmpty: Bool = true
+        requireNonEmpty: Bool = true,
+        deepThinking: Bool = false
+    ) async throws -> String {
+        guard deepThinking else {
+            return try await send(ai: settings, prompt: prompt, temperature: temperature, useSearch: useSearch,
+                                  timeout: timeout, requireNonEmpty: requireNonEmpty, deep: false)
+        }
+        do {
+            return try await send(ai: settings, prompt: prompt, temperature: temperature, useSearch: useSearch,
+                                  timeout: timeout, requireNonEmpty: requireNonEmpty, deep: true)
+        } catch let failure as Failure where Self.rejectsThinking(failure) {
+            return try await send(ai: settings, prompt: prompt, temperature: temperature, useSearch: useSearch,
+                                  timeout: timeout, requireNonEmpty: requireNonEmpty, deep: false)
+        }
+    }
+
+    private func send(
+        ai settings: AiSettings,
+        prompt: String,
+        temperature: Double?,
+        useSearch: Bool,
+        timeout: TimeInterval,
+        requireNonEmpty: Bool,
+        deep: Bool
     ) async throws -> String {
         switch settings.provider {
         case .gemini:
@@ -376,29 +411,23 @@ struct GeminiClient: Sendable {
                 temperature: temperature,
                 useSearch: useSearch,
                 timeout: timeout,
-                requireNonEmpty: requireNonEmpty
+                requireNonEmpty: requireNonEmpty,
+                deep: deep
             )
         case .deepSeek:
             return try await generateOpenAI(
                 ai: settings,
                 urlString: "\(AiSettings.deepSeekBaseURL)/chat/completions",
-                prompt: prompt,
-                temperature: temperature,
-                extra: ["thinking": ["type": "disabled"]],
+                payload: Self.openAIPayload(ai: settings, prompt: prompt, temperature: temperature,
+                                            useSearch: useSearch, deepThinking: deep),
                 timeout: timeout
             )
         case .qwen:
-            var extra: [String: Any] = ["enable_thinking": false]
-            if useSearch {
-                extra["enable_search"] = true
-                extra["search_options"] = ["forced_search": true]
-            }
             return try await generateOpenAI(
                 ai: settings,
                 urlString: "\(AiSettings.qwenBaseURL)/chat/completions",
-                prompt: prompt,
-                temperature: temperature,
-                extra: extra,
+                payload: Self.openAIPayload(ai: settings, prompt: prompt, temperature: temperature,
+                                            useSearch: useSearch, deepThinking: deep),
                 timeout: timeout
             )
         case .custom:
@@ -407,16 +436,11 @@ struct GeminiClient: Sendable {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             switch settings.prefs.customFormat {
             case .openAi:
-                var extra: [String: Any] = [:]
-                if let effort = Self.reasoningEffort(settings.prefs.customThinking) {
-                    extra["reasoning_effort"] = effort
-                }
                 return try await generateOpenAI(
                     ai: settings,
                     urlString: "\(base)/chat/completions",
-                    prompt: prompt,
-                    temperature: nil,
-                    extra: extra,
+                    payload: Self.openAIPayload(ai: settings, prompt: prompt, temperature: temperature,
+                                                useSearch: useSearch, deepThinking: deep),
                     timeout: timeout
                 )
             case .anthropic:
@@ -424,7 +448,8 @@ struct GeminiClient: Sendable {
                     ai: settings,
                     base: base,
                     prompt: prompt,
-                    timeout: timeout
+                    timeout: timeout,
+                    thinking: Self.customThinking(settings, deepThinking: deep)
                 )
             }
         }
@@ -436,13 +461,11 @@ struct GeminiClient: Sendable {
         temperature: Double?,
         useSearch: Bool,
         timeout: TimeInterval,
-        requireNonEmpty: Bool
+        requireNonEmpty: Bool,
+        deep: Bool
     ) async throws -> String {
-        let body = RequestBody(
-            contents: [.init(parts: [.init(text: prompt)])],
-            tools: useSearch ? [.init(googleSearch: .init())] : nil,
-            generationConfig: temperature.map { .init(temperature: $0) }
-        )
+        let body = Self.geminiBody(model: settings.modelId, prompt: prompt, temperature: temperature,
+                                   useSearch: useSearch, deepThinking: deep)
         var request = try Self.request(
             baseURL: baseURL,
             model: settings.modelId,
@@ -457,20 +480,12 @@ struct GeminiClient: Sendable {
     private func generateOpenAI(
         ai settings: AiSettings,
         urlString: String,
-        prompt: String,
-        temperature: Double?,
-        extra: [String: Any],
+        payload: [String: Any],
         timeout: TimeInterval
     ) async throws -> String {
         guard let url = URL(string: urlString), url.scheme != nil else {
             throw Failure(message: "Invalid endpoint URL")
         }
-        var payload: [String: Any] = [
-            "model": settings.modelId,
-            "messages": [["role": "user", "content": prompt]],
-        ]
-        if let temperature { payload["temperature"] = temperature }
-        for (k, v) in extra { payload[k] = v }
 
         let label = Self.providerLabel(settings)
         var request = URLRequest(url: url)
@@ -493,13 +508,13 @@ struct GeminiClient: Sendable {
         ai settings: AiSettings,
         base: String,
         prompt: String,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        thinking: AiThinking
     ) async throws -> String {
         let label = Self.providerLabel(settings)
         guard !base.isEmpty, let url = URL(string: "\(Self.anthropicBase(base))/messages"), url.scheme != nil else {
             throw Failure(message: "Invalid Anthropic URL")
         }
-        let thinking = settings.prefs.customThinking
         let root: [String: Any]
         do {
             root = try await postAnthropic(
@@ -919,7 +934,8 @@ struct GeminiClient: Sendable {
         artist: String,
         album: String,
         question: String,
-        targetLanguage: String
+        targetLanguage: String,
+        context: AskContext = .none
     ) -> String {
         askPrompt(
             title: title,
@@ -927,7 +943,8 @@ struct GeminiClient: Sendable {
             album: album,
             question: question,
             targetLanguage: targetLanguage,
-            searchLead: "Use the search tool to find accurate, up-to-date information."
+            searchLead: "Use the search tool to find accurate, up-to-date information.",
+            context: context
         )
     }
 
@@ -937,9 +954,13 @@ struct GeminiClient: Sendable {
         album: String,
         question: String,
         targetLanguage: String,
-        searchLead: String
+        searchLead: String,
+        // What the listener attached with @ (Android AskContextPrompt, YOI-94); none leaves the prompt as before.
+        context: AskContext = .none
     ) -> String {
-        """
+        let attached = AskContextPrompt.render(context)
+        let block = attached.isEmpty ? "" : "\n\(attached)\n"
+        return """
         Answer the following question about the song "\(title)" from the album "\(album)" by \(artist).
         \(searchLead)
         Write the title and answer in \(targetLanguage).
@@ -953,7 +974,7 @@ struct GeminiClient: Sendable {
         [ANSWER]
         The detailed answer. No more than 120 words. Plain prose only — no citation markers, headers, or bullet points.
         [/ANSWER]
-
+        \(block)
         Question: \(question)
         """
     }
@@ -1066,7 +1087,16 @@ struct GeminiClient: Sendable {
             struct GoogleSearch: Codable, Equatable {}
             var googleSearch: GoogleSearch
         }
-        struct GenerationConfig: Codable, Equatable { var temperature: Double }
+        struct GenerationConfig: Codable, Equatable {
+            var temperature: Double?
+            /// Only on a deep-thinking request (YOI-94); otherwise left out of the JSON.
+            var thinkingConfig: ThinkingConfig?
+        }
+        /// A level on Gemini 3, a budget on Gemini 2.x (which has no levels).
+        struct ThinkingConfig: Codable, Equatable {
+            var thinkingLevel: String?
+            var thinkingBudget: Int?
+        }
         var contents: [Content]
         var tools: [Tool]?
         var generationConfig: GenerationConfig?
@@ -1091,6 +1121,69 @@ struct GeminiClient: Sendable {
         case .qwen: "Qwen"
         case .custom: ai.modelId.isEmpty ? "Custom" : ai.modelId
         }
+    }
+
+    /// Gemini's request (Android `AiClient.requestBody`, Gemini). Without `deepThinking` it is what it always
+    /// was; with it, `generationConfig.thinkingConfig`: `thinkingLevel: high` on Gemini 3, an 8192-token
+    /// `thinkingBudget` on `gemini-2.` models.
+    static func geminiBody(model: String, prompt: String, temperature: Double?, useSearch: Bool,
+                           deepThinking: Bool) -> RequestBody {
+        let thinking = deepThinking ? geminiThinkingConfig(model) : nil
+        let config: RequestBody.GenerationConfig? = (temperature == nil && thinking == nil)
+            ? nil
+            : .init(temperature: temperature, thinkingConfig: thinking)
+        return RequestBody(
+            contents: [.init(parts: [.init(text: prompt)])],
+            tools: useSearch ? [.init(googleSearch: .init())] : nil,
+            generationConfig: config
+        )
+    }
+
+    static func geminiThinkingConfig(_ model: String) -> RequestBody.ThinkingConfig {
+        model.hasPrefix("gemini-2.")
+            ? .init(thinkingLevel: nil, thinkingBudget: geminiThinkingBudget)
+            : .init(thinkingLevel: "high", thinkingBudget: nil)
+    }
+
+    /// The chat-completions payload for DeepSeek, Qwen and Custom (OpenAI format) (Android
+    /// `AiClient.requestBody`). Without `deepThinking` it is what it always was: DeepSeek and Qwen with
+    /// thinking off, Custom at the level set in Settings. With it: DeepSeek `thinking: {type: enabled}`, Qwen
+    /// `enable_thinking: true`, Custom `reasoning_effort: high`. Custom sends no temperature.
+    static func openAIPayload(ai: AiSettings, prompt: String, temperature: Double?, useSearch: Bool,
+                              deepThinking: Bool) -> [String: Any] {
+        var payload: [String: Any] = [
+            "model": ai.modelId,
+            "messages": [["role": "user", "content": prompt]],
+        ]
+        switch ai.provider {
+        case .deepSeek:
+            if let temperature { payload["temperature"] = temperature }
+            payload["thinking"] = ["type": deepThinking ? "enabled" : "disabled"]
+        case .qwen:
+            if let temperature { payload["temperature"] = temperature }
+            payload["enable_thinking"] = deepThinking
+            if useSearch {
+                payload["enable_search"] = true
+                payload["search_options"] = ["forced_search": true]
+            }
+        case .custom, .gemini:
+            if let effort = reasoningEffort(customThinking(ai, deepThinking: deepThinking)) {
+                payload["reasoning_effort"] = effort
+            }
+        }
+        return payload
+    }
+
+    /// Custom's thinking level for one request: High when it should think hard, else the one set.
+    static func customThinking(_ ai: AiSettings, deepThinking: Bool) -> AiThinking {
+        deepThinking ? .high : ai.prefs.customThinking
+    }
+
+    /// A 400 that names thinking or reasoning: the model or the endpoint can't think on this request
+    /// (Qwen, say, thinks only when streaming). The deep-thinking request then goes again without.
+    static func rejectsThinking(_ error: Failure) -> Bool {
+        guard error.httpCode == 400 else { return false }
+        return thinkingWords.contains { error.message.localizedCaseInsensitiveContains($0) }
     }
 
     static func reasoningEffort(_ thinking: AiThinking) -> String? {

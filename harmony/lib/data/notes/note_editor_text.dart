@@ -107,7 +107,7 @@ final class EditorEdit {
 }
 
 abstract final class NoteEditorText {
-  /// The longest query the @ popup follows; past it the `@` is just a character.
+  /// The longest query an `@` carries (the @ picker starts from it); past it the `@` is just a character.
   static const maxQuery = 24;
 
   static const _at = 0x40;
