@@ -40,6 +40,12 @@
     <string name="library_favorites_section_artists">艺术家</string>
     <string name="library_favorites_section_albums">专辑</string>
     <string name="library_favorites_section_songs">歌曲</string>
+    <!-- YOI-92: the parts of a view's split chip in the tab row (part 0 is always All). -->
+    <string name="library_part_all">全部</string>
+    <string name="library_part_songs">歌曲</string>
+    <string name="library_part_albums">专辑</string>
+    <string name="library_part_playlists">播放列表</string>
+    <string name="library_part_artists">艺术家</string>
     <string name="library_search_section_artists">艺术家</string>
     <string name="library_search_section_albums">专辑</string>
     <string name="library_search_section_songs">歌曲</string>

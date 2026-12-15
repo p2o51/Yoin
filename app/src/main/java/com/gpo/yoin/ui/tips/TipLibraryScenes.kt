@@ -1349,15 +1349,15 @@ internal fun LibraryKindFilterDemo(playing: Boolean) {
     DemoPhone(playing = playing, script = {
         filter.value = ReleaseKindFilter.All
         delay(1_000)
-        moveTo("kindFilterRow", fx = KindSinglesFx)
+        moveTo("libraryTabPart-Albums-2")
         delay(250)
         tap { filter.value = ReleaseKindFilter.SinglesAndEps }
         delay(1_900)
-        moveTo("kindFilterRow", fx = KindAlbumsFx)
+        moveTo("libraryTabPart-Albums-1")
         delay(250)
         tap { filter.value = ReleaseKindFilter.Albums }
         delay(1_900)
-        moveTo("kindFilterRow", fx = KindAllFx)
+        moveTo("libraryTabPart-Albums-0")
         delay(250)
         tap { filter.value = ReleaseKindFilter.All }
         lift()
@@ -1374,7 +1374,3 @@ internal fun LibraryKindFilterDemo(playing: Boolean) {
     }
 }
 
-/** The kind chips across their row: All, Albums, Singles & EPs (fractions of the row). */
-private const val KindAllFx = 0.08f
-private const val KindAlbumsFx = 0.28f
-private const val KindSinglesFx = 0.6f
