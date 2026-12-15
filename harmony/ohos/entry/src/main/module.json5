@@ -7,6 +7,7 @@
     "mainElement": "EntryAbility",
     "deviceTypes": [
       "phone",
+      "tablet",
       "2in1"
     ],
     "deliveryWithInstall": true,
@@ -51,6 +52,11 @@
                 "scheme": "file",
                 "utd": "general.hyperlink",
                 "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "general.audio",
+                "maxFileSupported": 9
               }
             ]
           }

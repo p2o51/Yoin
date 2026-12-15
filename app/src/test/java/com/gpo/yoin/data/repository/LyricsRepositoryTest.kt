@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.repository
 
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.AiProviderStore
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.LyricsCache
 import com.gpo.yoin.data.local.LyricsCacheDao
@@ -27,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricsRepositoryTest {
+    private val aiStore = AiProviderStore.InMemory()
 
     private val source = mockk<MusicSource>(relaxed = true).also {
         every { it.id } returns MediaId.PROVIDER_SPOTIFY
@@ -45,7 +47,7 @@ class LyricsRepositoryTest {
         lyricsTranslationCacheDao = translationCacheDao,
         lyricsProviderRegistry = registry,
         geminiService = geminiService,
-        aiSettings = AiSettingsResolver(geminiConfigDao = geminiConfigDao, aiProviderStore = null),
+        aiSettings = AiSettingsResolver(geminiConfigDao = geminiConfigDao, aiProviderStore = aiStore),
         isrcReleaseNames = { _, _ -> null },
         clock = clock,
     )
@@ -129,7 +131,7 @@ class LyricsRepositoryTest {
     @Test
     fun should_rethrowCancellationException_when_translateLyricsCancelledDuringAiCall() = runTest {
         every { geminiConfigDao.getConfig() } returns flowOf(
-            GeminiConfig(apiKey = "key-1", targetLanguage = "English"),
+            geminiConfigWithKey(aiStore, "key-1", targetLanguage = "English"),
         )
         coEvery {
             translationCacheDao.get(any(), any(), any(), any(), any())
@@ -158,7 +160,7 @@ class LyricsRepositoryTest {
     @Test
     fun should_returnAlreadyTargetLanguage_when_chineseLyricsTranslatedToChinese() = runTest {
         every { geminiConfigDao.getConfig() } returns flowOf(
-            GeminiConfig(apiKey = "key-1", targetLanguage = "Simplified Chinese"),
+            geminiConfigWithKey(aiStore, "key-1", targetLanguage = "Simplified Chinese"),
         )
         val repo = repository()
 
@@ -181,7 +183,7 @@ class LyricsRepositoryTest {
     @Test
     fun should_returnApiKeyMissing_when_translateLyricsHasNoConfiguredAiKey() = runTest {
         every { geminiConfigDao.getConfig() } returns flowOf(
-            GeminiConfig(apiKey = "", targetLanguage = "English"),
+            geminiConfigWithKey(aiStore, "", targetLanguage = "English"),
         )
         coEvery { translationCacheDao.get(any(), any(), any(), any(), any()) } returns null
         val repo = repository()

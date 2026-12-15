@@ -14,7 +14,7 @@ import com.gpo.yoin.data.local.LocalRating
 import com.gpo.yoin.data.local.LocalRatingDao
 import com.gpo.yoin.data.local.LyricsCacheDao
 import com.gpo.yoin.data.local.MemoryCopyCacheDao
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongAboutEntryDao
 import com.gpo.yoin.data.local.SongNote
@@ -58,6 +58,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YoinRepositoryTest {
+    private val aiStore = AiProviderStore.InMemory()
+
     private val library = mockk<MusicLibrary>()
     private val writeActions = FakeWriteActions()
     private val source = mockk<MusicSource>()
@@ -78,6 +80,7 @@ class YoinRepositoryTest {
     private val repositoryScope = CoroutineScope(SupervisorJob())
 
     private val repository = testYoinRepository(
+        aiProviderStore = aiStore,
         repositoryScope = repositoryScope,
         activeSource = MutableStateFlow(source),
         activeProfileId = MutableStateFlow("spotify-profile"),
@@ -466,7 +469,7 @@ class YoinRepositoryTest {
         coEvery {
             songAboutEntryDao.getCanonical("fake love", "drake", "certified lover boy")
         } returns listOf(canonicalRow(SongAboutEntry.CANON_CREATION_TIME, "2024"))
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         coEvery {
             geminiService.generateCanonicalAbout(AiSettings.geminiOnly("key"), "Fake Love", "Drake", "Certified Lover Boy", "English")
         } returns listOf(
@@ -491,7 +494,7 @@ class YoinRepositoryTest {
         coEvery {
             songAboutEntryDao.getCanonical(any(), any(), any())
         } returns emptyList()
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         coEvery {
             geminiService.generateCanonicalAbout(AiSettings.geminiOnly("key"), "Fake Love", "Drake", "Certified Lover Boy", "English")
         } returns listOf(
@@ -527,7 +530,7 @@ class YoinRepositoryTest {
     @Test
     fun ensureCanonicalAbout_returns_ApiKeyMissing_when_key_blank() = runTest {
         coEvery { songAboutEntryDao.getCanonical(any(), any(), any()) } returns emptyList()
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "  "))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "  "))
 
         val result = repository.ensureCanonicalAbout(
             title = "Fake Love",
@@ -543,7 +546,7 @@ class YoinRepositoryTest {
         coEvery {
             songAboutEntryDao.getCanonical("fake love", "drake", "certified lover boy")
         } returns listOf(canonicalRow(SongAboutEntry.CANON_CREATION_TIME, "2024"))
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "  "))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "  "))
 
         val result = repository.ensureCanonicalAbout(
             title = "Fake Love",
@@ -559,7 +562,7 @@ class YoinRepositoryTest {
 
     @Test
     fun askAboutSong_normalizes_keys_and_persists_new_ask_row() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         coEvery {
             geminiService.askAboutSong(AiSettings.geminiOnly("key"), "Fake Love", "Drake", "CLB", "What does the chorus mean?", "English")
         } returns GeminiService.AskAnswer(
@@ -637,7 +640,7 @@ class YoinRepositoryTest {
 
     @Test
     fun regenerateAboutEntry_asks_the_question_again_and_keeps_its_place() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         val row = askRow(
             question = "What does the chorus mean?",
             answer = "It's about betrayal.",
@@ -663,7 +666,7 @@ class YoinRepositoryTest {
 
     @Test
     fun regenerateAboutEntry_writes_only_the_one_canonical_field() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         val row = SongAboutEntry(
             titleKey = "fake love",
             artistKey = "drake",
@@ -697,7 +700,7 @@ class YoinRepositoryTest {
 
     @Test
     fun regenerateAboutEntry_leaves_the_row_when_gemini_has_nothing() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         val row = askRow(question = "Who sampled it?", answer = "Nobody yet.", createdAt = 1_000L, updatedAt = 1_000L)
         coEvery { songAboutEntryDao.get(any(), any(), any(), any(), any()) } returns row
         coEvery { geminiService.askAboutSong(any(), any(), any(), any(), any(), any()) } returns
@@ -857,7 +860,7 @@ class YoinRepositoryTest {
 
     @Test
     fun generateAskTitle_returns_short_heading_for_loading_state() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         coEvery {
             geminiService.generateAskTitle(AiSettings.geminiOnly("key"), "Fake Love", "Drake", "CLB", "What does the chorus mean?", "English")
         } returns "Chorus meaning"
@@ -877,7 +880,7 @@ class YoinRepositoryTest {
 
     @Test
     fun askAboutSong_reask_preserves_createdAt_but_refreshes_updatedAt() = runTest {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key"))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key"))
         coEvery {
             geminiService.askAboutSong(any(), any(), any(), any(), any(), any())
         } returns GeminiService.AskAnswer(
@@ -926,7 +929,7 @@ class YoinRepositoryTest {
     fun translateLyrics_returns_cached_translation_without_calling_gemini() = runTest {
         coEvery {
             geminiConfigDao.getConfig()
-        } returns flowOf(GeminiConfig(apiKey = "", targetLanguage = "Simplified Chinese"))
+        } returns flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = "Simplified Chinese"))
         coEvery {
             lyricsTranslationCacheDao.get(
                 trackProvider = "spotify",
@@ -969,7 +972,7 @@ class YoinRepositoryTest {
         } returns null
         coEvery {
             geminiConfigDao.getConfig()
-        } returns flowOf(GeminiConfig(apiKey = "key", targetLanguage = "Simplified Chinese"))
+        } returns flowOf(geminiConfigWithKey(aiStore, "key", targetLanguage = "Simplified Chinese"))
         coEvery {
             geminiService.translateLyricLines(
                 ai = AiSettings.geminiOnly("key"),
@@ -1031,7 +1034,7 @@ class YoinRepositoryTest {
         // No Gemini key: the chosen service's own key is the one that counts.
         coEvery {
             geminiConfigDao.getConfig()
-        } returns flowOf(GeminiConfig(apiKey = "", targetLanguage = "Simplified Chinese"))
+        } returns flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = "Simplified Chinese"))
         coEvery {
             geminiService.translateLyricLines(
                 ai = AiSettings(deepSeek, geminiKey = ""),
@@ -1070,7 +1073,7 @@ class YoinRepositoryTest {
     fun translateLyrics_skips_gemini_when_chinese_target_and_lyrics_already_chinese() = runTest {
         coEvery {
             geminiConfigDao.getConfig()
-        } returns flowOf(GeminiConfig(apiKey = "key", targetLanguage = "Simplified Chinese"))
+        } returns flowOf(geminiConfigWithKey(aiStore, "key", targetLanguage = "Simplified Chinese"))
 
         val result = repository.translateLyrics(
             trackId = MediaId.spotify("track-1"),
@@ -1096,7 +1099,7 @@ class YoinRepositoryTest {
     fun translateLyrics_doesNotSkip_when_chinese_target_but_lyrics_contain_kana() = runTest {
         coEvery {
             geminiConfigDao.getConfig()
-        } returns flowOf(GeminiConfig(apiKey = "", targetLanguage = "Simplified Chinese"))
+        } returns flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = "Simplified Chinese"))
         coEvery {
             lyricsTranslationCacheDao.get(any(), any(), any(), any(), any())
         } returns null

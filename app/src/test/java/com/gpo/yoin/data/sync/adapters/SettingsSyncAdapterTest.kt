@@ -36,7 +36,7 @@ class SettingsSyncAdapterTest {
 
     @Test
     fun should_captureNothing_when_everySettingIsDefault() = runTest {
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
         db.spotifyConfigDao().upsert(SpotifyConfig(clientId = "  "))
 
         assertTrue(adapter.readAll(null).isEmpty())
@@ -44,7 +44,7 @@ class SettingsSyncAdapterTest {
 
     @Test
     fun should_captureExplicitValues_when_userSetThem() = runTest {
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Japanese"))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         db.spotifyConfigDao().upsert(SpotifyConfig(clientId = "client-123"))
         seam.stored = "dots"
 
@@ -56,30 +56,28 @@ class SettingsSyncAdapterTest {
     }
 
     @Test
-    fun should_applyLanguageAndKeepApiKey_when_noAboutEntriesExist() = runTest {
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "secret-key", targetLanguage = "English"))
+    fun should_applyLanguage_when_noAboutEntriesExist() = runTest {
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "English"))
 
         val outcome = adapter.apply(null, LANGUAGE, value("Korean"), 1L, null)
 
         val stored = db.geminiConfigDao().getConfig().first()!!
         assertEquals("Korean", stored.targetLanguage)
-        assertEquals("secret-key", stored.apiKey)
         assertEquals(ApplyOutcome.Applied(hashOf(adapter.project(value("Korean")))), outcome)
         assertEquals(hashOf(adapter.project(value("Korean"))), hashOf(adapter.readAll(null).single().projection))
     }
 
     @Test
-    fun should_insertRowWithEmptyApiKey_when_geminiConfigAbsent() = runTest {
+    fun should_insertRow_when_geminiConfigAbsent() = runTest {
         adapter.apply(null, LANGUAGE, value("French"), 1L, null)
 
         val stored = db.geminiConfigDao().getConfig().first()!!
         assertEquals("French", stored.targetLanguage)
-        assertEquals("", stored.apiKey)
     }
 
     @Test
     fun should_skipLanguageByPolicy_when_aboutEntriesExist() = runTest {
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "German"))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "German"))
         db.songAboutEntryDao().upsert(aboutEntry())
         val current = hashOf(adapter.readAll(null).single().projection)
 
@@ -100,7 +98,7 @@ class SettingsSyncAdapterTest {
 
     @Test
     fun should_skipChangedLocally_when_languageSetHereMeanwhile() = runTest {
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Spanish"))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Spanish"))
 
         val outcome = adapter.apply(null, LANGUAGE, value("Korean"), 1L, null)
 
@@ -161,7 +159,7 @@ class SettingsSyncAdapterTest {
     fun should_captureDefaultLanguage_when_userSwitchesBackWhileTracked() = runTest {
         val trackedAdapter = SettingsSyncAdapter(db, seam, tracked = { it == LANGUAGE })
         // What AiSettingsViewModel.setTargetLanguage leaves behind after Japanese -> English.
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
 
         val row = trackedAdapter.readAll(null).single()
 
@@ -172,7 +170,7 @@ class SettingsSyncAdapterTest {
     @Test
     fun should_readBackDefaultLanguage_when_defaultAppliedWhileTracked() = runTest {
         val trackedAdapter = SettingsSyncAdapter(db, seam, tracked = { it == LANGUAGE })
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "secret-key", targetLanguage = "Japanese"))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         val japanese = hashOf(trackedAdapter.readAll(null).single().projection)
 
         val outcome = trackedAdapter.apply(null, LANGUAGE, value("English"), 1L, expectedLocalHash = japanese)
@@ -180,15 +178,14 @@ class SettingsSyncAdapterTest {
         val english = hashOf(adapter.project(value("English")))
         assertEquals(ApplyOutcome.Applied(english), outcome)
         assertEquals(english, hashOf(trackedAdapter.readAll(null).single().projection))
-        assertEquals("secret-key", db.geminiConfigDao().getConfig().first()!!.apiKey)
     }
 
     @Test
     fun should_notRestoreOldLanguage_when_userSwitchedBackToDefault() = runTest {
         val trackedAdapter = SettingsSyncAdapter(db, seam, tracked = { it == LANGUAGE })
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Japanese"))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         val japanese = hashOf(trackedAdapter.readAll(null).single().projection)
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
 
         // The engine re-applies the replica's Japanese with the hash it last stored.
         val outcome = trackedAdapter.apply(null, LANGUAGE, value("Japanese"), 1L, expectedLocalHash = japanese)
@@ -218,7 +215,7 @@ class SettingsSyncAdapterTest {
             seam = seam,
             decodeCredentials = { null },
         ).single { it.kind == SyncKinds.SETTING }
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = GeminiConfig.DEFAULT_TARGET_LANGUAGE))
         assertTrue(settings.readAll(null).isEmpty())
 
         fixtures.syncDb.syncDao().upsertLocalState(

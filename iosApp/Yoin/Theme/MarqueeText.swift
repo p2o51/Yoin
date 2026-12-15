@@ -1,4 +1,5 @@
 import SwiftUI
+import YoinShared
 
 /// One line that scrolls when it doesn't fit (Compose basicMarquee, as Android's Now Playing pill sets
 /// it): still for [initialDelay], then it travels left at [velocity] with a copy following a third of
@@ -152,5 +153,16 @@ struct MarqueeText: View {
         let moving = Double(travel / velocity)
         let phase = (t - initialDelay).truncatingRemainder(dividingBy: moving + repeatDelay)
         return phase >= moving ? 0 : -CGFloat(phase) * velocity
+    }
+}
+
+extension MarqueeText {
+    /// [card] in a type role, for a line that was `Text(…).yoinRole(role).lineLimit(1)` (yoinRole's font,
+    /// tracking and line box): where a name used to end in "…" (YOI-71).
+    static func card(_ text: String, role: YoinTokens.TypographyStyle, weight: Font.Weight? = nil, color: Color,
+                     paused: Bool = false) -> some View {
+        card(text, font: .gsf(role.size.cg, weight ?? Font.Weight(gsf: role.weight)), color: color, paused: paused)
+            .tracking(role.letterSpacing.cg)
+            .frame(minHeight: role.lineHeight.cg)
     }
 }

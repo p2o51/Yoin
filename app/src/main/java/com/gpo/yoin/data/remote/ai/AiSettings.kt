@@ -40,10 +40,11 @@ enum class AiThinking { Off, Low, Medium, High }
 /** Custom's search choices, in the order the menu lists them (owner 2026-11-14 added Brave and 豆包). */
 enum class AiSearchService { DeepSeek, Exa, Tavily, Brave, Doubao, None }
 
-/** What the user set, minus the Gemini key (that one still lives in `gemini_config`). */
+/** What the user set: the service, its tier and every key (Gemini's too since v46). */
 data class AiProviderPrefs(
     val provider: AiProvider = AiProvider.Gemini,
     val tier: AiTier = AiTier.Good,
+    val geminiKey: String = "",
     val deepSeekKey: String = "",
     val qwenKey: String = "",
     val customFormat: AiApiFormat = AiApiFormat.OpenAi,
@@ -89,7 +90,7 @@ data class AiProviderPrefs(
 /** Everything one AI call needs. Built per call from the stored config. */
 data class AiSettings(
     val prefs: AiProviderPrefs,
-    val geminiKey: String,
+    val geminiKey: String = prefs.geminiKey,
 ) {
     val provider: AiProvider get() = prefs.provider
 
@@ -158,6 +159,6 @@ data class AiSettings(
         const val QWEN_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
         /** The settings every install had before v2: Gemini 3.1 Flash-Lite with Google Search. */
-        fun geminiOnly(apiKey: String): AiSettings = AiSettings(AiProviderPrefs(), apiKey)
+        fun geminiOnly(apiKey: String): AiSettings = AiSettings(AiProviderPrefs(geminiKey = apiKey))
     }
 }

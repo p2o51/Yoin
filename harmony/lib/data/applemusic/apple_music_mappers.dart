@@ -307,6 +307,7 @@ Playlist? playlistFrom(AppleMusicJson resource) {
     // Apple names no owner: a library playlist the user can edit is theirs (Android).
     ownedByMe: isLibraryId(id) && a['canEdit'] is bool ? a['canEdit'] as bool : null,
     libraryAddedAt: text(a, 'dateAdded'),
+    updatedAt: text(a, 'lastModifiedDate'),
   );
 }
 
@@ -355,6 +356,7 @@ Playlist playlistWithTracks(Playlist playlist, List<Track> tracks) => Playlist(
   comment: playlist.comment,
   ownedByMe: playlist.ownedByMe,
   libraryAddedAt: playlist.libraryAddedAt,
+  updatedAt: playlist.updatedAt,
 );
 
 /// A library playlist's catalog playlist (`playParams.globalId`, `pl.…`), if any.

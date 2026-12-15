@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch splash background (values/colors.xml). Light: the system's own surfaceContainerLow (tone 96), the middle of Home's page gradient. -->
+    <color name="yoin_splash_background">@android:color/system_surface_container_low_light</color>
+</resources>

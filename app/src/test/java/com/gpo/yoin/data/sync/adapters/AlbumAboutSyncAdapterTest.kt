@@ -71,7 +71,7 @@ class AlbumAboutSyncAdapterTest {
 
     @Test
     fun should_neverDeleteFromSync() = runTest {
-        dao.insertGeminiConfigIfAbsent(GeminiConfig(apiKey = ""))
+        dao.insertGeminiConfigIfAbsent(GeminiConfig())
         dao.upsertAlbumAbout(
             AlbumAboutEntry("spotify", "al-1", "Blonde", "Frank Ocean", "canonical", "blurb", null, null, "x", 1, 1),
         )

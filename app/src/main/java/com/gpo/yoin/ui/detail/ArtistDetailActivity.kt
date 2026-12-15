@@ -6,7 +6,6 @@ import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,13 +37,14 @@ import com.gpo.yoin.ui.nowplaying.pageBesideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
+import com.gpo.yoin.ui.navigation.keyboard.PlaybackKeysActivity
 
 /**
  * Standalone Activity for an artist detail page. Opening an album from here
  * launches [AlbumDetailActivity] as another Activity, so each hop gets the
  * device-native cross-Activity predictive back.
  */
-class ArtistDetailActivity : ComponentActivity() {
+class ArtistDetailActivity : PlaybackKeysActivity() {
     private val detailLaunchGate = DetailActivityLaunchGate()
 
     override fun onResume() {

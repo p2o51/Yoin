@@ -177,7 +177,7 @@ final class PlayingHandoff: NSObject, NSUserActivityDelegate {
     }
 
     private func sync() {
-        guard let model, let t = model.player.currentTrack else {
+        guard let model, let t = model.player.currentTrack, !t.isTemporary else {
             activity?.invalidate()
             activity = nil
             return
@@ -209,7 +209,8 @@ final class PlayingHandoff: NSObject, NSUserActivityDelegate {
     }
 
     static func payload(_ model: AppModel, now: Date = Date()) -> HandoffPlaying? {
-        guard let t = model.player.currentTrack else { return nil }
+        // An Inbox entry's own audio (a temporary track: a share's stream, a file on this device) isn't handed off.
+        guard let t = model.player.currentTrack, !t.isTemporary else { return nil }
         let playlistId: String? = if case .playlist(let id, _) = model.playingFrom { id } else { nil }
         let account = model.profiles.active.flatMap {
             HandoffAccounts.key(of: $0, spotifyUserId: model.profiles.store.spotify($0.id)?.userId)

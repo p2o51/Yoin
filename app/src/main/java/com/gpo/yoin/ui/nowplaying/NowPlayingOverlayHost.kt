@@ -154,6 +154,7 @@ fun NowPlayingOverlayHost(
     val nowPlayingUiState by viewModel.uiState.collectAsState()
     val aboutUiState by viewModel.aboutUiState.collectAsState()
     val askState by viewModel.askState.collectAsState()
+    val queueSheetOpen by viewModel.queueSheetOpen.collectAsState()
     val stageMode by viewModel.stageMode.collectAsState()
     val panelPreferred by viewModel.panelPreferred.collectAsState()
     val detailPage by viewModel.detailPage.collectAsState()
@@ -866,7 +867,13 @@ fun NowPlayingOverlayHost(
                     LocalShareRetained provides shareRetained,
                     LocalShareSources provides shareSources,
                     LocalNowPlayingSing provides singUi,
+                    // An Inbox entry's own audio (Inbox phase 2): 收进资料库 and the locked rating's hint.
+                    LocalNowPlayingTemporary provides remember(viewModel) {
+                        NowPlayingTemporaryActions(onKeep = viewModel::openKeep, onLockedHint = viewModel::showLockedHint)
+                    },
                     LocalFocusInkHost provides focusInkHost,
+                    LocalNowPlayingQueueSheet provides
+                        NowPlayingQueueSheetHost(queueSheetOpen, viewModel::setQueueSheetOpen),
                 ) {
                     NowPlayingScreen(
                         // Playing.isPlaying is overridden with the EAGER projection:
@@ -1229,6 +1236,11 @@ fun BoxScope.NowPlayingAccessories(
             )
             if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
         }
+    }
+
+    val keepSheet by viewModel.keepSheet.collectAsState()
+    keepSheet?.let { keep ->
+        TemporaryKeepSheet(keep = keep, onKeep = viewModel::keep, onDismiss = viewModel::closeKeep)
     }
 
     val picker by viewModel.playlistPicker.collectAsState()

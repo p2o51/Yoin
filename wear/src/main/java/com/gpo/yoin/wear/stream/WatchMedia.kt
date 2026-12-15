@@ -7,6 +7,8 @@ import androidx.media3.common.MediaMetadata
 import com.gpo.yoin.shared.data.model.SongInfo
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearEntity
+import com.gpo.yoin.shared.wear.WearTrackRow
+import com.gpo.yoin.shared.release.ContentRating
 
 /** A song the watch can stream: a Subsonic song of [profileId], with what the player and the phone need. */
 data class WatchTrack(
@@ -21,9 +23,24 @@ data class WatchTrack(
     val coverArtId: String?,
     val durationMs: Long,
     val starred: Boolean,
+    /** The album's track number, disc and explicit mark, for the track list (not carried through the player). */
+    val number: Int? = null,
+    val disc: Int? = null,
+    val explicit: Boolean = false,
 ) {
     /** `subsonic:<rawId>`, the id the phone files ratings and plays under. */
     val trackId: String get() = "subsonic:$rawId"
+
+    /** This song as a row of the watch's track list (no rating: that is the phone's). */
+    fun row(): WearTrackRow = WearTrackRow(
+        id = trackId,
+        title = title,
+        artist = artist?.takeIf { it.isNotBlank() },
+        durationMs = durationMs,
+        number = number,
+        disc = disc,
+        explicit = explicit,
+    )
 
     companion object {
         fun of(profileId: String, song: SongInfo): WatchTrack = WatchTrack(
@@ -36,6 +53,9 @@ data class WatchTrack(
             coverArtId = song.coverArtId,
             durationMs = (song.durationSec ?: 0) * 1_000L,
             starred = song.starred,
+            number = song.track,
+            disc = song.disc,
+            explicit = song.contentRating == ContentRating.Explicit,
         )
     }
 }

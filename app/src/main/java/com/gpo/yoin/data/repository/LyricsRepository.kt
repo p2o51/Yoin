@@ -77,7 +77,8 @@ internal class LyricsRepository(
             }
             return cached.toLoadedLyrics()
         }
-        if (source.id == MediaId.PROVIDER_SUBSONIC) {
+        // A temporary track (an Inbox entry's own audio) isn't the server's: its lyrics are looked up publicly.
+        if (source.id == MediaId.PROVIDER_SUBSONIC && trackId.provider != MediaId.PROVIDER_INBOX) {
             return source.metadata().getLyrics(trackId)?.let { lyrics ->
                 YoinRepository.LoadedLyrics(
                     lyrics = lyrics,
@@ -344,7 +345,7 @@ internal class LyricsRepository(
         )?.let { return it }
 
         val sourceHash = buildLyricsTranslationSourceHash(t, a, sourceLines)
-        val resolvedAi = aiSettings.settingsFor(config)
+        val resolvedAi = aiSettings.settings()
         val translationModel = resolvedAi.modelId
         val cached = lyricsTranslationCacheDao.get(
             trackProvider = trackId.provider,

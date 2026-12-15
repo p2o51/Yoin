@@ -29,18 +29,21 @@ class AiSettingsResolverTest {
     @Test
     fun should_returnNullAndNotReady_when_geminiKeyIsMissingOrBlank() = runTest {
         val dao = mockk<GeminiConfigDao>()
-        every { dao.getConfig() } returns flowOf(GeminiConfig(apiKey = "   "))
-        val resolver = AiSettingsResolver(geminiConfigDao = dao, aiProviderStore = null)
+        every { dao.getConfig() } returns flowOf(GeminiConfig())
+        listOf(null, AiProviderStore.InMemory(AiProviderPrefs(geminiKey = "   "))).forEach { store ->
+            val resolver = AiSettingsResolver(geminiConfigDao = dao, aiProviderStore = store)
 
-        assertNull(resolver.readyAi())
-        assertFalse(resolver.isAiReady())
+            assertNull(resolver.readyAi())
+            assertFalse(resolver.isAiReady())
+        }
     }
 
     @Test
     fun should_returnReadyAi_when_geminiKeyIsConfigured() = runTest {
         val dao = mockk<GeminiConfigDao>()
-        every { dao.getConfig() } returns flowOf(GeminiConfig(apiKey = "gem-key-123"))
-        val resolver = AiSettingsResolver(geminiConfigDao = dao, aiProviderStore = null)
+        every { dao.getConfig() } returns flowOf(GeminiConfig())
+        val store = AiProviderStore.InMemory(AiProviderPrefs(geminiKey = "gem-key-123"))
+        val resolver = AiSettingsResolver(geminiConfigDao = dao, aiProviderStore = store)
 
         val settings = resolver.readyAi()
         assertNotNull(settings)
@@ -72,10 +75,11 @@ class AiSettingsResolverTest {
     @Test
     fun should_reportNotReady_when_selectedProviderHasNoKeyDespiteGeminiKeyPresent() = runTest {
         val dao = mockk<GeminiConfigDao>()
-        every { dao.getConfig() } returns flowOf(GeminiConfig(apiKey = "gem-key-123"))
+        every { dao.getConfig() } returns flowOf(GeminiConfig())
         val store = AiProviderStore.InMemory(
             AiProviderPrefs(
                 provider = AiProvider.Qwen,
+                geminiKey = "gem-key-123",
                 qwenKey = "",
             ),
         )
@@ -84,6 +88,6 @@ class AiSettingsResolverTest {
         assertEquals(AiProvider.Qwen, resolver.activeAiProvider())
         assertNull(resolver.readyAi())
         assertFalse(resolver.isAiReady())
-        assertEquals(AiProvider.Qwen, resolver.settingsFor(resolver.currentConfig()).provider)
+        assertEquals(AiProvider.Qwen, resolver.settings().provider)
     }
 }

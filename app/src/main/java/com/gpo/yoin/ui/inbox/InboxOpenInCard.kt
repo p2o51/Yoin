@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,8 +31,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -45,7 +48,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 @Composable
 internal fun InboxCardAction(onClick: () -> Unit) {
     val haptics = rememberYoinHaptics()
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = {
             haptics.performConfirm()
             onClick()
@@ -92,12 +95,12 @@ internal fun InboxAddedCard(title: String, artist: String, onUndo: () -> Unit, m
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.inbox_card_added), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        listOf(title, artist).filter(String::isNotBlank).joinToString(" · "),
+                    // What was added scrolls rather than ending in "…" (YOI-71).
+                    MarqueeText(
+                        text = listOf(title, artist).filter(String::isNotBlank).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
                     )
                 }
                 TextButton(

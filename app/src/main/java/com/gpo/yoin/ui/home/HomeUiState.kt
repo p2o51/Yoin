@@ -67,6 +67,8 @@ sealed interface HomeUiState {
         // HomeViewModel: Home keeps a feed's list state per account, so a
         // feed that Loading stood over (a failed switch) comes back where it was.
         val ownerProfileId: String? = null,
+        // A disk snapshot can still show the previous launch’s Jump Back In album.
+        val awaitingLaunchMemory: Boolean = false,
     ) : HomeUiState
 
     data class Error(

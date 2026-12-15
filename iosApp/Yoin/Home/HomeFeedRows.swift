@@ -48,9 +48,14 @@ enum HomeGrid {
     static func columns(width: CGFloat) -> Int {
         Int(core.gridColumns(widthDp: Float(width), coverDp: Float(cover), gapDp: Float(columnGap)))
     }
-    /// Recently Added's track rows (three a unit), columns (⌊W / 280⌋) and one row's height.
+    /// Recently Added's track rows (three a unit), columns (⌊W / 280⌋, or 2 in a half ≥ 368 pt per YOI-53) and one row's height.
+    static let halfTrackColumnMin: CGFloat = 180
     static func trackRows(units: Int) -> Int { Int(core.gridTrackRows(units: Int32(clamping: units))) }
     static func trackColumns(width: CGFloat) -> Int { Int(core.gridTrackColumns(widthDp: Float(width))) }
+    static func halfTrackColumns(width: CGFloat) -> Int {
+        let two = 2 * halfTrackColumnMin + Tokens.home.RECENTLY_ADDED_TILE_GAP.cg
+        return max(trackColumns(width: width), width >= two ? 2 : 1)
+    }
     static func trackRowHeight(units: Int) -> CGFloat {
         CGFloat(core.gridTrackRowDp(units: Int32(clamping: units), gapDp: Float(trackRowGap)))
     }
@@ -332,6 +337,36 @@ struct HomeGridCellsLayout: Layout {
 
 // MARK: - A shelf on the grid
 
+/// Soft horizontal edge fade on clipped half-column shelves / pagers while swiping (YOI-53 ShelfTideEdges).
+struct HomeShelfTideEdge: ViewModifier {
+    var leading: Bool
+    var trailing: Bool
+    var edge: CGFloat = 20
+
+    func body(content: Content) -> some View {
+        if !leading && !trailing {
+            content
+        } else {
+            content.mask {
+                GeometryReader { g in
+                    let w = max(g.size.width, 1)
+                    let f = min(edge / w, 0.25)
+                    LinearGradient(
+                        stops: [
+                            .init(color: leading ? .clear : .black, location: 0),
+                            .init(color: .black, location: leading ? f : 0),
+                            .init(color: .black, location: trailing ? (1 - f) : 1),
+                            .init(color: trailing ? .clear : .black, location: 1),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                }
+            }
+        }
+    }
+}
+
 /// A titled shelf on the grid (Android HomeShelf on the grid): in a full row the free shelf, bleeding to the
 /// container's edge; in half a row ([HomeCell.half]) it pages: each page a whole number of cards, the gaps
 /// stretched so they meet the column's edges, a swipe turns one page and snaps, and the title row carries the page
@@ -423,6 +458,10 @@ struct HomeGridShelf<Lead: View, Content: View>: View {
                 let now = stride > 0 ? Int((x / stride).rounded()) : 0
                 if now != pager.page { pager.page = now }
             }
+            .modifier(HomeShelfTideEdge(
+                leading: pages > 1 && pager.x > 1,
+                trailing: pages > 1 && pager.x < max(0, CGFloat(pages - 1) * stride - 1)
+            ))
             // A resize (the column, a span change) keeps the page it was on, re-seated at once.
             .onChange(of: stride) { _, now in
                 let page = min(pager.rest, max(pages - 1, 0))

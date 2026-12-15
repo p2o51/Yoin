@@ -1,0 +1,12 @@
+{
+  "float": [
+    {
+      "name": "card_word_only",
+      "value": "1"
+    },
+    {
+      "name": "card_icon_only",
+      "value": "0"
+    }
+  ]
+}

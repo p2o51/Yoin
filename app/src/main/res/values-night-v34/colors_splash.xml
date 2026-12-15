@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch splash background (values/colors.xml). Dark: the system's own background (tone 6), the middle of Home's dark page gradient. -->
+    <color name="yoin_splash_background">@android:color/system_background_dark</color>
+</resources>

@@ -8,6 +8,7 @@ import com.gpo.yoin.shared.wear.WearMemory
 import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearProfile
+import com.gpo.yoin.shared.wear.WearTrackList
 
 /** Whether the phone (and Yoin on it) can be reached right now. */
 enum class PhoneStatus {
@@ -112,3 +113,41 @@ data class WearUiState(
 
     val activeProfile: WearProfile? get() = profiles.firstOrNull { it.active }
 }
+
+/** Why the track list has no songs to show (docs/wear.md, "Album and playlist songs"). */
+enum class BrowseProblem {
+    /** The list comes from the phone and it isn't reachable: it loads by itself once the phone is back. */
+    PHONE_UNREACHABLE,
+
+    /** The phone has another account in use than the watch's copy is about. */
+    NO_ACCOUNT,
+
+    /** P2, playing on the watch: no network to ask the server. */
+    WATCH_OFFLINE,
+
+    /** P2, playing on the watch: not signed in, and the phone isn't there to sign it in. */
+    WATCH_NEEDS_PHONE,
+
+    /** P2: the server refused the watch's sign-in. */
+    WATCH_SIGNED_OUT,
+
+    /** Not there anymore, or no songs in it. */
+    EMPTY,
+
+    /** Anything else: worth a retry. */
+    FAILED,
+}
+
+/**
+ * The album or playlist open on the watch's track list: [item] and its [cover] from the Library page (the
+ * header shows them at once), then its songs once read — from the phone, or (P2, playing on the watch) from
+ * the server. [loading] while a read is out (also over a stale [list] being refreshed).
+ */
+@Immutable
+data class BrowseState(
+    val item: WearContinue,
+    val cover: ImageBitmap?,
+    val list: WearTrackList? = null,
+    val loading: Boolean = false,
+    val problem: BrowseProblem? = null,
+)

@@ -20,6 +20,7 @@ class AiProviderStoreTest {
         val prefs = AiProviderPrefs(
             provider = AiProvider.Custom,
             tier = AiTier.Best,
+            geminiKey = "g",
             deepSeekKey = "d",
             qwenKey = "q",
             customFormat = AiApiFormat.Anthropic,
@@ -83,5 +84,25 @@ class AiProviderStoreTest {
     fun should_fallBack_on_unknownOrMissingValues() {
         val decoded = FileAiProviderStore.decode(JSONObject().put("provider", "Removed").put("tier", "Best"))
         assertEquals(AiProviderPrefs(tier = AiTier.Best), decoded)
+    }
+
+    @Test
+    fun should_readAnEmptyGeminiKey_when_theFileIsFromBeforeTheKeyMovedIn() {
+        // Files written before v46 carry no Gemini key: it was in Room until the migration hands it over.
+        val old = FileAiProviderStore.encode(AiProviderPrefs(qwenKey = "q")).apply { remove("geminiKey") }
+        val read = FileAiProviderStore.decode(old)
+        assertEquals("", read.geminiKey)
+        assertEquals("q", read.qwenKey)
+    }
+
+    @Test
+    fun should_keepTheGeminiKeyInTheNoBackupDirectory_when_written() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        FileAiProviderStore(context).update { it.copy(geminiKey = "kept-off-backup") }
+
+        val file = java.io.File(context.noBackupFilesDir, "ai_provider.json")
+        assertEquals("kept-off-backup", org.json.JSONObject(file.readText()).getString("geminiKey"))
+        assertEquals("kept-off-backup", FileAiProviderStore(context).prefs.value.geminiKey)
+        file.delete()
     }
 }

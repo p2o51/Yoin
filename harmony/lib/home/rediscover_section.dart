@@ -27,11 +27,14 @@ import 'widgets/seam.dart';
 /// Phone: a full-bleed shelf peeking the next card (0.86 of the content; a
 /// lone card fills it); wider feeds: two or three side by side, still.
 class RediscoverSection extends StatelessWidget {
-  const RediscoverSection({super.key, required this.items, required this.frame, required this.nowMs});
+  const RediscoverSection({super.key, required this.items, required this.frame, required this.nowMs, this.title});
 
   final List<HomeRediscoverItem> items;
   final HomeFeedFrame frame;
   final int nowMs;
+
+  /// The section's title; null = Rediscover's (回响's fallback passes its own).
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +51,7 @@ class RediscoverSection extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsetsDirectional.only(start: frame.start, end: frame.end),
-          child: HomeSectionTitle(HomeStrings.of(context).sectionRediscover),
+          child: HomeSectionTitle(title ?? HomeStrings.of(context).sectionRediscover),
         ),
         const SizedBox(height: HomeSectionMetrics.shelfSpacing),
         // Edit mode: the bleeding shelf is cut back to its plate.

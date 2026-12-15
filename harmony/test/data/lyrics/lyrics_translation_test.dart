@@ -85,7 +85,7 @@ void main() {
   group('NetEaseTranslator', () {
     MockClient netEase({required List<String> asked}) => MockClient((request) async {
       asked.add(request.url.path);
-      if (request.url.path == '/cloudsearch') {
+      if (request.url.path == '/api/cloudsearch/pc') {
         return _json({
           'result': {
             'songs': [
@@ -120,7 +120,7 @@ void main() {
         durationMs: 242000,
       );
       expect(map, {0: '大千世界曾由我主宰', 1: '巨浪也曾因我之命澎湃'});
-      expect(asked, ['/cloudsearch', '/lyric/new']);
+      expect(asked, ['/api/cloudsearch/pc', '/api/song/lyric']);
     });
 
     test('should_fetchDirectly_when_lyricsCameFromNetEase', () async {
@@ -135,7 +135,7 @@ void main() {
         providerSongId: '42',
       );
       expect(map, {0: '大千世界曾由我主宰'});
-      expect(asked, ['/lyric/new']);
+      expect(asked, ['/api/song/lyric']);
     });
   });
 }

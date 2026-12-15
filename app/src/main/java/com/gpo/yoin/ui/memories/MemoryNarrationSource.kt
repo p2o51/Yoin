@@ -1,8 +1,7 @@
 package com.gpo.yoin.ui.memories
 
 import com.gpo.yoin.data.local.AiProviderStore
-import com.gpo.yoin.data.local.GeminiConfigDao
-import com.gpo.yoin.data.local.settingsFor
+import com.gpo.yoin.data.local.aiSettings
 import com.gpo.yoin.data.local.MemoryCopyCache
 import com.gpo.yoin.data.local.MemoryCopyCacheDao
 import com.gpo.yoin.data.model.MediaId
@@ -11,7 +10,6 @@ import com.gpo.yoin.ui.memories.copy.MemoryNarrationBrief
 import com.gpo.yoin.ui.memories.copy.MemorySentences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 
 /** Yoin's narration and its closing question, ready for the diary. */
 data class MemoryNarration(
@@ -40,7 +38,6 @@ fun interface MemoryNarrationSource {
  */
 class GeminiMemoryNarrationSource(
     private val geminiService: GeminiService,
-    private val geminiConfigDao: GeminiConfigDao,
     private val cacheDao: MemoryCopyCacheDao,
     private val activeProfileId: StateFlow<String?>,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -62,7 +59,7 @@ class GeminiMemoryNarrationSource(
             }
         }
 
-        val ai = aiProviderStore.settingsFor(geminiConfigDao.getConfig().first()).takeIf { it.isReady } ?: return null
+        val ai = aiProviderStore.aiSettings().takeIf { it.isReady } ?: return null
 
         val generated = try {
             geminiService.generateAlbumMemoryNarration(

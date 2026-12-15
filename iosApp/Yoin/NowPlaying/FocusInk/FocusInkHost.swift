@@ -69,11 +69,15 @@ final class FocusInkHost {
     @ObservationIgnored var controlsShown: Float = 1
     /// The controls have stepped away at ease (any layout): the first tap only brings them back.
     @ObservationIgnored var controlsAway = false
+    /// YOI-47: 0..1 share of the lyric layout (1 = lyrics, 0 = centred no-lyrics composition).
+    var lyricsLaid: Float = 1
     /// The song and its clock.
     @ObservationIgnored var song: FocusInkSong?
     @ObservationIgnored var coverSource: (@MainActor () async -> CGImage?)?
     @ObservationIgnored var position: @MainActor () -> Double = { 0 }
     @ObservationIgnored var playing: @MainActor () -> Bool = { false }
+    /// YOI-70: counts the times `position` was moved by hand (a progress-bar drag's preview, its release, a cancel).
+    @ObservationIgnored var positionEpoch: @MainActor () -> Int = { 0 }
     /// Which way the last skip went (+1 next, −1 previous).
     @ObservationIgnored var skipDirection = 1
     @ObservationIgnored var transportTap: FocusInkTransportTap?

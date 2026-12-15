@@ -318,6 +318,12 @@ abstract final class HomeBentoMetrics {
   static const double widePadding = 12;
   static const double wideGap = 12;
   static const double wideColumnSpacing = 2;
+
+  /// The desktop shell's row 1 (3 : 2): the second card's share of the row, and its chrome around the widest
+  /// of its lines (padding either side, the cover, the gap) with a little slack.
+  static const double desktopSecondShare = 2 / 5;
+  static const double desktopSecondSlack = 2;
+  static const double desktopSecondChrome = widePadding * 2 + wideCover + wideGap + desktopSecondSlack;
   static const double stripPaddingH = 16;
   static const double stripPaddingV = 12;
   static const double stripGap = 10;

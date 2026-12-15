@@ -527,8 +527,7 @@ RRect _verticalFillRRect(Size size, double fraction) {
 
 /// The vertical fill's capsule geometry, intersected with the stadium track when the fill is
 /// shorter than the bar's width (low ratings like 0.2), so no pixel ever extends outside the
-/// track even before GPU clipping.
-@visibleForTesting
+/// track even before GPU clipping. The desktop bar's rising bar draws the same fill.
 Path ratingVerticalFillPath(Size size, double fraction) {
   final f = fraction.clamp(0.0, 1.0);
   if (f <= 0 || size.isEmpty) return Path();

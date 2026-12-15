@@ -246,6 +246,7 @@ internal class HomeFeedLoader(
             latest.copy(
                 widgetGrid = grid,
                 memoryPill = pill,
+                awaitingLaunchMemory = false,
                 rediscover = dataSource.rediscoverFor(
                     signals = built,
                     grid = grid,

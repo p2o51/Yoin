@@ -12,8 +12,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Starts an album or playlist from its first playable song, the way the Play widget's button does
- * ([WidgetPlayActivity]) and the watch's Continue playing / a memory's Play (wear/WearCommands): waits for the
- * active source, loads the album or playlist, plays it, and returns once the requested song actually plays.
+ * ([WidgetPlayActivity]) and the watch's Continue playing / a memory's Play (wear/WearCommands) — or from a
+ * song picked on the watch's track list, or shuffled by its Shuffle: waits for the active source, loads the album or playlist, plays it, and returns once the requested song actually plays.
  * False on a failure, an error or a timeout (the caller decides what to show instead). Artists have no single
  * queue to resume: always false.
  */
@@ -27,11 +27,12 @@ internal object EntityPlayback {
         subtitle: String?,
         startTrackId: MediaId? = null,
         positionMs: Long = 0L,
+        shuffle: Boolean = false,
     ): Boolean {
         val repository = container.repository
         val source = repository.awaitActiveSource(SOURCE_TIMEOUT_MS) ?: return false
         val shownSubtitle = subtitle?.takeIf { it.isNotBlank() }
-        val (tracks: List<Track>, context: ActivityContext) = when (entity) {
+        val (loaded: List<Track>, context: ActivityContext) = when (entity) {
             WidgetEntity.ALBUM -> {
                 val album = runCatching { repository.getAlbum(id) }.getOrNull() ?: return false
                 album.tracks to ActivityContext.Album(
@@ -53,13 +54,18 @@ internal object EntityPlayback {
             }
             WidgetEntity.ARTIST -> return false
         }
-        if (tracks.isEmpty()) return false
+        if (loaded.isEmpty()) return false
         val playback = container.playbackManager
-        // The watch moving its song over (docs/wear.md, P2) names it; otherwise nobody picked a song: an Apple
-        // Music import first in line gives way to the next that plays, and that song is the one to wait for.
-        val startIndex = startTrackId?.let { wantedId -> tracks.indexOfFirst { it.id == wantedId } }
-            ?.takeIf { it >= 0 } ?: 0
-        val explicit = startIndex > 0
+        // Shuffle (the watch's track list) shuffles like the phone page's Shuffle button: Yoin's order, no song
+        // picked. Otherwise a song the watch names — one picked on its track list, or (P2) the song it moves
+        // over — is picked; with none, nobody picked a song: an Apple Music import first in line gives way to
+        // the next that plays, and that song is the one to wait for.
+        val tracks = if (shuffle) loaded.shuffled() else loaded
+        val named = startTrackId?.takeIf { !shuffle }
+            ?.let { wantedId -> tracks.indexOfFirst { it.id == wantedId } }
+            ?.takeIf { it >= 0 }
+        val startIndex = named ?: 0
+        val explicit = named != null
         val wanted = playableQueue(tracks, startIndex = startIndex, explicitStart = explicit)
             .let { it.tracks[it.startIndex].id }
         playback.play(
@@ -67,6 +73,7 @@ internal object EntityPlayback {
             startIndex = startIndex,
             source = source,
             activityContext = context,
+            shuffled = shuffle,
             explicitStart = explicit
         )
         // Wait until the REQUESTED track plays — the widget's Activity stays meanwhile as Spotify's App Remote

@@ -9,12 +9,18 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
- * Fixtures under `LyricsFixtures.kt (NeteaseFixtures)` are live `cloudsearch` answers
- * from the Spotoolfy proxy, recorded 2026-10-05 and trimmed to the fields the
- * provider reads (`id`, `name`, `ar[].name`, `al.name`) plus duration for
- * eyeballing. `cloudsearch_blinding_lights_versions.json` keeps 4 of the 10
- * entries (positions 3, 5, 7 and 10), relative order unchanged. Search answers
- * carry no lyric text; lyric bodies in this file are placeholders.
+ * Fixtures under `LyricsFixtures.kt (NeteaseFixtures)`, the same files as Android's
+ * `src/test/resources/lyrics/netease/`:
+ * - `cloudsearch_*.json` are live `cloudsearch` answers from the Spotoolfy proxy
+ *   (a wrapper of `music.163.com/api/cloudsearch/pc`, same JSON), recorded 2026-10-05
+ *   and trimmed to the fields the provider reads (`id`, `name`, `ar[].name`, `al.name`)
+ *   plus duration for eyeballing. `cloudsearch_blinding_lights_versions.json` keeps 4 of
+ *   the 10 entries (positions 3, 5, 7 and 10), relative order unchanged.
+ * - `cloudsearch_pc_*.json` and `lyric_*.json` are live answers straight from
+ *   `music.163.com` (`POST /api/cloudsearch/pc`, `GET /api/song/lyric?lv=1&tv=1`),
+ *   recorded 2026-12-15 (YOI-87). Songs are trimmed to the same fields plus ids; lyric
+ *   bodies are cut to their opening lines and the translator's name is a placeholder.
+ * Other lyric bodies in this file are placeholders.
  */
 class NetEaseLyricsProviderTest {
 
@@ -40,7 +46,11 @@ class NetEaseLyricsProviderTest {
         assertEquals("晴天", match?.title)
         assertEquals("周杰伦", match?.artist)
         val req = web.seen.single()
-        assertTrue(req.path.startsWith("/cloudsearch"))
+        assertEquals("POST", req.method)
+        assertEquals("/api/cloudsearch/pc", req.path)
+        assertEquals("https://music.163.com/", req.header("Referer"))
+        assertTrue(req.header("User-Agent")!!.startsWith("Mozilla/5.0"))
+        assertTrue(req.contentType!!.startsWith("application/x-www-form-urlencoded"))
     }
 
     // ── automatic matching (recorded cloudsearch fixtures) ───────────────────
@@ -54,10 +64,11 @@ class NetEaseLyricsProviderTest {
 
         assertNull(provider.search("What Was That", "ロード"))
 
-        val request = web.seen.single()
-        assertTrue(request.path.startsWith("/cloudsearch"))
-        assertEquals("What Was That ロード", request.queryParameter("keywords"))
-        assertEquals("10", request.queryParameter("limit"))
+        val form = web.seen.single().form()
+        assertEquals("What Was That ロード", form["s"])
+        assertEquals("1", form["type"])
+        assertEquals("10", form["limit"])
+        assertEquals("0", form["offset"])
     }
 
     @Test
@@ -198,9 +209,9 @@ class NetEaseLyricsProviderTest {
             ),
             matches,
         )
-        val request = web.seen.single()
-        assertEquals("Blinding Lights The Weeknd", request.queryParameter("keywords"))
-        assertEquals("3", request.queryParameter("limit"))
+        val form = web.seen.single().form()
+        assertEquals("Blinding Lights The Weeknd", form["s"])
+        assertEquals("3", form["limit"])
     }
 
     @Test
@@ -235,8 +246,12 @@ class NetEaseLyricsProviderTest {
 
         assertEquals("[00:01.00]占位歌词一", lrc)
         val req = web.seen.single()
-        assertTrue(req.path.startsWith("/lyric/new"))
-        assertTrue(req.path.contains("id=123"))
+        assertEquals("GET", req.method)
+        assertEquals("/api/song/lyric", req.encodedPath)
+        assertEquals("123", req.queryParameter("id"))
+        assertEquals("1", req.queryParameter("lv"))
+        assertEquals("1", req.queryParameter("tv"))
+        assertEquals("https://music.163.com/", req.header("Referer"))
     }
 
     @Test
@@ -281,6 +296,92 @@ class NetEaseLyricsProviderTest {
 
         assertNull(provider.fetchLyric("789"))
     }
+
+    // ── live music.163.com answers (YOI-87) ──────────────────────────────────
+
+    @Test
+    fun should_callMusic163_when_noBaseUrlIsGiven() = runTest {
+        val live = FakeWeb()
+        live.enqueue(ok(fixture("cloudsearch_pc_shape_of_you.json")))
+        live.enqueue(ok(fixture("lyric_shape_of_you.json")))
+        val direct = NetEaseLyricsProvider(engine = live.engine)
+
+        val match = direct.search("Shape of You", "Ed Sheeran", durationMs = 233_713)!!
+        direct.fetchLyricWithTranslation(match.songId)
+
+        assertEquals(
+            listOf("POST music.163.com/api/cloudsearch/pc", "GET music.163.com/api/song/lyric"),
+            live.seen.map { "${it.method} ${it.host}${it.encodedPath}" },
+        )
+        direct.close()
+    }
+
+    @Test
+    fun should_pickOriginal_when_cloudsearchPcAnswers() = runTest {
+        web.enqueue(ok(fixture("cloudsearch_pc_shape_of_you.json")))
+
+        assertEquals(
+            SongMatch(songId = "451703096", title = "Shape of You", artist = "Ed Sheeran"),
+            provider.search("Shape of You", "Ed Sheeran", durationMs = 233_713),
+        )
+    }
+
+    @Test
+    fun should_pickStudioSong_when_liveAndCantoneseVersionsAnswerToo() = runTest {
+        web.enqueue(ok(fixture("cloudsearch_pc_jiangnan.json")))
+
+        assertEquals("108914", provider.search("江南", "林俊杰", durationMs = 267_000)?.songId)
+    }
+
+    @Test
+    fun should_returnLyricAndTranslation_when_songLyricAnswers() = runTest {
+        web.enqueue(ok(fixture("lyric_shape_of_you.json")))
+
+        val payload = provider.fetchLyricWithTranslation("451703096")!!
+
+        assertEquals("[00:00.000] 制作人 : Steve Mac", payload.lyric.lines().first())
+        assertEquals("[00:09.480]夜店不是寻找情人的好地方", payload.translatedLyric?.lines()?.first())
+        // The plain-LRC credit lines go to About, as the proxy's JSON ones did.
+        val lyrics = LrcParser.parse(payload.lyric)
+        assertEquals("The club isn't the best place to find a lover", lyrics.lines.first().text)
+        assertEquals("Steve Mac", lyrics.credits?.namesFor(LyricCreditRole.Producer))
+        assertEquals(
+            "Ed Sheeran/Johnny McDaid/Kandi Burruss/Kevin Briggs/Steve Mac/Tameka Cottle",
+            lyrics.credits?.namesFor(LyricCreditRole.Lyricist),
+        )
+    }
+
+    @Test
+    fun should_returnNoTranslation_when_tlyricIsEmpty() = runTest {
+        web.enqueue(ok(fixture("lyric_jiangnan.json")))
+
+        val payload = provider.fetchLyricWithTranslation("108914")!!
+
+        assertNull(payload.translatedLyric)
+        val lyrics = LrcParser.parse(payload.lyric)
+        assertEquals(listOf("风到这里就是粘", "粘住过客的思念", "雨到了这里缠成线"), lyrics.lines.map { it.text })
+        assertEquals("林秋离", lyrics.credits?.namesFor(LyricCreditRole.Lyricist))
+    }
+
+    @Test
+    fun should_returnNull_when_songIsPureMusic() = runTest {
+        // NetEase answers an instrumental with `pureMusic: true` and an empty `lrc`;
+        // the next provider gets its turn, as before.
+        web.enqueue(ok(fixture("lyric_pure_music.json")))
+
+        assertNull(provider.fetchLyricWithTranslation("22829932"))
+    }
+
+    @Test
+    fun should_returnNull_when_lyricRequestFails() = runTest {
+        // The disabled Vercel proxy's answer (YOI-87), now from any host.
+        web.enqueue(status(402, "Payment required"))
+
+        assertNull(provider.fetchLyricWithTranslation("1"))
+    }
+
+    private fun RecordedRequest.form(): Map<String, String> =
+        io.ktor.http.parseQueryString(body).entries().associate { (k, v) -> k to v.single() }
 
     private fun fixture(name: String): String = checkNotNull(NETEASE_FIXTURES[name]) { "missing fixture $name" }
 }

@@ -267,6 +267,9 @@ class MacCloudSync(
         MemoryTitleSyncAdapter(domain),
     )
 
+    /** The kinds this Mac has an adapter for (what Settings › Cloud sync › What syncs describes, [MacSyncKinds]). */
+    fun adapterKinds(): List<String> = adapters(InMemorySyncStore()).map { it.kind }
+
     private val file: Path? get() = syncDir?.resolve("yoin-sync.json")
 
     private fun load(): String? = runCatching { file?.takeIf(Files::exists)?.let(Files::readString) }.getOrNull()
@@ -318,4 +321,20 @@ private class BackupFolder(private val dir: Path?) : SyncBackupSink {
         Files.writeString(folder.resolve("manifest.json"), manifestJson)
         name
     }.getOrNull()
+}
+
+/**
+ * What Settings › Cloud sync › What syncs says, by kind ([SyncKinds]): [bothWays] are written on the Mac and synced both
+ * ways; [shownOnly] come from the phone and are kept to show (and relayed), never written here; every other kind is
+ * carried in this Mac's copy unchanged. Together the first two are exactly [MacCloudSync.adapterKinds] (MacSyncKindsTest).
+ */
+object MacSyncKinds {
+    val bothWays: Set<String> = setOf(
+        SyncKinds.SONG_NOTE, SyncKinds.ALBUM_NOTE,
+        SyncKinds.TRACK_RATING, SyncKinds.ALBUM_RATING, SyncKinds.ALBUM_REVIEW,
+        SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT,
+        // Of the settings, the Spotify Client ID only (MacSettingsSyncAdapter).
+        SyncKinds.SETTING, SyncKinds.ACCOUNT,
+    )
+    val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE)
 }

@@ -181,6 +181,7 @@ internal object WearBridge {
             repository.observeNotes(track.id),
         ) { rating, favorite, capabilities, coverArt, notes ->
             TrackExtras(
+                trackId = track.id,
                 rating = rating?.rating,
                 favorite = favorite.isStarred,
                 canFavorite = Capability.FAVORITES in capabilities,

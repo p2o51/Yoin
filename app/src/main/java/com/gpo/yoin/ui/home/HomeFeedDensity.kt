@@ -49,6 +49,8 @@ internal enum class BentoRecipe {
  * @property strips how many equal-width strips close the bento.
  * @property row1Height before × fontScale: 124dp (the hero card's own height, 96dp cover + 14dp × 2)
  *   for Landscape and N ≤ 4, 128dp for N ≥ 5 (Wide's taller first row); 0dp (unused) for Phone / PhoneNarrow.
+ * @property desktopFirstRow the desktop shell's row 1 ([forDesktopShell]): two cards off the unit
+ *   lines, 3 : 2 ([activitiesSecondWidth]).
  */
 internal data class ActivityBentoSpec(
     val recipe: BentoRecipe,
@@ -57,6 +59,7 @@ internal data class ActivityBentoSpec(
     val row2: List<Int>,
     val strips: Int,
     val row1Height: Dp,
+    val desktopFirstRow: Boolean = false,
 ) {
     /** Every card the bento shows, the hero slot included. */
     val totalSlots: Int
@@ -173,6 +176,21 @@ internal fun activityBentoSpec(
         }
     }
 }
+
+/**
+ * The bento in the desktop shell (owner 2026-12-04, bar v3 round; prototype .act-row.r1, as the Mac
+ * app): row 1 is the newest card in the wide slot and one wide card beside it, 3 : 2, the second
+ * widened to its title ([activitiesSecondWidth]) — not the unit palette's row. The other rows keep
+ * the palette. Code recipes are left as they are.
+ */
+internal fun ActivityBentoSpec.forDesktopShell(): ActivityBentoSpec =
+    if (recipe != BentoRecipe.Units) this else copy(row1 = listOf(2, 2), desktopFirstRow = true)
+
+/**
+ * The second card's width in the desktop shell's row 1, [avail] wide with the gap taken out: 2/5 of
+ * it, or what the card needs to show its title whole ([natural]), but never more than half.
+ */
+internal fun activitiesSecondWidth(avail: Int, natural: Int): Int = maxOf(avail * 2 / 5, minOf(natural, avail / 2))
 
 private fun codeRecipe(recipe: BentoRecipe, units: Int, row1Height: Dp) = ActivityBentoSpec(
     recipe = recipe,

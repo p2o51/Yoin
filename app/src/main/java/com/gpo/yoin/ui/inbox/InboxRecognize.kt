@@ -26,10 +26,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +101,9 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.SeamDissolveTokens
 import com.gpo.yoin.ui.component.SeamHalftone
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -1123,11 +1124,19 @@ private fun RecognizeWords(
             if (words.kind == WordsKind.Found || words.kind == WordsKind.Retry) {
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(onClick = onIdentify, shapes = ButtonDefaults.shapes(), modifier = Modifier.handPointer()) {
+                    YoinFilledTonalButton(
+                        onClick = onIdentify,
+                        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
+                        modifier = Modifier.handPointer(),
+                    ) {
                         Text(stringResource(R.string.inbox_identify_retry))
                     }
                     if (words.kind == WordsKind.Found) {
-                        Button(onClick = onAddToInbox, shapes = ButtonDefaults.shapes(), modifier = Modifier.handPointer()) {
+                        YoinButton(
+                            onClick = onAddToInbox,
+                            contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
+                            modifier = Modifier.handPointer(),
+                        ) {
                             Text(stringResource(R.string.inbox_sheet_add))
                         }
                     }
@@ -1207,9 +1216,9 @@ private fun PermissionContent(state: InboxRecognizeState, onAllowMic: () -> Unit
             TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.handPointer()) {
                 Text(stringResource(R.string.inbox_identify_mic_not_now))
             }
-            Button(
+            YoinButton(
                 onClick = if (denied?.permanent == true) onOpenAppSettings else onAllowMic,
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                 modifier = Modifier.handPointer(),
             ) {
                 Text(

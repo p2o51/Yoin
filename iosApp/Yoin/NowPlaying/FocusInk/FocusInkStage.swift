@@ -189,6 +189,8 @@ final class FocusInkEngine {
     private var seekTarget = Double.nan
     private var seekHoldUntil = 0.0
     private var motionSec = Double.nan
+    /// YOI-70: the host's position source's jump count last seen (a progress-bar drag moved it).
+    private var positionEpochSeen = 0
     // YOI-47: the like's heart and ring (stage points, its clock in s; NaN = none)
     private var likeX: Float = 0, likeY: Float = 0
     private var likeT = Double.nan
@@ -200,6 +202,11 @@ final class FocusInkEngine {
     private var blendT = 1.0
     private var chromeK: Float = 0
     private var controlsK: Float = 1
+    // YOI-47: centred no-lyrics composition (1 = lyrics layout, 0 = centred floating cover)
+    private var lyricsLaidSongId: String?
+    private var lyricsLaidLoadingSince = Double.nan
+    private var lyricsLaidTarget: Float = 1
+    private var lyricsLaidValue: Float = 1
 
     // the pool
     private var poolArtKey: String?
@@ -628,10 +635,47 @@ final class FocusInkEngine {
             appCoverBottomDp: host.twoColumn ? min(aboutCap, twoColumnCap)
                 : ((restLatched ?? appCover).map { $0[1] + $0[3] } ?? 0)
         )
-        let full = geo.coverFull
-        let sp = geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
+        // YOI-47: without lyrics (or none after the loading hold) ease into the centred floating cover composition.
+        let hasSyncedLines = (host.song?.lines.isEmpty == false)
+        let lyricsLoading = host.song?.lyricsLoading == true
+        let songKeyNow = host.song?.id
+        if songKeyNow != lyricsLaidSongId {
+            lyricsLaidSongId = songKeyNow
+            lyricsLaidLoadingSince = (!hasSyncedLines && lyricsLoading) ? now : .nan
+            let initial = focusLyricsLaidTarget(hasLines: hasSyncedLines, loading: lyricsLoading,
+                                                loadingHeld: false, last: lyricsLaidTarget)
+            lyricsLaidTarget = initial
+            if e <= 1e-5 { lyricsLaidValue = initial }
+        } else {
+            if !hasSyncedLines && lyricsLoading {
+                if lyricsLaidLoadingSince.isNaN { lyricsLaidLoadingSince = now }
+            } else {
+                lyricsLaidLoadingSince = .nan
+            }
+            let held = !lyricsLaidLoadingSince.isNaN && (now - lyricsLaidLoadingSince) >= focusLyricsLoadingHoldSec
+            lyricsLaidTarget = focusLyricsLaidTarget(hasLines: hasSyncedLines, loading: lyricsLoading,
+                                                     loadingHeld: held, last: lyricsLaidTarget)
+        }
+        if reduced || e <= 1e-5 {
+            lyricsLaidValue = lyricsLaidTarget
+        } else if abs(lyricsLaidValue - lyricsLaidTarget) > 0.0005 {
+            let step = Float(dt / focusLyricsShiftSec)
+            if lyricsLaidValue < lyricsLaidTarget {
+                lyricsLaidValue = min(lyricsLaidTarget, lyricsLaidValue + step)
+            } else {
+                lyricsLaidValue = max(lyricsLaidTarget, lyricsLaidValue - step)
+            }
+        }
+        if abs(host.lyricsLaid - lyricsLaidValue) > 0.001 { host.lyricsLaid = lyricsLaidValue }
+        let absent = min(max(1 - lyricsLaidValue, 0), 1)
+        let floatAt: [Float]? = absent > 0.001
+            ? focusFloatingCover(widthDp: wDp, heightDp: hDp, controlsTopDp: dpY(host.controlsTop),
+                                 titleTopDp: dpY(host.titleTop), twoColumn: host.twoColumn)
+            : nil
+        let full = floatAt.map { focusLerpRect(geo.coverFull, $0, absent) } ?? geo.coverFull
+        let sp = absent > 0.5 ? nil : geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
         if host.spine != sp { host.spine = sp }
-        let ab: CGRect? = geo.about.flatMap { t in
+        let ab: CGRect? = absent > 0.5 ? nil : geo.about.flatMap { t in
             let titleTop = dpY(host.titleTop)
             let end = titleTop.isNaN ? hDp - 120 : titleTop - 16
             // About shares the title's left edge (review: About flush left, the title indented)
@@ -640,7 +684,7 @@ final class FocusInkEngine {
                                                   height: CGFloat(end - t[1]))
         }
         if host.aboutBlock != ab { host.aboutBlock = ab }
-        let layout = geo.layout
+        let layout = floatAt != nil ? focusFloatingLayout(geo.layout, absent) : geo.layout
         // the lines are drawn at the width they were laid out (and their glyphs drawn) for: a column reported at
         // another width (two columns: the rest pose's column, then the focus pose's) until the re-lay lands must not
         // squeeze or stretch the glyphs in their boxes
@@ -737,6 +781,13 @@ final class FocusInkEngine {
         perf.mark("D")
         let songRaw = lyricsNow?.key == host.song?.id
             ? songClock(dt, reported: host.position(), playing: playing, now: now) : songSec
+        let epoch = host.positionEpoch()
+        if epoch != positionEpochSeen {
+            // YOI-70: a progress-bar drag moved the time (either way, a cancel back too): the lines go with it, even
+            // a little backwards, which the motion clock otherwise holds off
+            positionEpochSeen = epoch
+            motionSec = songRaw
+        }
         let song = lyricsNow.map { motionClock($0, raw: songRaw, dt: dt, playing: playing) } ?? songRaw
         let lyr = lyricsNow
         let songAt = song
@@ -832,6 +883,7 @@ final class FocusInkEngine {
         // ---- pace: ≤ 60 Hz while something glides, the rung's quiet rate while only the pool moves ----
         let moving = change.on || (e > 1e-5 && e < 0.999) || poolIn < 1 || ix.active || ix.seek != nil
             || ix.reducedFade < 1 || abs(controlsK - cTarget) > 0.001
+            || abs(lyricsLaidValue - lyricsLaidTarget) > 0.001
             || !likeT.isNaN || swap.leaving || swapIn
             || lines.contains { $0.entry > 0 || ($0.rel == 0 && $0.cur < 0.999) || ($0.rel == -2 && $0.soak < 0.5) }
         // a compositor that hands drawables back slowly (measured below) gets a frame every other vsync, so the
@@ -861,6 +913,7 @@ final class FocusInkEngine {
         hasher.combine(renderer.poolB.map { ObjectIdentifier($0.texture) })
         hasher.combine(level)
         hasher.combine(controlsK)
+        hasher.combine(lyricsLaidValue)
         hasher.combine(likeT)
         let sig = hasher.finalize()
         if sig == lastSig && !poolDue { return StepOut(prepared: preparedNow) }

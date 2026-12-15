@@ -18,6 +18,8 @@ import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.FileAiProviderStore
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.local.YoinDatabaseMigrations
+import com.gpo.yoin.data.local.adoptMovedGeminiKey
+import com.gpo.yoin.data.local.geminiKeyOutMigration
 import com.gpo.yoin.data.memory.AlbumMemoryTitleStore
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
@@ -71,6 +73,8 @@ internal class StorageGraph(
     val database: YoinDatabase by lazy {
         Room.databaseBuilder(context, YoinDatabase::class.java, "yoin-database")
             .addMigrations(*YoinDatabaseMigrations.ALL)
+            // v45 → v46: the Gemini key moves out of Room (Auto Backup) into the no-backup AI store.
+            .addMigrations(geminiKeyOutMigration { key -> aiProviderStore.adoptMovedGeminiKey(key) })
             .addCallback(YoinDatabaseMigrations.createCallback)
             // Safeguard for restoring a newer schema backup onto an older app build.
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)

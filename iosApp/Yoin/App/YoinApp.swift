@@ -8,6 +8,8 @@ struct YoinApp: App {
     init() {
         YoinFont.selfCheck()
         PlayTrace.observeApp()
+        // A widget's play / pause / next may wake Yoin in the background (no window): it reaches the player here.
+        WidgetRequests.playback = { action in await AppModel.shared.performWidget(action) }
     }
 
     var body: some Scene {
@@ -66,6 +68,11 @@ struct RootView: View {
             if let link = WidgetLink(url: url) { return model.handleWidget(link) }
             // The Spotify app hands back here after waking (App Remote's token).
             if SpotifyRemote.shared.handle(url) { return }
+            // An audio file opened into Yoin (Files' Share › Yoin; Inbox phase 2): copied into the Inbox, plays at once.
+            if url.isFileURL, InboxAudioFiles.format(name: url.lastPathComponent) != nil {
+                Task { await InboxAudioFiles.shared.receive(url) }
+                return
+            }
             // A Spotoolfy export opened into Yoin: the welcome guide takes it (Android's share receiver).
             if url.isFileURL { SpotoolfyInbox.shared.receive(url, landingOpen: model.landing != nil); return }
             _ = CloudSync.handle(url: url)

@@ -53,7 +53,8 @@ class HomeStrings {
         HomeSection.activities => sectionActivities,
         HomeSection.jumpBackIn => sectionJumpBackIn,
         HomeSection.recentlyAdded => sectionRecentlyAdded,
-        HomeSection.rediscover => sectionRediscover,
+        // 回响 holds Rediscover's slot (id "rediscover"; Android HomeSection.kt → echoes_name).
+        HomeSection.rediscover => echoesName,
         HomeSection.recentlyPlayed => sectionRecentlyPlayed,
         HomeSection.yourPlaylists => sectionYourPlaylists,
         HomeSection.otherProfiles => sectionOtherProfiles,
@@ -67,8 +68,9 @@ class HomeStrings {
         HomeSection.activities => _zh ? '近期播放与访问记录' : 'Your recent plays and visits',
         HomeSection.jumpBackIn => _zh ? '专辑、歌曲与播放列表' : 'Albums, songs and playlists',
         HomeSection.recentlyAdded => _zh ? '本月添加至资料库' : 'Added to your library this month',
-        HomeSection.rediscover =>
-          _zh ? '评过分或写过笔记、有一阵子未播放的专辑与歌曲' : 'Albums and songs you rated or wrote about, not played in a while',
+        HomeSection.rediscover => _zh
+            ? '往年的今天：你写下的，和这天发行的专辑'
+            : 'This day in years past: what you wrote, and albums released on it', // home_section_echoes_supporting
         HomeSection.recentlyPlayed => _zh ? '近期在任意设备上播放过的专辑' : 'Albums you played lately, on any device',
         HomeSection.yourPlaylists => _zh ? '资料库中的播放列表' : 'Playlists in your library',
         HomeSection.otherProfiles => _zh ? '你的其他账号常听的专辑和播放列表' : 'Albums and playlists your other accounts play most',
@@ -82,7 +84,9 @@ class HomeStrings {
         HomeSection.activities => _zh ? '近期无动态' : 'No recent activity',
         HomeSection.jumpBackIn => _zh ? '暂无可接着听的内容' : 'Nothing to jump back into',
         HomeSection.recentlyAdded => _zh ? '本月暂无添加' : 'Nothing added this month',
-        HomeSection.rediscover => _zh ? '暂无可重温的内容' : 'Nothing to rediscover yet',
+        HomeSection.rediscover => _zh
+            ? '往年的今天有内容，或有久违的专辑时出现'
+            : 'Shows on days with something from years past, or albums to come back to', // home_placeholder_echoes
         HomeSection.recentlyPlayed => _zh ? '近期无播放记录' : 'Nothing played lately',
         HomeSection.yourPlaylists => _zh ? '资料库中无播放列表' : 'No playlists in your library',
         HomeSection.otherProfiles => _zh ? '其他账号最近没有播放' : 'Nothing played on your other accounts lately',
@@ -125,6 +129,33 @@ class HomeStrings {
 
   /// home_edit_lyric_cards (plural).
   String editLyricCards(int count) => _zh ? '$count 段' : (count == 1 ? '$count card' : '$count cards');
+
+  // ---- 回响 / Echoes (strings_echoes.xml) ----
+
+  String get echoesName => _zh ? '回响' : 'Echoes'; // echoes_name
+  String echoesYearsAgo(int n) => _zh ? '$n 年前' : (n == 1 ? '$n year ago' : '$n years ago'); // echoes_years_ago
+  String echoesAnniversary(int n) => _zh ? '$n 周年' : 'Turns $n'; // echoes_anniversary
+  String get echoesKindNote => _zh ? '笔记' : 'Note'; // echoes_kind_note
+  String get echoesKindReview => _zh ? '乐评' : 'Review'; // echoes_kind_review
+  String get echoesKindRating => _zh ? '打分' : 'Rated'; // echoes_kind_rating
+  String get echoesReleasedToday => _zh ? '今天发行' : 'Released today'; // echoes_released_today
+  String get echoesListened => _zh ? '这天听了什么' : 'Played that day'; // echoes_listened
+  String echoesPlays(int n) =>
+      _zh ? '那天听了 $n 次' : (n == 1 ? '$n play that day' : '$n plays that day'); // echoes_plays
+  String echoesCardEyebrow(int n) => _zh
+      ? '$n 年前的今天 · 你写下'
+      : (n == 1 ? '$n year ago today · you wrote' : '$n years ago today · you wrote'); // echoes_card_eyebrow
+  String echoesCardFooter(String kind, int year) => _zh ? '$kind · $year 年' : '$kind · $year'; // echoes_card_footer
+  String get echoesOpenAlbum => _zh ? '打开专辑' : 'Open album'; // echoes_open_album
+  String get echoesAlsoToday => _zh ? '也是今天' : 'Also today'; // echoes_also_today
+
+  /// echoes_title_date_pattern: "10 月 25 日" / "October 25".
+  String echoesTitleDate(int month, int day) => _zh ? '$month 月 $day 日' : '${_months[month - 1]} $day';
+
+  static const _months = [
+    'January', 'February', 'March', 'April', 'May', 'June', //
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
 
   // ---- Rediscover ----
 

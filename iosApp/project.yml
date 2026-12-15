@@ -26,7 +26,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     # One version for the app and its widget extension (they must match); a new build bumps this line only.
     MARKETING_VERSION: "0.6.5"
-    CURRENT_PROJECT_VERSION: "47"
+    CURRENT_PROJECT_VERSION: "49"
 targets:
   Yoin:
     type: application
@@ -103,6 +103,13 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.json]
+          # Inbox phase 2: an audio file opened into Yoin (Files' Share › Yoin) is copied into the Inbox and plays at
+          # once (Data/Inbox/InboxAudioFiles.swift). Ogg and Opus are refused there with a word of why.
+          - CFBundleTypeName: Audio file
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.mp3, public.mpeg-4-audio, public.aac-audio, com.microsoft.waveform-audio,
+                                 org.xiph.flac, public.aiff-audio, com.apple.coreaudio-format]
         LSSupportsOpeningDocumentsInPlace: false
         # A playlist restore's and offline downloads' progress on the Lock Screen and in the Dynamic Island
         # (Data/Backup/RestoreLiveActivity.swift, Data/Cache/DownloadLiveActivity.swift).
@@ -215,7 +222,8 @@ targets:
             else FLAVOR=debug; TASK=assembleYoinSharedDebugXCFramework; fi
             cd "$SRCROOT/.." && ./gradlew --quiet ":shared:$TASK" > "$SRCROOT/build/yoin-shared-gradle.log" 2>&1
             ln -sfn "$FLAVOR" "$SRCROOT/../shared/build/XCFrameworks/current"
-  # Home screen widgets (Play, Memory): they only read the app's snapshot in the App Group.
+  # Widgets (Continue playing, Memories; Home Screen, StandBy, Lock Screen): they read the app's snapshot in the
+  # App Group; their play / pause / next keys run in the app (AudioPlaybackIntent, Widgets/WidgetIntents.swift).
   YoinWidgets:
     type: app-extension
     platform: iOS
@@ -272,10 +280,17 @@ targets:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
           NSExtensionAttributes:
-            # A link (Spotify's and Apple Music's share sheets, Safari) or text (a chat).
-            NSExtensionActivationRule:
-              NSExtensionActivationSupportsWebURLWithMaxCount: 1
-              NSExtensionActivationSupportsText: true
+            # A link (Spotify's and Apple Music's share sheets, Safari), text (a chat), or audio files (WeChat,
+            # Files; Inbox phase 2). Not other files: a file's own URL doesn't count as a link.
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $a,
+              ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.ogg"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.opus"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+              OR (ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
+              AND NOT (ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"))
+              ).@count >= 1).@count >= 1
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gpo.yoin.share
@@ -287,6 +302,10 @@ targets:
     platform: iOS
     sources:
       - path: YoinTests
+      # The widgets' views, rendered into PNG sheets by WidgetRenderTests (WIDGET_RENDER_HARNESS below).
+      - path: YoinWidgets/YoinWidgets.swift
+      - path: YoinWidgets/ContinuePlayingWidgetView.swift
+      - path: YoinWidgets/MemoriesWidgetView.swift
     dependencies:
       - target: Yoin
       # Headers only: the app already links YoinShared statically.
@@ -297,6 +316,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.gpo.yoin.tests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_RENDER_HARNESS
   # The Home avatar's tap and hold (needs the demo Subsonic servers on :5021 and :5022): its own scheme,
   # not part of the Yoin scheme's unit tests.
   YoinUITests:

@@ -1,5 +1,9 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.MarqueeText
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -42,10 +46,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -87,6 +88,8 @@ import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.yoinPageContentWidth
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -215,12 +218,12 @@ private fun VoicesTopBar(albumName: String, onBackClick: () -> Unit, modifier: M
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
+            // The album scrolls rather than ending in "…" (YOI-71).
+            MarqueeText(
                 text = albumName,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
             )
         }
     }
@@ -607,12 +610,12 @@ private fun WaysOut(
             enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
         ) {
-            Button(
+            YoinButton(
                 onClick = {
                     haptics.performClick()
                     neoDbUrl?.let(onOpenUrl)
                 },
-                shapes = ButtonDefaults.shapes(),
+                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                 // The gap to the row below is the button's own, so it opens and closes with it.
                 modifier = Modifier.padding(bottom = WaysOutGap).fillMaxWidth().height(52.dp).handPointer(),
             ) { Text(stringResource(R.string.neodb_voices_open_neodb)) }
@@ -657,12 +660,12 @@ private fun WaysOut(
 @Composable
 private fun OtherWayOut(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = {
             haptics.performClick()
             onClick()
         },
-        shapes = ButtonDefaults.shapes(),
+        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
         modifier = modifier.handPointer(),
     ) { Text(label, maxLines = 1) }
 }

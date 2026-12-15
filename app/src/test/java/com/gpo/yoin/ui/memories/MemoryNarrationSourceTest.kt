@@ -1,8 +1,8 @@
 package com.gpo.yoin.ui.memories
 
+import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSettings
-import com.gpo.yoin.data.local.GeminiConfig
-import com.gpo.yoin.data.local.GeminiConfigDao
+import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.MemoryCopyCache
 import com.gpo.yoin.data.local.MemoryCopyCacheDao
 import com.gpo.yoin.data.model.MediaId
@@ -12,10 +12,8 @@ import com.gpo.yoin.ui.memories.copy.MemoryNarrationBrief
 import com.gpo.yoin.ui.memories.copy.MemoryProseLanguage
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,17 +30,14 @@ class MemoryNarrationSourceTest {
         alreadySaid = "四天，四条笔记",
     )
     private val gemini = mockk<GeminiService>()
-    private val configDao = mockk<GeminiConfigDao>()
     private val cacheDao = FakeMemoryCopyCacheDao()
 
     private fun source(apiKey: String? = "key") = GeminiMemoryNarrationSource(
         geminiService = gemini,
-        geminiConfigDao = configDao.also { dao ->
-            every { dao.getConfig() } returns flowOf(apiKey?.let { key -> GeminiConfig(apiKey = key) })
-        },
         cacheDao = cacheDao,
         activeProfileId = MutableStateFlow("profile-a"),
         clock = { 42L },
+        aiProviderStore = apiKey?.let { key -> AiProviderStore.InMemory(AiProviderPrefs(geminiKey = key)) },
     )
 
     @Test

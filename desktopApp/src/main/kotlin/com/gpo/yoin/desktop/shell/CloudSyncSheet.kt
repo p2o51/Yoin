@@ -132,7 +132,11 @@ import com.gpo.yoin.desktop.res.sync_what_secrets
 import com.gpo.yoin.desktop.res.sync_what_stays
 import com.gpo.yoin.desktop.res.sync_what_syncs
 import com.gpo.yoin.desktop.res.sync_what_title
-import com.gpo.yoin.desktop.res.sync_what_track_ratings
+import com.gpo.yoin.desktop.res.sync_what_ratings
+import com.gpo.yoin.desktop.res.sync_what_memory_titles
+import com.gpo.yoin.desktop.res.sync_what_home
+import com.gpo.yoin.desktop.res.sync_what_shown
+import com.gpo.yoin.desktop.res.sync_what_shown_body
 import com.gpo.yoin.desktop.sync.MacCloudSync
 import com.gpo.yoin.shared.sync.CloudSyncPhase
 import com.gpo.yoin.shared.sync.CloudSyncState
@@ -424,16 +428,24 @@ private fun AccountRow(app: YoinApp, row: SyncAccountRow, working: Boolean, sync
     }
 }
 
-/** What syncs on the Mac, what Drive keeps for the phone, and what never leaves (Android's "What syncs" page, the Mac's kinds). */
+/**
+ * What syncs on the Mac, what it only shows, what Drive keeps for the phone, and what never leaves (Android's "What syncs"
+ * page, the Mac's kinds). Each line is a kind [MacCloudSync] has an adapter for ([MacSyncKinds], kept true by
+ * MacSyncKindsTest): both ways, then the phone's kept to show; every other kind is carried unchanged.
+ */
 @Composable
 private fun WhatSyncs() {
     Group(Res.string.sync_what_title) {
         Text(stringResource(Res.string.sync_what_syncs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
         Line(YoinSymbols.Note, stringResource(Res.string.sync_what_notes))
         Line(YoinSymbols.Album, stringResource(Res.string.sync_what_album_notes))
-        Line(YoinSymbols.Star, stringResource(Res.string.sync_what_track_ratings))
+        Line(YoinSymbols.Star, stringResource(Res.string.sync_what_ratings))
+        Line(YoinSymbols.Memory, stringResource(Res.string.sync_what_memory_titles))
+        Line(YoinSymbols.Home, stringResource(Res.string.sync_what_home))
         Line(YoinSymbols.Info, stringResource(Res.string.sync_what_client_id))
         Line(YoinSymbols.Person, stringResource(Res.string.sync_what_accounts))
+        Text(stringResource(Res.string.sync_what_shown), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+        Line(YoinSymbols.Smartphone, stringResource(Res.string.sync_what_shown_body))
         Text(stringResource(Res.string.sync_what_kept), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
         Line(YoinSymbols.Cloud, stringResource(Res.string.sync_what_kept_body))
         Text(stringResource(Res.string.sync_what_stays), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))

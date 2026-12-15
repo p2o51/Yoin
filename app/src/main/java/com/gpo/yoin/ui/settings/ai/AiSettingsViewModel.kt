@@ -8,7 +8,6 @@ import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.PlayHistory
-import com.gpo.yoin.data.local.settingsFor
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.ai.AiApiFormat
@@ -69,9 +68,10 @@ interface AiSettingsActions {
 /**
  * Settings › AI: the service, its tier and key, Custom's endpoint, and the 「拿一首歌试试」 page.
  *
- * The Gemini key is written to Room a pause after the last keystroke, on
- * `viewModelScope`. Leaving the page inside that pause cancels the write, so
- * [onCleared] hands the key to [saveScope], which outlives this ViewModel.
+ * The Gemini key is written to [AiProviderStore] (the no-backup file the
+ * other keys are in) a pause after the last keystroke, on `viewModelScope`.
+ * Leaving the page inside that pause cancels the write, so [onCleared] hands
+ * the key to [saveScope], which outlives this ViewModel.
  */
 class AiSettingsViewModel(
     private val store: AiProviderStore,
@@ -87,11 +87,11 @@ class AiSettingsViewModel(
     private val saveScope: CoroutineScope = KeySaveScope,
 ) : ViewModel(), AiSettingsActions {
 
-    /** The Gemini key as typed: shown at once, written to Room after a pause. */
+    /** The Gemini key as typed: shown at once, written to the store after a pause. */
     private val geminiKeyDraft = MutableStateFlow<String?>(null)
     private var geminiKeyJob: Job? = null
 
-    /** The typed Gemini key Room doesn't have yet; null once it is written. Main thread only. */
+    /** The typed Gemini key the store doesn't have yet; null once it is written. Main thread only. */
     private var unsavedGeminiKey: String? = null
 
     private val models = MutableStateFlow(ModelList())
@@ -111,7 +111,7 @@ class AiSettingsViewModel(
     ) { prefs, config, draft, modelList ->
         AiSettingsState(
             prefs = prefs,
-            geminiKey = draft ?: config?.apiKey.orEmpty(),
+            geminiKey = draft ?: prefs.geminiKey,
             targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage),
             models = modelList,
         )
@@ -121,7 +121,7 @@ class AiSettingsViewModel(
 
     override fun setTier(tier: AiTier) = store.update { it.copy(tier = tier) }
 
-    /** The key for the service on screen. Gemini's lives in Room (cloud backup, as before v2). */
+    /** The key for the service on screen; Gemini's is written after a pause ([geminiKeyDraft]). */
     override fun setKey(provider: AiProvider, key: String) {
         val trimmed = key.trim()
         when (provider) {
@@ -141,12 +141,7 @@ class AiSettingsViewModel(
         }
     }
 
-    private suspend fun saveGeminiKey(key: String) {
-        val current = geminiDao.getConfig().first()
-        if (current?.apiKey != key) {
-            geminiDao.upsert((current ?: GeminiConfig(apiKey = "")).copy(apiKey = key))
-        }
-    }
+    private fun saveGeminiKey(key: String) = store.update { it.copy(geminiKey = key) }
 
     /**
      * Leaving the page inside the save delay must not drop the key just typed.
@@ -179,7 +174,7 @@ class AiSettingsViewModel(
     override fun setTargetLanguage(language: String) {
         val normalized = GeminiConfig.normalizeTargetLanguage(language)
         viewModelScope.launch {
-            val existing = geminiDao.getConfig().first() ?: GeminiConfig(apiKey = "")
+            val existing = geminiDao.getConfig().first() ?: GeminiConfig()
             if (GeminiConfig.normalizeTargetLanguage(existing.targetLanguage) == normalized) return@launch
             geminiDao.upsert(existing.copy(targetLanguage = normalized))
             // Answers written in the old language would linger otherwise (as before v2).
@@ -212,7 +207,8 @@ class AiSettingsViewModel(
         if (testJob?.isActive == true) return
         testJob = viewModelScope.launch {
             val config = geminiDao.getConfig().first()
-            val ai = store.settingsFor(config.withDraft(geminiKeyDraft.value))
+            val prefs = store.prefs.value
+            val ai = AiSettings(prefs, geminiKey = geminiKeyDraft.value?.trim() ?: prefs.geminiKey)
             if (!ai.isReady) {
                 _test.value = TestRun.Failed(song, null, 0)
                 return@launch
@@ -243,9 +239,6 @@ class AiSettingsViewModel(
             }
         }
     }
-
-    private fun GeminiConfig?.withDraft(draft: String?): GeminiConfig? =
-        if (draft == null) this else (this ?: GeminiConfig(apiKey = "")).copy(apiKey = draft.trim())
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

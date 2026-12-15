@@ -7,11 +7,20 @@ import '../../theme/motion.dart';
 /// while the old child fades out, both on the effects spring; the same key
 /// just rebuilds in place with no fade.
 class SpringCrossFade extends StatefulWidget {
-  const SpringCrossFade({super.key, required this.childKey, required this.child, this.fit = StackFit.expand});
+  const SpringCrossFade({
+    super.key,
+    required this.childKey,
+    required this.child,
+    this.fit = StackFit.expand,
+    this.alignment = AlignmentDirectional.topStart,
+  });
 
   final Object childKey;
   final Widget child;
   final StackFit fit;
+
+  /// Where children smaller than the stack sit (a loose [fit]).
+  final AlignmentGeometry alignment;
 
   @override
   State<SpringCrossFade> createState() => _SpringCrossFadeState();
@@ -101,6 +110,7 @@ class _SpringCrossFadeState extends State<SpringCrossFade> with TickerProviderSt
   @override
   Widget build(BuildContext context) => Stack(
     fit: widget.fit,
+    alignment: widget.alignment,
     children: [
       for (final (i, e) in _entries.indexed)
         KeyedSubtree(

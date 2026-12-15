@@ -34,6 +34,7 @@ import com.gpo.yoin.shared.wear.WearChange
 import com.gpo.yoin.shared.wear.WearPlayLog
 import com.gpo.yoin.wear.WearActivity
 import com.gpo.yoin.wear.data.PhoneLink
+import com.gpo.yoin.wear.ongoing.PhoneChip
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +138,10 @@ class WatchPlayerService : MediaSessionService() {
             report()
             val active = player.isPlaying ||
                 (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+            // The watch's own media notification is its chip now (docs/wear.md): the phone's Yoin chip goes.
+            val holds = player.playWhenReady && player.mediaItemCount > 0
+            if (holds && !playingNow) PhoneChip.cancel(this@WatchPlayerService)
+            playingNow = holds
             if (active) {
                 handler.removeCallbacks(letNetworkGo)
                 network.acquire()
@@ -233,6 +238,7 @@ class WatchPlayerService : MediaSessionService() {
 
     override fun onDestroy() {
         current = null
+        playingNow = false
         handler.removeCallbacksAndMessages(null)
         network.release()
         scope.cancel()
@@ -312,6 +318,14 @@ class WatchPlayerService : MediaSessionService() {
         /** The running service, for revocation from the data listener. */
         @Volatile
         var current: WatchPlayerService? = null
+            private set
+
+        /**
+         * The watch's own player means to play (a queue and play pressed, also while it waits for headphones);
+         * then the phone's Yoin chip ([PhoneChip]) stays down. Read off the main thread by the data listener.
+         */
+        @Volatile
+        var playingNow: Boolean = false
             private set
     }
 }

@@ -341,7 +341,8 @@ internal fun homeShelfColumnCount(cards: Int): Int {
  * [cells] laid out on the grid: every cell exactly [rowHeight] tall (a unit), rows [rowGap] apart,
  * [columns] equal columns [gap] apart across the width. [stretchLast]: the last cell takes what is left
  * of its row. A unit count changing at the same width moves each cell to its new place on the spatial
- * spring; one that appears fades in on the effects spring, one that goes fades out where it was.
+ * spring; one that appears fades in on the effects spring, one that goes fades out where it was. The
+ * cells of the grid's first composition are simply there.
  *
  * A width (or column count) change re-seats every cell in place, at once: no cell springs from where
  * the old width had it, none fades in or out. Springing there, a block turning half ⇄ full drew its
@@ -377,6 +378,9 @@ internal fun HomeGridCells(
     // The column count and width the cells were last seated at: a change of either re-seats them at once.
     val seat = androidx.compose.runtime.remember { HomeGridSeat() }
     val reseat = homeGridReseats(seat.composedColumns, columns)
+    // The grid's first composition: its cells are the page as it first shows, there at once — they used
+    // to fade in from transparent, every cover and its colour, each time Home came up (YOI-74).
+    val firstSeating = seat.composedColumns == 0
     seat.composedColumns = columns
     val currentKeys = cells.map(key)
     val currentSet = currentKeys.toHashSet()
@@ -400,8 +404,9 @@ internal fun HomeGridCells(
         content = {
             cells.forEachIndexed { i, cell ->
                 androidx.compose.runtime.key(currentKeys[i]) {
-                    // A cell the new width brings in is simply there, like the rest of the new layout.
-                    HomeGridFadeIn(reduced || reseat) { content(cell) }
+                    // A cell the new width brings in is simply there, like the rest of the new layout; so is
+                    // one of the first layout. Only a cell joining a grid already up fades in.
+                    HomeGridFadeIn(reduced || reseat || firstSeating) { content(cell) }
                 }
             }
             leavingNow.forEach { (k, leave) ->

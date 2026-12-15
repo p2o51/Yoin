@@ -1857,7 +1857,7 @@ Future<void> showNowPlayingTrackMenu(BuildContext context, NowPlayingOverlayCont
     onGoToArtist: (id) => _leaveTo(controller, (nav) => DetailRoutes.openArtist(nav, id, name: track.artist)),
     onAddToPlaylist: (tracks) {
       final nav = appNavigatorKey.currentContext;
-      if (nav != null) addToPlaylistFlow(nav, tracks, onMessage: say);
+      if (nav != null) addToPlaylistFlow(nav, tracks);
     },
     onMessage: say,
   );

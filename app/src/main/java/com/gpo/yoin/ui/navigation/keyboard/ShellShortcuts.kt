@@ -1,11 +1,16 @@
 package com.gpo.yoin.ui.navigation.keyboard
 
 import android.view.KeyEvent
+import androidx.annotation.StringRes
+import com.gpo.yoin.R
+import com.gpo.yoin.player.PlayMode
 
 /**
  * The shell's keyboard shortcuts for a tablet keyboard or a desktop window:
  * iOS's set (YoinCommands.swift: Controls and Go), with Ctrl where iOS uses
- * ⌘ and Alt where it uses ⌥. Meta (⌘ on a Mac keyboard, the launcher key on
+ * ⌘ and Alt where it uses ⌥; Go follows the desktop app (Ctrl+3 Memories,
+ * Ctrl+4 All Memories, as its ⌘3 / ⌘4), and Search takes the desktop's and
+ * iOS's Ctrl+F besides the Ctrl+K it always had. Meta (⌘ on a Mac keyboard, the launcher key on
  * the Pixel Tablet's) cannot stand in for Ctrl: the window manager keeps every
  * Meta chord for the system (PhoneWindowManager, "Reserve all the META
  * modifier combos for system behavior"), so no app is sent one. Android has no
@@ -16,15 +21,30 @@ enum class ShellShortcut {
     PlayPause,
     Next,
     Previous,
+    SeekBack,
+    SeekForward,
     Shuffle,
+    Repeat,
     Like,
     NowPlaying,
+    Lyrics,
+    Queue,
     Search,
     Back,
     Settings,
     Home,
     Library,
+    Memories,
     AllMemories,
+
+    /** The desktop shell's full-window Focus. */
+    Focus,
+
+    /** The desktop shell's Note key: write a note at this second. */
+    WriteNote,
+
+    /** The desktop shell's library rail: covers ⇄ a list with names. */
+    ToggleRail,
 }
 
 /** A key with exactly these modifiers held. */
@@ -41,21 +61,67 @@ data class ShortcutChord(
             (if (shift) KeyEvent.META_SHIFT_ON else 0)
 }
 
-val ShellShortcut.chord: ShortcutChord
+/**
+ * Every chord that means [this], the one the system's list shows first. ← / → alone seek 5 s, as
+ * on iOS and the desktop app (never while typing: [shellKeyRoute]). Ctrl+R steps repeat (iOS's ⌘R),
+ * Ctrl+L opens the lyrics (iOS's ⌘L), Ctrl+Alt+U the queue (iOS's ⌥⌘U, Apple Music's Up Next).
+ */
+val ShellShortcut.chords: List<ShortcutChord>
     get() = when (this) {
-        ShellShortcut.PlayPause -> ShortcutChord(KeyEvent.KEYCODE_SPACE)
-        ShellShortcut.Next -> ShortcutChord(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true)
-        ShellShortcut.Previous -> ShortcutChord(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true)
-        ShellShortcut.Shuffle -> ShortcutChord(KeyEvent.KEYCODE_S, ctrl = true, alt = true)
-        ShellShortcut.Like -> ShortcutChord(KeyEvent.KEYCODE_D, ctrl = true)
-        ShellShortcut.NowPlaying -> ShortcutChord(KeyEvent.KEYCODE_P, ctrl = true, shift = true)
-        ShellShortcut.Search -> ShortcutChord(KeyEvent.KEYCODE_K, ctrl = true)
-        ShellShortcut.Back -> ShortcutChord(KeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true)
-        ShellShortcut.Settings -> ShortcutChord(KeyEvent.KEYCODE_COMMA, ctrl = true)
-        ShellShortcut.Home -> ShortcutChord(KeyEvent.KEYCODE_1, ctrl = true)
-        ShellShortcut.Library -> ShortcutChord(KeyEvent.KEYCODE_2, ctrl = true)
-        ShellShortcut.AllMemories -> ShortcutChord(KeyEvent.KEYCODE_3, ctrl = true)
+        ShellShortcut.PlayPause -> listOf(ShortcutChord(KeyEvent.KEYCODE_SPACE))
+        ShellShortcut.Next -> listOf(ShortcutChord(KeyEvent.KEYCODE_DPAD_RIGHT, ctrl = true))
+        ShellShortcut.Previous -> listOf(ShortcutChord(KeyEvent.KEYCODE_DPAD_LEFT, ctrl = true))
+        ShellShortcut.SeekBack -> listOf(ShortcutChord(KeyEvent.KEYCODE_DPAD_LEFT))
+        ShellShortcut.SeekForward -> listOf(ShortcutChord(KeyEvent.KEYCODE_DPAD_RIGHT))
+        ShellShortcut.Shuffle -> listOf(ShortcutChord(KeyEvent.KEYCODE_S, ctrl = true, alt = true))
+        ShellShortcut.Repeat -> listOf(ShortcutChord(KeyEvent.KEYCODE_R, ctrl = true))
+        ShellShortcut.Like -> listOf(ShortcutChord(KeyEvent.KEYCODE_D, ctrl = true))
+        ShellShortcut.NowPlaying -> listOf(ShortcutChord(KeyEvent.KEYCODE_P, ctrl = true, shift = true))
+        ShellShortcut.Lyrics -> listOf(ShortcutChord(KeyEvent.KEYCODE_L, ctrl = true))
+        ShellShortcut.Queue -> listOf(ShortcutChord(KeyEvent.KEYCODE_U, ctrl = true, alt = true))
+        ShellShortcut.Search -> listOf(
+            ShortcutChord(KeyEvent.KEYCODE_F, ctrl = true),
+            ShortcutChord(KeyEvent.KEYCODE_K, ctrl = true),
+        )
+        ShellShortcut.Back -> listOf(ShortcutChord(KeyEvent.KEYCODE_LEFT_BRACKET, ctrl = true))
+        ShellShortcut.Settings -> listOf(ShortcutChord(KeyEvent.KEYCODE_COMMA, ctrl = true))
+        ShellShortcut.Home -> listOf(ShortcutChord(KeyEvent.KEYCODE_1, ctrl = true))
+        ShellShortcut.Library -> listOf(ShortcutChord(KeyEvent.KEYCODE_2, ctrl = true))
+        ShellShortcut.Memories -> listOf(ShortcutChord(KeyEvent.KEYCODE_3, ctrl = true))
+        ShellShortcut.AllMemories -> listOf(ShortcutChord(KeyEvent.KEYCODE_4, ctrl = true))
+        // The desktop shell's Focus has no key of its own: Ctrl+L is Lyrics, and in the desktop shell Lyrics opens
+        // Focus (as the desktop app's ⌘L).
+        ShellShortcut.Focus -> emptyList()
+        ShellShortcut.WriteNote -> listOf(ShortcutChord(KeyEvent.KEYCODE_N, ctrl = true))
+        ShellShortcut.ToggleRail -> listOf(ShortcutChord(KeyEvent.KEYCODE_B, ctrl = true))
     }
+
+/** The chord the system's shortcut list shows for [this]. */
+val ShellShortcut.chord: ShortcutChord
+    get() = chords.first()
+
+/** The player's keys a window outside the shell (a detail page, Settings, All Memories) answers too. */
+val PlaybackKeyShortcuts: Set<ShellShortcut> =
+    setOf(ShellShortcut.PlayPause, ShellShortcut.Next, ShellShortcut.Previous)
+
+/**
+ * Ctrl+R's label: the repeat mode the press turns on, as Shuffle On / Off is
+ * named (iOS's Repeat All / One / Off). The press steps all → one → off → all,
+ * the split pill's repeat segment ([PlayMode.nextRepeat]).
+ */
+@StringRes
+fun repeatShortcutLabel(mode: PlayMode): Int {
+    val next = mode.nextRepeat()
+    return when {
+        next.repeatOne -> R.string.shortcut_repeat_one
+        next.repeatOff -> R.string.shortcut_repeat_off
+        else -> R.string.shortcut_repeat_all
+    }
+}
+
+/** Whether holding the key acts again on each repeat (seeking scrubs on); every other shortcut acts once. */
+val ShellShortcut.actsOnRepeat: Boolean
+    get() = this == ShellShortcut.SeekBack || this == ShellShortcut.SeekForward
 
 /**
  * The shortcut a key press means, or null. Modifiers must match exactly
@@ -72,7 +138,7 @@ fun shellShortcutFor(
 ): ShellShortcut? {
     if (meta) return null
     val pressed = ShortcutChord(keyCode, ctrl = ctrl, alt = alt, shift = shift)
-    return ShellShortcut.entries.firstOrNull { it.chord == pressed }
+    return ShellShortcut.entries.firstOrNull { pressed in it.chords }
 }
 
 /** One key event as the shell window gets it, before anything in the window sees it. */
@@ -99,7 +165,11 @@ sealed interface ShellKeyRoute {
      * [onRelease]: the window ate the press ([pressTakenByTouchMode]), so the shortcut acts on
      * the release, and nothing of that key is left to swallow.
      */
-    data class Shortcut(val shortcut: ShellShortcut, val onRelease: Boolean = false) : ShellKeyRoute
+    data class Shortcut(
+        val shortcut: ShellShortcut,
+        val onRelease: Boolean = false,
+        val repeat: Boolean = false,
+    ) : ShellKeyRoute
 }
 
 /**
@@ -123,23 +193,35 @@ fun pressTakenByTouchMode(releaseDownTime: Long, pressSeen: Boolean, leftTouchMo
  * again nor clicks the focused control on key-up. [pressTaken]: the window
  * ate this release's press to leave touch mode ([pressTakenByTouchMode]), so
  * the release acts in its place: the first Space after a touch still toggles.
+ * A held key whose shortcut [actsOnRepeat] (the seek arrows) acts again on
+ * each repeat ([ShellKeyRoute.Shortcut.repeat]). [handles]: the shortcuts
+ * this window answers ([PlaybackKeyShortcuts] outside the shell); every other
+ * chord stays the window's.
  */
 fun shellKeyRoute(
     event: ShellKeyEvent,
     heldKeyCode: Int?,
     typing: Boolean,
     pressTaken: Boolean = false,
+    handles: (ShellShortcut) -> Boolean = { true },
 ): ShellKeyRoute {
-    if (heldKeyCode != null && event.keyCode == heldKeyCode) return ShellKeyRoute.Swallow
-    if (event.repeatCount != 0 || typing) return ShellKeyRoute.Window
-    if (!event.down && !pressTaken) return ShellKeyRoute.Window
-    val shortcut = shellShortcutFor(
+    fun pressed(): ShellShortcut? = shellShortcutFor(
         keyCode = event.keyCode,
         ctrl = event.ctrl,
         alt = event.alt,
         shift = event.shift,
         meta = event.meta,
-    ) ?: return ShellKeyRoute.Window
+    )?.takeIf(handles)
+    if (heldKeyCode != null && event.keyCode == heldKeyCode) {
+        if (event.down && event.repeatCount != 0 && !typing) {
+            val held = pressed()
+            if (held != null && held.actsOnRepeat) return ShellKeyRoute.Shortcut(held, repeat = true)
+        }
+        return ShellKeyRoute.Swallow
+    }
+    if (event.repeatCount != 0 || typing) return ShellKeyRoute.Window
+    if (!event.down && !pressTaken) return ShellKeyRoute.Window
+    val shortcut = pressed() ?: return ShellKeyRoute.Window
     return ShellKeyRoute.Shortcut(shortcut, onRelease = !event.down)
 }
 
@@ -153,9 +235,10 @@ val ShellShortcut.keepsKeyWhenIdle: Boolean
 
 /**
  * Whether [this] does anything now; one that doesn't leaves the key to the
- * window (as iOS greys the menu item out). The player's keys need a song;
- * Like needs a service that keeps favorites; Back needs something open in
- * the shell to close (at the root it never leaves the app).
+ * window (as iOS greys the menu item out). The player's keys need a song
+ * (without one the arrows move keyboard focus as ever); Like needs a service
+ * that keeps favorites; Back needs something open in the shell to close (at
+ * the root it never leaves the app).
  */
 fun ShellShortcut.isAvailable(
     hasTrack: Boolean,
@@ -166,7 +249,14 @@ fun ShellShortcut.isAvailable(
     ShellShortcut.PlayPause,
     ShellShortcut.Next,
     ShellShortcut.Previous,
+    ShellShortcut.SeekBack,
+    ShellShortcut.SeekForward,
     ShellShortcut.Shuffle,
+    ShellShortcut.Repeat,
+    ShellShortcut.Lyrics,
+    ShellShortcut.Queue,
+    ShellShortcut.Focus,
+    ShellShortcut.WriteNote,
     -> hasTrack
     ShellShortcut.Like -> hasTrack && canLike
     ShellShortcut.NowPlaying -> hasTrack || nowPlayingOpen
@@ -175,7 +265,9 @@ fun ShellShortcut.isAvailable(
     ShellShortcut.Settings,
     ShellShortcut.Home,
     ShellShortcut.Library,
+    ShellShortcut.Memories,
     ShellShortcut.AllMemories,
+    ShellShortcut.ToggleRail,
     -> true
 }
 

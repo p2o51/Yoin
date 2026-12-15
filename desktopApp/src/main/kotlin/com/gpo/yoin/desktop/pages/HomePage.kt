@@ -807,7 +807,7 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
  * — whose top card opens Memories on it, and Android's All Memories card: the count of memories written (or scores) over
  * the wall, which opens All Memories.
  */
-private data class MemoriesStoreKey(
+internal data class MemoriesStoreKey(
     val activeAccountId: String?,
     val accounts: List<com.gpo.yoin.desktop.data.Account>,
     val notes: Map<String, List<com.gpo.yoin.desktop.data.Note>>,
@@ -818,7 +818,7 @@ private data class MemoriesStoreKey(
     val memoryCopies: List<com.gpo.yoin.desktop.data.MemoryCopyRecord>,
 )
 
-private fun StoreData.memoriesKey() = MemoriesStoreKey(
+internal fun StoreData.memoriesKey() = MemoriesStoreKey(
     activeAccountId, accounts, notes, albumNotes, localRatings, albumRatings, albumMemoryTitles, memoryCopies,
 )
 

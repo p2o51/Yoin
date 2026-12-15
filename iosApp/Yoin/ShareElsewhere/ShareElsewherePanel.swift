@@ -687,10 +687,9 @@ struct ShareSourceReference: View {
                             focused = true
                         }
                 } else {
-                    Text(verbatim: subject.title)
-                        .yoinRole(Tokens.type.bodyLarge, weight: .semibold)
-                        .foregroundStyle(scheme.onSurface)
-                        .lineLimit(1)
+                    // The song being shared scrolls rather than ending in "…" (YOI-71, Android SourceReference).
+                    MarqueeText.card(subject.title, role: Tokens.type.bodyLarge, weight: .semibold,
+                                     color: scheme.onSurface)
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
                             ForEach(Array(groups.enumerated()), id: \.offset) { _, g in

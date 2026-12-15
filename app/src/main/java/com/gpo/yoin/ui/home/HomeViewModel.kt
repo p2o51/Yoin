@@ -425,7 +425,12 @@ class HomeViewModel(
                         contentScopeKey = scopeKey
                     }
                     is HomeInitialPaint.Snapshot -> {
-                        emit(initial.content, profileId, perfSrc = "snapshot")
+                        val snapshot = initial.content
+                        emit(
+                            snapshot.copy(awaitingLaunchMemory = snapshot.memoryCard() != null),
+                            profileId,
+                            perfSrc = "snapshot",
+                        )
                         contentScopeKey = initial.scopeKey
                     }
                     HomeInitialPaint.SourcelessSeed -> {

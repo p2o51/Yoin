@@ -27,6 +27,8 @@ import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPaths
 import com.gpo.yoin.shared.wear.WearProfile
 import com.gpo.yoin.shared.wear.WearProfiles
+import com.gpo.yoin.shared.wear.WearTracksAnswer
+import com.gpo.yoin.shared.wear.WearTracksRequest
 import com.gpo.yoin.shared.wear.WearWrite
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -34,12 +36,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the phone published, read from the watch's copy of the data items. */
 sealed interface PhoneItem {
@@ -64,6 +69,10 @@ class PhoneLink(context: Context) {
     private val messageClient = Wearable.getMessageClient(app)
     private val capabilityClient = Wearable.getCapabilityClient(app)
     private val nodeClient = Wearable.getNodeClient(app)
+    private val _phoneClockOffsetMs = MutableStateFlow(0L)
+
+    /** How far the phone's clock runs ahead of this watch's ([PhoneClock]), from the commands' round trips. */
+    val phoneClockOffsetMs: StateFlow<Long> = _phoneClockOffsetMs.asStateFlow()
 
     /** The phone's items: the stored copy first, then every change. */
     fun items(): Flow<PhoneItem> = callbackFlow {
@@ -199,10 +208,19 @@ class PhoneLink(context: Context) {
             val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearCommand.serializer(), command).encodeToByteArray()
             val timeout = if (command is WearCommand.Start) START_TIMEOUT_MS else COMMAND_TIMEOUT_MS
-            val answer = withTimeout(timeout) {
+            val sentAtMs = System.currentTimeMillis()
+            // withTimeoutOrNull, not withTimeout: its TimeoutCancellationException is a CancellationException and
+            // would be rethrown below as if the caller were cancelled, leaving the caller waiting forever.
+            val answer = withTimeoutOrNull(timeout) {
                 messageClient.sendRequest(node.id, WearPaths.COMMAND, payload).await()
+            } ?: run {
+                Log.i(TAG, "Command $command: the phone didn't answer in time")
+                return@withContext null
             }
-            WearJson.decodeFromString(WearCommandResult.serializer(), answer.decodeToString())
+            val receivedAtMs = System.currentTimeMillis()
+            WearJson.decodeFromString(WearCommandResult.serializer(), answer.decodeToString()).also { result ->
+                PhoneClock.offsetOf(sentAtMs, result.phoneTimeMs, receivedAtMs)?.let { _phoneClockOffsetMs.value = it }
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -219,14 +237,40 @@ class PhoneLink(context: Context) {
         try {
             val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearLoginRequest.serializer(), WearLoginRequest(profileId))
-            val answer = withTimeout(COMMAND_TIMEOUT_MS) {
+            val answer = withTimeoutOrNull(COMMAND_TIMEOUT_MS) {
                 messageClient.sendRequest(node.id, WearPaths.LOGIN, payload.encodeToByteArray()).await()
+            } ?: run {
+                Log.i(TAG, "Sign-in request: the phone didn't answer in time")
+                return@withContext null
             }
             WearJson.decodeFromString(WearLoginGrant.serializer(), answer.decodeToString())
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
             Log.i(TAG, "Sign-in request didn't reach the phone: ${error.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /**
+     * The songs of an album or playlist, read by Yoin on the phone (any service, with its ratings) for the
+     * watch's track list. Null when no phone with Yoin answers in time.
+     */
+    suspend fun requestTracks(request: WearTracksRequest): WearTracksAnswer? = withContext(Dispatchers.IO) {
+        try {
+            val node = phoneNode() ?: return@withContext null
+            val payload = WearJson.encodeToString(WearTracksRequest.serializer(), request).encodeToByteArray()
+            val answer = withTimeoutOrNull(TRACKS_TIMEOUT_MS) {
+                messageClient.sendRequest(node.id, WearPaths.TRACKS, payload).await()
+            } ?: run {
+                Log.i(TAG, "Track list request: the phone didn't answer in time")
+                return@withContext null
+            }
+            WearJson.decodeFromString(WearTracksAnswer.serializer(), answer.decodeToString())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.i(TAG, "Track list request didn't reach the phone: ${error.javaClass.simpleName}")
             null
         }
     }
@@ -268,5 +312,8 @@ class PhoneLink(context: Context) {
 
         /** A start waits on the phone until the song plays (EntityPlayback, up to ~14 s). */
         const val START_TIMEOUT_MS = 16_000L
+
+        /** The phone may read the list from its service first (a long Apple Music playlist takes a few pages). */
+        const val TRACKS_TIMEOUT_MS = 15_000L
     }
 }

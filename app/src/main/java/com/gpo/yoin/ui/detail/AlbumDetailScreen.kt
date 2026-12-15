@@ -100,12 +100,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gpo.yoin.R
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
+import com.gpo.yoin.ui.desktop.LocalDesktopShell
 import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
-import com.gpo.yoin.ui.component.AlbumVersionTag
-import com.gpo.yoin.ui.component.ExplicitBadge
+import com.gpo.yoin.ui.component.AlbumVersionTitle
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.BarExtraAction
 import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
@@ -439,7 +440,10 @@ private fun AlbumDetailContent(
     val windowInfo = LocalYoinWindowInfo.current
     val landscape = windowInfo.isCompactHeight
     val layoutMode = windowInfo.layoutMode
-    val useWideOverview = !landscape && layoutMode == LayoutMode.Wide
+    // The desktop shell has its own album layout at every stage width (AlbumDesktopOverview): none of
+    // the narrower forms' reshape, cover flight or bar header.
+    val desktop = LocalDesktopShell.current
+    val useWideOverview = desktop || (!landscape && layoutMode == LayoutMode.Wide)
     val useMediumOverview = !landscape && !useWideOverview &&
         layoutMode != LayoutMode.Compact && layoutMode != LayoutMode.Tabletop
 
@@ -465,17 +469,21 @@ private fun AlbumDetailContent(
     // an in-page state, not a place: back leaves the album from either page
     // (like the pulled-up list), so no back handler is added for it.
     val hasScrapbook = ALBUM_SECONDARY_PAGE_ENABLED && scrapbook != null
+    // The desktop shell (owner 2026-12-03): one page, the track list; the
+    // scrapbook opens beside it on a song's click (AlbumDesktopOverview).
+    var desktopScrapbookOpen by rememberSaveable(content.albumId) { mutableStateOf(false) }
+    val pagedScrapbook = hasScrapbook && !desktop
     // When this page opened: a note link's request is for the window it opens, not one already behind.
     val pageOpenedAt = remember { android.os.SystemClock.elapsedRealtime() }
     // When opened specifically to focus a memory (e.g. Jump Back In, Library search, note mention,
     // or "View in Scrapbook"), land directly on the scrapbook page without animating past page 1.
     // Focus requests on an already-open album still animate smoothly.
     val opensOnScrapbook = remember {
-        hasScrapbook && ScrapbookFocusRequest.waitsFor(content.albumId, content.songs.map { it.id }, pageOpenedAt)
+        pagedScrapbook && ScrapbookFocusRequest.waitsFor(content.albumId, content.songs.map { it.id }, pageOpenedAt)
     }
     val pagerState = rememberPagerState(
         initialPage = if (opensOnScrapbook) 1 else 0,
-        pageCount = { if (hasScrapbook) 2 else 1 },
+        pageCount = { if (pagedScrapbook) 2 else 1 },
     )
     val pagerScope = rememberCoroutineScope()
     // The scrapbook's emblem stamps once per album page (not per swipe back and forth).
@@ -485,9 +493,15 @@ private fun AlbumDetailContent(
     var scrapbookFocusSongId by remember { mutableStateOf<String?>(null) }
     // Now Playing's "Manage in Scrapbook": that song's sheet then opens on this About row's editor.
     var scrapbookFocusEdit by remember { mutableStateOf<AlbumScrapbookAboutRef?>(null) }
+    // The desktop list's selected song: the one whose scrapbook pieces are shown beside it.
+    var scrapbookSelectedSongId by rememberSaveable(content.albumId) { mutableStateOf<String?>(null) }
     val viewInScrapbook: (String) -> Unit = { songId ->
         scrapbookFocusSongId = songId
-        pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
+        if (desktop) {
+            desktopScrapbookOpen = true
+        } else {
+            pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
+        }
     }
     val pageTrackMenu = remember(trackMenu, hasScrapbook) {
         if (hasScrapbook) trackMenu?.withViewInScrapbook { viewInScrapbook(it) } else trackMenu
@@ -506,7 +520,11 @@ private fun AlbumDetailContent(
     LaunchedEffect(pendingAlbumFocus, hasScrapbook, content.albumId) {
         if (pendingAlbumFocus == null || !hasScrapbook) return@LaunchedEffect
         if (ScrapbookFocusRequest.takeForAlbum(content.albumId, pageOpenedAt)) {
-            pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
+            if (desktop) {
+                desktopScrapbookOpen = true
+            } else {
+                pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
+            }
         }
     }
     // A song link opened directly into its album: land on page 1, expand the track list, and highlight the song.
@@ -827,7 +845,7 @@ private fun AlbumDetailContent(
             val titleLift: () -> Float = {
                 if (barLayout == null) 0f else albumBarTitleLift(progress()) * (1f - pageFraction())
             }
-            val pageCount = if (hasScrapbook) 2 else 1
+            val pageCount = if (pagedScrapbook) 2 else 1
             Box {
                 AlbumTopHeader(
                     albumName = content.albumName,
@@ -904,7 +922,53 @@ private fun AlbumDetailContent(
                             // Fork at the overview call site: reveal == null means
                             // the >=Medium layout; Compact is the untouched call.
                             val reveal = revealState
-                            if (useWideOverview) {
+                            if (desktop) {
+                                AlbumDesktopOverview(
+                                    content = content,
+                                    accent = primaryBlock,
+                                    notedSongIds = notedSongIds,
+                                    currentTrackId = currentTrackId,
+                                    isPlaying = isPlaying,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongPlay = effectiveOnSongClick,
+                                    onToggleStar = onToggleStar,
+                                    trackMenu = pageTrackMenu,
+                                    onEditComment = { showEditSheet = true },
+                                    scrapbookOpen = desktopScrapbookOpen && hasScrapbook,
+                                    onScrapbookOpenChange = { desktopScrapbookOpen = it },
+                                    selectedSongId = scrapbookSelectedSongId,
+                                    onSongSelect = { songId ->
+                                        scrapbookSelectedSongId = songId
+                                        viewInScrapbook(songId)
+                                    },
+                                    scrapbook = { scrapModifier ->
+                                        AlbumScrapbookPage(
+                                            state = scrapbook ?: AlbumScrapbookUiState.Loading,
+                                            content = content,
+                                            colors = rememberScrapbookColors(s),
+                                            currentTrackId = currentTrackId,
+                                            pageOffset = { 0f },
+                                            onSongClick = onSongClick,
+                                            onNoteMomentClick = onNoteMomentClick,
+                                            onEditReview = { showEditSheet = true },
+                                            onRenameTitle = onRenameMemoryTitle,
+                                            onRestoreTitle = onRestoreMemoryTitle,
+                                            onEdit = onScrapEdit,
+                                            settled = true,
+                                            stamped = scrapbookStamped,
+                                            onStamped = { scrapbookStamped = true },
+                                            focusSongId = scrapbookFocusSongId,
+                                            focusEdit = scrapbookFocusEdit,
+                                            onFocused = {
+                                                scrapbookFocusSongId = null
+                                                scrapbookFocusEdit = null
+                                            },
+                                            feeds = scrapFeeds,
+                                            modifier = scrapModifier,
+                                        )
+                                    },
+                                )
+                            } else if (useWideOverview) {
                                 AlbumWideOverview(
                                     content = content,
                                     accent = primaryBlock,
@@ -1125,34 +1189,31 @@ private fun AlbumTopHeader(
             // flush against the arrow it read as one crowded blob.
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f).albumBarTitleSettle(lift, rtl)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        // The version is its own tag here, not repeated in the title.
-                        text = nameWithoutKindSuffix(
-                            albumNameWithoutVersion(albumName, albumVersion),
-                            releaseType,
-                        ),
-                        style = MaterialTheme.typography.headlineSmall,
+                // A long name scrolls rather than ending in "…" (YOI-71); the version tag and then the
+                // E (the whole release's mark, Apple Music's order) follow its end. The white twin
+                // starts with the header and resizes with it, so the two scroll in step.
+                val titleStyle = MaterialTheme.typography.headlineSmall
+                AlbumVersionTitle(
+                    // The version is its own tag here, not repeated in the title.
+                    name = nameWithoutKindSuffix(
+                        albumNameWithoutVersion(albumName, albumVersion),
+                        releaseType,
+                    ),
+                    version = albumVersion,
+                    titleStyle = titleStyle,
+                    tagStyle = MaterialTheme.typography.labelMedium,
+                    nameEllipsizes = false,
+                    explicit = albumExplicit,
+                    tagOnBar = visualOnly,
+                    tagGap = 8.dp,
+                ) { text, titleModifier ->
+                    MarqueeText(
+                        text = text,
+                        style = titleStyle,
                         color = titleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+                        modifier = titleModifier,
                     )
-                    if (albumVersion != null) {
-                        AlbumVersionTag(
-                            version = albumVersion,
-                            style = MaterialTheme.typography.labelMedium,
-                            onBar = visualOnly,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                    if (albumExplicit) {
-                        // After the version tag: the mark is the whole release's (Apple Music's order).
-                        ExplicitBadge(
-                            textStyle = MaterialTheme.typography.headlineSmall,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
                 }
                 // Artist name links directly to the artist page, or opens a chooser when multiple artists are credited.
                 var artistChooser by remember { mutableStateOf(false) }
@@ -1532,7 +1593,7 @@ private fun AlbumHeroDetails(
 // beside the cover. Width/placement belongs to the caller (modifier); the
 // internals are shared and never re-styled per branch.
 @Composable
-private fun AlbumHeroMetaBlocks(
+internal fun AlbumHeroMetaBlocks(
     content: AlbumDetailUiState.Content,
     interactive: Boolean,
     onEditComment: () -> Unit,
@@ -1710,7 +1771,7 @@ private fun AlbumHeroComment(
 }
 
 @Composable
-private fun AlbumTrackList(
+internal fun AlbumTrackList(
     content: AlbumDetailUiState.Content,
     accent: Color,
     notedSongIds: Set<String>,
@@ -1729,6 +1790,9 @@ private fun AlbumTrackList(
     // last track (the hero's meta blocks), so the list keeps the album's
     // score / last play / comment instead of ending on a bare row.
     footer: (@Composable () -> Unit)? = null,
+    // The desktop shell: a click selects ([onSongClick]), a double click plays.
+    onSongDoubleClick: ((songId: String) -> Unit)? = null,
+    selectedSongId: String? = null,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LaunchedEffect(highlightedSongId, content.songs) {
@@ -1807,9 +1871,10 @@ private fun AlbumTrackList(
                     hasNote = song.id in notedSongIds,
                     isNowPlaying = song.id == currentTrackId,
                     isPlaying = isPlaying,
-                    isHighlighted = song.id == highlightedSongId,
+                    isHighlighted = song.id == highlightedSongId || song.id == selectedSongId,
                     accent = accent,
                     onClick = { onSongClick(song.id) },
+                    onDoubleClick = onSongDoubleClick?.let { play -> { play(song.id) } },
                     // Long-press opens the song sheet; notes live on the Scrapbook page now.
                     onLongClick = { if (trackMenu != null) menuSongId = song.id },
                     onToggleStar = { onToggleStar(song.id) },

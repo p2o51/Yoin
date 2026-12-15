@@ -153,6 +153,9 @@ extension AppModel {
             demo.split(separator: "|").forEach { OpenInInbox.enqueue(String($0)) }
         }
         #endif
+        // The share extension says "Already in your library" for a share link from one of the listener's own servers
+        // (hosts only, Inbox phase 2).
+        OpenInInbox.setOwnHosts(ShareToInbox.appOwnHosts(model: self))
         if takeOpenInShare() { return }
         if await clipboardWatcher.check(hasAccounts: !profiles.profiles.isEmpty, landingOpen: landing != nil) {
             withAnimation(Yoin.spatial) { openIn.offerPaste() }

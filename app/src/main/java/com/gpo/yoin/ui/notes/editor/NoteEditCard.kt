@@ -17,9 +17,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.formatNotePosition
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.detail.KeepAboveKeyboard
@@ -194,7 +194,7 @@ internal fun NoteEditCard(
                     AlignToNowButton(nowMs = nowMs, colors = colors, onClick = { at -> onAlignToNow(editor.text, at) })
                 }
             }
-            Button(
+            YoinButton(
                 onClick = { onDone(editor.text) },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.ink, contentColor = colors.onInk),
                 contentPadding = NoteEditButtonPadding,
@@ -211,7 +211,7 @@ internal fun NoteEditCard(
 private fun AlignToNowButton(nowMs: () -> Long, colors: NoteEditCardColors, onClick: (Long) -> Unit) {
     val latest by rememberUpdatedState(nowMs)
     val seconds by remember { derivedStateOf { latest() / 1_000L } }
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = { onClick(seconds * 1_000L) },
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
@@ -252,7 +252,7 @@ internal fun NoteEditStamp(at: String, color: Color) {
 
 @Composable
 private fun NoteEditButton(label: String, icon: ImageVector, container: Color, content: Color, onClick: () -> Unit) {
-    FilledTonalButton(
+    YoinFilledTonalButton(
         onClick = onClick,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = container, contentColor = content),
         contentPadding = NoteEditButtonPadding,

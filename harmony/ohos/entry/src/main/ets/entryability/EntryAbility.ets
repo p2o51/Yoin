@@ -25,6 +25,7 @@ import YoinContinueOnPlugin, { ContinueOnHost } from '../yoin/continueon/Continu
 import YoinPosturePlugin, { YoinPostureHost } from '../yoin/posture/PosturePlugin';
 import YoinMotionPlugin from '../yoin/motion/MotionPlugin';
 import YoinOpenInPlugin, { OpenInHost } from '../yoin/openin/OpenInPlugin';
+import YoinInboxPlugin from '../yoin/inbox/InboxPlugin';
 import { window } from '@kit.ArkUI';
 import { rpc } from '@kit.IPCKit';
 
@@ -57,6 +58,7 @@ export default class EntryAbility extends FlutterAbility {
     flutterEngine.getPlugins()?.add(new YoinMotionPlugin(this.context))
     // Open in Yoin: text shared to Yoin, and the clipboard's PasteButton (yoin/openin).
     flutterEngine.getPlugins()?.add(new YoinOpenInPlugin())
+    flutterEngine.getPlugins()?.add(new YoinInboxPlugin(this.context))
   }
 
   /** Whether this ability's window already has Flutter's page (a hot continuation must not load it twice). */
@@ -124,7 +126,8 @@ export default class EntryAbility extends FlutterAbility {
     ContinueOnHost.deliverFrom(want, launchParam)
     applyQaFlags(want)
     CardsHost.deliverFrom(want)
-    // Text or a link shared to Yoin from the share sheet (Open in Yoin).
+    // Text or a link shared to Yoin from the share sheet (the Inbox; audio files are copied into its folder).
+    OpenInHost.bindContext(this.context)
     OpenInHost.deliverFrom(want)
     // The Play card's play key (postCardAction 'call'): started for it, this ability stays in the background with
     // no window; Dart runs all the same (FlutterAbility starts it in onCreate) and plays.

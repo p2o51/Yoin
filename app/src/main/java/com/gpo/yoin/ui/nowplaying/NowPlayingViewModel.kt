@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,11 +20,13 @@ import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.PlaybackService
 import com.gpo.yoin.player.SpatialAudioState
 import com.gpo.yoin.player.dlna.DlnaManager
+import com.gpo.yoin.R
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
+import com.gpo.yoin.ui.navigation.keyboard.KeyboardSeek
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +74,8 @@ class NowPlayingViewModel(
     private val lyricsLoader: LyricsLoadCoordinator? = null,
     /** Where Add to playlist's writes run: the app's scope, so they outlive this window. */
     private val playlistWriteScope: CoroutineScope? = null,
+    /** Where a temporary track (an Inbox entry's own audio) can be kept: 收进资料库 (Inbox phase 2). */
+    private val temporaryKeep: TemporaryKeep = TemporaryKeep.None,
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -84,6 +89,13 @@ class NowPlayingViewModel(
 
     private val _detailPage = MutableStateFlow(NowPlayingDetailPage.Lyrics)
     val detailPage: StateFlow<NowPlayingDetailPage> = _detailPage.asStateFlow()
+
+    // The Queue sheet over the player, here rather than in the composition so Ctrl+Alt+U can open
+    // and close it from the shell (QueueSheet; its own button opens it as before).
+    private val _queueSheetOpen = MutableStateFlow(false)
+    val queueSheetOpen: StateFlow<Boolean> = _queueSheetOpen.asStateFlow()
+
+    private val keyboardSeek = KeyboardSeek(SystemClock::uptimeMillis)
 
     // Medium / Wide windows: side panel (false) or the Full state (true —
     // the enlarged phone on Medium, the two columns on Wide), 断点交接 §3.4.
@@ -362,6 +374,15 @@ class NowPlayingViewModel(
         playbackManager.seekTo(clamped)
     }
 
+    /** ← / → from a keyboard: [deltaMs] from the playhead, or from where the last press landed ([KeyboardSeek]). */
+    fun seekByFromKeyboard(deltaMs: Long) {
+        val state = playbackManager.playbackState.value
+        val song = state.currentTrack?.id?.toString() ?: return
+        playbackManager.seekTo(
+            keyboardSeek.target(song, playbackManager.livePositionMs(), state.duration, deltaMs),
+        )
+    }
+
     fun openLyricsSearch() = lyricsController.openLyricsSearch()
 
     fun updateLyricsSearchQuery(query: String) = lyricsController.updateLyricsSearchQuery(query)
@@ -395,7 +416,53 @@ class NowPlayingViewModel(
     fun addCurrentToLibrary() = trackActionsController.addCurrentToLibrary(uiState.value)
 
     /** Saves a note under the song captured in [NoteSaveRequest.target] for the active profile. */
+    // ── A temporary track (Inbox phase 2) ─────────────────────────────────────────────────────────
+
+    private val keepEntryId = MutableStateFlow<String?>(null)
+
+    /** 收进资料库's sheet while it is open: where the playing temporary track can be kept. */
+    val keepSheet: StateFlow<TemporaryKeepUi?> = keepEntryId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else temporaryKeep.destinations(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 收进资料库: opens where the playing temporary track can go. */
+    fun openKeep() {
+        val track = playbackManager.playbackState.value.currentTrack ?: return
+        keepEntryId.value = com.gpo.yoin.data.inbox.InboxTemporaryTracks.entryIdOf(track) ?: return
+    }
+
+    fun closeKeep() {
+        keepEntryId.value = null
+    }
+
+    /** Keeps it in [profileId]'s library, as the Inbox's 加入资料库, and says so. */
+    fun keep(profileId: String) {
+        val entryId = keepEntryId.value ?: return
+        val name = keepSheet.value?.destinations?.firstOrNull { it.profileId == profileId }?.name
+        keepEntryId.value = null
+        (playlistWriteScope ?: viewModelScope).launch {
+            val result = temporaryKeep.keep(entryId, profileId)
+            playlistController.emitMessage(
+                if (result.isSuccess && name != null) {
+                    UiText.Res(R.string.np_temp_kept, listOf(name))
+                } else if (result.isSuccess) {
+                    UiText.Res(R.string.inbox_added_to_library)
+                } else {
+                    UiText.Res(R.string.np_temp_keep_failed)
+                },
+            )
+        }
+    }
+
+    /** The locked rating or notes, tapped: they open once it is kept. */
+    fun showLockedHint() = playlistController.emitMessage(UiText.Res(R.string.np_temp_locked))
+
     fun saveCurrentNote(request: NoteSaveRequest) {
+        // A temporary track (an Inbox entry's own audio) takes notes once it is kept in a library.
+        if (playbackManager.playbackState.value.currentTrack?.isTemporary == true) {
+            showLockedHint()
+            return
+        }
         if (request.content.isBlank()) return
         if (repository.currentProfileId() != noteDraftProfileId) return
         request.editingNoteId?.let { id ->
@@ -496,6 +563,23 @@ class NowPlayingViewModel(
         _detailPage.value = page
     }
 
+    /**
+     * Ctrl+L with the player open (iOS's ⌘L): the lyrics page, as its Lyrics tab opens it; again,
+     * a step back from it (to the resting player, or to Focus if it was opened from there).
+     */
+    fun toggleLyricsPage() {
+        if (_stageMode.value == NowPlayingStageMode.Expanded && _detailPage.value == NowPlayingDetailPage.Lyrics) {
+            stepBackStage()
+        } else {
+            setDetailPage(NowPlayingDetailPage.Lyrics)
+            setStageMode(NowPlayingStageMode.Expanded)
+        }
+    }
+
+    fun setQueueSheetOpen(open: Boolean) {
+        _queueSheetOpen.value = open
+    }
+
     /** Emits a one-line confirmation message from the player UI. */
     fun showMessage(message: String) = playlistController.postMessage(message)
 
@@ -554,6 +638,7 @@ class NowPlayingViewModel(
                 panelPreference = container.nowPlayingPanelPreference,
                 lyricsLoader = container.lyricsLoader,
                 playlistWriteScope = container.backgroundScope,
+                temporaryKeep = com.gpo.yoin.ui.inbox.InboxTemporaryKeep(container),
             ) as T
     }
 }

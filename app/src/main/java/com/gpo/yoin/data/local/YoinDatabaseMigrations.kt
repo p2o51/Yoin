@@ -1145,7 +1145,10 @@ object YoinDatabaseMigrations {
         }
     }
 
-    /** Complete ordered migration chain for [YoinDatabase] (v1 → v41). */
+    /**
+     * The ordered migration chain for [YoinDatabase] up to v45. v45 → v46 is [geminiKeyOutMigration], built
+     * where the key's new home is (StorageGraph).
+     */
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -1190,6 +1193,7 @@ object YoinDatabaseMigrations {
         MIGRATION_INBOX_LINK,
         MIGRATION_INBOX_PLAYLIST,
         MIGRATION_INBOX_PLAYLIST_MATCH,
+        MIGRATION_INBOX_ORIGINAL,
     )
 
     private fun migratePrivateDataToProfileScope(db: SupportSQLiteDatabase) {

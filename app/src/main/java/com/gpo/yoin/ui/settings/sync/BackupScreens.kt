@@ -585,6 +585,7 @@ private fun ImportAccountRow(plan: ImportAccountPlan, choice: ImportTarget, onCh
                             onChoose(option)
                         },
                         modifier = Modifier.handPointer(),
+                        elevation = null,
                     ) {
                         Text(
                             when (option) {
