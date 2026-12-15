@@ -94,6 +94,8 @@ internal fun AlbumAboutSheet(
     onDismiss: () -> Unit,
     feeds: ScrapSheetFeeds = ScrapSheetFeeds.None,
     snackbar: SnackbarHostState? = null,
+    // Share as image (YOI-94): the round Share button in the header. Null: none.
+    onShare: (() -> Unit)? = null,
 ) {
     val gemini by feeds.gemini.collectAsState()
     // What came of writing the About again, said in place (the page's snackbar stays out of the sheet's way).
@@ -117,6 +119,7 @@ internal fun AlbumAboutSheet(
             },
             snackbar = snackbar,
             notice = notice,
+            onShare = onShare,
         )
     }
 }
@@ -133,6 +136,7 @@ internal fun AlbumAboutSheetBody(
     snackbar: SnackbarHostState? = null,
     // The last try at writing the About again came back with nothing or failed ("Gemini had nothing new").
     notice: String? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     Column(modifier = Modifier.fillMaxWidth().imePadding()) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = AboutSheetGutter)) {
@@ -149,10 +153,10 @@ internal fun AlbumAboutSheetBody(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.aboutMark,
                 )
-                if (LocalAlbumShareEntry.current == AlbumShareEntry.Hold && about.text != null) {
-                    // YOI-94 placement C (review renders only): Share where the whole About is read.
+                if (onShare != null && about.text != null) {
+                    // Share as image where the whole About is read, as Now Playing's pages have it (YOI-94).
                     Spacer(Modifier.weight(1f))
-                    AlbumAboutSheetShareButton()
+                    AlbumAboutSheetShareButton(label = stringResource(R.string.album_share_about), onClick = onShare)
                 }
             }
             Text(

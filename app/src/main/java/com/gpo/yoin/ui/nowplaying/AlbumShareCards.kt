@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,13 +53,16 @@ import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.component.rememberScoreEmblemColors
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /*
- * YOI-94 design prototype (not wired to any entry yet): the album's About and the listener's album review as
- * share images, in the song share images' family (ShareCards.kt) — the same 360dp Card / 360 × 640 Story,
- * 24 padding, GSF rounded SemiBold for the hero, the Yoin mark at the foot and the sign at its end. About
- * reads tertiary (AI / objective text, ShareRole.Ai, opens on Mist), the review primary (the listener's own,
- * ShareRole.Own, opens on Soft), as their papers on the scrapbook do. Only the review renders draw them today.
+ * The album's About and the listener's album review as share images (YOI-94, owner 2026-12-15), in the song
+ * share images' family (ShareCards.kt): the same 360dp Card / 360 × 640 Story, 24 padding, GSF rounded SemiBold
+ * for the hero, the Yoin mark at the foot and the sign at its end. About reads tertiary (AI / objective text,
+ * ShareRole.Ai, opens on Mist), the review primary (the listener's own, ShareRole.Own, opens on Soft), as their
+ * papers on the scrapbook do. The sheet is AlbumShareSheet.kt; the rules are :shared's ([YoinShareCards.albumTabs]
+ * and the rest of the album section).
  */
 
 /** The album an image is about. */
@@ -70,9 +75,9 @@ internal data class AlbumShareAlbum(
 )
 
 /**
- * The album About as shared: the credits (the About sheet's receipt rows: label, value) and the paragraph,
- * cut to [albumAboutExcerpt]. [serviceName] set: the paragraph is the service's own notes (Apple Music), signed
- * with its name instead of the AI's.
+ * The album About as shared: the credits (the About sheet's receipt rows: label, value) and the paragraph, cut to
+ * [YoinShareCards.albumAboutExcerpt] when drawn. [serviceName] set: the paragraph is the service's own notes
+ * (Apple Music), signed with its name instead of the AI's.
  */
 @Immutable
 internal data class AlbumAboutShare(
@@ -86,7 +91,7 @@ internal data class AlbumAboutShare(
 /**
  * The listener's album review as shared: the score as the album page draws it (the emblem: the album rating,
  * else the track average; null draws none), the review (stored Markdown; null = the score alone) and when it
- * was written.
+ * was last edited (the sign-off date). No album stickies (owner 2026-12-15).
  */
 @Immutable
 internal data class AlbumReviewShare(
@@ -98,81 +103,9 @@ internal data class AlbumReviewShare(
     val writtenAt: Long?,
 )
 
-/** The most credits an About image lists (the rest stay on the page). */
-internal const val AlbumAboutShareCredits = 4
-
-/**
- * The longest paragraph an About image carries, in weighted characters (a CJK character counts 2): about 200
- * Chinese characters or 400 Latin ones, ten-odd lines on the 360dp card.
- */
-internal const val AlbumAboutExcerptBudget = 400
-
-/**
- * The About paragraph trimmed for an image: whole paragraphs while they fit [budget]; a first paragraph longer
- * than that ends at its last sentence inside the budget, or (no sentence ends past 40% of it) at the budget's
- * last word with "…". Markdown marks stay as written.
- */
-internal fun albumAboutExcerpt(text: String, budget: Int = AlbumAboutExcerptBudget): String {
-    val paragraphs = text.trim().split(Regex("""\n\s*\n|\n""")).map(String::trim).filter(String::isNotEmpty)
-    if (paragraphs.isEmpty()) return ""
-    val kept = mutableListOf<String>()
-    var used = 0
-    for (paragraph in paragraphs) {
-        val weight = weightedLength(paragraph)
-        if (used + weight <= budget) {
-            kept += paragraph
-            used += weight
-        } else {
-            if (kept.isEmpty()) kept += cutParagraph(paragraph, budget)
-            break
-        }
-    }
-    return kept.joinToString("\n\n")
-}
-
-private fun cutParagraph(paragraph: String, budget: Int): String {
-    // The longest prefix within the budget.
-    var used = 0
-    var end = 0
-    while (end < paragraph.length) {
-        val w = charWeight(paragraph[end])
-        if (used + w > budget) break
-        used += w
-        end++
-    }
-    val prefix = paragraph.substring(0, end)
-    val sentenceEnd = prefix.indices.lastOrNull { i ->
-        val c = prefix[i]
-        val next = paragraph.getOrNull(i + 1)
-        c in CjkSentenceEnds || (c in LatinSentenceEnds && (next == null || next.isWhitespace() || next in Closers))
-    }
-    if (sentenceEnd != null && weightedLength(prefix.substring(0, sentenceEnd + 1)) >= budget * 2 / 5) {
-        var stop = sentenceEnd + 1
-        while (stop < paragraph.length && paragraph[stop] in Closers) stop++
-        return paragraph.substring(0, stop)
-    }
-    val wordEnd = prefix.lastIndexOf(' ').takeIf { it > prefix.length / 2 && prefix.none(::isCjk) } ?: prefix.length
-    return prefix.substring(0, wordEnd).trimEnd(',', '，', '、', ';', '；', ':', '：', ' ') + "…"
-}
-
-private const val CjkSentenceEnds = "。！？…"
-private const val LatinSentenceEnds = ".!?"
-private const val Closers = "”’\"'）)」』"
-
-private fun weightedLength(text: String): Int = text.sumOf(::charWeight)
-
-private fun charWeight(c: Char): Int = if (isCjk(c)) 2 else 1
-
-private fun isCjk(c: Char): Boolean {
-    val block = Character.UnicodeBlock.of(c)
-    return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
-        block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A ||
-        block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION ||
-        block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS ||
-        block == Character.UnicodeBlock.HIRAGANA ||
-        block == Character.UnicodeBlock.KATAKANA ||
-        block == Character.UnicodeBlock.HANGUL_SYLLABLES
-}
+/** The paragraph an About image carries ([YoinShareCards.albumAboutExcerpt] at its budget). */
+internal fun albumAboutExcerpt(text: String): String =
+    YoinShareCards.albumAboutExcerpt(text, YoinShareCards.albumAboutExcerptBudget)
 
 /** The album About image at its logical size in [format] and [tone] (About opens on Mist, as a song's About). */
 @Composable
@@ -217,7 +150,6 @@ private fun AlbumShareFrame(
         LocalDensity provides Density(density.density, fontScale = 1f),
         LocalSoftwareBitmaps provides true,
     ) {
-        val colors = tone.colors(MaterialTheme.colorScheme, role)
         val logicalSize = when (format) {
             LyricsShareFormat.Card -> Modifier.width(LyricsCardDesignWidth)
             LyricsShareFormat.Story -> Modifier.size(LyricsStoryDesignSize)
@@ -228,24 +160,35 @@ private fun AlbumShareFrame(
                 .testTag(ShareImageTag)
                 .then(if (exportLayer != null) Modifier.recordForExport(exportLayer, format) else Modifier),
         ) {
-            when (format) {
-                LyricsShareFormat.Card -> Box(Modifier.fillMaxWidth().background(colors.card).padding(AlbumCardPadding)) {
-                    body(colors, false)
-                }
-                LyricsShareFormat.Story -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(colors.backdrop)
-                        .padding(horizontal = StoryHorizontalMargin, vertical = StoryVerticalMargin),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ZoomToFit(maxZoom = YoinShareCards.storyMaxZoom(ShareLayout.AboutReceipt)) {
-                        Box(
-                            Modifier
-                                .clip(YoinContainerShapes.Panel)
-                                .background(colors.card)
-                                .padding(AlbumCardPadding),
-                        ) { body(colors, true) }
+            // A tone change cross-fades the whole image (colour is an effect), as the song images do.
+            AnimatedContent(
+                targetState = tone,
+                transitionSpec = {
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                },
+                label = "albumShareTone",
+            ) { shownTone ->
+                val colors = shownTone.colors(MaterialTheme.colorScheme, role)
+                when (format) {
+                    LyricsShareFormat.Card -> Box(Modifier.fillMaxWidth().background(colors.card).padding(AlbumCardPadding)) {
+                        body(colors, false)
+                    }
+                    LyricsShareFormat.Story -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(colors.backdrop)
+                            .padding(horizontal = StoryHorizontalMargin, vertical = StoryVerticalMargin),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ZoomToFit(maxZoom = YoinShareCards.storyMaxZoom(ShareLayout.AboutReceipt)) {
+                            Box(
+                                Modifier
+                                    .clip(YoinContainerShapes.Panel)
+                                    .background(colors.card)
+                                    .padding(AlbumCardPadding),
+                            ) { body(colors, true) }
+                        }
                     }
                 }
             }
@@ -286,7 +229,7 @@ private fun AlbumAboutBody(share: AlbumAboutShare, colors: ShareCardColors, stor
             Spacer(Modifier.width(16.dp))
             ShareCover(share.album.coverArtUrl, if (story) 84.dp else 76.dp, colors.content, shape = RoundedCornerShape(8.dp))
         }
-        val credits = share.credits.take(AlbumAboutShareCredits)
+        val credits = share.credits.take(YoinShareCards.albumAboutCredits)
         if (credits.isNotEmpty()) {
             Column(Modifier.padding(top = 16.dp)) {
                 credits.forEachIndexed { i, credit ->
@@ -449,13 +392,10 @@ private fun AlbumReviewBody(share: AlbumReviewShare, colors: ShareCardColors, st
 }
 
 /** A short review reads large, a long one at a note's size (as a Poster's lead, by length). */
-private fun reviewSizeSp(review: String): Float {
-    val weight = weightedLength(review)
-    return when {
-        weight <= 40 -> 24f
-        weight <= 120 -> 21f
-        else -> 18f
-    }
+private fun reviewSizeSp(review: String): Float = when {
+    review.length <= 20 -> 24f
+    review.length <= 60 -> 21f
+    else -> 18f
 }
 
 /** The cover with the emblem hanging off its bottom-right corner, as page 2's opening draws it. */

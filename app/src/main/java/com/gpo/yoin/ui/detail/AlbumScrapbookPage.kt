@@ -186,6 +186,13 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.nowplaying.AlbumShareSheetUi
+import com.gpo.yoin.ui.nowplaying.AlbumShareSheet
+import com.gpo.yoin.ui.nowplaying.AlbumShareTab
+import com.gpo.yoin.ui.component.aiString
+import com.gpo.yoin.ui.component.LocalAiProvider
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -395,6 +402,8 @@ internal fun AlbumScrapbookPage(
     stickyEditing: StickyEditing? = null,
     scrollState: ScrollState? = null,
     backlinks: List<NoteBacklink>? = null,
+    // Share the About and the review as images (YOI-94); off in the Tips demos.
+    shareable: Boolean = true,
 ) {
     when (state) {
         // Room answers within a frame or two; a quiet page beats a spinner flash.
@@ -421,6 +430,7 @@ internal fun AlbumScrapbookPage(
             stickyEditing = stickyEditing ?: remember { StickyEditing() },
             scrollState = scrollState ?: rememberScrollState(),
             backlinks = backlinks,
+            shareable = shareable,
             modifier = modifier,
         )
     }
@@ -451,6 +461,7 @@ private fun ScrapbookPaper(
     stickyEditing: StickyEditing,
     scrollState: ScrollState,
     backlinks: List<NoteBacklink>?,
+    shareable: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val paperScope = rememberCoroutineScope()
@@ -458,6 +469,10 @@ private fun ScrapbookPaper(
     var trackSheet by remember { mutableStateOf<ScrapSheetOpen?>(null) }
     // The album About sheet (the About card's tap).
     var aboutSheetOpen by remember { mutableStateOf(false) }
+    // Share as image (YOI-94): the album share sheet on a tab, and a long-pressed paper's sheet.
+    var shareTab by remember { mutableStateOf<AlbumShareTab?>(null) }
+    var heldPaper by remember { mutableStateOf<AlbumShareTab?>(null) }
+    val openShare: ((AlbumShareTab) -> Unit)? = if (shareable) ({ tab -> shareTab = tab }) else null
     // Once the pager rests here, the album's About is written if it never was (cached after that).
     val latestEnsure by rememberUpdatedState(onEdit)
     LaunchedEffect(settled) { if (settled) latestEnsure(ScrapEdit.EnsureAlbumAbout) }
@@ -606,6 +621,8 @@ private fun ScrapbookPaper(
                                 colors = colors,
                                 wide = wide,
                                 onEditReview = onEditReview,
+                                onShareReview = openShare?.let { open -> { open(AlbumShareTab.Review) } },
+                                onHoldReview = if (shareable) ({ heldPaper = AlbumShareTab.Review }) else null,
                                 onRenameTitle = onRenameTitle,
                                 onRestoreTitle = onRestoreTitle,
                                 settled = settled,
@@ -663,6 +680,8 @@ private fun ScrapbookPaper(
                                 albumName = content.albumName,
                                 colors = colors,
                                 onClick = { aboutSheetOpen = true },
+                                onShare = openShare?.let { open -> { open(AlbumShareTab.About) } },
+                                onLongClick = if (shareable) ({ heldPaper = AlbumShareTab.About }) else null,
                                 leaving = piece === aboutExit.leaving,
                                 onLeft = {
                                     aboutExit.finish()
@@ -761,8 +780,61 @@ private fun ScrapbookPaper(
                 onDismiss = { aboutSheetOpen = false },
                 feeds = feeds,
                 snackbar = removedSnackbar,
+                onShare = openShare?.let { open ->
+                    {
+                        // The share sheet takes the About sheet's place.
+                        aboutSheetOpen = false
+                        open(AlbumShareTab.About)
+                    }
+                },
             )
         }
+    }
+
+    heldPaper?.let { held ->
+        val about = remember(book) { book.pieces.firstNotNullOfOrNull { it as? ScrapPiece.AlbumAbout } }
+        val actions = buildList {
+            when (held) {
+                AlbumShareTab.Review -> add(
+                    AlbumPaperAction(stringResource(R.string.detail_scrap_cd_edit_comment), YoinSymbols.Edit, onEditReview),
+                )
+                AlbumShareTab.About -> {
+                    add(AlbumPaperAction(stringResource(R.string.detail_scrap_read_all), YoinSymbols.Article) { aboutSheetOpen = true })
+                    if (about?.fromService == false) {
+                        add(
+                            AlbumPaperAction(aiString(R.string.ai_regenerate_with), YoinSymbols.Sparkle) {
+                                onEdit(ScrapEdit.RegenerateAlbumAbout)
+                            },
+                        )
+                    }
+                }
+            }
+            add(AlbumPaperAction(stringResource(R.string.np_share_sheet_title), YoinSymbols.Share) { shareTab = held })
+        }
+        AlbumPaperSheet(
+            title = content.albumName,
+            excerpt = when (held) {
+                AlbumShareTab.About -> about?.text.orEmpty()
+                AlbumShareTab.Review -> content.userReview
+            },
+            actions = actions,
+            onDismissRequest = { heldPaper = null },
+        )
+    }
+
+    shareTab?.let { tab ->
+        val resources = LocalResources.current
+        val aiProvider = LocalAiProvider.current
+        // Read when the sheet opens: what it shares stays put while it is open.
+        val shareContent = remember(tab) { albumShareContent(content, book, resources, aiProvider) }
+        val sheetUi = remember { AlbumShareSheetUi() }
+        AlbumShareSheet(
+            content = shareContent,
+            initialTab = tab,
+            onDismiss = { shareTab = null },
+            onMessage = { message -> onNotice(ScrapNotice(message, YoinSymbols.Error)) },
+            ui = sheetUi,
+        )
     }
 }
 
@@ -979,6 +1051,8 @@ private fun Opening(
     stamped: Boolean,
     onStamped: () -> Unit,
     modifier: Modifier = Modifier,
+    onShareReview: (() -> Unit)? = null,
+    onHoldReview: (() -> Unit)? = null,
     // The album's stickies and the dashed one to write the next (AlbumScrapbookNotes.kt).
     stickyPile: (@Composable (Modifier) -> Unit)? = null,
 ) {
@@ -1002,6 +1076,8 @@ private fun Opening(
                 writtenAt = content.userReviewAt?.let { at ->
                     albumLastPlayLabels(at, LocalContext.current.resources).first
                 },
+                onShare = onShareReview,
+                onLongClick = onHoldReview,
             )
         } else {
             BlankReview(piece.reviewTilt, colors, onEditReview, m)
@@ -1230,7 +1306,11 @@ private fun CoverWithEmblem(
     }
 }
 
-/** The listener's review: told apart by its paper colour alone (no label, no rail — the rail is the notes'). */
+/**
+ * The listener's review: told apart by its paper colour alone (no label, no rail — the rail is the notes'). Share
+ * as image (YOI-94): [onShare] lays the share glyph over the foot's end (the foot keeps room for it, so the paper
+ * stays as wide as its words); [onLongClick] opens the paper's sheet.
+ */
 @Composable
 private fun ReviewClipping(
     review: String,
@@ -1239,52 +1319,85 @@ private fun ReviewClipping(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     writtenAt: String? = null,
+    onShare: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    Column(
+    val haptics = rememberYoinHaptics()
+    val shareLabel = stringResource(R.string.album_share_review)
+    Box(
         modifier = modifier
             .scrapLayer(tilt, depth = 0.35f)
             .seamFade()
             .clip(YoinContainerShapes.Card)
             .background(colors.review)
             .handPointer()
-            .clickable(onClickLabel = stringResource(R.string.detail_scrap_cd_edit_comment), onClick = onClick)
+            .combinedClickable(
+                onClickLabel = stringResource(R.string.detail_scrap_cd_edit_comment),
+                onLongClickLabel = shareLabel.takeIf { onLongClick != null },
+                onLongClick = onLongClick?.let { hold ->
+                    {
+                        haptics.performLongPress()
+                        hold()
+                    }
+                },
+                onClick = onClick,
+            )
+            .testTag(AlbumReviewPaperTag)
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        NoteMarkupText(
-            text = review,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontFamily = GoogleSansFlex,
-                fontSize = 15.sp,
-                lineHeight = 1.55.em,
-                letterSpacing = 0.sp,
-            ),
-            color = colors.onReview,
-            mentionColor = colors.onReview,
-        )
-        // Timestamp quietly at the foot.
-        if (LocalAlbumShareEntry.current == AlbumShareEntry.Inline) {
-            // YOI-94 placement A (review renders only): the share glyph at the foot's end.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                if (writtenAt != null) {
-                    Text(
-                        text = writtenAt,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onReview.copy(alpha = 0.6f),
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NoteMarkupText(
+                text = review,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = GoogleSansFlex,
+                    fontSize = 15.sp,
+                    lineHeight = 1.55.em,
+                    letterSpacing = 0.sp,
+                ),
+                color = colors.onReview,
+                mentionColor = colors.onReview,
+            )
+            if (onShare != null) {
+                // The foot as tall as the glyph and with room for it after the date.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.heightIn(min = ReviewShareFootHeight),
+                ) {
+                    if (writtenAt != null) {
+                        Text(
+                            text = writtenAt,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onReview.copy(alpha = 0.6f),
+                        )
+                    }
+                    Spacer(Modifier.width(ReviewShareFootRoom))
                 }
-                Spacer(Modifier.weight(1f))
-                AlbumShareGlyph(stringResource(R.string.album_share_review), colors.onReview)
+            } else if (writtenAt != null) {
+                // Timestamp quietly at the foot.
+                Text(
+                    text = writtenAt,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onReview.copy(alpha = 0.6f),
+                )
             }
-        } else if (writtenAt != null) {
-            Text(
-                text = writtenAt,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onReview.copy(alpha = 0.6f),
+        }
+        if (onShare != null) {
+            AlbumShareGlyph(
+                label = shareLabel,
+                tint = colors.onReview,
+                onClick = onShare,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 8.dp, y = 4.dp)
+                    .testTag(AlbumReviewShareGlyphTag),
             )
         }
     }
 }
+
+/** The review's foot with the share glyph: its height, and the room it keeps after the date. */
+private val ReviewShareFootHeight = 32.dp
+private val ReviewShareFootRoom = 40.dp
 
 /**
  * Empty-review prompt: a pen inside a dashed circle opening the rate & comment

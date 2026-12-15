@@ -9,21 +9,15 @@ import android.graphics.Shader
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -32,15 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
@@ -53,10 +43,19 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.albumabout.AlbumAboutContent
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.PlayMenuItem
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
 import com.gpo.yoin.ui.theme.YoinTheme
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
+import com.gpo.yoin.data.remote.ai.AiProvider
+import com.gpo.yoin.shared.share.YoinShareCards
+import com.gpo.yoin.ui.component.aiString
+import com.gpo.yoin.ui.nowplaying.AlbumShareSheetBody
+import com.gpo.yoin.ui.nowplaying.AlbumShareTab
+import com.gpo.yoin.ui.nowplaying.LyricsShareFormat
+import com.gpo.yoin.ui.nowplaying.SaveStatus
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -67,13 +66,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * YOI-94 review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder): the album page's
- * scrapbook with each proposed way into sharing the album About and the review as images, in Chinese, on a
- * phone (393dp) and a tablet in portrait (800dp), light and dark —
- *  - A: the share glyph on the About card and the review clipping;
- *  - B: the bar's ▾ menu open with 分享关于 / 分享评论 at its end (drawn in place: a popup is a window of its own);
- *  - C1: the review long-pressed: its sheet with 编辑评论 and 分享图片;
- *  - C2: the About sheet (a tap on the card) with its Share button.
+ * YOI-94 review renders of the album page's ways into sharing the album About and the review as images (not a check:
+ * skipped unless YOIN_RENDER_OUT names a folder), on a phone (393dp) and a tablet in portrait (800dp), light and dark,
+ * in Chinese:
+ *  - page: the scrapbook with the share glyph on the About card and the review paper (A);
+ *  - holdReview / holdAbout: a long-pressed paper's sheet (C);
+ *  - aboutSheet: the About sheet with its Share button (C);
+ *  - shareReview / shareAbout: the album share sheet on each tab.
+ * Sheets are drawn in M3's sheet frame in place (a sheet is a dialog window of its own, which a capture misses).
  * Files: `<YOIN_RENDER_OUT>/album-share-entry/<frame>-<size>-<theme>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*AlbumShareEntryRenders'`
@@ -87,12 +87,10 @@ class AlbumShareEntryRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let { File(it, "album-share-entry") }
 
-    private enum class Frame { A, B, C1, C2 }
+    @Suppress("EnumEntryName")
+    private enum class Frame { page, holdReview, holdAbout, aboutSheet, shareReview, shareAbout }
 
-    private var frame by mutableStateOf(Frame.A)
-
-    /** Where the bar's ▾ starts (B's menu opens from it), measured off the first frame. */
-    private var menuAnchor by mutableStateOf<IntOffset?>(null)
+    private var frame by mutableStateOf(Frame.page)
 
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 393, 852)
@@ -128,19 +126,16 @@ class AlbumShareEntryRenders {
                 MaterialTheme(colorScheme = ExpressiveColorSchemeFactory.fromSeed(CoverSeed, isDark = theme == "dark")) {
                     ProvidePreviewWindow(widthDp = width, heightDp = height) {
                         key(frame) {
-                            Page(frame, content, book, statusBar = if (width >= 600) 24.dp else 32.dp)
+                            Page(frame, content, book, statusBar = if (width >= 600) 24.dp else 32.dp, wide = width >= 840)
                         }
                     }
                 }
             }
         }
         settle()
-        val more = context.getString(R.string.cmp_play_cd_more)
-        val node = rule.onAllNodesWithContentDescription(more).fetchSemanticsNodes().firstOrNull()
         for (shown in Frame.entries) {
             rule.runOnIdle {
                 ScrapbookFocusRequest.requestAlbum(content.albumId)
-                node?.let { menuAnchor = IntOffset(it.boundsInRoot.left.toInt(), it.boundsInRoot.top.toInt()) }
                 frame = shown
             }
             settle()
@@ -149,93 +144,83 @@ class AlbumShareEntryRenders {
         }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
     @Composable
-    private fun Page(shown: Frame, content: AlbumDetailUiState.Content, book: AlbumScrapbook, statusBar: Dp) {
-        val entry = when (shown) {
-            Frame.A -> AlbumShareEntry.Inline
-            Frame.B -> AlbumShareEntry.Menu
-            Frame.C1, Frame.C2 -> AlbumShareEntry.Hold
-        }
-        CompositionLocalProvider(LocalAlbumShareEntry provides entry) {
-            Box(Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize().padding(top = statusBar)) {
-                    AlbumDetailScreen(
-                        uiState = content,
-                        onBackClick = {},
-                        onSongClick = {},
-                        onToggleStar = {},
-                        onRetry = {},
-                        scrapbook = AlbumScrapbookUiState.Ready(book),
-                        menu = DetailMenu(
-                            onPlayNext = {},
-                            onAddToQueue = {},
-                            onAddToPlaylist = {},
-                            onAddToInbox = {},
-                            albumLink = DetailAlbumLink(linked = false, onLinkTo = {}, onUnlink = {}),
+    private fun Page(shown: Frame, content: AlbumDetailUiState.Content, book: AlbumScrapbook, statusBar: Dp, wide: Boolean) {
+        Box(Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().padding(top = statusBar)) {
+                AlbumDetailScreen(
+                    uiState = content,
+                    onBackClick = {},
+                    onSongClick = {},
+                    onToggleStar = {},
+                    onRetry = {},
+                    scrapbook = AlbumScrapbookUiState.Ready(book),
+                    onOpenArtist = {},
+                )
+            }
+            val about = book.pieces.filterIsInstance<ScrapPiece.AlbumAbout>().first()
+            when (shown) {
+                Frame.page -> Unit
+                Frame.holdReview -> SheetOverlay {
+                    AlbumPaperSheetBody(
+                        title = content.albumName,
+                        excerpt = content.userReview,
+                        actions = listOf(
+                            AlbumPaperAction(stringResource(R.string.detail_scrap_cd_edit_comment), YoinSymbols.Edit) {},
+                            AlbumPaperAction(stringResource(R.string.np_share_sheet_title), YoinSymbols.Share) {},
                         ),
-                        onOpenArtist = {},
+                        onAction = {},
                     )
                 }
-                when (shown) {
-                    Frame.A -> Unit
-                    // A phone's bar keeps Shuffle play in the ▾ menu; a wider one has its own button for it.
-                    Frame.B -> MenuOverlay(withShuffle = statusBar > 24.dp)
-                    Frame.C1 -> SheetOverlay {
-                        AlbumShareHoldSheetBody(
-                            title = content.albumName,
-                            excerpt = content.userReview,
-                            rows = listOf(
-                                AlbumShareHoldRow(stringResource(R.string.detail_scrap_cd_edit_comment), YoinSymbols.Edit),
-                                AlbumShareHoldRow(stringResource(R.string.np_share_sheet_title), YoinSymbols.Share),
-                            ),
-                        )
-                    }
-                    Frame.C2 -> SheetOverlay {
-                        val about = book.pieces.filterIsInstance<ScrapPiece.AlbumAbout>().first()
-                        val opening = book.pieces.filterIsInstance<ScrapPiece.Opening>().first()
-                        AlbumAboutSheetBody(
-                            albumName = content.albumName,
-                            about = about,
-                            credits = opening.credits,
-                            colors = rememberScrapbookColors(MaterialTheme.colorScheme),
-                            gemini = ScrapGemini(),
-                            onEdit = {},
-                        )
-                    }
+                Frame.holdAbout -> SheetOverlay {
+                    AlbumPaperSheetBody(
+                        title = content.albumName,
+                        excerpt = about.text.orEmpty(),
+                        actions = listOf(
+                            AlbumPaperAction(stringResource(R.string.detail_scrap_read_all), YoinSymbols.Article) {},
+                            AlbumPaperAction(aiString(R.string.ai_regenerate_with), YoinSymbols.Sparkle) {},
+                            AlbumPaperAction(stringResource(R.string.np_share_sheet_title), YoinSymbols.Share) {},
+                        ),
+                        onAction = {},
+                    )
                 }
-            }
-        }
-    }
-
-    /** B: the ▾ menu as YoinDropdownMenu draws it, above the ▾ from its start. */
-    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-    @Composable
-    private fun MenuOverlay(withShuffle: Boolean) {
-        val anchor = menuAnchor ?: return
-        val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-        Box(
-            Modifier.fillMaxSize().layout { measurable, constraints ->
-                val menu = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    // As the popup: from the ▾'s start, pulled in when it would run off the end.
-                    menu.place(anchor.x.coerceAtMost(constraints.maxWidth - menu.width - gap * 2), anchor.y - menu.height - gap)
+                Frame.aboutSheet -> SheetOverlay {
+                    val opening = book.pieces.filterIsInstance<ScrapPiece.Opening>().first()
+                    AlbumAboutSheetBody(
+                        albumName = content.albumName,
+                        about = about,
+                        credits = opening.credits,
+                        colors = rememberScrapbookColors(MaterialTheme.colorScheme),
+                        gemini = ScrapGemini(),
+                        onEdit = {},
+                        onShare = {},
+                    )
                 }
-            },
-        ) {
-            DropdownMenuGroup(modifier = Modifier.width(IntrinsicSize.Max), shapes = MenuDefaults.groupShapes(), shadowElevation = 0.dp) {
-                if (withShuffle) PlayMenuItem(stringResource(R.string.cmp_play_menu_shuffle), YoinSymbols.Shuffle, {}) {}
-                DetailMenuRows(
-                    DetailMenu(
-                        onPlayNext = {},
-                        onAddToQueue = {},
-                        onAddToPlaylist = {},
-                        onAddToInbox = {},
-                        albumLink = DetailAlbumLink(linked = false, onLinkTo = {}, onUnlink = {}),
-                    ),
-                    dismissMenu = {},
-                )
-                AlbumShareMenuRows(hasAbout = true, hasReview = true, dismissMenu = {})
+                Frame.shareReview, Frame.shareAbout -> SheetOverlay(container = MaterialTheme.colorScheme.surfaceContainer) {
+                    val resources = LocalResources.current
+                    val share = remember { albumShareContent(content, book, resources, AiProvider.Gemini) }
+                    val tab = if (shown == Frame.shareAbout) AlbumShareTab.About else AlbumShareTab.Review
+                    AlbumShareSheetBody(
+                        content = share,
+                        tabs = share.tabs,
+                        tab = tab,
+                        format = LyricsShareFormat.Card,
+                        tone = YoinShareCards.albumTone(tab, null),
+                        layers = remember { mutableMapOf() },
+                        wide = wide,
+                        windowHeight = if (wide) 800.dp else 852.dp,
+                        navBottom = 0.dp,
+                        title = "",
+                        canSave = true,
+                        saveStatus = SaveStatus.Idle,
+                        sharing = false,
+                        onTab = {},
+                        onFormat = {},
+                        onTone = {},
+                        onSave = {},
+                        onShare = {},
+                    )
+                }
             }
         }
     }
@@ -243,7 +228,7 @@ class AlbumShareEntryRenders {
     /** A modal sheet as it sits over the page (M3's frame drawn in place: a sheet is a dialog window). */
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun SheetOverlay(body: @Composable () -> Unit) {
+    private fun SheetOverlay(container: Color = MaterialTheme.colorScheme.surfaceContainerLow, body: @Composable () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -256,7 +241,7 @@ class AlbumShareEntryRenders {
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
                     .clip(BottomSheetDefaults.ExpandedShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(container)
                     .padding(bottom = 24.dp),
             ) {
                 BottomSheetDefaults.DragHandle()

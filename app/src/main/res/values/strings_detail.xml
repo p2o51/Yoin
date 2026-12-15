@@ -366,9 +366,9 @@
     <string name="detail_album_link_picker_others">Other albums</string>
     <string name="detail_album_link_picker_empty">No albums with your records yet.</string>
     <string name="detail_album_link_picker_no_match">No matching albums.</string>
-    <!-- YOI-94 prototype: album About and review as share images. -->
+    <!-- YOI-94: the album About and the review as share images. -->
     <string name="album_share_about_eyebrow">About this album</string>
     <string name="album_share_from_service">From %1$s</string>
-    <string name="album_share_about">Share About</string>
-    <string name="album_share_review">Share review</string>
+    <string name="album_share_about">Share About as image</string>
+    <string name="album_share_review">Share review as image</string>
 </resources>
