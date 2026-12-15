@@ -268,4 +268,11 @@
     <string name="np_cd_sing_vocal_volume">Vocal volume</string>
     <string name="np_cd_cover_menu">Song options</string>
     <string name="np_cd_play_mode_split">Separate shuffle and repeat</string>
+    <!-- Ask card's @ button (YOI-94): attach the song's lyrics (with the line playing) or the listener's notes to a question. -->
+    <string name="np_ask_attach_cd">Attach lyrics or notes</string>
+    <string name="np_ask_attach_lyrics">Attach lyrics</string>
+    <string name="np_ask_attach_notes">Attach notes</string>
+    <string name="np_ask_attached_lyrics">Lyrics</string>
+    <string name="np_ask_attached_notes">Notes</string>
+    <string name="np_ask_attached_remove_cd">Remove %1$s</string>
 </resources>

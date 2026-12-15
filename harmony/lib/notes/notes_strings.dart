@@ -12,18 +12,11 @@ class NotesStrings {
 
   static const en = NotesStrings._(false);
 
-  // The @ popup.
-  String get mentionPopupTitle => zh ? '提及' : 'Mention'; // notes_mention_popup_title
-  String get mentionExpand => zh ? '展开搜索' : 'Search all'; // notes_mention_expand
-  String get mentionSectionTracks => zh ? '歌曲' : 'Songs'; // notes_mention_section_tracks
-  String get mentionSectionAlbums => zh ? '专辑' : 'Albums'; // notes_mention_section_albums
-  String get mentionSectionArtists => zh ? '艺术家' : 'Artists'; // notes_mention_section_artists
-  String get mentionLoading => zh ? '搜索中…' : 'Searching…'; // notes_mention_loading
-  String get mentionEmpty => zh ? '没有匹配结果' : 'No results'; // notes_mention_empty
-  String get mentionSearchHint => zh ? '搜索资料库' : 'Search your library'; // notes_mention_search_hint
-  String mentionCdTrack(String title) => zh ? '歌曲：$title' : 'Song: $title'; // notes_mention_cd_track
-  String mentionCdAlbum(String title) => zh ? '专辑：$title' : 'Album: $title'; // notes_mention_cd_album
-  String mentionCdArtist(String title) => zh ? '艺术家：$title' : 'Artist: $title'; // notes_mention_cd_artist
+  // The @ picker (YOI-94: the Library search over any account on this device).
+  String get mentionSearchHint => zh ? '搜索要提及的内容' : 'Search to mention'; // notes_mention_search_hint
+  String get mentionPickerRecent => zh ? '最近播放' : 'Played lately'; // notes_mention_picker_recent
+  String mentionPickerTypeToSearch(String account) =>
+      zh ? '输入名字，在 $account 里搜索' : 'Type a name to search $account'; // notes_mention_picker_type_to_search
 
   // The formatting row.
   String get toolBold => zh ? '粗体' : 'Bold'; // notes_tool_bold

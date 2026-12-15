@@ -2,103 +2,82 @@ import Foundation
 import YoinShared
 
 /*
- * The @ popup's rows (Android ui/notes/editor/MentionCandidates.kt): what is playing (song, album, artist),
- * recent plays, then the account's service search for the words typed. They are ordered by :shared's
- * YoinMentionRanking (the same ranking Android uses), Chinese names spelled by PinyinRomanizer.
+ * What the @ picker offers (YOI-94; Android ui/notes/editor/MentionCandidates.kt): before anything is typed, the
+ * account in use's playing song (with its album and artist) and recent plays; then Library search's own rows for
+ * the words typed, from whichever account on the device the picker is set to. Another account's library is read
+ * through a client of the picker's own (as playlist backups read accounts not in use): the app's account in use
+ * never changes while picking.
  */
 
-/// One row of the @ popup: what it inserts, and how it's shown.
+/// One item the picker can pick: what it inserts, and the account it came from.
 struct MentionRow: Hashable, Identifiable {
     var kind: MentionKind
     var provider: String
     var rawId: String
     var title: String
-    /// The second line's artist (a song's, an album's); nil for an artist.
+    /// A song's or album's artist; nil for an artist.
     var artist: String?
-    /// The second line's album (a song's), muted after the artist.
+    /// A song's album.
     var album: String?
     var cover: CoverRef?
     var source: YoinMentionSource
+    /// The account key of the account it was picked from (the mention's `acc`); nil when not known.
+    var account: String? = nil
 
     var id: String { "\(kind.token)|\(provider)|\(rawId)" }
 
     /// What picking it inserts; nil when the provider or id can't make a mention.
     var mention: YoinNoteMention? {
-        YoinNoteEditor.shared.mention(kind: kind, provider: provider, id: rawId, title: title, artist: artist, album: album)
+        YoinNoteEditor.shared.mentionInAccount(kind: kind, provider: provider, id: rawId, title: title, artist: artist,
+                                               album: album, account: account)
+    }
+
+    /// A song row of Library search's results.
+    static func song(_ album: Album, _ track: Track, account: String?, source: YoinMentionSource = .search) -> MentionRow {
+        MentionRow(kind: .track, provider: track.id.provider, rawId: track.id.rawId, title: track.title,
+                   artist: (track.artist ?? album.artist).nonBlank, album: album.title.nonBlank,
+                   cover: album.palette.cover, source: source, account: account)
+    }
+
+    static func album(_ album: Album, account: String?, source: YoinMentionSource = .search) -> MentionRow {
+        MentionRow(kind: .album, provider: album.id.provider, rawId: album.id.rawId, title: album.title,
+                   artist: album.artist.nonBlank, album: nil, cover: album.palette.cover, source: source, account: account)
+    }
+
+    static func artist(_ artist: SearchView.ArtistHit, account: String?, source: YoinMentionSource = .search) -> MentionRow {
+        MentionRow(kind: .artist, provider: artist.id.provider, rawId: artist.serverId ?? artist.id.rawId,
+                   title: artist.name, artist: nil, album: nil, cover: artist.palette.cover, source: source,
+                   account: account)
     }
 }
 
-/// The popup's rows by kind, in the order shown.
-struct MentionRows: Equatable {
-    var tracks: [MentionRow] = []
-    var albums: [MentionRow] = []
-    var artists: [MentionRow] = []
-    /// The kinds in listing order (the best match's kind first once something is typed).
-    var order: [MentionKind] = YoinMentionRanking.shared.defaultOrder
+/// One account the picker can search: the one in use, or another this device can read without switching to it.
+struct MentionPickerAccount: Identifiable, Equatable {
+    var profileId: String
+    var provider: String
+    var name: String
+    var service: Profile.Service
+    /// Its avatar shape (ProfileManager.avatarShapes), for its mark.
+    var shape: Int
+    /// Its account key (MentionAccountKeys): written as the `acc` of what is picked from it.
+    var key: String?
+    var inUse: Bool
 
-    nonisolated(unsafe) static let empty = MentionRows()
-
-    func of(_ kind: MentionKind) -> [MentionRow] {
-        switch kind {
-        case .track: tracks
-        case .album: albums
-        default: artists
-        }
-    }
-
-    /// Every row in listing order: what ↑ ↓ walk; the first is what Return picks.
-    var all: [MentionRow] { order.flatMap(of) }
-
-    var isEmpty: Bool { tracks.isEmpty && albums.isEmpty && artists.isEmpty }
-
-    /// These rows and [other]'s, each item once (the first seen keeps its place).
-    func merge(_ other: MentionRows) -> MentionRows {
-        func once(_ a: [MentionRow], _ b: [MentionRow]) -> [MentionRow] {
-            var seen = Set<String>()
-            return (a + b).filter { seen.insert($0.id).inserted }
-        }
-        return MentionRows(tracks: once(tracks, other.tracks), albums: once(albums, other.albums),
-                           artists: once(artists, other.artists))
-    }
-
-    /// An earlier search's rows: listed after the current search's, and only while they still match.
-    func withoutSearchRows() -> MentionRows {
-        func known(_ rows: [MentionRow]) -> [MentionRow] {
-            rows.map { var r = $0; if r.source == .search { r.source = .seen }; return r }
-        }
-        return MentionRows(tracks: known(tracks), albums: known(albums), artists: known(artists), order: order)
-    }
-
-    func capped(_ n: Int) -> MentionRows {
-        MentionRows(tracks: Array(tracks.prefix(n)), albums: Array(albums.prefix(n)), artists: Array(artists.prefix(n)),
-                    order: order)
-    }
+    var id: String { profileId }
 }
 
-enum MentionRanking {
-    /// [rows] ordered for [query] by :shared's ranking; a blank query leaves them as they are.
-    static func rank(_ query: String, _ rows: MentionRows, romanizer: YoinMentionRomanizer) -> MentionRows {
-        func input(_ list: [MentionRow]) -> [YoinMentionRankRow] {
-            list.map { YoinMentionRankRow(title: $0.title, artist: $0.artist, source: $0.source) }
-        }
-        let ranked = YoinMentionRanking.shared.rank(query: query, tracks: input(rows.tracks), albums: input(rows.albums),
-                                                    artists: input(rows.artists), romanizer: romanizer)
-        func pick(_ indexes: [KotlinInt], _ list: [MentionRow]) -> [MentionRow] { indexes.map { list[$0.intValue] } }
-        return MentionRows(tracks: pick(ranked.tracks, rows.tracks), albums: pick(ranked.albums, rows.albums),
-                           artists: pick(ranked.artists, rows.artists), order: ranked.order)
-    }
-
-    /// Typing: the rows already offered, filtered at once while the search for the new words is on its way.
-    static func whileSearching(_ query: String, pool: MentionRows, romanizer: YoinMentionRomanizer, cap: Int) -> MentionRows {
-        rank(query, pool.withoutSearchRows(), romanizer: romanizer).capped(cap)
-    }
-
-    /// The search's rows for [query], with any row from [pool] that matches ranked in among them.
-    static func afterSearch(_ query: String, found: MentionRows, pool: MentionRows, romanizer: YoinMentionRomanizer,
-                            cap: Int) -> MentionRows {
-        if query.isEmpty { return found }
-        return rank(query, found.merge(pool.withoutSearchRows()), romanizer: romanizer).capped(cap)
-    }
+/// Where the picker's rows come from.
+@MainActor
+protocol MentionRowSource {
+    /// The accounts on this device the picker can search, the one in use first; empty signed out (the mock
+    /// library, which the picker searches with no account).
+    func accounts() -> [MentionPickerAccount]
+    /// Before anything is typed: [account]'s playing song, album and artist (the one in use) and recent plays.
+    func recent(_ account: MentionPickerAccount?) -> SearchResultSet
+    /// [query] in [account]'s library, as Library search lists it.
+    func search(_ query: String, in account: MentionPickerAccount?) async throws -> SearchResultSet
+    /// Lets go of what reading other accounts opened (the picker has gone).
+    func close()
 }
 
 /// Pinyin for Chinese names from the system's own transform (CFStringTransform Mandarin → Latin, marks
@@ -122,129 +101,161 @@ final class PinyinRomanizer: NSObject, YoinMentionRomanizer, @unchecked Sendable
     }
 }
 
-/// Where the popup gets its rows.
+/// The device's accounts: the one in use through the library's own sources, the others through clients of the
+/// picker's own (Subsonic: the account's sign-in; Spotify: its tokens; Apple Music: this device's), opened at
+/// their first search and closed with the picker. Subsonic searches its library (search3, as Library search);
+/// Apple Music and Spotify their catalogue, which holds whatever a note may name.
 @MainActor
-protocol MentionRowSource {
-    /// [query] empty: what's playing (song, album, artist) and recent plays; otherwise search results.
-    func rows(query: String, limit: Int) async -> MentionRows
-}
+final class AccountMentionRows: MentionRowSource {
+    /// Recent plays offered before anything is typed.
+    static let recentLimit = 40
+    static let recentAlbumLimit = 24
 
-/// The account in use: the song playing, its album and artist, recent plays; a query searches the service
-/// (library and catalogue, as Search does) without touching the Search page's own results.
-@MainActor
-struct AccountMentionRows: MentionRowSource {
-    var romanizer: YoinMentionRomanizer = PinyinRomanizer.shared
+    private var subsonic: [String: LazySubsonicClient] = [:]
+    private var spotify: [String: SpotifySource] = [:]
 
-    func rows(query: String, limit: Int) async -> MentionRows {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let recents = recentTracks()
-        if q.isEmpty {
-            let current = currentRows()
-            var seen = Set<String>()
-            let tracks = (current.tracks + recents).filter { seen.insert($0.id).inserted }
-            return MentionRows(tracks: Array(tracks.prefix(limit)), albums: current.albums, artists: current.artists)
-        }
-        let found = await search(q)
-        var seen = Set<String>()
-        let ranked = MentionRanking.rank(q, MentionRows(
-            tracks: (recents + found.tracks).filter { seen.insert($0.id).inserted },
-            albums: found.albums, artists: found.artists), romanizer: romanizer)
-        let secondaryCap = limit >= NoteEditorModel.sheetRowsPerKind ? limit : (limit / 2 + 1)
-        return MentionRows(tracks: Array(ranked.tracks.prefix(limit)), albums: Array(ranked.albums.prefix(secondaryCap)),
-                           artists: Array(ranked.artists.prefix(secondaryCap)), order: ranked.order)
-    }
-
-    private func currentRows() -> MentionRows {
+    func accounts() -> [MentionPickerAccount] {
         let model = AppModel.shared
-        let playback = model.playback
-        let album = playback.album, track = playback.track
-        guard !track.title.isEmpty else { return .empty }
-        let provider = track.id.provider
-        let tracks = [MentionRow(kind: .track, provider: provider, rawId: track.id.rawId, title: track.title,
-                                 artist: track.artist ?? album.artist, album: album.title, cover: album.palette.cover,
-                                 source: .current)]
-        var albums: [MentionRow] = []
-        if !album.id.rawId.isEmpty, !album.id.rawId.hasPrefix("song:"), !album.title.isEmpty {
-            albums = [MentionRow(kind: .album, provider: album.id.provider, rawId: album.id.rawId, title: album.title,
-                                 artist: album.artist, album: nil, cover: album.palette.cover, source: .current)]
+        guard model.store.isReal else { return [] }
+        let profiles = model.profiles
+        let shapes = profiles.avatarShapes
+        let all = profiles.profiles.compactMap { p -> MentionPickerAccount? in
+            let inUse = p.id == profiles.activeId
+            guard inUse || LiveBackupAccounts.shared.canRead(p.id) else { return nil }
+            return MentionPickerAccount(profileId: p.id, provider: PlaylistBackups.provider(of: p), name: p.title,
+                                        service: p.service, shape: shapes[p.id] ?? 0,
+                                        key: MentionAccountKeys.key(of: p), inUse: inUse)
         }
-        var artists: [MentionRow] = []
-        if let artistId = album.artistId, !artistId.isEmpty, !album.artist.isEmpty {
-            artists = [MentionRow(kind: .artist, provider: album.id.provider, rawId: artistId, title: album.artist,
-                                  artist: nil, album: nil, cover: nil, source: .current)]
-        }
-        return MentionRows(tracks: tracks, albums: albums, artists: artists)
+        return all.filter(\.inUse) + all.filter { !$0.inUse }
     }
 
-    private func recentTracks() -> [MentionRow] {
-        let store = AppModel.shared.store
-        guard store.isReal else { return mockRecents() }
-        let plays = HistoryStore.shared.plays(scope: store.historyScope, provider: store.provider)
-        var seen = Set<String>()
-        var rows: [MentionRow] = []
-        for p in plays.reversed() where !p.songId.isEmpty && !p.title.isEmpty && seen.insert(p.songId).inserted {
-            rows.append(MentionRow(kind: .track, provider: p.provider, rawId: p.songId, title: p.title,
-                                   artist: p.artist.isEmpty ? nil : p.artist, album: p.album.isEmpty ? nil : p.album,
-                                   cover: Self.cover(key: p.coverKey, id: p.albumId ?? p.songId), source: .recent))
-            if rows.count >= 40 { break }
+    func recent(_ account: MentionPickerAccount?) -> SearchResultSet {
+        let model = AppModel.shared
+        guard model.store.isReal else { return Self.mockRecent() }
+        guard let account else { return SearchResultSet() }
+        var set = account.inUse ? Self.playing() : SearchResultSet()
+        let scope = account.inUse ? model.store.historyScope
+            : model.profiles.profile(account.profileId).flatMap { model.libraryScope(of: $0) }
+        guard let scope else { return set }
+        var songs = Set(set.tracks.map(\.1.id.rawId))
+        var albums = Set(set.albums.map(\.id.rawId))
+        for p in HistoryStore.shared.plays(scope: scope, provider: account.provider).reversed() {
+            guard !p.songId.isEmpty, !p.title.isEmpty else { continue }
+            let albumId = p.albumId.flatMap { $0.isEmpty || $0.hasPrefix("song:") ? nil : $0 }
+            let palette = palette(coverKey: p.coverKey, id: p.albumId ?? p.songId, account: account)
+            let album = Album(id: MediaId(provider: p.provider, rawId: albumId ?? ""), title: p.album,
+                              artist: p.artist, year: 0, palette: palette, tracks: [])
+            if set.tracks.count < Self.recentLimit, songs.insert(p.songId).inserted {
+                let track = Track(id: MediaId(provider: p.provider, rawId: p.songId), number: 1, title: p.title,
+                                  durationSec: max(1, Int(p.durationSec)), artist: p.artist.nonBlank)
+                set.tracks.append((album, track))
+            }
+            if let albumId, !p.album.isEmpty, set.albums.count < Self.recentAlbumLimit, albums.insert(albumId).inserted {
+                set.albums.append(album)
+            }
+            if set.tracks.count >= Self.recentLimit, set.albums.count >= Self.recentAlbumLimit { break }
         }
-        return rows
+        return set
+    }
+
+    func search(_ query: String, in account: MentionPickerAccount?) async throws -> SearchResultSet {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = AppModel.shared
+        let store = model.store
+        guard store.isReal else { return Self.mockSearch(q) }
+        guard !q.isEmpty, let account, let profile = model.profiles.profile(account.profileId) else { return SearchResultSet() }
+        switch profile.service {
+        case .subsonic:
+            guard let client = account.inUse ? store.client : subsonicClient(profile.id) else { return SearchResultSet() }
+            let mapping = SubsonicMapping(client: client)
+            // Library search's counts (LibraryStore.runSearch).
+            let r = try await client.search3(query: q, artistCount: 20, albumCount: 30, songCount: 40)
+            return Self.results(artists: r.artists.map(mapping.artistItem), albums: r.albums.map(mapping.album),
+                                songs: r.songs.enumerated().map { mapping.entry($1, index: $0) })
+        case .appleMusic:
+            let apple = account.inUse ? (store.apple ?? store.appleMusic) : store.appleMusic
+            let r = try await apple.search(q)
+            return Self.results(artists: r.artists, albums: r.albums, songs: r.songs)
+        case .spotify:
+            guard let source = account.inUse ? store.spotify : spotifySource(profile.id) else { return SearchResultSet() }
+            let r = try await source.search(q, kinds: [.songs, .albums, .artists])
+            return Self.results(artists: r.artists, albums: r.albums, songs: r.songs)
+        }
+    }
+
+    func close() {
+        for client in subsonic.values { client.close() }
+        subsonic = [:]
+        spotify = [:]
+    }
+
+    // MARK: Pieces
+
+    private func subsonicClient(_ profileId: String) -> SubsonicClient? {
+        if let open = subsonic[profileId] { return open.get() }
+        guard let signIn = AppModel.shared.profiles.signIn(profileId) else { return nil }
+        let lazy = LazySubsonicClient(signIn)
+        subsonic[profileId] = lazy
+        return lazy.get()
+    }
+
+    private func spotifySource(_ profileId: String) -> SpotifySource? {
+        if let open = spotify[profileId] { return open }
+        let made = AppModel.shared.spotifySource(forProfile: profileId)
+        spotify[profileId] = made
+        return made
+    }
+
+    /// A play's cover in [account] (Subsonic: its cover id on that server; other services: the artwork URL kept).
+    private func palette(coverKey: String?, id: String, account: MentionPickerAccount) -> CoverPalette {
+        if account.provider == AccountScope.subsonicProvider,
+           let client = account.inUse ? AppModel.shared.store.client : subsonicClient(account.profileId) {
+            return SubsonicMapping(client: client).palette(coverId: coverKey ?? id)
+        }
+        return AppleMusicMapping.palette(coverKey.flatMap(URL.init(string:)), key: id)
+    }
+
+    /// The service's rows as Library search holds them.
+    static func results(artists: [LibraryItem], albums: [Album], songs: [PlaylistEntry]) -> SearchResultSet {
+        SearchResultSet(artists: artists.map {
+                            SearchView.ArtistHit(id: $0.id, name: $0.title, serverId: $0.id.rawId, palette: $0.palette,
+                                                 seed: 0, albumCount: $0.count)
+                        },
+                        albums: albums, playlists: [], tracks: songs.map { ($0.album, $0.track) })
+    }
+
+    /// What is playing: the song, its album and its artist.
+    private static func playing() -> SearchResultSet {
+        let playback = AppModel.shared.playback
+        let album = playback.album, track = playback.track
+        guard !track.title.isEmpty, !track.id.rawId.isEmpty else { return SearchResultSet() }
+        var set = SearchResultSet(tracks: [(album, track)])
+        if !album.id.rawId.isEmpty, !album.id.rawId.hasPrefix("song:"), !album.title.isEmpty { set.albums = [album] }
+        if let artistId = album.artistId, !artistId.isEmpty, !album.artist.isEmpty {
+            set.artists = [SearchView.ArtistHit(id: MediaId(provider: album.id.provider, rawId: artistId), name: album.artist,
+                                                serverId: artistId, palette: album.palette, seed: album.seed, albumCount: nil)]
+        }
+        return set
     }
 
     /// The mock library (screenshots, signed out): its songs as recent plays.
-    private func mockRecents() -> [MentionRow] {
-        MockLibrary.allAlbums.prefix(6).flatMap { album in
-            album.tracks.prefix(2).map { t in
-                MentionRow(kind: .track, provider: t.id.provider, rawId: t.id.rawId, title: t.title,
-                           artist: t.artist ?? album.artist, album: album.title, cover: album.palette.cover, source: .recent)
-            }
-        }
+    static func mockRecent() -> SearchResultSet {
+        let albums = Array(MockLibrary.allAlbums.prefix(6))
+        return SearchResultSet(albums: albums,
+                               tracks: albums.flatMap { album in album.tracks.prefix(2).map { (album, $0) } })
     }
 
-    private func search(_ q: String) async -> MentionRows {
-        let store = AppModel.shared.store
-        if !store.isReal { return mockSearch(q) }
-        guard let hits = try? await store.mentionSearch(q) else { return .empty }
-        let tracks = hits.songs.map { e in
-            MentionRow(kind: .track, provider: e.track.id.provider, rawId: e.track.id.rawId, title: e.track.title,
-                       artist: e.track.artist ?? e.album.artist, album: e.album.title.isEmpty ? nil : e.album.title,
-                       cover: e.album.palette.cover, source: .search)
-        }
-        let albums = hits.albums.map { a in
-            MentionRow(kind: .album, provider: a.id.provider, rawId: a.id.rawId, title: a.title,
-                       artist: a.artist.isEmpty ? nil : a.artist, album: nil, cover: a.palette.cover, source: .search)
-        }
-        let artists = hits.artists.map { a in
-            MentionRow(kind: .artist, provider: a.id.provider, rawId: a.id.rawId, title: a.title, artist: nil, album: nil,
-                       cover: a.palette.cover, source: .search)
-        }
-        return MentionRows(tracks: tracks, albums: albums, artists: artists)
-    }
-
-    private func mockSearch(_ q: String) -> MentionRows {
-        let albums = MockLibrary.allAlbums
-        let tracks = albums.flatMap { album in
-            album.tracks.map { t in
-                MentionRow(kind: .track, provider: t.id.provider, rawId: t.id.rawId, title: t.title,
-                           artist: t.artist ?? album.artist, album: album.title, cover: album.palette.cover, source: .search)
-            }
-        }
-        let albumRows = albums.map { a in
-            MentionRow(kind: .album, provider: a.id.provider, rawId: a.id.rawId, title: a.title, artist: a.artist,
-                       album: nil, cover: a.palette.cover, source: .search)
-        }
-        // The mock "service" matches like a search would: names holding the words, accents and case folded.
+    /// The mock "service" matches like a search would: names holding the words, accents and case folded.
+    static func mockSearch(_ q: String) -> SearchResultSet {
+        guard !q.isEmpty else { return mockRecent() }
         let ranking = YoinMentionRanking.shared
-        func hit(_ r: MentionRow) -> Bool {
-            ranking.tier(query: q, title: r.title, artist: r.artist, romanizer: romanizer) != .none
+        func hit(_ title: String, _ artist: String?) -> Bool {
+            ranking.tier(query: q, title: title, artist: artist, romanizer: PinyinRomanizer.shared) != .none
         }
-        return MentionRows(tracks: tracks.filter(hit), albums: albumRows.filter(hit), artists: [])
-    }
-
-    /// A play's cover (Subsonic: its cover id; other providers: the artwork URL it was stored with).
-    static func cover(key: String?, id: String) -> CoverRef? {
-        let store = AppModel.shared.store
-        if let client = store.client { return SubsonicMapping(client: client).palette(coverId: key ?? id).cover }
-        return AppleMusicMapping.palette(key.flatMap(URL.init(string:)), key: id).cover
+        let albums = MockLibrary.allAlbums
+        return SearchResultSet(albums: albums.filter { hit($0.title, $0.artist) },
+                               tracks: albums.flatMap { album in
+                                   album.tracks.filter { hit($0.title, $0.artist ?? album.artist) }.map { (album, $0) }
+                               })
     }
 }

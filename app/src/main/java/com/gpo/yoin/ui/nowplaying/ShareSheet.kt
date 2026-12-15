@@ -491,6 +491,19 @@ internal fun ShareSheetBody(
         )
     }
     val tabRow: @Composable () -> Unit = { ShareTabs(tabs = tabs, selected = tab, onSelect = onTab) }
+    val layouts: @Composable (thumbWidth: Dp, rows: Int) -> Unit = { thumbWidth, rows ->
+        LayoutLabel()
+        ShareLayoutThumbs(
+            content = content,
+            tab = tab,
+            selected = layout,
+            format = format,
+            tone = tone,
+            onSelect = onLayout,
+            thumbWidth = thumbWidth,
+            rows = rows,
+        )
+    }
     val formatAndTones: @Composable () -> Unit = {
         ShareFormatToggle(selected = format, onSelect = onFormat)
         Spacer(Modifier.height(12.dp))
@@ -505,6 +518,37 @@ internal fun ShareSheetBody(
             onShare = onShare,
         )
     }
+    ShareSheetFrame(
+        wide = wide,
+        windowHeight = windowHeight,
+        navBottom = navBottom,
+        title = title,
+        tabRow = tabRow,
+        layouts = layouts,
+        preview = preview,
+        formatAndTones = formatAndTones,
+        actions = actions,
+    )
+}
+
+/**
+ * The share sheet's frame, for the song sheet and the album's (AlbumShareSheet.kt): on a phone the tabs fixed on
+ * top and the rest scrolling under the tide line (版式, the preview, format and tones, Save / Share); at Expanded
+ * width two panes, the preview large on the left, the controls on the right with Save / Share pinned at the bottom.
+ * [layouts] null: the tabs offer one layout each, no 版式 row.
+ */
+@Composable
+internal fun ShareSheetFrame(
+    wide: Boolean,
+    windowHeight: Dp,
+    navBottom: Dp,
+    title: String,
+    tabRow: @Composable () -> Unit,
+    layouts: (@Composable (thumbWidth: Dp, rows: Int) -> Unit)?,
+    preview: @Composable (maxHeight: Dp, maxScale: Float) -> Unit,
+    formatAndTones: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+) {
     if (wide) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(40.dp),
@@ -530,18 +574,10 @@ internal fun ShareSheetBody(
             ) {
                 tabRow()
                 Spacer(Modifier.height(16.dp))
-                LayoutLabel()
-                ShareLayoutThumbs(
-                    content = content,
-                    tab = tab,
-                    selected = layout,
-                    format = format,
-                    tone = tone,
-                    onSelect = onLayout,
-                    thumbWidth = WideThumbWidth,
-                    rows = 2,
-                )
-                Spacer(Modifier.height(20.dp))
+                if (layouts != null) {
+                    layouts(WideThumbWidth, 2)
+                    Spacer(Modifier.height(20.dp))
+                }
                 formatAndTones()
                 Spacer(Modifier.weight(1f))
                 actions()
@@ -561,18 +597,10 @@ internal fun ShareSheetBody(
                     .padding(horizontal = 24.dp)
                     .padding(top = 12.dp, bottom = 16.dp + navBottom),
             ) {
-                LayoutLabel()
-                ShareLayoutThumbs(
-                    content = content,
-                    tab = tab,
-                    selected = layout,
-                    format = format,
-                    tone = tone,
-                    onSelect = onLayout,
-                    thumbWidth = ThumbWidth,
-                    rows = 1,
-                )
-                Spacer(Modifier.height(16.dp))
+                if (layouts != null) {
+                    layouts(ThumbWidth, 1)
+                    Spacer(Modifier.height(16.dp))
+                }
                 preview(windowHeight * PreviewMaxHeightFraction, 1f)
                 Spacer(Modifier.height(16.dp))
                 formatAndTones()
@@ -637,9 +665,27 @@ private fun SharePreview(
 /** 歌词 / 关于 / 笔记 as the Now Playing text tabs: the picked one bold and stretched, the others at half. */
 @Composable
 private fun ShareTabs(tabs: List<ShareTab>, selected: ShareTab, onSelect: (ShareTab) -> Unit) {
+    ShareTextTabs(
+        items = tabs,
+        selected = selected,
+        label = { stringResource(it.label) },
+        tag = { "$ShareTabTagPrefix${it.name}" },
+        onSelect = onSelect,
+    )
+}
+
+/** A share sheet's tabs in the Now Playing text tabs' look: the picked one bold and stretched, the others at half. */
+@Composable
+internal fun <T> ShareTextTabs(
+    items: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    tag: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.selectableGroup()) {
-        tabs.forEachIndexed { index, tab ->
-            val isSelected = tab == selected
+        items.forEachIndexed { index, item ->
+            val isSelected = item == selected
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
             val stretch by animateFloatAsState(
@@ -657,7 +703,7 @@ private fun ShareTabs(tabs: List<ShareTab>, selected: ShareTab, onSelect: (Share
                 label = "shareTabAlpha",
             )
             Text(
-                text = stringResource(tab.label),
+                text = label(item),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),
@@ -676,11 +722,11 @@ private fun ShareTabs(tabs: List<ShareTab>, selected: ShareTab, onSelect: (Share
                         interactionSource = interaction,
                         indication = null,
                         role = Role.Tab,
-                        onClick = { onSelect(tab) },
+                        onClick = { onSelect(item) },
                     )
                     .handPointer()
                     .padding(vertical = 6.dp)
-                    .testTag("$ShareTabTagPrefix${tab.name}"),
+                    .testTag(tag(item)),
             )
         }
     }
@@ -826,7 +872,7 @@ private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean): Modifier 
 }
 
 @Composable
-private fun ShareActions(
+internal fun ShareActions(
     canSave: Boolean,
     saveStatus: SaveStatus,
     sharing: Boolean,
@@ -909,9 +955,9 @@ private val ThumbRingInset = 4.dp
 private const val ThumbPressedScale = 0.94f
 
 /** Expanded: a two-pane sheet this wide at most, this share of the window tall; the preview may grow 1.5×. */
-private val WideSheetMinWidth = 840.dp
-private val WideSheetMinHeight = 480.dp
-private val WideSheetMaxWidth = 1040.dp
+internal val WideSheetMinWidth = 840.dp
+internal val WideSheetMinHeight = 480.dp
+internal val WideSheetMaxWidth = 1040.dp
 private const val WidePaneHeightFraction = 0.82f
 private const val WidePreviewMaxScale = 1.5f
 

@@ -81,6 +81,7 @@ class GeminiService(
         album: String,
         question: String,
         targetLanguage: String,
+        context: AskContext = AskContext.None,
     ): AskAnswer {
         val searched = searchFor(ai, listOf("$title $artist $question"))
         val prompt = GeminiPrompts.askAboutSong(
@@ -90,8 +91,15 @@ class GeminiService(
             question = question,
             targetLanguage = targetLanguage,
             searchLead = searchLead(ai, searched),
+            context = context,
         ) + searched.appendix
-        val rawText = this.ai.generate(ai, prompt, temperature = 0.8f, useSearch = true)
+        val rawText = this.ai.generate(
+            ai,
+            prompt,
+            temperature = 0.8f,
+            useSearch = true,
+            deepThinking = context.wantsDeepThinking,
+        )
         return parseAskResponse(rawText, fallbackQuestion = question)
     }
 
