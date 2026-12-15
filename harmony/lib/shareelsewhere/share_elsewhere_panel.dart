@@ -1,16 +1,20 @@
 /// Long-press Share's panel (docs/share-elsewhere.md; Android
 /// ShareElsewhereContent.kt, ShareElsewhereTiles.kt, ShareElsewhereRows.kt):
 /// a short title, the pinned reference (a tap edits the search), song.link's
-/// banner across the top, then a grid of compact app tiles, one per service:
-/// the services that found something, the ones still searching, the failed
-/// and the empty. Services Yoin can't search are rows below.
+/// banner across the top, then a grid of compact app tiles, one per service,
+/// in the listener's fixed order (their friends' apps first).
 ///
 /// A tile: its logo top-left with its two icon buttons top-right (搜索
 /// outlined: re-pick; 分享 filled: sends what the tile shows), its name, then
 /// the match (a small cover beside its title and length) at the bottom, and
-/// "其余 N 条" under it (its line kept even when empty). One inset for
-/// everything; tiles in a row take the taller one's height, the slack between
-/// the name and the match, so the matches of a row line up.
+/// "其余 N 条" under it. One inset for everything.
+///
+/// Steady while it fills (owner 2026-12-16, YOI-99): every tile is there from
+/// the first frame, in its place and at its final size, its skeleton holding
+/// the room of the tallest match ([_TileSizer]). An answer cross-fades into the
+/// tile in place ([MotionTokens.fillInPlaceMs]; a plain swap with animations
+/// off); nothing moves, nothing grows, no tile overtakes another. A service
+/// with nothing, or one Yoin can't search, keeps its tile, quietly.
 library;
 
 import 'package:flutter/material.dart';
@@ -95,8 +99,8 @@ class ShareElsewhereContent extends StatelessWidget {
   }
 }
 
-/// song.link's banner, the tiles in rows, the "Search in the app" rows, the
-/// nothing-found state and the hold hint, in one scroll.
+/// song.link's banner, the tiles in rows, the nothing-found state and the
+/// hold hint, in one scroll.
 class ShareTilesLayout extends StatelessWidget {
   const ShareTilesLayout({
     super.key,
@@ -115,54 +119,47 @@ class ShareTilesLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Nothing anywhere: no grid of empty tiles, one nothing-found line instead.
-    final slots = state.nothingFound ? const <ServiceSlot>[] : state.cards;
+    final slots = state.cards;
+    // song.link's place is held while its page is read, so the grid doesn't drop when it lands.
+    final bannerHeld = !state.queryEdited && state.aggregate is! AggregateUnavailable;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = ShareElsewhereTokens.tileGap;
         final inner = constraints.maxWidth - 2 * ShareElsewhereTokens.inset;
         final columns = ((inner + gap) / (ShareElsewhereTokens.tileMinWidth + gap)).floor().clamp(2, 99);
         var order = 0;
-        final aggregate = state.aggregateCard;
         final children = <Widget>[
-          if (aggregate != null)
+          if (bannerHeld)
             StaggerIn(
               key: const ValueKey('aggregate'),
               order: order++,
               child: Padding(
                 padding: const EdgeInsets.only(bottom: ShareElsewhereTokens.bannerBottom),
-                child: _AggregateBanner(url: aggregate.url, serviceCount: aggregate.serviceCount, actions: actions),
+                child: _AggregateBanner(card: state.aggregateCard, actions: actions),
               ),
             ),
           for (var start = 0; start < slots.length; start += columns)
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < columns; i++) ...[
-                    if (i > 0) const SizedBox(width: gap),
-                    Expanded(
-                      child: start + i < slots.length
-                          ? StaggerIn(
-                              key: ValueKey('tile-${slots[start + i].service.wire}'),
-                              order: order++,
-                              child: KeyedSubtree(
-                                key: tileKey?.call(slots[start + i].service),
-                                child: _ServiceTile(slot: slots[start + i], state: state, actions: actions),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < columns; i++) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  Expanded(
+                    child: start + i < slots.length
+                        ? StaggerIn(
+                            key: ValueKey('tile-${slots[start + i].service.wire}'),
+                            order: order++,
+                            child: KeyedSubtree(
+                              key: tileKey?.call(slots[start + i].service),
+                              child: _ServiceTile(slot: slots[start + i], state: state, actions: actions),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 ],
-              ),
+              ],
             ),
           if (state.nothingFound) _NothingFound(state: state, actions: actions),
-          if (state.webOnly.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: ShareElsewhereTokens.webTop),
-              child: _WebSearchGroup(slots: state.webOnly, actions: actions),
-            ),
           if (state.phase == SharePhase.done && state.cards.any((s) => s.result is ServiceFound)) const _HoldHint(),
         ];
         return ListView.separated(
@@ -182,12 +179,34 @@ class ShareTilesLayout extends StatelessWidget {
   }
 }
 
-/// song.link's page for every app, across the top: the pick for a group chat. 查看 (outlined) and 分享 (filled).
-class _AggregateBanner extends StatelessWidget {
-  const _AggregateBanner({required this.url, required this.serviceCount, required this.actions});
+/// The answer's cross-fade, or none with animations off (a plain swap).
+Duration _fillDuration(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: MotionTokens.fillInPlaceMs);
 
-  final String url;
-  final int? serviceCount;
+/// [child] cross-fading in place when its key changes, the old and the new
+/// stacked at [alignment] in the room the parent gives.
+Widget _fillInPlace(BuildContext context, {required AlignmentGeometry alignment, required Widget child}) =>
+    AnimatedSwitcher(
+      duration: _fillDuration(context),
+      switchInCurve: Easing.standard,
+      switchOutCurve: Easing.standard,
+      layoutBuilder: (current, previous) => Stack(alignment: alignment, children: [...previous, ?current]),
+      child: child,
+    );
+
+/// Laid out, never drawn nor read out: room held for what may come.
+Widget _invisible(Widget child) => ExcludeSemantics(
+  child: Visibility(visible: false, maintainSize: true, maintainAnimation: true, maintainState: true, child: child),
+);
+
+/// song.link's page for every app, across the top: the pick for a group chat.
+/// 查看 (outlined) and 分享 (filled). [card] null: the page is still being
+/// read; the banner stands at its size with its link line as a skeleton and
+/// no buttons, and the link and buttons fade in when it lands.
+class _AggregateBanner extends StatelessWidget {
+  const _AggregateBanner({required this.card, required this.actions});
+
+  final AggregateReady? card;
   final ShareElsewhereActions actions;
 
   @override
@@ -195,16 +214,16 @@ class _AggregateBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final strings = ShareElsewhereStrings.of(context);
-    final host = url.replaceFirst('https://', '').split('/').first;
+    final card = this.card;
     final radius = BorderRadius.circular(ShareElsewhereTokens.tileRadius);
     return Material(
       color: scheme.secondaryContainer,
       borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: ShareTarget(
-        url: url,
+        url: card?.url,
         actions: actions,
-        onShare: () => actions.onShareAggregate(url),
+        onShare: card == null ? null : () => actions.onShareAggregate(card.url),
         borderRadius: radius,
         child: Padding(
           padding: const EdgeInsets.all(ShareElsewhereTokens.tileInset),
@@ -217,12 +236,16 @@ class _AggregateBanner extends StatelessWidget {
                   color: scheme.onSecondaryContainer.withValues(alpha: ShareElsewhereTokens.bannerWash),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(YoinSymbols.link, size: ShareElsewhereTokens.bannerGlyph, color: scheme.onSecondaryContainer),
+                child: Icon(
+                  YoinSymbols.link,
+                  size: ShareElsewhereTokens.bannerGlyph,
+                  color: scheme.onSecondaryContainer,
+                ),
               ),
               const SizedBox(width: ShareElsewhereTokens.bannerGap),
               Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Never cut: two lines if it needs them.
                     Text(
@@ -240,39 +263,120 @@ class _AggregateBanner extends StatelessWidget {
                         color: scheme.onSecondaryContainer.withValues(alpha: 0.8),
                       ),
                     ),
+                    // The link line's room, whatever fills it.
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: MetaLine(
-                        groups: [
-                          MetaMuted(host),
-                          if (serviceCount != null) MetaStat('$serviceCount', strings.aggregateUnit),
+                      child: Stack(
+                        children: [
+                          _invisible(Text(' ', maxLines: 1, style: theme.textTheme.bodySmall)),
+                          Positioned.fill(
+                            child: _fillInPlace(
+                              context,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: card == null
+                                  ? SkeletonBreath(
+                                      key: const ValueKey('link-skeleton'),
+                                      builder: (context, alpha) => Align(
+                                        alignment: AlignmentDirectional.centerStart,
+                                        child: SkeletonBlock(
+                                          width: ShareElsewhereTokens.bannerSkeleton,
+                                          height: ShareElsewhereTokens.skeletonLine2Height,
+                                          alpha: alpha,
+                                        ),
+                                      ),
+                                    )
+                                  : Align(
+                                      key: const ValueKey('link'),
+                                      alignment: AlignmentDirectional.centerStart,
+                                      child: MetaLine(
+                                        groups: [
+                                          MetaMuted(card.url.replaceFirst('https://', '').split('/').first),
+                                          if (card.serviceCount != null)
+                                            MetaStat('${card.serviceCount}', strings.aggregateUnit),
+                                        ],
+                                        style: theme.textTheme.bodySmall,
+                                        color: scheme.onSecondaryContainer,
+                                      ),
+                                    ),
+                            ),
+                          ),
                         ],
-                        style: theme.textTheme.bodySmall,
-                        color: scheme.onSecondaryContainer,
                       ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: ShareElsewhereTokens.bannerGap),
-              ShareIconButton(
-                icon: YoinSymbols.launch,
-                label: strings.view,
-                style: ShareIconStyle.outlined,
-                onTap: () => actions.onOpen(url),
-              ),
-              const SizedBox(width: ShareElsewhereTokens.buttonGap),
-              ShareIconButton(
-                icon: YoinSymbols.share,
-                label: strings.shareOn('song.link'), // i18n-allow: the service's own name
-                style: ShareIconStyle.filled,
-                onTap: () => actions.onShareAggregate(url),
+              // The buttons' room is kept while there is nothing to press yet.
+              SizedBox(
+                width: ShareElsewhereTokens.button * 2 + ShareElsewhereTokens.buttonGap,
+                height: ShareElsewhereTokens.button,
+                child: _fillInPlace(
+                  context,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: card == null
+                      ? const SizedBox.shrink(key: ValueKey('no-buttons'))
+                      : Row(
+                          key: const ValueKey('buttons'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ShareIconButton(
+                              icon: YoinSymbols.launch,
+                              label: strings.view,
+                              style: ShareIconStyle.outlined,
+                              onTap: () => actions.onOpen(card.url),
+                            ),
+                            const SizedBox(width: ShareElsewhereTokens.buttonGap),
+                            ShareIconButton(
+                              icon: YoinSymbols.share,
+                              label: strings.shareOn('song.link'), // i18n-allow: the service's own name
+                              style: ShareIconStyle.filled,
+                              onTap: () => actions.onShareAggregate(card.url),
+                            ),
+                          ],
+                        ),
+                ),
               ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// What a tile shows. The tile stays; its face cross-fades from one to the next.
+enum _FaceKind { searching, match, failed, notFound, onWeb }
+
+class _TileFace {
+  const _TileFace(this.kind, {this.candidate, this.more = 0, this.reason, this.url});
+
+  final _FaceKind kind;
+
+  /// [_FaceKind.match]: what it shares (the listener's pick, else the best) and how many others there are.
+  final ShareCandidate? candidate;
+  final int more;
+  final ShareFailure? reason;
+
+  /// [_FaceKind.onWeb]: the service's own search.
+  final String? url;
+
+  /// Its content's identity: a new pick fades too.
+  Object get key => (kind, candidate?.url, more, reason, url);
+
+  static _TileFace of(ServiceSlot slot, ShareElsewhereState state) {
+    final shown = state.shown(slot.service);
+    return switch (slot.result) {
+      ServiceFound(:final candidates) when shown != null => _TileFace(
+        _FaceKind.match,
+        candidate: shown,
+        more: candidates.length - 1,
+      ),
+      ServiceFailed(:final reason) => _TileFace(_FaceKind.failed, reason: reason),
+      ServiceEmpty() => const _TileFace(_FaceKind.notFound),
+      ServiceSearchOnWeb(:final url) => _TileFace(_FaceKind.onWeb, url: url),
+      _ => const _TileFace(_FaceKind.searching),
+    };
   }
 }
 
@@ -288,165 +392,264 @@ class _ServiceTile extends StatelessWidget {
     final strings = ShareElsewhereStrings.of(context);
     final service = slot.service;
     final name = strings.service(service);
-    final shown = state.shown(service);
-    final result = slot.result;
+    final face = _TileFace.of(slot, state);
+    final candidate = face.candidate;
+    final url = face.url;
+    final radius = BorderRadius.circular(ShareElsewhereTokens.tileRadius);
+    final surface = Theme.of(context).colorScheme.surfaceContainerHigh;
+    return TweenAnimationBuilder<Color?>(
+      // A faint wash of the service's colour once it has a match, fading with the content.
+      tween: ColorTween(
+        end: face.kind == _FaceKind.match
+            ? serviceWash(context, service, surface, ShareElsewhereTokens.tileWash)
+            : surface,
+      ),
+      duration: _fillDuration(context),
+      curve: Easing.standard,
+      builder: (context, color, child) =>
+          Material(color: color, borderRadius: radius, clipBehavior: Clip.antiAlias, child: child),
+      child: ShareTarget(
+        url: candidate?.url,
+        actions: actions,
+        onShare: candidate != null
+            ? () => actions.onShare(candidate)
+            : url != null
+            ? () => actions.onOpen(url)
+            : null,
+        borderRadius: radius,
+        child: _TileColumn(
+          service: service,
+          name: name,
+          buttons: _fillInPlace(
+            context,
+            alignment: AlignmentDirectional.centerEnd,
+            // A new pick changes what 分享 sends, not the buttons: no fade.
+            child: KeyedSubtree(key: ValueKey(face.kind), child: _buttons(context, face, name)),
+          ),
+          bottom: Stack(
+            children: [
+              const _TileSizer(),
+              Positioned.fill(
+                child: _fillInPlace(
+                  context,
+                  alignment: AlignmentDirectional.bottomStart,
+                  child: KeyedSubtree(
+                    key: ValueKey(face.key),
+                    // Laid out from the bottom edge; never pushing the tile taller.
+                    child: OverflowBox(
+                      alignment: AlignmentDirectional.bottomStart,
+                      minHeight: 0,
+                      maxHeight: double.infinity,
+                      child: _lower(context, face),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buttons(BuildContext context, _TileFace face, String name) {
+    final strings = ShareElsewhereStrings.of(context);
+    final service = slot.service;
     final search = ShareIconButton(
       icon: YoinSymbols.search,
       label: strings.search,
       style: ShareIconStyle.outlined,
       onTap: () => actions.onRepick(service),
     );
-    switch (result) {
-      case ServiceFound(:final candidates) when shown != null:
-        final more = candidates.length - 1;
-        final radius = BorderRadius.circular(ShareElsewhereTokens.tileRadius);
-        return _TileFrame(
-          wash: true,
-          service: service,
-          child: ShareTarget(
-            url: shown.url,
-            actions: actions,
-            onShare: () => actions.onShare(shown),
-            borderRadius: radius,
-            child: _TileColumn(
-              service: service,
-              name: name,
-              buttons: [
-                search,
-                ShareIconButton(
-                  icon: YoinSymbols.share,
-                  label: strings.shareOn(name),
-                  style: ShareIconStyle.filled,
-                  onTap: () => actions.onShare(shown),
-                ),
-              ],
-              bottom: [
-                _TileMatch(candidate: shown, subject: state.subject),
-                // Always this one line's room, so the matches of a row sit at one height.
-                Padding(
-                  padding: const EdgeInsets.only(top: ShareElsewhereTokens.moreTop),
-                  child: SizedBox(
-                    height: ShareElsewhereTokens.moreHeight,
-                    child: more > 0
-                        ? Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => actions.onRepick(service),
-                              child: Text(
-                                strings.more(more),
-                                maxLines: 1,
-                                style: Theme.of(context).textTheme.labelMedium!.copyWith(
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                          )
-                        : null,
+    final buttons = switch (face.kind) {
+      _FaceKind.searching => const <Widget>[],
+      _FaceKind.match => [
+        search,
+        ShareIconButton(
+          icon: YoinSymbols.share,
+          label: strings.shareOn(name),
+          style: ShareIconStyle.filled,
+          onTap: () {
+            final shown = state.shown(service);
+            if (shown != null) actions.onShare(shown);
+          },
+        ),
+      ],
+      _FaceKind.failed => [
+        search,
+        ShareIconButton(
+          icon: YoinSymbols.replay,
+          label: strings.retry,
+          style: ShareIconStyle.tonal,
+          onTap: () => actions.onRetry(service),
+        ),
+      ],
+      _FaceKind.notFound => [search],
+      _FaceKind.onWeb => [
+        ShareIconButton(
+          icon: YoinSymbols.launch,
+          label: strings.searchOn(name),
+          style: ShareIconStyle.outlined,
+          onTap: () => actions.onOpen(face.url!),
+        ),
+      ],
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < buttons.length; i++) ...[
+          if (i > 0) const SizedBox(width: ShareElsewhereTokens.buttonGap),
+          buttons[i],
+        ],
+      ],
+    );
+  }
+
+  /// The tile's lower part, laid out from its bottom edge in the room [_TileSizer] holds.
+  Widget _lower(BuildContext context, _TileFace face) {
+    final strings = ShareElsewhereStrings.of(context);
+    final service = slot.service;
+    switch (face.kind) {
+      case _FaceKind.searching:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SkeletonBreath(
+              builder: (context, alpha) => Row(
+                children: [
+                  SkeletonBlock(
+                    width: ShareElsewhereTokens.cover,
+                    height: ShareElsewhereTokens.cover,
+                    alpha: alpha,
+                    radius: ShapeTokens.thumb,
                   ),
-                ),
-              ],
-            ),
-          ),
-        );
-      case ServiceFailed(:final reason):
-        return _TileFrame(
-          wash: false,
-          service: service,
-          child: _TileColumn(
-            service: service,
-            name: name,
-            buttons: [
-              search,
-              ShareIconButton(
-                icon: YoinSymbols.replay,
-                label: strings.retry,
-                style: ShareIconStyle.tonal,
-                onTap: () => actions.onRetry(service),
+                  const SizedBox(width: ShareElsewhereTokens.coverGap),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SkeletonBlock(
+                        width: ShareElsewhereTokens.skeletonLine1,
+                        height: ShareElsewhereTokens.skeletonLine1Height,
+                        alpha: alpha,
+                      ),
+                      const SizedBox(height: 6),
+                      SkeletonBlock(
+                        width: ShareElsewhereTokens.skeletonLine2,
+                        height: ShareElsewhereTokens.skeletonLine2Height,
+                        alpha: alpha,
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-            bottom: [_TileNote(reason == ShareFailure.rateLimited ? strings.rateLimited : strings.failed)],
-          ),
+            ),
+            // "其余 N 条"'s line, so the bars sit where the match will.
+            const SizedBox(height: ShareElsewhereTokens.moreTop + ShareElsewhereTokens.moreHeight),
+          ],
         );
-      case ServiceEmpty():
-        return _TileFrame(
-          wash: false,
-          service: service,
-          child: _TileColumn(service: service, name: name, buttons: [search], bottom: [_TileNote(strings.noResults)]),
+      case _FaceKind.match:
+        final more = face.more;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _TileMatch(candidate: face.candidate!, subject: state.subject),
+            Padding(
+              padding: const EdgeInsets.only(top: ShareElsewhereTokens.moreTop),
+              child: SizedBox(
+                height: ShareElsewhereTokens.moreHeight,
+                child: more > 0
+                    ? Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => actions.onRepick(service),
+                          child: Text(
+                            strings.more(more),
+                            maxLines: 1,
+                            style: Theme.of(
+                              context,
+                            ).textTheme.labelMedium!.copyWith(color: Theme.of(context).colorScheme.primary),
+                          ),
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ],
         );
-      default:
-        return _TileFrame(
-          wash: false,
-          service: service,
-          child: _TileColumn(
-            service: service,
-            name: name,
-            buttons: const [],
-            bottom: [
-              SkeletonBreath(
-                builder: (context, alpha) => Row(
+      case _FaceKind.failed:
+        return _TileNote(face.reason == ShareFailure.rateLimited ? strings.rateLimited : strings.failed);
+      case _FaceKind.notFound:
+        return _TileNote(strings.noResults);
+      case _FaceKind.onWeb:
+        return _TileNote(strings.searchInApps);
+    }
+  }
+}
+
+/// The room of the tallest lower part a tile can show (a two-line title over a
+/// meta line with its badge, and "其余 N 条" under them), measured in the
+/// tile's own type and never drawn: every face lays out inside it, so a tile is
+/// one height from its skeleton to its answer, at any text size.
+class _TileSizer extends StatelessWidget {
+  const _TileSizer();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return _invisible(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox.square(dimension: ShareElsewhereTokens.cover),
+              const SizedBox(width: ShareElsewhereTokens.coverGap),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SkeletonBlock(
-                      width: ShareElsewhereTokens.cover,
-                      height: ShareElsewhereTokens.cover,
-                      alpha: alpha,
-                      radius: ShapeTokens.thumb,
-                    ),
-                    const SizedBox(width: ShareElsewhereTokens.coverGap),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SkeletonBlock(
-                          width: ShareElsewhereTokens.skeletonLine1,
-                          height: ShareElsewhereTokens.skeletonLine1Height,
-                          alpha: alpha,
-                        ),
-                        const SizedBox(height: 6),
-                        SkeletonBlock(
-                          width: ShareElsewhereTokens.skeletonLine2,
-                          height: ShareElsewhereTokens.skeletonLine2Height,
-                          alpha: alpha,
-                        ),
-                      ],
+                    Text('\n', maxLines: 2, style: theme.textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.w500)),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        children: [
+                          Text(' ', maxLines: 1, style: theme.textTheme.bodySmall),
+                          // SameRecordingBadge's height, without its words.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: ShareElsewhereTokens.badgePadV),
+                            child: Text(
+                              ' ',
+                              maxLines: 1,
+                              style: theme.textTheme.labelSmall!.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-        );
-    }
-  }
-}
-
-/// The tile's surface (a faint wash of the service's colour once it has a match).
-class _TileFrame extends StatelessWidget {
-  const _TileFrame({required this.wash, required this.service, required this.child});
-
-  final bool wash;
-  final MusicLinkService service;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surfaceContainerHigh;
-    return Material(
-      color: wash ? serviceWash(context, service, surface, ShareElsewhereTokens.tileWash) : surface,
-      borderRadius: BorderRadius.circular(ShareElsewhereTokens.tileRadius),
-      clipBehavior: Clip.antiAlias,
-      child: child,
+          const SizedBox(height: ShareElsewhereTokens.moreTop + ShareElsewhereTokens.moreHeight),
+        ],
+      ),
     );
   }
 }
 
-/// Row 1: the logo and the buttons on its centre line; the name; the slack; then [bottom].
+/// Row 1: the logo and the buttons on its centre line; the name; then [bottom].
 class _TileColumn extends StatelessWidget {
   const _TileColumn({required this.service, required this.name, required this.buttons, required this.bottom});
 
   final MusicLinkService service;
   final String name;
-  final List<Widget> buttons;
-  final List<Widget> bottom;
+  final Widget buttons;
+  final Widget bottom;
 
   @override
   Widget build(BuildContext context) {
@@ -466,18 +669,7 @@ class _TileColumn extends StatelessWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: ServiceBadge(service, size: ShareElsewhereTokens.badge),
                 ),
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < buttons.length; i++) ...[
-                        if (i > 0) const SizedBox(width: ShareElsewhereTokens.buttonGap),
-                        buttons[i],
-                      ],
-                    ],
-                  ),
-                ),
+                Align(alignment: AlignmentDirectional.centerEnd, child: buttons),
               ],
             ),
           ),
@@ -487,12 +679,14 @@ class _TileColumn extends StatelessWidget {
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+              style: theme.textTheme.titleSmall!.copyWith(
+                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.onSurface,
+              ),
             ),
           ),
-          const Spacer(),
           const SizedBox(height: ShareElsewhereTokens.matchTop),
-          ...bottom,
+          bottom,
         ],
       ),
     );
@@ -579,74 +773,6 @@ class _TileNote extends StatelessWidget {
   );
 }
 
-/// A segment of a group: outer corners round, inner corners tight (settingsSegmentShape).
-BorderRadius _segment(int index, int count) {
-  const outer = Radius.circular(ShareElsewhereTokens.segmentOuter);
-  const inner = Radius.circular(ShareElsewhereTokens.segmentInner);
-  final top = index == 0 ? outer : inner;
-  final bottom = index == count - 1 ? outer : inner;
-  return BorderRadius.only(topLeft: top, topRight: top, bottomLeft: bottom, bottomRight: bottom);
-}
-
-/// Services Yoin can't search: one quiet group of "Search on …" rows that open the service's own search.
-class _WebSearchGroup extends StatelessWidget {
-  const _WebSearchGroup({required this.slots, required this.actions});
-
-  final List<ServiceSlot> slots;
-  final ShareElsewhereActions actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final strings = ShareElsewhereStrings.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: ShareElsewhereTokens.webLabelBottom),
-          child: Semantics(
-            header: true,
-            child: Text(strings.searchInApps, style: theme.textTheme.labelLarge!.copyWith(color: scheme.onSurfaceVariant)),
-          ),
-        ),
-        for (final (i, slot) in slots.indexed) ...[
-          if (i > 0) const SizedBox(height: ShareElsewhereTokens.segmentGap),
-          Material(
-            color: scheme.surfaceContainer,
-            borderRadius: _segment(i, slots.length),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => actions.onOpen((slot.result as ServiceSearchOnWeb).url),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: ShareElsewhereTokens.webRowPadH,
-                  vertical: ShareElsewhereTokens.webRowPadV,
-                ),
-                child: Row(
-                  children: [
-                    ServiceBadge(slot.service, size: ShareElsewhereTokens.webBadge),
-                    const SizedBox(width: ShareElsewhereTokens.webGap),
-                    Expanded(
-                      child: Text(
-                        strings.searchOn(strings.service(slot.service)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium!.copyWith(color: scheme.onSurface),
-                      ),
-                    ),
-                    Icon(YoinSymbols.launch, size: ShareElsewhereTokens.webLaunch, color: scheme.onSurfaceVariant),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
 class _HoldHint extends StatelessWidget {
   const _HoldHint();
 
@@ -663,7 +789,7 @@ class _HoldHint extends StatelessWidget {
   );
 }
 
-/// Nothing anywhere: a short line, the text-only share, and where to change the words.
+/// Nothing anywhere (under the tiles, each saying so): a short line, the text-only share, and where to change the words.
 class _NothingFound extends StatelessWidget {
   const _NothingFound({required this.state, required this.actions});
 
@@ -675,7 +801,6 @@ class _NothingFound extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final strings = ShareElsewhereStrings.of(context);
-    final empty = state.empty;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: ShareElsewhereTokens.nothingPadV),
       child: Column(
@@ -701,25 +826,6 @@ class _NothingFound extends StatelessWidget {
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
           ),
-          if (empty.isNotEmpty) ...[
-            const SizedBox(height: ShareElsewhereTokens.nothingGap + 8),
-            FractionallySizedBox(
-              widthFactor: 0.9,
-              child: Row(
-                children: [
-                  Text(strings.noResults, style: theme.textTheme.labelMedium!.copyWith(color: scheme.onSurfaceVariant)),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: MetaLine(
-                      groups: [for (final s in empty) MetaMuted(strings.service(s))],
-                      style: theme.textTheme.labelMedium,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );

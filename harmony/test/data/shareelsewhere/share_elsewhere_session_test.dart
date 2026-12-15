@@ -310,14 +310,21 @@ void main() {
     expect(session.value.shown(_qq)?.url, better.url);
   });
 
-  test('should_putLoadedCardsFirst_when_somePending', () async {
+  test('should_keepTheServiceOrder_whateverAnswersFirst', () async {
+    final services = [_apple, _qq, _netease, _qobuz];
     final searcher = _FakeSearcher({_apple, _qq, _netease});
-    final session = _session(_spotifySubject, [_apple, _qq, _netease, _qobuz], searcher, null)..start();
+    final session = _session(_spotifySubject, services, searcher, null)..start();
     await _settle();
+    // Every tile from the start, in the listener's order, and still in it as answers come in (YOI-99).
+    expect(session.value.cards.map((s) => s.service), services);
     searcher.answer(_netease, [_candidate(_netease)]);
     searcher.fail(_apple, const ShareHttpException('offline'));
     await _settle();
-    expect(session.value.cards.map((s) => s.service), [_netease, _qq, _apple]);
+    expect(session.value.cards.map((s) => s.service), services);
+    searcher.answer(_qq, const []);
+    await _settle();
+    expect(_result(session, _qq), isA<ServiceEmpty>());
+    expect(session.value.cards.map((s) => s.service), services);
   });
 
   test('should_dropLateAnswers_when_closed', () async {

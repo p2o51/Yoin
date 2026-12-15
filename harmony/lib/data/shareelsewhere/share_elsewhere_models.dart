@@ -331,27 +331,18 @@ final class ShareElsewhereState {
     return result is ServiceFound ? result.candidates.firstOrNull : null;
   }
 
-  /// The service tiles: the friends' apps first; then loaded ones (in panel
-  /// order), the ones still searching, the failed and the empty, so a tile
-  /// that is still loading never sits in front of one that can be sent.
+  /// The service tiles, one per service, in the panel's fixed order: the
+  /// listener's friends' apps first (in their order), then the rest as
+  /// [slots] hold them. Only the order decides where a tile sits, never what
+  /// a service answered or when (owner 2026-12-16, YOI-99): a tile fills in
+  /// where it stands, and one that found nothing, or that Yoin can't search,
+  /// stays put as a quiet tile of its own.
   List<ServiceSlot> get cards {
-    int rank(ServiceResult r) => switch (r) {
-      ServiceFound() => 0,
-      ServiceLoading() => 1,
-      ServiceFailed() => 2,
-      _ => 3,
-    };
-    final indexed = [
-      for (final (i, s) in slots.indexed)
-        if (s.result is! ServiceSearchOnWeb) (i, s),
-    ];
-    // Stable, as Kotlin's sortedWith: the slots already hold the friends in the listener's order.
+    final indexed = [...slots.indexed];
+    // Stable, as Kotlin's sortedBy: the slots already hold the friends in the listener's order.
     indexed.sort((a, b) {
       final byFriend = (friends.contains(a.$2.service) ? 0 : 1).compareTo(friends.contains(b.$2.service) ? 0 : 1);
-      if (byFriend != 0) return byFriend;
-      final byState = rank(a.$2.result).compareTo(rank(b.$2.result));
-      if (byState != 0) return byState;
-      return a.$1.compareTo(b.$1);
+      return byFriend != 0 ? byFriend : a.$1.compareTo(b.$1);
     });
     return [for (final e in indexed) e.$2];
   }
@@ -372,7 +363,7 @@ final class ShareElsewhereState {
     return a is AggregateReady && !queryEdited ? a : null;
   }
 
-  /// Services Yoin can't search, offered as "Search on …" rows.
+  /// Services Yoin can't search (their tiles open the service's own search).
   List<ServiceSlot> get webOnly => [
     for (final s in slots)
       if (s.result is ServiceSearchOnWeb) s,

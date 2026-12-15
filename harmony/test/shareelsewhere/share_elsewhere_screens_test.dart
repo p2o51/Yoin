@@ -39,6 +39,7 @@ import 'package:yoin/shareelsewhere/share_elsewhere_repick.dart';
 import 'package:yoin/shareelsewhere/share_elsewhere_sheet.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/theme/theme.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/tips/tip_illustration.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 import 'package:yoin/ui/component/artwork_image.dart';
@@ -331,12 +332,70 @@ void main() {
       expect(find.text('2 more'), findsOneWidget);
       // HarmonyOS has no Spotify search: its tile is song.link's link.
       expect(find.text('Spotify'), findsOneWidget);
-      // Services nobody can search and song.link didn't list.
+      // Services nobody can search and song.link didn't list: tiles of their own, in their place (YOI-99).
       await tester.drag(find.byType(ListView).last, const Offset(0, -900));
       await settle(tester, 10);
-      expect(find.text('Search in the app'), findsOneWidget);
-      expect(find.text('Search on Qobuz'), findsOneWidget);
+      expect(find.text('Qobuz'), findsOneWidget);
+      expect(find.text('Search in the app'), findsWidgets);
+      expect(find.byTooltip('Search on Qobuz'), findsOneWidget);
       expect(find.text('Hold a result to copy its link'), findsOneWidget);
+    });
+
+    testWidgets('should_keepEveryTileInPlaceAndSize_whileAnswersArrive', (tester) async {
+      // Tall enough for every tile; the fade runs (animations on), so the check also holds mid-fade (YOI-99).
+      sized(tester, const Size(412, 1600));
+      final c = container();
+      addTearDown(c.dispose);
+      final services = ShareElsewhereServices.forSubject(_yoru, MusicLinkService.values.toSet());
+      final found = _foundEverywhere();
+      ServiceResult answer(MusicLinkService s) => switch (s) {
+        _deezer => const ServiceEmpty(),
+        MusicLinkService.tidal => const ServiceFailed(ShareFailure.timeout),
+        _ when found.containsKey(s) => ServiceFound(found[s]! as List<ShareCandidate>),
+        _ => const ServiceSearchOnWeb('https://example.invalid/search'),
+      };
+      ShareElsewhereState stateWith(Set<MusicLinkService> arrived, {required bool link}) => ShareElsewhereState(
+        subject: _yoru,
+        query: _yoru.defaultQuery,
+        slots: [for (final s in services) ServiceSlot(s, arrived.contains(s) ? answer(s) : const ServiceLoading())],
+        aggregate: link ? const AggregateReady('https://song.link/i/1', 14) : const AggregateLoading(),
+      );
+      final state = ValueNotifier(stateWith(const {}, link: false));
+      addTearDown(state.dispose);
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: ValueListenableBuilder<ShareElsewhereState>(
+              valueListenable: state,
+              builder: (_, s, _) => ShareElsewhereContent(state: s, actions: const ShareElsewhereActions()),
+            ),
+          ),
+          c: c,
+          reduced: false,
+        ),
+      );
+      await settle(tester);
+      Rect tile(MusicLinkService s) => tester.getRect(find.byKey(ValueKey('tile-${s.wire}')));
+      final start = {for (final s in services) s: tile(s)};
+      // Row by row, in the panel's order.
+      for (final (i, s) in services.indexed.skip(1)) {
+        final before = start[services[i - 1]]!;
+        expect(start[s]!.top > before.top || (start[s]!.top == before.top && start[s]!.left > before.left), isTrue);
+      }
+      final arrived = <MusicLinkService>{};
+      for (final (i, s) in services.reversed.indexed) {
+        arrived.add(s);
+        state.value = stateWith(arrived, link: i >= 2);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: MotionTokens.fillInPlaceMs ~/ 2));
+        for (final t in services) {
+          expect(tile(t), start[t], reason: '$t mid-fade after $s');
+        }
+        await settle(tester, 10);
+        for (final t in services) {
+          expect(tile(t), start[t], reason: '$t after $s');
+        }
+      }
     });
 
     testWidgets('should_shareTheTilesLink_when_itsShareIsTapped', (tester) async {
