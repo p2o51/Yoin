@@ -1925,6 +1925,34 @@ abstract final class DesktopInputTokens {
   static const int seekStepMs = 5000;
 }
 
+/// The desktop shell's context menu (desktopApp shell/ContextMenu.kt, the popup spec's Menu): [width] wide,
+/// [rowHeight] rows radius [rowCorner] inside a [padding] inset on a [corner] surface; the head's cover.
+abstract final class DesktopMenuTokens {
+  static const double width = 248;
+  static const double padding = 6;
+  static const double corner = 16;
+  static const double rowHeight = 32;
+  static const double rowCorner = 10;
+  static const double rowPaddingH = 10;
+  static const double icon = 18;
+  static const double iconGap = 12;
+  static const double headCover = 40;
+  static const double headGap = 10;
+  static const double dividerInsetH = 10;
+  static const double dividerInsetV = 4;
+  static const double dividerAlpha = 0.7;
+  static const double hairlineAlpha = 0.5;
+  static const double elevation = 6;
+
+  /// From the window's edges: a menu that would cross one flips to the pointer's other side, then clamps.
+  static const double margin = 8;
+
+  /// Opening: a fade and a [scaleFrom] → 1 scale from the pointer's corner; closing a little faster.
+  static const double scaleFrom = 0.94;
+  static const Duration open = Duration(milliseconds: 150);
+  static const Duration close = Duration(milliseconds: 100);
+}
+
 /// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,
 /// DesktopRail.kt, AlbumDesktopOverview.kt, HomeMemoryDeck.kt; prototype V1 "tinted rooms", owner
 /// 2026-12-03): the title row, three rounded rooms over a full-width playback bar, and full-window Focus.

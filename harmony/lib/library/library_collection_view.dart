@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../desktop/desktop_item_menu.dart';
+import '../desktop/desktop_layout.dart' show DesktopShellScope;
 import '../data/model/model.dart';
 import '../data/release/release_marks.dart';
 import '../detail/detail_strings.dart';
@@ -1012,6 +1014,19 @@ class _ArtistCell extends ConsumerWidget {
       centered: true,
       semanticsLabel: artist.name,
       onTap: onTap,
+      // The desktop shell's right click: the cover's menu (YOI-93).
+      onLongPress: DesktopShellScope.of(context)
+          ? () => openDesktopItemMenu(
+              context,
+              DesktopMenuItem(
+                kind: DesktopItemKind.artist,
+                id: artist.id,
+                title: artist.name,
+                cover: artist.coverArt,
+                onOpen: onTap,
+              ),
+            )
+          : null,
       artwork: SeamDissolve(
         round: true,
         child: MediaArtwork(
@@ -1064,6 +1079,20 @@ class _AlbumCell extends ConsumerWidget {
       rowWidth: env.rowWidth,
       semanticsLabel: name,
       onTap: onTap,
+      onLongPress: DesktopShellScope.of(context)
+          ? () => openDesktopItemMenu(
+              context,
+              DesktopMenuItem(
+                kind: DesktopItemKind.album,
+                id: album.id,
+                title: album.name,
+                subtitle: artist,
+                cover: album.coverArt,
+                artistId: album.artistId,
+                onOpen: onTap,
+              ),
+            )
+          : null,
       artwork: BackdropCover(
         cover: album.coverArt,
         kind: HomeCardKind.album,
@@ -1129,6 +1158,19 @@ class _PlaylistCell extends ConsumerWidget {
       rowWidth: env.rowWidth,
       semanticsLabel: playlist.name,
       onTap: onTap,
+      onLongPress: DesktopShellScope.of(context)
+          ? () => openDesktopItemMenu(
+              context,
+              DesktopMenuItem(
+                kind: DesktopItemKind.playlist,
+                id: playlist.id,
+                title: playlist.name,
+                subtitle: hasOwner ? owner : null,
+                cover: playlistHeroCover(playlist),
+                onOpen: onTap,
+              ),
+            )
+          : null,
       artwork: BackdropCover(
         cover: playlistHeroCover(playlist),
         kind: HomeCardKind.playlist,

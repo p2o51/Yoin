@@ -53,6 +53,85 @@ import 'search_note_playback.dart';
 Future<void> openLibrarySearch(BuildContext context, Rect pillRect) =>
     Navigator.of(context).push(_SearchRoute(pillRect: pillRect));
 
+/// The desktop shell's search (YOI-93; desktopApp Route.Search under the title row's SearchBox): the
+/// results fill the stage, fading and settling down from its top edge — under the title row's field,
+/// where typing happens — never morphing out of Library's pill. [showField] puts a field on the page
+/// itself (a window too narrow for the title row's field, where search is a round key). Esc, the stage's
+/// Back and Home close it; [tapGroup] makes a press on the page count as inside the title row's field.
+DesktopLibrarySearchRoute openDesktopLibrarySearch(
+  NavigatorState navigator, {
+  required bool showField,
+  Object? tapGroup,
+}) {
+  final route = DesktopLibrarySearchRoute(showField: showField, tapGroup: tapGroup);
+  navigator.push(route);
+  return route;
+}
+
+/// The desktop shell's search page ([openDesktopLibrarySearch]).
+class DesktopLibrarySearchRoute extends PageRoute<void> with DetailPaneYieldingRoute<void> {
+  DesktopLibrarySearchRoute({required this.showField, this.tapGroup})
+    // The title row's field keeps the keyboard while the page comes up.
+    : super(
+        settings: const RouteSettings(name: librarySearchRouteName),
+        requestFocus: showField,
+      );
+
+  final bool showField;
+  final Object? tapGroup;
+
+  /// How far above its place the page starts, and the scale it settles from (about its top edge).
+  static const double rise = 12;
+  static const double scaleFrom = 0.985;
+
+  @override
+  bool get opaque => true;
+  @override
+  bool get maintainState => true;
+  @override
+  Color? get barrierColor => null;
+  @override
+  String? get barrierLabel => null;
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 180);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 120);
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
+    final page = ColoredBox(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: LibrarySearchSurface(showField: showField),
+    );
+    return tapGroup == null ? page : TapRegion(groupId: tapGroup, child: page);
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return AnimatedBuilder(
+      animation: curved,
+      child: child,
+      builder: (context, child) {
+        final t = curved.value;
+        return Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, -rise * (1 - t)),
+            child: Transform.scale(scale: lerpDouble(scaleFrom, 1, t)!, alignment: Alignment.topCenter, child: child),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// A search type chip's label.
 String librarySearchFilterLabel(LibraryStrings s, LibrarySearchFilter f) => switch (f) {
   LibrarySearchFilter.all => s.searchFilterAll,
@@ -187,7 +266,10 @@ final librarySearchGridAnchorsProvider = Provider<LibrarySearchGridAnchors>((ref
 
 /// The expanded search: field, type chips, results.
 class LibrarySearchSurface extends ConsumerStatefulWidget {
-  const LibrarySearchSurface({super.key});
+  const LibrarySearchSurface({super.key, this.showField = true});
+
+  /// The field and its back arrow at the top; the desktop shell types in its title row instead.
+  final bool showField;
 
   @override
   ConsumerState<LibrarySearchSurface> createState() => _LibrarySearchSurfaceState();
@@ -303,51 +385,57 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
       type: MaterialType.transparency,
       child: Column(
         children: [
-          SafeArea(
-            bottom: false,
-            child: SizedBox(
-              height: 56 + 16,
-              child: Row(
-                children: [
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: strings.cdCloseSearch,
-                    icon: const Icon(YoinSymbols.back),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _field,
-                      autofocus: !_keyboardAway,
-                      selectAllOnFocus: _seeded,
-                      textInputAction: TextInputAction.search,
-                      style: Theme.of(context).textTheme.bodyLarge,
-                      onChanged: _search.search,
-                      onSubmitted: _search.submit,
-                      decoration: InputDecoration.collapsed(
-                        hintText: state.scope == LibrarySearchScope.catalog
-                            ? strings.searchPlaceholderAppleMusic
-                            : strings.searchPlaceholder,
-                        hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
+          if (!widget.showField)
+            const SizedBox(height: SearchTokens.filterRowPaddingV)
+          else
+            SafeArea(
+              bottom: false,
+              child: SizedBox(
+                height: 56 + 16,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: strings.cdCloseSearch,
+                      icon: const Icon(YoinSymbols.back),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _field,
+                        autofocus: !_keyboardAway,
+                        selectAllOnFocus: _seeded,
+                        textInputAction: TextInputAction.search,
+                        style: Theme.of(context).textTheme.bodyLarge,
+                        onChanged: _search.search,
+                        onSubmitted: _search.submit,
+                        decoration: InputDecoration.collapsed(
+                          hintText: state.scope == LibrarySearchScope.catalog
+                              ? strings.searchPlaceholderAppleMusic
+                              : strings.searchPlaceholder,
+                          hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
+                        ),
                       ),
                     ),
-                  ),
-                  if (state.isSearching)
-                    const Padding(padding: EdgeInsets.all(15), child: YoinLoadingIndicator(size: 18, contained: false))
-                  else if (state.query.isNotEmpty)
-                    IconButton(
-                      tooltip: strings.cdClearSearch,
-                      icon: const Icon(YoinSymbols.close),
-                      onPressed: () {
-                        _field.clear();
-                        _search.search('');
-                      },
-                    ),
-                  const SizedBox(width: 4),
-                ],
+                    if (state.isSearching)
+                      const Padding(
+                        padding: EdgeInsets.all(15),
+                        child: YoinLoadingIndicator(size: 18, contained: false),
+                      )
+                    else if (state.query.isNotEmpty)
+                      IconButton(
+                        tooltip: strings.cdClearSearch,
+                        icon: const Icon(YoinSymbols.close),
+                        onPressed: () {
+                          _field.clear();
+                          _search.search('');
+                        },
+                      ),
+                    const SizedBox(width: 4),
+                  ],
+                ),
               ),
             ),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: SearchTokens.filterRowPaddingV),
             child: SingleChildScrollView(

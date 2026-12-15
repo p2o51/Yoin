@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
+import '../desktop/desktop_layout.dart' show DesktopShellScope;
 import '../l10n/strings.dart';
 import '../playback/playback_controller.dart';
 import '../settings/account_reconnect.dart';
@@ -97,7 +98,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         bottom: false,
         child: Column(
           children: [
-            _SearchHeader(key: _pillKey, onSettings: _openSettings),
+            // The desktop shell has one search, in its title row, and Settings there too (YOI-93): no pill.
+            if (DesktopShellScope.of(context))
+              const SizedBox(height: DesktopShellTokens.gap)
+            else
+              _SearchHeader(key: _pillKey, onSettings: _openSettings),
             Expanded(
               child: SpringCrossFade(
                 childKey: state.runtimeType,
