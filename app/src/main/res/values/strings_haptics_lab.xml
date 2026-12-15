@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings › About Yoin › Haptics lab (YOI-88, Yoin Nano only): today's haptics next to Android 16's envelope versions. -->
+    <string name="haptics_lab_title">Haptics lab</string>
+    <string name="haptics_lab_entry_detail">Compare today\'s haptics with the Android 16 ones</string>
+    <string name="haptics_lab_intro">Old is how Yoin feels today. New is the Android 16 version. The buttons only vibrate, nothing plays.</string>
+    <string name="haptics_lab_phone_section">This phone</string>
+    <string name="haptics_lab_android">Android API %1$d</string>
+    <string name="haptics_lab_envelopes">New haptics</string>
+    <string name="haptics_lab_supported">Supported</string>
+    <string name="haptics_lab_unsupported">Not supported. New plays the old one.</string>
+    <string name="haptics_lab_needs_android_16">Needs Android 16. New plays the old one.</string>
+    <string name="haptics_lab_no_vibrator">This phone has no vibrator</string>
+    <string name="haptics_lab_limits">Control points up to %1$d, each step %2$d to %3$d ms, up to %4$d ms in all</string>
+    <string name="haptics_lab_switch">New haptics in the app</string>
+    <string name="haptics_lab_switch_detail">Pluck, Tensor chip and badge stamp. Back to default when Yoin restarts.</string>
+    <string name="haptics_lab_moments_section">Moments</string>
+    <string name="haptics_lab_old">Old</string>
+    <string name="haptics_lab_new">New</string>
+    <string name="haptics_lab_pluck_open">Pluck, opening</string>
+    <string name="haptics_lab_pluck_open_detail">Lyric translation opens</string>
+    <string name="haptics_lab_pluck_close">Pluck, closing</string>
+    <string name="haptics_lab_pluck_close_detail">Translation closes, or no song found</string>
+    <string name="haptics_lab_tensor_tap">Tensor tap</string>
+    <string name="haptics_lab_tensor_tap_detail">Tapping the chip</string>
+    <string name="haptics_lab_tensor_land">Tensor landing</string>
+    <string name="haptics_lab_tensor_land_detail">The chip stops spinning</string>
+    <string name="haptics_lab_tensor_wave">Tensor ripple</string>
+    <string name="haptics_lab_tensor_wave_detail">The dots ripple after it lands</string>
+    <string name="haptics_lab_badge_10">Score badge 10.0</string>
+    <string name="haptics_lab_badge_8">Score badge 8.6</string>
+    <string name="haptics_lab_badge_detail">The whole award, with the stamp</string>
+    <string name="haptics_lab_badge_nod">Badge nod</string>
+    <string name="haptics_lab_badge_nod_detail">The diary badge nods</string>
+    <string name="haptics_lab_in_app_section">In the app</string>
+    <string name="haptics_lab_live_badge">Score badge</string>
+    <string name="haptics_lab_live_badge_detail">Plays its award with the switch above</string>
+    <string name="haptics_lab_play">Play</string>
+    <string name="haptics_lab_open_tensor">Tensor chip</string>
+    <string name="haptics_lab_open_tensor_detail">Spin the real one, with the switch above</string>
+</resources>

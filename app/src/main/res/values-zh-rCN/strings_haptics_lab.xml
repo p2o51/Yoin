@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="haptics_lab_title">触感实验室</string>
+    <string name="haptics_lab_entry_detail">对比现在的触感和 Android 16 的新触感</string>
+    <string name="haptics_lab_intro">「旧」是 Yoin 现在的触感，「新」是 Android 16 的版本。按钮只会振动，不会播放音乐。</string>
+    <string name="haptics_lab_phone_section">这台手机</string>
+    <string name="haptics_lab_android">Android API %1$d</string>
+    <string name="haptics_lab_envelopes">新触感</string>
+    <string name="haptics_lab_supported">支持</string>
+    <string name="haptics_lab_unsupported">不支持，「新」会播放旧的触感。</string>
+    <string name="haptics_lab_needs_android_16">需要 Android 16，「新」会播放旧的触感。</string>
+    <string name="haptics_lab_no_vibrator">这台手机没有振动马达</string>
+    <string name="haptics_lab_limits">最多 %1$d 个点，每段 %2$d 到 %3$d 毫秒，总长 %4$d 毫秒</string>
+    <string name="haptics_lab_switch">在应用里使用新触感</string>
+    <string name="haptics_lab_switch_detail">拨弦、Tensor 芯片和徽章落印。重启 Yoin 后恢复默认。</string>
+    <string name="haptics_lab_moments_section">触感时刻</string>
+    <string name="haptics_lab_old">旧</string>
+    <string name="haptics_lab_new">新</string>
+    <string name="haptics_lab_pluck_open">拨弦（展开）</string>
+    <string name="haptics_lab_pluck_open_detail">歌词翻译展开</string>
+    <string name="haptics_lab_pluck_close">拨弦（收起）</string>
+    <string name="haptics_lab_pluck_close_detail">翻译收起，或没有听出歌</string>
+    <string name="haptics_lab_tensor_tap">Tensor 轻点</string>
+    <string name="haptics_lab_tensor_tap_detail">轻点芯片</string>
+    <string name="haptics_lab_tensor_land">Tensor 落定</string>
+    <string name="haptics_lab_tensor_land_detail">芯片停止旋转</string>
+    <string name="haptics_lab_tensor_wave">Tensor 波纹</string>
+    <string name="haptics_lab_tensor_wave_detail">落定后点阵泛起波纹</string>
+    <string name="haptics_lab_badge_10">评分徽章 10.0</string>
+    <string name="haptics_lab_badge_8">评分徽章 8.6</string>
+    <string name="haptics_lab_badge_detail">完整的颁奖节奏，包括落印</string>
+    <string name="haptics_lab_badge_nod">徽章点头</string>
+    <string name="haptics_lab_badge_nod_detail">日记里的徽章点头</string>
+    <string name="haptics_lab_in_app_section">在应用里试</string>
+    <string name="haptics_lab_live_badge">评分徽章</string>
+    <string name="haptics_lab_live_badge_detail">按上面的开关播放颁奖</string>
+    <string name="haptics_lab_play">播放</string>
+    <string name="haptics_lab_open_tensor">Tensor 芯片</string>
+    <string name="haptics_lab_open_tensor_detail">转一转真的芯片，按上面的开关</string>
+</resources>

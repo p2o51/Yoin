@@ -37,28 +37,44 @@ class YoinHaptics internal constructor(private val view: View) {
      *
      * Composed primitives where the vibrator has them (API 31+); otherwise
      * the lightest View tick, which every device maps to something gentle.
+     * With [EnvelopeHaptics.enabled] on an Android 16 phone that plays envelopes,
+     * one continuous envelope instead ([EnvelopeHapticTokens.pluck]).
      */
-    fun performPluck(opening: Boolean = true) {
+    fun performPluck(opening: Boolean = true, voice: HapticVoice = HapticVoice.Auto) {
+        if (playEnvelope(voice) { EnvelopeHapticTokens.pluck(opening) }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composePluck(opening)) return
         performLightTick()
     }
 
     /** Crisp impulse when tapping the Tensor silicon die to add spin momentum. */
-    fun performTensorTap() {
+    fun performTensorTap(voice: HapticVoice = HapticVoice.Auto) {
+        if (playEnvelope(voice) { EnvelopeHapticTokens.TensorTap }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorTap()) return
         performClick()
     }
 
     /** Weighty magnetic settle when the Tensor silicon die lands after spinning. */
-    fun performTensorLand() {
+    fun performTensorLand(voice: HapticVoice = HapticVoice.Auto) {
+        if (playEnvelope(voice) { EnvelopeHapticTokens.TensorLand }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorLand()) return
         performConfirm()
     }
 
     /** Flowing dot-matrix ripple cascade after the Tensor die settles: five soft travelling micro-ticks. */
-    fun performTensorWave() {
+    fun performTensorWave(voice: HapticVoice = HapticVoice.Auto) {
+        if (playEnvelope(voice) { EnvelopeHapticTokens.TensorWave }) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorWave()) return
         performLightTick()
+    }
+
+    /**
+     * The envelope version of a moment (YOI-88), when [voice] and this phone allow it. True when it was handled
+     * (played, or silenced because the view's haptics are off); false sends the caller to today's composition.
+     */
+    private inline fun playEnvelope(voice: HapticVoice, shape: () -> EnvelopeShape): Boolean {
+        if (!EnvelopeHaptics.use(voice, vibrator)) return false
+        if (!view.isHapticFeedbackEnabled) return true
+        return EnvelopeHaptics.play(vibrator, shape())
     }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)

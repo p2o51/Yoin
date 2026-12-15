@@ -98,6 +98,9 @@ android {
             ?: "747031130557-pnsffrq2rbmrhn5jq6ipamcdgtb5b6p3.apps.googleusercontent.com"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
         buildConfigField("boolean", "NANO_TEST", "false")
+        // YOI-88: Android 16 envelope haptics (ui/experience/EnvelopeHaptics.kt). Off: today's compositions,
+        // unchanged. The Nano test copy (both build types below) turns it on.
+        buildConfigField("boolean", "ENVELOPE_HAPTICS", "false")
         buildConfigField("boolean", "SING_BUNDLED_MODELS", singBundledModels.toString())
         buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "false")
         manifestPlaceholders["appLabel"] = "@string/app_name"
@@ -141,6 +144,8 @@ android {
             // short leash and Home shows what it is doing (LyricHighlightProcessor.testMode).
             if (project.findProperty("yoinNanoTest") == "true") {
                 buildConfigField("boolean", "NANO_TEST", "true")
+                // Envelope haptics on, and Settings › About Yoin › Haptics lab to compare old and new.
+                buildConfigField("boolean", "ENVELOPE_HAPTICS", "true")
                 manifestPlaceholders["appLabel"] = "Yoin Nano"
             }
             if (fakeRecognizer) buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "true")
@@ -171,6 +176,8 @@ android {
             (project.findProperty("yoinAppIdSuffix") as String?)?.let { applicationIdSuffix = it }
             if (project.findProperty("yoinNanoTest") == "true") {
                 buildConfigField("boolean", "NANO_TEST", "true")
+                // Envelope haptics on, and Settings › About Yoin › Haptics lab to compare old and new.
+                buildConfigField("boolean", "ENVELOPE_HAPTICS", "true")
                 manifestPlaceholders["appLabel"] = "Yoin Nano"
             }
         }

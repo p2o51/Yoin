@@ -479,7 +479,8 @@ fun SettingsContent(
                                             AboutYoinItem(
                                                 listDetail = listDetail,
                                                 selected = openFeature == SettingsFeature.About ||
-                                                    openFeature == SettingsFeature.Licenses,
+                                                    openFeature == SettingsFeature.Licenses ||
+                                                    openFeature == SettingsFeature.HapticsLab,
                                                 onOpenPage = { onOpenFeature(SettingsFeature.About) },
                                             )
                                         }
@@ -1557,6 +1558,9 @@ enum class SettingsFeature {
     PlaylistBackups,
     Licenses,
     About,
+
+    /** Yoin Nano only (YOI-88): Settings › About Yoin › Haptics lab. */
+    HapticsLab,
 }
 
 /**
@@ -1624,6 +1628,7 @@ internal fun SettingsFeatureScreen(
         SettingsFeature.PlaylistBackups -> stringResource(R.string.settings_playlist_backups_title)
         SettingsFeature.Licenses -> stringResource(R.string.settings_about_licenses)
         SettingsFeature.About -> stringResource(R.string.settings_about_yoin_title)
+        SettingsFeature.HapticsLab -> stringResource(R.string.haptics_lab_title)
     }
     SettingsFeaturePageFrame(
         title = featureTitle,
@@ -1675,6 +1680,8 @@ internal fun SettingsFeatureScreen(
             OpenSourceLicensesPageContent()
         } else if (feature == SettingsFeature.About) {
             AboutYoinPageContent(snackbarHostState = snackbarHostState)
+        } else if (feature == SettingsFeature.HapticsLab) {
+            HapticsLabPageContent()
         } else if (feature == SettingsFeature.PlaylistBackups) {
             // Its own ViewModel over the backups table: no need to wait for the Settings state.
             PlaylistBackupsPageContent()
@@ -2214,6 +2221,19 @@ internal fun AboutYoinPageContent(snackbarHostState: SnackbarHostState) {
                     context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.Licenses))
                 },
             )
+        }
+        // YOI-88: the Nano test copy's Haptics lab (old vs Android 16 envelope haptics). Never in other builds.
+        if (BuildConfig.NANO_TEST) {
+            item(key = SettingsFeature.HapticsLab) {
+                SettingsItem(
+                    icon = YoinSymbols.Waves,
+                    title = stringResource(R.string.haptics_lab_title),
+                    summary = stringResource(R.string.haptics_lab_entry_detail),
+                    onClick = {
+                        context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.HapticsLab))
+                    },
+                )
+            }
         }
     }
 }

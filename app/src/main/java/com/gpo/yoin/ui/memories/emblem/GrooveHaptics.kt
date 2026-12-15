@@ -13,6 +13,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import com.gpo.yoin.ui.experience.EnvelopeHapticTokens
+import com.gpo.yoin.ui.experience.EnvelopeHaptics
+import com.gpo.yoin.ui.experience.HapticVoice
 import com.gpo.yoin.ui.experience.YoinHaptics
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.memories.showcase.jsRound
@@ -181,12 +184,55 @@ internal fun composeSchedule(beats: List<GrooveBeat>, durationsMs: IntArray): Li
     }
 }
 
+// ---------------------------------------------------------------- envelope stamp (YOI-88)
+
+/**
+ * The beat the label stamps down on (tier 4's THUD, tier 3's landing CLICK, and a diary nod copied from either):
+ * the one whose View stand-in is CONFIRM. -1 when the plan has none (tiers 1–2, single diary ticks).
+ */
+internal fun stampBeatIndex(beats: List<GrooveBeat>): Int = beats.indexOfFirst { it.fallback == GrooveFallback.Confirm }
+
+/** One vibrate() call of the envelope route. [atMs] counts from the start of the plan. */
+internal sealed interface GrooveEnvelopeSegment {
+    val atMs: Int
+
+    /** These beats as one `VibrationEffect.Composition`, started at the first one. */
+    data class Composed(override val atMs: Int, val beats: List<GrooveBeat>) : GrooveEnvelopeSegment
+
+    /** The stamp as a basic envelope ([EnvelopeHapticTokens.grooveStamp] at the beat's strength). */
+    data class Stamp(override val atMs: Int, val beat: GrooveBeat) : GrooveEnvelopeSegment
+}
+
+/**
+ * A plan cut around its stamp: the beats before it (one composition), the stamp (an envelope), the beats after it
+ * (one composition). Same beats, same times: the rhythm doesn't change, only the stamp's texture. Without a
+ * stamp the plan stays one composition.
+ */
+internal fun grooveEnvelopeSegments(beats: List<GrooveBeat>): List<GrooveEnvelopeSegment> {
+    if (beats.isEmpty()) return emptyList()
+    val i = stampBeatIndex(beats)
+    if (i < 0) return listOf(GrooveEnvelopeSegment.Composed(beats.first().atMs, beats))
+    val before = beats.subList(0, i)
+    val after = beats.subList(i + 1, beats.size)
+    return buildList {
+        if (before.isNotEmpty()) add(GrooveEnvelopeSegment.Composed(before.first().atMs, before.toList()))
+        add(GrooveEnvelopeSegment.Stamp(beats[i].atMs, beats[i]))
+        if (after.isNotEmpty()) add(GrooveEnvelopeSegment.Composed(after.first().atMs, after.toList()))
+    }
+}
+
 // ---------------------------------------------------------------- trace (debug visual equivalent)
 
 /** How a beat reached the user. */
 enum class GrooveHapticRoute {
     /** Part of one `VibrationEffect.Composition` (API 31+, vibrator present, all primitives supported). */
     Composition,
+
+    /**
+     * Compositions with the stamp as an Android 16 envelope (YOI-88: [EnvelopeHaptics.enabled] or the Haptics
+     * lab, API 36+, envelopes supported, a stamp in the plan).
+     */
+    Envelope,
 
     /** `YoinHaptics` at the same time (View haptics; silent when the device has no vibrator). */
     ViewFallback,
@@ -220,6 +266,8 @@ val LocalHapticTrace = staticCompositionLocalOf<GrooveHapticTrace?> { null }
  * `VibrationEffect.Composition` started on the award's first frame (USAGE_TOUCH on 33+, so the system's
  * touch-feedback switch mutes it; 31–32 read HAPTIC_FEEDBACK_ENABLED first). Otherwise each beat calls
  * [YoinHaptics] at its time. Needs the VIBRATE permission for the composition path.
+ * With [EnvelopeHaptics.enabled] (Yoin Nano) on an Android 16 phone that plays envelopes, the label's stamp is an
+ * envelope instead and the beats around it stay compositions ([GrooveHapticRoute.Envelope]).
  */
 class GrooveHapticPlayer internal constructor(
     private val context: Context,
@@ -234,17 +282,34 @@ class GrooveHapticPlayer internal constructor(
         }
     }
 
-    /** Starts [beats] now. The returned handle cancels, pauses (drops due beats) and resumes. */
-    fun play(beats: List<GrooveBeat>, scope: CoroutineScope, tag: String): GrooveHapticHandle =
-        GrooveHapticHandle(this, beats, scope, tag).also { it.startFrom(0) }
+    /**
+     * Starts [beats] now. The returned handle cancels, pauses (drops due beats) and resumes. [voice] picks the
+     * stamp's feel (the Haptics lab forces Old or New; the app leaves it to [EnvelopeHaptics.enabled]).
+     */
+    fun play(
+        beats: List<GrooveBeat>,
+        scope: CoroutineScope,
+        tag: String,
+        voice: HapticVoice = HapticVoice.Auto,
+    ): GrooveHapticHandle = GrooveHapticHandle(this, beats, scope, tag, voice).also { it.startFrom(0) }
 
-    internal fun routeFor(beats: List<GrooveBeat>): GrooveHapticRoute {
+    internal fun routeFor(beats: List<GrooveBeat>, voice: HapticVoice = HapticVoice.Auto): GrooveHapticRoute {
         if (beats.isEmpty()) return GrooveHapticRoute.Skipped
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return GrooveHapticRoute.ViewFallback
         val v = vibrator ?: return GrooveHapticRoute.ViewFallback
         if (!v.hasVibrator()) return GrooveHapticRoute.ViewFallback
         val ids = beats.map { primitiveId(it.primitive) }.distinct().toIntArray()
-        return if (v.areAllPrimitivesSupported(*ids)) GrooveHapticRoute.Composition else GrooveHapticRoute.ViewFallback
+        if (!v.areAllPrimitivesSupported(*ids)) return GrooveHapticRoute.ViewFallback
+        return if (stampBeatIndex(beats) >= 0 && EnvelopeHaptics.use(voice, v)) {
+            GrooveHapticRoute.Envelope
+        } else {
+            GrooveHapticRoute.Composition
+        }
+    }
+
+    /** Vibrates the stamp [beat] as an envelope; false when it could not. */
+    internal fun vibrateStamp(beat: GrooveBeat): Boolean {
+        return EnvelopeHaptics.play(vibrator, EnvelopeHapticTokens.grooveStamp(beat.scale.coerceIn(0f, 1f)))
     }
 
     /** Vibrates [beats] (times relative to now) as one composition; false when it could not. */
@@ -325,16 +390,18 @@ class GrooveHapticHandle internal constructor(
     val beats: List<GrooveBeat>,
     private val scope: CoroutineScope,
     private val tag: String,
+    private val voice: HapticVoice = HapticVoice.Auto,
 ) {
     private val startNanos = System.nanoTime()
     private var job: Job? = null
+    private var envelopeJob: Job? = null
     private var composing = false
     private var cancelled = false
 
     var paused: Boolean = false
         private set
 
-    val route: GrooveHapticRoute = player.routeFor(beats)
+    val route: GrooveHapticRoute = player.routeFor(beats, voice)
 
     val elapsedMs: Long get() = (System.nanoTime() - startNanos) / 1_000_000
 
@@ -344,8 +411,14 @@ class GrooveHapticHandle internal constructor(
     internal fun startFrom(fromMs: Long) {
         val due = beats.filter { it.atMs >= fromMs }
         if (fromMs == 0L) player.traceStart(tag, beats, route)
-        composing = route == GrooveHapticRoute.Composition &&
-            player.vibrateComposition(due.map { it.copy(atMs = (it.atMs - elapsedMs).toInt().coerceAtLeast(0)) })
+        composing = when (route) {
+            GrooveHapticRoute.Composition -> player.vibrateComposition(due.map { it.copy(atMs = fromNow(it.atMs)) })
+            GrooveHapticRoute.Envelope -> {
+                envelopeJob = scope.launch { playEnvelopeSegments(due) }
+                true
+            }
+            else -> false
+        }
         val viewRoute = !composing
         if (!viewRoute && !player.tracing) return
         job = scope.launch {
@@ -353,7 +426,7 @@ class GrooveHapticHandle internal constructor(
                 val wait = b.atMs - elapsedMs
                 if (wait > 0) delay(wait)
                 val fired = when {
-                    composing -> GrooveHapticRoute.Composition
+                    composing -> route
                     b.fallback != null -> {
                         player.performFallback(b.fallback)
                         GrooveHapticRoute.ViewFallback
@@ -365,11 +438,34 @@ class GrooveHapticHandle internal constructor(
         }
     }
 
+    private fun fromNow(atMs: Int): Int = (atMs - elapsedMs).toInt().coerceAtLeast(0)
+
+    /**
+     * The envelope route: each segment is its own vibrate() call at its time (an envelope can't sit inside a
+     * composition before the 26Q4 VibrationEffect.Builder). Segments never overlap: the stamp is over long before
+     * the next beat. A stamp that fails to play falls back to its primitive.
+     */
+    private suspend fun playEnvelopeSegments(due: List<GrooveBeat>) {
+        for (segment in grooveEnvelopeSegments(due)) {
+            val wait = segment.atMs - elapsedMs
+            if (wait > 0) delay(wait)
+            when (segment) {
+                is GrooveEnvelopeSegment.Composed ->
+                    player.vibrateComposition(segment.beats.map { it.copy(atMs = fromNow(it.atMs)) })
+                is GrooveEnvelopeSegment.Stamp ->
+                    if (!player.vibrateStamp(segment.beat)) {
+                        player.vibrateComposition(listOf(segment.beat.copy(atMs = 0)))
+                    }
+            }
+        }
+    }
+
     /** Stops every remaining beat at once. */
     fun cancel() {
         if (cancelled) return
         cancelled = true
         job?.cancel()
+        envelopeJob?.cancel()
         if (composing) player.cancelVibration()
     }
 
@@ -378,6 +474,7 @@ class GrooveHapticHandle internal constructor(
         if (cancelled || paused) return
         paused = true
         job?.cancel()
+        envelopeJob?.cancel()
         if (composing) player.cancelVibration()
     }
 
