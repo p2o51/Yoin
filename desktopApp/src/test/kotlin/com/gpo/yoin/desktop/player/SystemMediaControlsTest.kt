@@ -3,6 +3,11 @@ package com.gpo.yoin.desktop.player
 import com.gpo.yoin.desktop.DesktopOs
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -19,9 +24,9 @@ import org.junit.Assume
 class SystemMediaControlsTest {
     private class FakeControls : SystemMediaControls {
         val calls = CopyOnWriteArrayList<String>()
-        var buttons: ((RemoteCommand) -> Unit)? = null
+        var buttons: ((RemoteCommand, Long) -> Unit)? = null
 
-        override fun setListener(listener: ((RemoteCommand) -> Unit)?) {
+        override fun setListener(listener: ((RemoteCommand, Long) -> Unit)?) {
             buttons = listener
             calls += "listener(${listener != null})"
         }
@@ -44,7 +49,7 @@ class SystemMediaControlsTest {
         assertSame(NoSystemMediaControls, SystemMediaControls.forThisOs)
         // Every call is a no-op.
         with(SystemMediaControls.forThisOs) {
-            setListener { error("no buttons off Windows") }
+            setListener { _, _ -> error("no buttons off Windows") }
             setEnabled(true)
             show(info)
             update(1_000, 180_000, false)
@@ -64,15 +69,76 @@ class SystemMediaControlsTest {
         native.updateNowPlaying(5_000, 180_000, false)
         assertEquals(listOf("listener(true)", "enabled(true)", "show(Song,Artist,true)", "update(false)"), controls.calls.toList())
         // The flyout's buttons arrive on WinRT's threads; the player gets them on its own.
-        controls.buttons!!(RemoteCommand.NEXT)
-        controls.buttons!!(RemoteCommand.PAUSE)
+        controls.buttons!!(RemoteCommand.NEXT, 0)
+        controls.buttons!!(RemoteCommand.PAUSE, 0)
+        // A seek on the flyout's bar carries its position.
+        controls.buttons!!(RemoteCommand.SEEK, 42_000)
         assertTrue(events.isEmpty())
         thread.drain()
-        assertEquals(listOf<MacPlayerEvent>(MacPlayerEvent.Remote(RemoteCommand.NEXT, 0), MacPlayerEvent.Remote(RemoteCommand.PAUSE, 0)), events)
+        assertEquals(
+            listOf<MacPlayerEvent>(
+                MacPlayerEvent.Remote(RemoteCommand.NEXT, 0),
+                MacPlayerEvent.Remote(RemoteCommand.PAUSE, 0),
+                MacPlayerEvent.Remote(RemoteCommand.SEEK, 42_000),
+            ),
+            events,
+        )
         native.clearNowPlaying()
         native.release()
         thread.drain()
         assertTrue(controls.calls.containsAll(listOf("clear", "listener(false)")))
+    }
+
+    @Test
+    fun should_seekTheMacDesktopPlayerCore_when_theFlyoutsBarIsDragged() {
+        // The whole way from the flyout to the player: SMTC's seek → VlcPlayerNative → MacDesktopPlayer.seekTo.
+        val controls = FakeControls()
+        val thread = ManualVlcThread()
+        val backend = FakeVlcBackend()
+        val player = VlcDesktopPlayer(VlcPlayerNative(backend, thread, mediaControls = controls)) { _, _ -> Cancellable {} }
+        val track = DesktopTrack("t1", DesktopSource.SUBSONIC, "Song", "Artist", durationMs = 180_000, streamUrl = "http://nd/rest/stream.view?id=t1")
+        player.play(listOf(track), 0)
+        thread.drain()
+        backend.fire(VlcBackend.Event.PLAYING)
+        backend.time = 5_000
+        backend.length = 180_000
+        thread.drain()
+        thread.tick()
+        controls.calls.clear()
+        controls.buttons!!(RemoteCommand.SEEK, 61_000)
+        thread.drain()
+        assertEquals("seek(61000)", backend.calls.last())
+        // The seek reaches Windows' timeline the way any seek does: the player hands over the new position.
+        assertTrue(controls.calls.any { it.startsWith("update(") }, "${controls.calls}")
+        player.release()
+        thread.drain()
+    }
+
+    @Test
+    fun should_runTheTimelineFromTheLastPosition_when_playing() {
+        // Start 0, end the length, seekable 0…length; while playing the position runs on from the last report.
+        assertEquals(
+            WindowsMediaControls.Timeline(0, 180_000, 12_500, 0, 180_000),
+            WindowsMediaControls.timelineAt(positionMs = 10_000, durationMs = 180_000, sampledAtMs = 1_000, playing = true, nowMs = 3_500),
+        )
+        // Paused: it stays where it was.
+        assertEquals(10_000, WindowsMediaControls.timelineAt(10_000, 180_000, 1_000, playing = false, nowMs = 60_000).positionMs)
+        // Never past the end, never before the start (a clock going backwards).
+        assertEquals(180_000, WindowsMediaControls.timelineAt(179_000, 180_000, 0, playing = true, nowMs = 5_000).positionMs)
+        assertEquals(0, WindowsMediaControls.timelineAt(-50, 180_000, 0, playing = false, nowMs = 0).positionMs)
+        assertEquals(10_000, WindowsMediaControls.timelineAt(10_000, 180_000, 5_000, playing = true, nowMs = 4_000).positionMs)
+        // Unknown length (still opening, a live stream): no bar.
+        assertEquals(WindowsMediaControls.Timeline.NONE, WindowsMediaControls.timelineAt(10_000, null, 0, true, 1_000))
+        assertEquals(WindowsMediaControls.Timeline.NONE, WindowsMediaControls.timelineAt(10_000, 0, 0, true, 1_000))
+    }
+
+    @Test
+    fun should_convertBetweenMillisecondsAndTimeSpanTicks() {
+        assertEquals(1_800_000_000L, WindowsMediaControls.ticks(180_000))
+        assertEquals(61_000, WindowsMediaControls.seekTargetMs(610_009_999))
+        assertEquals(0, WindowsMediaControls.seekTargetMs(-1))
+        // Refreshed every 1–5 s while playing, not more often.
+        assertTrue(WindowsMediaControls.TIMELINE_REFRESH_MS in 1_000..5_000)
     }
 
     @Test
@@ -109,6 +175,8 @@ class SystemMediaControlsTest {
             byteArrayOf(0x2d, 0x47, 0xb0.toByte(), 0xdd.toByte(), 0x11, 0xc9.toByte(), 0x1f, 0x4a, 0x86.toByte(), 0xd9.toByte(), 0xdc.toByte(), 0x3d, 0x71, 0xa9.toByte(), 0x5f, 0x5a),
             WinRt.guidBytes(UUID.fromString(WindowsMediaControls.IID_SMTC_INTEROP)),
         )
+        // The position handler's IID is derived the same way as the button handler's (both TypedEventHandler).
+        assertTrue(WindowsMediaControls.POSITION_HANDLER_SIGNATURE.contains(WindowsMediaControls.IID_POSITION_CHANGE_REQUESTED_ARGS))
         // Known IIDs from the Windows SDK: IIterable<HSTRING>, IVector<HSTRING>.
         assertEquals(
             UUID.fromString("e2fcc7c1-3bfc-5a0b-b2b0-72e769d1cb7e"),
@@ -119,6 +187,18 @@ class SystemMediaControlsTest {
             WinRt.parameterizedIid("pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};string)"),
         )
     }
+
+    /** Windows' media sessions read from outside (scripts/windows/smtc-sessions.ps1); null when they can't be read. */
+    private fun smtcSessions(seekMs: Long = -1, title: String = ""): List<kotlinx.serialization.json.JsonObject>? = runCatching {
+        val script = java.io.File("../scripts/windows/smtc-sessions.ps1").absoluteFile
+        val command = listOf("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script.path) +
+            if (seekMs >= 0) listOf("-SeekMs", seekMs.toString(), "-Title", title) else emptyList()
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val out = process.inputStream.bufferedReader().readText()
+        process.waitFor(60, TimeUnit.SECONDS)
+        val json = out.lines().lastOrNull { it.trim().startsWith("[") } ?: error("no sessions: $out")
+        kotlinx.serialization.json.Json.parseToJsonElement(json).jsonArray.map { it.jsonObject }
+    }.onFailure { println("SMTC sessions not read: $it") }.getOrNull()
 
     /** The real System Media Transport Controls on a Windows desktop (the CI runner): the song reaches Windows. */
     @Test
@@ -131,7 +211,11 @@ class SystemMediaControlsTest {
         try {
             val controls = WindowsMediaControls()
             val pressed = CopyOnWriteArrayList<RemoteCommand>()
-            controls.setListener { pressed += it }
+            val seeks = CopyOnWriteArrayList<Long>()
+            controls.setListener { command, positionMs ->
+                pressed += command
+                if (command == RemoteCommand.SEEK) seeks += positionMs
+            }
             controls.attach(frame)
             controls.setEnabled(true)
             controls.show(info.copy(title = "Yoin SMTC test", artist = "Yoin CI"))
@@ -140,11 +224,27 @@ class SystemMediaControlsTest {
             val state = controls.describe()
             println("SMTC: $state")
             assertEquals("enabled=true status=${WindowsMediaControls.STATUS_PLAYING} title=Yoin SMTC test artist=Yoin CI", state)
+            // The timeline: the song's length, the position, the whole song seekable.
+            assertEquals(WindowsMediaControls.Timeline(0, 180_000, 0, 0, 180_000), controls.shownTimeline?.copy(positionMs = 0))
+            // What Windows itself holds (GlobalSystemMediaTransportControlsSessionManager, as the flyout reads it), and
+            // a seek from there, as dragging the flyout's bar. Reported only: the runner may not list sessions.
+            val sessions = smtcSessions(seekMs = 61_000, title = "Yoin SMTC test")
+            println("SMTC sessions: $sessions")
+            val ours = sessions?.firstOrNull { it["title"]?.jsonPrimitive?.content == "Yoin SMTC test" }
+            if (ours != null) {
+                assertEquals(180_000, ours["endMs"]?.jsonPrimitive?.long, "Windows got the song's length")
+                val until = System.currentTimeMillis() + 3_000
+                while (seeks.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(50)
+                println("SMTC: seek from Windows → $seeks")
+                assertEquals(listOf(61_000L), seeks.toList(), "a seek asked through Windows reaches the player")
+            }
             controls.update(1_000, 180_000, false)
             controls.flush()
             assertTrue(controls.describe()!!.contains("status=${WindowsMediaControls.STATUS_PAUSED}"))
+            assertEquals(WindowsMediaControls.Timeline(0, 180_000, 1_000, 0, 180_000), controls.shownTimeline)
             // A hardware media key goes to the current SMTC session; not asserted (the runner's session may route it
             // elsewhere), only reported.
+            pressed.clear()
             val user32 = com.sun.jna.Native.load("user32", Keys::class.java)
             val vkPlayPause: Byte = 0xB3.toByte()
             user32.keybd_event(vkPlayPause, 0, 0, null)
@@ -155,6 +255,7 @@ class SystemMediaControlsTest {
             controls.clear()
             controls.flush()
             assertTrue(controls.describe()!!.startsWith("enabled=false status=${WindowsMediaControls.STATUS_CLOSED}"))
+            assertEquals(WindowsMediaControls.Timeline.NONE, controls.shownTimeline)
         } finally {
             frame.dispose()
         }

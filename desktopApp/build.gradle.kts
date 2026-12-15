@@ -448,6 +448,28 @@ val signMacApp by tasks.registering(Exec::class) {
     )
 }
 
+// YOI-80: the MSI's Start menu and desktop shortcuts carry Yoin's AppUserModelID (System.AppUserModel.ID), the one
+// the app gives its process (WindowsAppIdentity.APP_ID), so Windows' media flyout and lock screen name the app "Yoin"
+// with its icon instead of "Yoin.exe". jpackage writes the shortcuts in code with no way to add a property, so
+// scripts/windows/msi-app-id.ps1 adds the MsiShortcutProperty rows (what WiX's <ShortcutProperty> compiles to) to
+// the built MSI, right after packageMsi / packageReleaseMsi.
+val windowsAppId = "com.gpo.yoin.Yoin"
+for ((packageTask, dir) in listOf("packageMsi" to "main", "packageReleaseMsi" to "main-release")) {
+    val stamp = tasks.register<Exec>("${packageTask}AppId") {
+        group = "distribution"
+        description = "Gives the shortcuts of the MSI from $packageTask the AppUserModelID $windowsAppId."
+        val windows = isWindowsHost
+        onlyIf { windows }
+        commandLine(
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", rootProject.file("scripts/windows/msi-app-id.ps1").absolutePath,
+            "-MsiDir", layout.buildDirectory.dir("compose/binaries/$dir/msi").get().asFile.absolutePath,
+            "-AppId", windowsAppId,
+        )
+    }
+    tasks.matching { it.name == packageTask }.configureEach { finalizedBy(stamp) }
+}
+
 compose.desktop {
     application {
         mainClass = "com.gpo.yoin.desktop.MainKt"

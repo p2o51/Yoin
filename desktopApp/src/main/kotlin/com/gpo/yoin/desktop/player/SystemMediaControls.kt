@@ -10,8 +10,11 @@ import com.gpo.yoin.desktop.DesktopOs
  * turns into [MacPlayerEvent.Remote] as the Mac's do.
  */
 interface SystemMediaControls {
-    /** Play / Pause / Next / Previous from the system (any thread). */
-    fun setListener(listener: ((RemoteCommand) -> Unit)?)
+    /**
+     * Play / Pause / Next / Previous from the system, and seeks ([RemoteCommand.SEEK] with the position in ms; 0 for
+     * the others). Any thread.
+     */
+    fun setListener(listener: ((command: RemoteCommand, positionMs: Long) -> Unit)?)
 
     /** The player is up (true) or released (false): the system shows Yoin's entry only while enabled and playing something. */
     fun setEnabled(enabled: Boolean)
@@ -19,7 +22,7 @@ interface SystemMediaControls {
     /** A new song: title, artist, album and cover, and whether it plays. */
     fun show(info: NowPlayingInfo)
 
-    /** The same song moved on: position, length, playing or paused. */
+    /** The same song changed: played / paused, got its length, or jumped (a seek); with where it is now. */
     fun update(positionMs: Long, durationMs: Long?, playing: Boolean)
 
     /** Nothing plays any more: the entry goes. */
@@ -41,7 +44,7 @@ interface SystemMediaControls {
 
 /** No system controls (the Mac's are in the Swift player; Linux has none yet). */
 object NoSystemMediaControls : SystemMediaControls {
-    override fun setListener(listener: ((RemoteCommand) -> Unit)?) {}
+    override fun setListener(listener: ((command: RemoteCommand, positionMs: Long) -> Unit)?) {}
     override fun setEnabled(enabled: Boolean) {}
     override fun show(info: NowPlayingInfo) {}
     override fun update(positionMs: Long, durationMs: Long?, playing: Boolean) {}

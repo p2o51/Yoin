@@ -3,7 +3,7 @@
 
 Never point it at, or copy data from, a real server. Everything is invented: 15 albums by 6 artists,
 5 playlists, generated covers (Pillow), synced lyrics for a few songs, and one generated tone as every
-song's stream (ffmpeg, optional). It checks Subsonic token auth (t = md5(password + s)) and never logs
+song's stream (ffmpeg; without it a WAV written by Python). It checks Subsonic token auth (t = md5(password + s)) and never logs
 u / t / s.
 
     python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
@@ -336,6 +336,23 @@ def make_media(folder):
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", src, "-t", "300", *args, out], check=True)
         except Exception as e:
             print(f"no ffmpeg {name}:", e, file=sys.stderr)
+    # No ffmpeg (the Windows CI runner): the same 300 s as a WAV written here, which `stream` sends instead of the MP3.
+    stem = "silence" if SILENT else "tone"
+    wav = os.path.join(folder, stem + ".wav")
+    if not os.path.exists(os.path.join(folder, stem + ".mp3")) and not os.path.exists(wav):
+        write_wav(wav, silent=SILENT)
+
+def write_wav(path, silent, seconds=300, rate=22050):
+    import array, math, wave
+    # One second holds exactly 330 periods of the 330 Hz tone, so it repeats seamlessly.
+    second = array.array("h", (0 if silent else int(32767 * 0.05 * math.sin(2 * math.pi * 330 * i / rate)) for i in range(rate)))
+    if sys.byteorder == "big":
+        second.byteswap()
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(second.tobytes() * seconds)
 
 def lrc_lines(lines, dur):
     step = dur * 1000 // (len(lines) + 2)
@@ -478,6 +495,8 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0, no_shar
                         return self.send_file(os.path.join(media, f"{stem}.{fmt[0]}"), fmt[1])
                     # A transcode: the MP3, streamed whole (no byte ranges), as Navidrome sends one.
                     return self.send_file(os.path.join(media, f"{stem}.mp3"), "audio/mpeg", ranges=False)
+                if not os.path.exists(os.path.join(media, f"{stem}.mp3")) and os.path.exists(os.path.join(media, f"{stem}.wav")):
+                    return self.send_file(os.path.join(media, f"{stem}.wav"), "audio/wav")
                 return self.send_file(os.path.join(media, f"{stem}.mp3"), "audio/mpeg")
             if ep in ("star", "unstar", "setRating"):
                 entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("id"),

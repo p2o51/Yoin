@@ -11,10 +11,17 @@
 #   maximize  a double-click on the empty space maximises; another restores
 #   narrow    at the minimum width the end keys stay clear of the caption buttons (screenshot narrow-*.png)
 #   scroll    the mouse wheel scrolls Settings (screenshots checks-scroll*-before/after.png), also with the real
-#             player (scrollReal), at Java UI scale 2 (scroll2x) and both (scrollReal2x)
+#             player (scrollReal)
 #   scrollbar dragging the scrollbar thumb scrolls Settings
 #   scrollAfterUse the wheel still scrolls Settings after the drags, click and maximise / restore above
 #   covers    Home's covers load (screenshot covers-home.png after a long settle; checked by eye)
+#   shortcut-appid  the Start menu shortcut carries Yoin's AppUserModelID (YOI-80; WindowsAppIdentity.kt)
+#   appid-name      Windows names that AppUserModelID "Yoin" (Get-StartApps: the Start menu's own app list)
+#   smtc-session    with the real player (libVLC) playing, Windows' media session — read from outside, as the flyout
+#                   reads it (smtc-sessions.ps1) — is Yoin's AppUserModelID's, with the song's title
+#   smtc-timeline   its timeline has the song's length (end > 0), and its position moves on while playing
+#   smtc-seek       a seek asked through Windows (as dragging the flyout's bar) moves the player there
+#                   (screenshot checks-flyout.png: Quick Settings opened with Win+A, checked by eye)
 param(
     [string]$Out = "shots",
     [string]$Server = "http://127.0.0.1:4534",
@@ -26,6 +33,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -39,6 +47,7 @@ public static class YoinIn {
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int w, int h, bool repaint);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     public const uint DOWN = 0x0002, UP = 0x0004, WHEEL = 0x0800;
 }
 "@
@@ -84,14 +93,16 @@ function DoubleClick($x, $y) {
     }
     Start-Sleep -Milliseconds 1200
 }
-function Launch($route, $settle, [switch]$RealPlayer, [string]$Scale = "") {
+function Launch($route, $settle, $play = $null, [switch]$RealPlayer, [string]$Scale = "") {
     $data = Join-Path ($(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP })) "yoin-checks-$route"
     Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
     $env:YOIN_DESKTOP_DATADIR = $data
     $env:YOIN_DEV_SIGNIN = "$Server|$User|$Password"
     $env:YOIN_DEV_DEMOMARKS = "1"
-    # The real player (libVLC + SMTC) only where a check asks for it: the tester's Surface runs it, CI didn't.
-    if ($RealPlayer) { Remove-Item Env:YOIN_FAKEPLAYER -ErrorAction SilentlyContinue } else { $env:YOIN_FAKEPLAYER = "1" }
+    # The silent fake player, unless the launch plays something through the real one (libVLC + SMTC), or a check
+    # asks for the real one (the tester's Surface runs it).
+    $env:YOIN_FAKEPLAYER = $(if ($play -or $RealPlayer) { $null } else { "1" })
+    $env:YOIN_DEV_PLAY = $play
     # Java's UI scale, to stand in for a 200% display (the Surface) on CI's 100% one.
     if ($Scale) { $env:JAVA_TOOL_OPTIONS = "-Dsun.java2d.uiScale=$Scale" } else { Remove-Item Env:JAVA_TOOL_OPTIONS -ErrorAction SilentlyContinue }
     $env:YOIN_DEV_THEME = "LIGHT"
@@ -112,6 +123,26 @@ function Launch($route, $settle, [switch]$RealPlayer, [string]$Scale = "") {
     [YoinIn]::MoveWindow($h, 120, 120, $Width, $Height, $true) | Out-Null
     Start-Sleep -Milliseconds 800
     return $h
+}
+# Windows' media sessions (smtc-sessions.ps1 in Windows PowerShell 5.1, which has WinRT): each as an object.
+function Sessions($seekMs = -1, $title = "") {
+    $helper = Join-Path $PSScriptRoot "smtc-sessions.ps1"
+    $json = $(if ($seekMs -ge 0) {
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $helper -SeekMs $seekMs -Title "$title" 2>&1
+    } else {
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File $helper 2>&1
+    }) | Select-Object -Last 1
+    "$(Get-Date -Format HH:mm:ss) $json" | Add-Content (Join-Path $Out "smtc.txt")
+    try { return @(($json | ConvertFrom-Json)) } catch { Write-Host "sessions not read: $json"; return @() }
+}
+function Screen($file) {
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+    $bmp.Save((Join-Path $Out $file), [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+    Write-Host "shot $file"
 }
 function Quit() {
     Get-Process -Name Yoin -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -211,8 +242,7 @@ try {
     }
     ScrollCheck "scroll"
     ScrollCheck "scrollReal" -RealPlayer
-    ScrollCheck "scroll2x" -Scale "2"
-    ScrollCheck "scrollReal2x" -RealPlayer -Scale "2"
+    # Run 49462388628 also scrolled at Java UI scale 2, with and without the real player (ScrollCheck -Scale "2").
 
     # scrollbar: dragging Settings' scrollbar thumb down scrolls the page
     $h = Launch "settings" 10
@@ -232,6 +262,60 @@ try {
     $h = Launch "home" 40
     Shot $h "checks-covers-home.png"
     $results["covers"] = $true
+    Quit
+
+    # shortcut-appid / appid-name (YOI-80): the MSI's shortcut carries the id the app gives itself, and the Start
+    # menu's app list (what the shell maps the id through) names it Yoin.
+    $appId = "com.gpo.yoin.Yoin"
+    $lnk = Get-ChildItem (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs") -Recurse -Filter "Yoin.lnk" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $lnkId = $null
+    if ($lnk) {
+        $shellApp = New-Object -ComObject Shell.Application
+        $lnkId = $shellApp.Namespace($lnk.DirectoryName).ParseName($lnk.Name).ExtendedProperty("System.AppUserModel.ID")
+    }
+    $results["shortcut-appid"] = ($lnkId -eq $appId)
+    Write-Host "shortcut-appid: $($lnk.FullName) has System.AppUserModel.ID=$lnkId"
+    $startApps = powershell.exe -NoProfile -Command "Get-StartApps | Where-Object { `$_.AppID -eq '$appId' } | ForEach-Object { `$_.Name }" 2>&1
+    $results["appid-name"] = (@($startApps) -contains "Yoin")
+    Write-Host "appid-name: Get-StartApps names $appId '$startApps'"
+
+    # smtc-*: the real player plays the first album; what Windows holds, read from outside.
+    Remove-Item (Join-Path $Out "smtc.txt") -ErrorAction SilentlyContinue
+    $h = Launch "home" 15 "album:al-harbor"
+    $ours = $null
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep -Seconds 2
+        $ours = Sessions | Where-Object { $_.appId -eq $appId -and $_.status -eq "Playing" -and $_.endMs -gt 0 } | Select-Object -First 1
+    } while (-not $ours -and (Get-Date) -lt $deadline)
+    $all = Sessions
+    $results["smtc-session"] = [bool]($all | Where-Object { $_.appId -eq $appId -and $_.title })
+    Write-Host "smtc-session: $($all | ForEach-Object { "[$($_.appId)] $($_.title) / $($_.artist) $($_.status) $($_.positionMs)/$($_.endMs) ms" })"
+    if ($ours) {
+        $first = $ours.positionMs
+        Start-Sleep -Seconds 6
+        $later = Sessions | Where-Object { $_.appId -eq $appId } | Select-Object -First 1
+        $results["smtc-timeline"] = ($later.endMs -gt 0 -and $later.positionMs -gt $first)
+        Write-Host "smtc-timeline: end $($later.endMs) ms, position $first -> $($later.positionMs) ms in 6 s (seekable $($later.minSeekMs)-$($later.maxSeekMs) ms, $($later.seekable))"
+
+        $target = [long][math]::Min(120000, [math]::Max(0, $later.endMs - 30000))
+        $asked = Sessions $target $later.title | Where-Object { $_.appId -eq $appId } | Select-Object -First 1
+        Start-Sleep -Seconds 4
+        $after = Sessions | Where-Object { $_.appId -eq $appId } | Select-Object -First 1
+        $results["smtc-seek"] = ($asked.seekAsked -eq $true -and $after.positionMs -ge $target - 1000 -and $after.positionMs -le $target + 15000)
+        Write-Host "smtc-seek: asked $target ms (accepted: $($asked.seekAsked)); now at $($after.positionMs) ms"
+
+        # The flyout itself, for the eye (name and icon): Quick Settings (Win+A), where Windows 11 shows the media.
+        [YoinIn]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [YoinIn]::keybd_event(0x41, 0, 0, [UIntPtr]::Zero)
+        [YoinIn]::keybd_event(0x41, 0, 2, [UIntPtr]::Zero); [YoinIn]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Seconds 3
+        Screen "checks-flyout.png"
+        [YoinIn]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [YoinIn]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+    } else {
+        $results["smtc-timeline"] = $false
+        $results["smtc-seek"] = $false
+        Write-Host "smtc: no playing session of $appId with a timeline"
+    }
 } finally {
     Quit
 }

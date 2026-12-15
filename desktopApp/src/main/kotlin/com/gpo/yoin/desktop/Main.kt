@@ -73,8 +73,12 @@ fun main(args: Array<String>) {
     // `gradle run` too (the packaged app's name comes from its bundle).
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Yoin")
+    // Windows: Yoin's AppUserModelID before any window, so the media flyout, lock screen and taskbar name it "Yoin"
+    // with its icon (through the MSI's shortcut), not "Yoin.exe" (YOI-80). A no-op elsewhere and under `gradle run`.
+    val appId = WindowsAppIdentity.apply()
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
+    appId?.let { com.gpo.yoin.desktop.app.CrashLog.info("app", "AppUserModelID ${WindowsAppIdentity.APP_ID}: $it") }
     // Yoin.exe --selftest [--audible]: the Windows player's headless check (VlcSelfTest), then quit. No window, no
     // app data, so it also runs beside an open Yoin.
     if (com.gpo.yoin.desktop.player.VlcSelfTest.wanted(args)) {
