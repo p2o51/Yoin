@@ -148,6 +148,9 @@ private const val FoldStartFraction = 0.97f
 private const val FoldHoldMs = 120L
 
 private val RowCover = 64.dp
+
+/** An opened row's panel spans the row, inset as the row's cover is (YOI-97). */
+private val PanelInset = 16.dp
 private val RowGap = 4.dp
 
 /** Wider windows lay the rows out in columns at least this wide. */
@@ -960,7 +963,8 @@ internal fun InboxRow(
                     InboxOriginalPanel(
                         row = row,
                         original = original,
-                        startInset = 16.dp + RowCover + 14.dp,
+                        // The row's full width, not under its words only (YOI-97: it read as a sliver).
+                        startInset = PanelInset,
                         onPlayOriginal = { actions.playOriginal(row.id) },
                         onRename = { title, artist -> actions.rename(row.id, title, artist) },
                         onDownload = { actions.download(row.id) },
@@ -1175,7 +1179,7 @@ private fun InboxMatchPanel(
     Surface(
         shape = YoinContainerShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp + RowCover + 14.dp, end = 16.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = PanelInset, end = PanelInset, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
             if (accounts.isNotEmpty() || playlistAccounts.isNotEmpty()) {

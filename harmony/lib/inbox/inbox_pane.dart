@@ -578,8 +578,9 @@ class _OpenedLines extends ConsumerWidget {
     final actions = InboxActions.of(context, ref);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    // The row's full width, not under its words only (YOI-97: it read as a sliver).
     return Padding(
-      padding: const EdgeInsets.fromLTRB(88, 0, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
