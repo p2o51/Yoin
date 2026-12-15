@@ -244,6 +244,14 @@
     <string name="spotify_reconnect">Spotify access expired. Reconnect in Settings.</string>
     <string name="spotify_devices_permission">Spotify needs re-connecting to list devices (new permission).</string>
     <string name="spotify_unavailable">Spotify playback is unavailable.</string>
+    <string name="settings_spotify_background_title">Play through Spotify in the background (hidden)</string>
+    <string name="settings_spotify_background_body">When nothing is playing, Yoin starts the Spotify app hidden and plays on this Mac. Spotify's Dock icon stays.</string>
+    <string name="settings_spotify_background_missing">Needs the Spotify app on this Mac, and it isn't installed.</string>
+    <string name="settings_spotify_get">Get Spotify</string>
+    <string name="spotify_starting_background">Starting Spotify in the background…</string>
+    <string name="spotify_background_failed">Spotify didn't start in the background. Open it to play.</string>
+    <string name="devices_play_here">Play on this Mac</string>
+    <string name="devices_play_here_sub">Starts Spotify in the background, hidden</string>
     <string name="settings_add_spotify">Add Spotify</string>
     <string name="spotify_tagline">Your Spotify library, played through the Spotify app</string>
     <string name="spotify_intro_library_title">Library</string>

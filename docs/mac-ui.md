@@ -490,6 +490,49 @@ devices that refuse it; `yoin://` reaching this app when another app on the Mac 
 of Yoin registers `yoin` as well — macOS picks one); the browser hand-off from the packaged, signed app. The owner's
 Spotify app must list `yoin://auth/spotify/callback` among its redirect URIs (Android and iOS use the same one).
 
+## Spotify in the background, hidden (M1, 2026-12-15)
+
+Settings › Accounts, under the Spotify account: **Play through Spotify in the background (hidden)** (off by default;
+Mac only — `SpotifyAppHost.supported` is false on Windows or without the Swift library, and the row isn't shown).
+With it on, Yoin can be the only interface while the Spotify app plays out of sight. Code: `spotify/SpotifyBackground.kt`
+(host, hide rule, watch), `SpotifyConnectPlayer` (`startInBackground`, `awaitThisMac`, `playOnLaunched`,
+`playOnThisMac`), `mac/YoinMacPlayer/Sources/YoinMacPlayer/BackgroundApp.swift` (the AppKit calls), Settings
+(`SpotifyBackgroundSetting`), Devices (Play on this Mac).
+
+- **When**: a Spotify song is started (or resumed) and Spotify reports no active device, nothing was picked in Devices,
+  and this Mac's Spotify isn't listed yet — even if other idle devices are listed (instead of "Pick a Spotify device").
+  Or Devices › **Play on this Mac** (shown in place of Open Spotify while this Mac isn't a device). With a device
+  already playing (the phone, a speaker) or this Mac's Spotify already listed, nothing changes.
+- **Launch**: `NSWorkspace.openApplication` for `com.spotify.client` with `activates = false`, `hides = true`,
+  `addsToRecentItems = false` (`open -g -j -b`). A Spotify that is already running is left exactly as it is. Snackbar:
+  "Starting Spotify in the background…".
+- **Wait**: `GET /me/player/devices` every 1.5 s for up to 30 s (after any Retry-After) until this Mac's device is there —
+  the one named after the Mac, else the one new computer that wasn't listed before the launch (`is_restricted` devices
+  are never picked).
+- **Transfer and play**: `PUT /me/player {device_ids:[mac], play:false}` (from Play on this Mac: `play` = whether it was
+  playing), then the waiting start (`PUT /me/player/play?device_id=…`) as before; a just-started app answering "no device"
+  is tried twice more, 1.5 s apart. Only endpoints the remote already used; tokens, 401 refresh, 429 / Retry-After and
+  Premium as everywhere else.
+- **Hide rule** (`SpotifyHideRule`; the watch reads Spotify's state every 200 ms): Yoin hides Spotify again
+  (`NSRunningApplication.hide()`, as ⌘H) when it comes forward or puts a normal window on screen, but only (1) if Yoin
+  started it this time, (2) within 20 s of that start, (3) unless the user clicked or pressed a key outside Yoin's window
+  in the last 1.5 s after the start (a Dock click, ⌘-Tab, a click on Spotify — the system's "seconds since last event",
+  compared with Yoin's own last click from an AWT listener; watching then stops for good), (4) at most 3 times. Open
+  Spotify and Open in Spotify end the watch at once; turning the setting off does too. After that Spotify is an ordinary
+  app: the Dock icon (which stays — Spotify's bundle is never touched) shows it.
+- **Failures**: Spotify not installed → the setting says so with **Get Spotify** (spotify.com/download/mac) and the
+  switch is off; at play time the old "Can't reach Spotify… Open Spotify" applies. Launch failed or no device within 30 s
+  → "Spotify didn't start in the background. Open it to play." + **Open Spotify** (the song stays waiting and plays once
+  a device appears, as before). Free plan → "Spotify Premium is required…". Busy → the usual 429 message.
+- **Dev**: against `mock_spotify_desktop.py` (`yoin.spotify.apiBase`), the "launch" posts the fake's
+  `/_dev/open-spotify` instead; the real app is never started or hidden. `SpotifyBackgroundTest` (rule, watch, player
+  flow on `FakeSpotifyServer` + a fake app), `SpotifyBackgroundUiTest` (Settings on / not installed / hidden, Devices'
+  Play on this Mac; PNGs), Swift `BackgroundAppTests` (a bundle id that doesn't exist only).
+
+**Not verified with the real Spotify app** (needs the owner's session): whether Spotify honours `hides` on launch or
+shows its window anyway (the rule covers it), how long its Connect device takes to appear, and whether it still shows a
+login / update window that needs the user.
+
 ## Apple Music queue: "Prepare queue failed with unexpected start item"
 
 `ApplicationMusicPlayer.Queue(for:startingAt:)` + `prepareToPlay()` fails with
