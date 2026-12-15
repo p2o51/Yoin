@@ -33,13 +33,17 @@
     <string name="assist_nano_unsupported">Not supported</string>
     <string name="assist_nano_checking">Checking</string>
 
-    <!-- What the online AI does, a plain line each at the top of a sub-page. Lyrics page. %1$s: the AI service; %2$s: the answer language. -->
+    <!-- What the online AI does: plain rows (no card, no tap) at the top of a sub-page. Lyrics page. %1$s: the AI service; %2$s: the answer language. -->
+    <string name="assist_lyrics_translation_title">Lyrics translation</string>
     <string name="assist_lyrics_translation_body">Tap Translate on the lyrics page. %1$s translates into %2$s</string>
-    <string name="assist_lyrics_find_body">When a title doesn\'t match, %1$s looks up its original release name to find the lyrics</string>
+    <string name="assist_lyrics_find_title">Finding lyrics</string>
+    <string name="assist_lyrics_find_body">When a title doesn\'t match, %1$s looks up its original release name</string>
     <!-- About and Ask page. -->
-    <string name="assist_about_info_body">%1$s writes the About for songs and albums</string>
-    <string name="assist_about_ask_body">Ask %1$s about the song you\'re playing</string>
+    <string name="assist_about_info_title">Song and album About</string>
+    <string name="assist_about_info_body">%1$s writes song and album background</string>
+    <string name="assist_about_ask_body">Ask about the song you\'re playing</string>
     <!-- Home and Memories page. -->
+    <string name="assist_memories_title">Memories titles</string>
     <string name="assist_memories_body">%1$s writes titles and lines for your album Memories</string>
 
     <!-- The looping header (option B): one scene per assist, each with its caption. -->

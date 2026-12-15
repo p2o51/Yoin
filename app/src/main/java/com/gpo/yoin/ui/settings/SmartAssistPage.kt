@@ -52,8 +52,8 @@ import com.gpo.yoin.ui.settings.ai.tierName
  *
  * A feature sits where the user meets it (lyrics page, About, Home), not by which model runs it; the two
  * model rows hold what the features share. On a sub-page what the online AI does (and has no switch of its own)
- * is a plain line of text at the top, not a row to tap (owner, YOI-90); the Gemini Nano switches sit under
- * "Powered by Gemini Nano".
+ * sits at the top as plain rows, icon and words without a card, not rows to tap (owner, YOI-90); the Gemini Nano
+ * switches sit under "Powered by Gemini Nano".
  */
 
 /** What the Smart assist rows summarise: the AI service, the clipboard switch and the on-device features. */
@@ -339,17 +339,25 @@ private fun AssistRow(icon: ImageVector, title: String, lead: String, onClick: (
 
 // ── Sub-pages ─────────────────────────────────────────────────────────
 
-/** Lyrics: translation and finding lyrics (the AI service, said in a line each), and Sing's on-device model. */
+/** Lyrics: translation and finding lyrics (the AI service, plain rows), and Sing's on-device model. */
 @Composable
 internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     val provider = aiProviderName(state.ai.provider)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        OnlineAiLines(
-            YoinAlbumAbout.tightenCjkSpaces(
-                stringResource(R.string.assist_lyrics_translation_body, provider, answerLanguageName(state.targetLanguage)),
-            ),
-            YoinAlbumAbout.tightenCjkSpaces(stringResource(R.string.assist_lyrics_find_body, provider)),
-        )
+        OnlineAiRows {
+            OnlineAiRow(
+                icon = YoinSymbols.Translate,
+                title = stringResource(R.string.assist_lyrics_translation_title),
+                body = YoinAlbumAbout.tightenCjkSpaces(
+                    stringResource(R.string.assist_lyrics_translation_body, provider, answerLanguageName(state.targetLanguage)),
+                ),
+            )
+            OnlineAiRow(
+                icon = YoinSymbols.Search,
+                title = stringResource(R.string.assist_lyrics_find_title),
+                body = YoinAlbumAbout.tightenCjkSpaces(stringResource(R.string.assist_lyrics_find_body, provider)),
+            )
+        }
         state.singModel?.let { overview ->
             SettingsGroup(title = stringResource(R.string.np_sing)) {
                 item(key = "sing") {
@@ -360,14 +368,22 @@ internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistA
     }
 }
 
-/** About and Ask: About and Ask (the AI service, a line each), and suggested questions (Gemini Nano). */
+/** About and Ask: About and Ask (the AI service, plain rows), and suggested questions (Gemini Nano). */
 @Composable
 internal fun AssistAboutPageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        OnlineAiLines(
-            aiString(R.string.assist_about_info_body, state.ai.provider),
-            aiString(R.string.assist_about_ask_body, state.ai.provider),
-        )
+        OnlineAiRows {
+            OnlineAiRow(
+                icon = YoinSymbols.Article,
+                title = stringResource(R.string.assist_about_info_title),
+                body = aiString(R.string.assist_about_info_body, state.ai.provider),
+            )
+            OnlineAiRow(
+                icon = YoinSymbols.Dialogue,
+                title = aiString(R.string.ai_ask_provider, state.ai.provider),
+                body = stringResource(R.string.assist_about_ask_body),
+            )
+        }
         NanoSwitches(state) {
             item(key = "followups") {
                 NanoSwitchRow(
@@ -383,11 +399,17 @@ internal fun AssistAboutPageBody(state: SmartAssistState, actions: SmartAssistAc
     }
 }
 
-/** Home and Memories: Memories titles (the AI service, a line), the greeting and Lyric Cards (Gemini Nano). */
+/** Home and Memories: Memories titles (the AI service, a plain row), the greeting and Lyric Cards (Gemini Nano). */
 @Composable
 internal fun AssistHomePageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        OnlineAiLines(aiString(R.string.assist_memories_body, state.ai.provider))
+        OnlineAiRows {
+            OnlineAiRow(
+                icon = YoinSymbols.Memory,
+                title = stringResource(R.string.assist_memories_title),
+                body = aiString(R.string.assist_memories_body, state.ai.provider),
+            )
+        }
         NanoSwitches(state) {
             item(key = "greeting") {
                 NanoSwitchRow(
@@ -447,21 +469,19 @@ internal fun AssistOnDevicePageBody(state: SmartAssistState, actions: SmartAssis
 }
 
 /**
- * What the online AI does on a page, one plain line each at its top: no card, no tap, no arrow (owner, YOI-90:
- * these only said where the AI service is set, so they shouldn't look like rows). Plain text to TalkBack too.
+ * What the online AI does on a page, at its top: rows that keep their icon, title and line but sit on no card, with
+ * no tap, ripple or arrow (owner, YOI-90: these only said where the AI service is set, so they shouldn't look like
+ * something to press). Plain text to TalkBack too.
  */
 @Composable
-private fun OnlineAiLines(vararg lines: String) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        lines.forEach { line ->
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp).seamFade(),
-            )
-        }
-    }
+private fun OnlineAiRows(content: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) { content() }
+}
+
+/** One of [OnlineAiRows]: a [SettingsItem] without onClick, so no surface, ripple or click semantics. */
+@Composable
+private fun OnlineAiRow(icon: ImageVector, title: String, body: String) {
+    SettingsItem(icon = icon, title = title, summary = body)
 }
 
 /** A group of Gemini Nano switches, "Powered by Gemini Nano", with the reason under it when this device has none. */

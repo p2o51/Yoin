@@ -54,8 +54,12 @@ class SettingsStrings {
   /// assist_service_with_tier: "Gemini (Good)".
   String assistServiceWithTier(String service, String tier) => _zh ? '$service（$tier）' : '$service ($tier)';
 
-  // What the online AI does, a plain line each at the top of Smart assist (owner, YOI-90). %1$s: the service as copy
-  // names it (a Custom endpoint as "AI").
+  /// ai_ask_provider, the service as copy names it (a Custom endpoint as "AI").
+  String assistAsk(AiProvider p) => aiServiceCopy(_zh ? r'问 %1$s' : r'Ask %1$s', p, zh: _zh);
+
+  // What the online AI does: plain rows (no card, no tap) at the top of Smart assist (owner, YOI-90). %1$s: the
+  // service as copy names it (a Custom endpoint as "AI").
+  String get assistLyricsTranslationTitle => _zh ? '歌词翻译' : 'Lyrics translation'; // assist_lyrics_translation_title
   String assistLyricsTranslationBody(AiProvider p, String language) => aiServiceCopy(
     _zh
         ? '在歌词页轻点「翻译」，由 %1\$s 译成${answerLanguageName(language)}'
@@ -63,10 +67,12 @@ class SettingsStrings {
     p,
     zh: _zh,
   ); // assist_lyrics_translation_body
+  String get assistAboutInfoTitle => _zh ? '歌曲与专辑「关于」' : 'Song and album About'; // assist_about_info_title
   String assistAboutInfoBody(AiProvider p) =>
-      aiServiceCopy(_zh ? r'歌曲和专辑的「关于」由 %1$s 整理' : r'%1$s writes the About for songs and albums', p, zh: _zh); // assist_about_info_body
-  String assistAboutAskBody(AiProvider p) =>
-      aiServiceCopy(_zh ? r'随时问 %1$s 正在播放的这首歌' : r"Ask %1$s about the song you're playing", p, zh: _zh); // assist_about_ask_body
+      aiServiceCopy(_zh ? r'由 %1$s 整理歌曲与专辑背景' : r'%1$s writes song and album background', p, zh: _zh); // assist_about_info_body
+  String get assistAboutAskBody =>
+      _zh ? '随时询问正在播放的这首歌' : "Ask about the song you're playing"; // assist_about_ask_body
+  String get assistMemoriesTitle => _zh ? 'Memories\u00A0标\u2060题' : 'Memories titles'; // assist_memories_title
   String assistMemoriesBody(AiProvider p) => aiServiceCopy(
     _zh ? r'%1$s 会给专辑 Memories 写标题和文案' : r'%1$s writes titles and lines for your album Memories',
     p,

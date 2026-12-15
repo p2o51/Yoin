@@ -58,8 +58,8 @@ void main() {
     expect(detail.aiWriting(AiProvider.qwen), '千问正在写…');
     expect(detail.aiGenerateWith(AiProvider.qwen), '让千问生成');
     expect(detail.aiByline(AiProvider.custom), 'AI');
-    expect(settings.assistAboutAskBody(AiProvider.qwen), '随时问千问正在播放的这首歌');
-    expect(settings.assistAboutInfoBody(AiProvider.qwen), '歌曲和专辑的「关于」由千问整理');
+    expect(settings.assistAsk(AiProvider.qwen), '问千问');
+    expect(settings.assistAboutInfoBody(AiProvider.qwen), '由千问整理歌曲与专辑背景');
     expect(settings.assistLyricsTranslationBody(AiProvider.gemini, 'Japanese'), '在歌词页轻点「翻译」，由 Gemini 译成日语');
   });
 
@@ -71,7 +71,7 @@ void main() {
     expect(np.aiNoKey(AiProvider.gemini), 'No Gemini API key');
     expect(np.shareAiSign(AiProvider.qwen), 'By Qwen');
     expect(detail.aiAskProvider(AiProvider.qwen), 'Ask Qwen');
-    expect(settings.assistAboutAskBody(AiProvider.custom), "Ask AI about the song you're playing");
+    expect(settings.assistAsk(AiProvider.custom), 'Ask AI');
     expect(settings.assistMemoriesBody(AiProvider.deepSeek), 'DeepSeek writes titles and lines for your album Memories');
   });
 

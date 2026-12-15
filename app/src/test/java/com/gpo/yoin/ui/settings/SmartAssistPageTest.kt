@@ -97,7 +97,7 @@ class SmartAssistPageTest {
     }
 
     @Test
-    fun should_sayWhatTheOnlineAiDoesInPlainLines_when_aSubPageOpens() {
+    fun should_showWhatTheOnlineAiDoesAsPlainRows_when_aSubPageOpens() {
         val state = SmartAssistState(
             aiPrefs = AiProviderPrefs(provider = AiProvider.Gemini),
             geminiKey = "AIza-key",
@@ -118,8 +118,11 @@ class SmartAssistPageTest {
         }
         val notTappable = SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick)
         listOf(
-            "Gemini writes the About for songs and albums",
-            "Ask Gemini about the song you're playing",
+            "Song and album About",
+            "Gemini writes song and album background",
+            "Ask Gemini",
+            "Ask about the song you're playing",
+            "Memories titles",
             "Gemini writes titles and lines for your album Memories",
         ).forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed().assert(notTappable) }
         assertEquals(2, rule.onAllNodesWithText("Powered by Gemini Nano").fetchSemanticsNodes().size)

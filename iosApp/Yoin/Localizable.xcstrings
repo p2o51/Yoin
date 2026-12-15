@@ -17676,6 +17676,17 @@
         }
       }
     },
+    "Lyrics translation": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_translation_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌词翻译"
+          }
+        }
+      }
+    },
     "Tap Translate on the lyrics page. %1$@ translates into %2$@": {
       "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %1$@ = the AI service, %2$@ = the answer language (assist_lyrics_translation_body).",
       "localizations": {
@@ -17687,8 +17698,19 @@
         }
       }
     },
-    "When a title doesn't match, %@ looks up its original release name to find the lyrics": {
-      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca; YOI-90: a plain line at the top of the page). assist_lyrics_find_body",
+    "Finding lyrics": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_find_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找歌词"
+          }
+        }
+      }
+    },
+    "When a title doesn't match, %@ looks up its original release name": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_find_body",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -17698,24 +17720,46 @@
         }
       }
     },
-    "%@ writes the About for songs and albums": {
-      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca; YOI-90: a plain line at the top of the page). assist_about_info_body",
+    "Song and album About": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_info_title",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌曲和专辑的「关于」由 %@ 整理"
+            "value": "歌曲与专辑「关于」"
           }
         }
       }
     },
-    "Ask %@ about the song you're playing": {
-      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca; YOI-90: a plain line at the top of the page). %@ = the AI service (assist_about_ask_body).",
+    "%@ writes song and album background": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_info_body",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "随时问 %@ 正在播放的这首歌"
+            "value": "由 %@ 整理歌曲与专辑背景"
+          }
+        }
+      }
+    },
+    "Ask about the song you're playing": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_ask_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随时询问正在播放的这首歌"
+          }
+        }
+      }
+    },
+    "Memories titles": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_title (no-break space and word joiner as on Android).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memories 标⁠题"
           }
         }
       }

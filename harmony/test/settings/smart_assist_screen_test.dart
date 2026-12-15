@@ -137,9 +137,19 @@ void main() {
     await notifier.setGeminiKey('k');
     await notifier.setTier(AiTier.best);
     await tester.pumpAndSettle();
-    expect(find.text('Gemini writes the About for songs and albums'), findsOneWidget);
-    expect(find.text("Ask Gemini about the song you're playing"), findsOneWidget);
+    for (final title in ['Lyrics translation', 'Song and album About', 'Memories titles']) {
+      expect(find.text(title), findsOneWidget);
+    }
+    expect(find.text('Gemini writes song and album background'), findsOneWidget);
+    expect(find.text('Ask Gemini'), findsOneWidget);
+    expect(find.text("Ask about the song you're playing"), findsOneWidget);
     expect(find.text('Gemini writes titles and lines for your album Memories'), findsOneWidget);
+    // No card under them and nothing to tap.
+    for (final key in ['assist-translation', 'assist-about-info', 'assist-ask', 'assist-memories']) {
+      final row = find.byKey(ValueKey(key));
+      expect(find.descendant(of: row, matching: find.byType(InkWell)), findsNothing);
+      expect(find.ancestor(of: row, matching: find.byType(SettingsSegments)), findsNothing);
+    }
     expect(find.text('Gemini (Best)'), findsOneWidget);
 
     // One tier: the service alone.
@@ -147,7 +157,7 @@ void main() {
     await notifier.setKey(AiProvider.qwen, 'q');
     await tester.pumpAndSettle();
     expect(find.text('Qwen'), findsOneWidget);
-    expect(find.text("Ask Qwen about the song you're playing"), findsOneWidget);
+    expect(find.text('Ask Qwen'), findsOneWidget);
 
     // Custom names its model; copy calls the service "AI", the rows "Custom".
     await notifier.setProvider(AiProvider.custom);
@@ -156,7 +166,7 @@ void main() {
     await notifier.setCustomModel('my-model');
     await tester.pumpAndSettle();
     expect(find.text('Custom (my-model)'), findsOneWidget);
-    expect(find.text("Ask AI about the song you're playing"), findsOneWidget);
+    expect(find.text('Ask AI'), findsOneWidget);
   });
 
   testWidgets('should_useAndroidsChineseCopy_when_theAppIsInChinese', (tester) async {
@@ -173,8 +183,9 @@ void main() {
     await notifier.setProvider(AiProvider.qwen);
     await notifier.setKey(AiProvider.qwen, 'q');
     await tester.pumpAndSettle();
-    expect(find.text('歌曲和专辑的「关于」由千问整理'), findsOneWidget);
-    expect(find.text('随时问千问正在播放的这首歌'), findsOneWidget);
+    expect(find.text('歌词翻译'), findsOneWidget);
+    expect(find.text('由千问整理歌曲与专辑背景'), findsOneWidget);
+    expect(find.text('问千问'), findsOneWidget);
     expect(find.text('在线 AI'), findsOneWidget);
   });
 
@@ -206,7 +217,7 @@ void main() {
     expect(find.byType(SmartAssistScreen), findsOneWidget);
 
     // The online AI's lines are text: tapping one opens nothing.
-    await tapText(tester, 'Gemini writes the About for songs and albums');
+    await tapText(tester, 'Song and album About');
     expect(find.byType(SmartAssistScreen), findsOneWidget);
     expect(find.byType(AiSettingsScreen), findsNothing);
 

@@ -16,8 +16,8 @@ import 'settings_strings.dart';
 
 /*
  * Settings › Smart assist (智慧辅助; Android SmartAssistPage.kt, owner 2026-12-02): what used to be AI features, plus Magic links.
- * The page opens on an illustration (SmartAssistHeader), then what the online AI does, a plain line each (lyrics
- * translation, About, Ask, Memories titles), then the rows:
+ * The page opens on an illustration (SmartAssistHeader), then what the online AI does as plain rows, icon and
+ * words on no card and nothing to tap (lyrics translation, About, Ask, Memories titles), then the rows:
  *
  *   While you listen — Magic links & sharing (clipboard, each app's switch; MusicLinksScreen)
  *   Models and services — Online AI (the old AI page: service, tier, key, language, Try a song)
@@ -25,9 +25,9 @@ import 'settings_strings.dart';
  * HarmonyOS has what Android's online AI service does here; what Android runs on Gemini Nano or Lyra Sing (finding
  * lyrics by the original release name, Sing, suggested questions, the Home greeting, Lyric Cards) and so the
  * On-device models row are not on HarmonyOS. Android's Lyrics, About and Ask and Home and Memories pages hold those
- * switches under their online-AI lines; here those pages would hold the lines alone, so the lines sit on this page
- * instead of rows into pages with nothing to set (owner, YOI-90: what only hands off to the online AI is text, not
- * something to tap, and goes to the top).
+ * switches under their online-AI rows; here those pages would hold those rows alone, so they sit on this page
+ * instead of rows into pages with nothing to set (owner, YOI-90: what only hands off to the online AI keeps its icon
+ * but no card, isn't something to tap, and goes to the top).
  */
 
 /// Settings › Features and appearance › Smart assist (Android SmartAssistItem): the service in use (only the
@@ -73,12 +73,32 @@ class SmartAssistScreen extends ConsumerWidget {
       children: [
         const SmartAssistHeader(),
         const SizedBox(height: SettingsMetrics.sectionGap),
-        OnlineAiLines(
-          lines: [
-            strings.assistLyricsTranslationBody(ai.provider, ai.targetLanguage),
-            strings.assistAboutInfoBody(ai.provider),
-            strings.assistAboutAskBody(ai.provider),
-            strings.assistMemoriesBody(ai.provider),
+        OnlineAiRows(
+          children: [
+            SettingsItem(
+              key: const ValueKey('assist-translation'),
+              icon: YoinSymbols.translate,
+              title: strings.assistLyricsTranslationTitle,
+              summary: strings.assistLyricsTranslationBody(ai.provider, ai.targetLanguage),
+            ),
+            SettingsItem(
+              key: const ValueKey('assist-about-info'),
+              icon: YoinSymbols.article,
+              title: strings.assistAboutInfoTitle,
+              summary: strings.assistAboutInfoBody(ai.provider),
+            ),
+            SettingsItem(
+              key: const ValueKey('assist-ask'),
+              icon: YoinSymbols.dialogue,
+              title: strings.assistAsk(ai.provider),
+              summary: strings.assistAboutAskBody,
+            ),
+            SettingsItem(
+              key: const ValueKey('assist-memories'),
+              icon: YoinSymbols.memory,
+              title: strings.assistMemoriesTitle,
+              summary: strings.assistMemoriesBody(ai.provider),
+            ),
           ],
         ),
         const SizedBox(height: SettingsMetrics.sectionGap),
@@ -116,31 +136,19 @@ String onlineAiSummary(SettingsStrings strings, AiSettings ai) {
   return detail == null || detail.isEmpty ? service : strings.assistServiceWithTier(service, detail);
 }
 
-/// What the online AI does, one plain line each (Android OnlineAiLines; owner, YOI-90): no card, no tap, no
-/// chevron, plain text to the screen reader.
-class OnlineAiLines extends StatelessWidget {
-  const OnlineAiLines({super.key, required this.lines});
+/// What the online AI does (Android OnlineAiRows; owner, YOI-90): [SettingsItem]s without onTap, so they keep their
+/// icon, title and line but sit on no card, with no ink and nothing to tap.
+class OnlineAiRows extends StatelessWidget {
+  const OnlineAiRows({super.key, required this.children});
 
-  final List<String> lines;
+  final List<SettingsItem> children;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.bodyLarge!.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Column(
-      key: const ValueKey('assist-online-ai-lines'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, line) in lines.indexed) ...[
-          if (i > 0) const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: SettingsMetrics.labelInset),
-            child: SeamFade(fontSize: style.fontSize ?? 16, child: Text(line, style: style)),
-          ),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    key: const ValueKey('assist-online-ai-rows'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: children,
+  );
 }
 
 /// Opens a Smart assist page: in the wide window's right pane (back returns to the page it came from), else

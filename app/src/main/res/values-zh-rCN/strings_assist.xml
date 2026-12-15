@@ -26,10 +26,14 @@
     <string name="assist_nano_unsupported">不支持</string>
     <string name="assist_nano_checking">检查中</string>
 
+    <string name="assist_lyrics_translation_title">歌词翻译</string>
     <string name="assist_lyrics_translation_body">在歌词页轻点「翻译」，由 %1$s 译成%2$s</string>
+    <string name="assist_lyrics_find_title">找歌词</string>
     <string name="assist_lyrics_find_body">歌名对不上时，%1$s 会查原版发行名来找歌词</string>
-    <string name="assist_about_info_body">歌曲和专辑的「关于」由 %1$s 整理</string>
-    <string name="assist_about_ask_body">随时问 %1$s 正在播放的这首歌</string>
+    <string name="assist_about_info_title">歌曲与专辑「关于」</string>
+    <string name="assist_about_info_body">由 %1$s 整理歌曲与专辑背景</string>
+    <string name="assist_about_ask_body">随时询问正在播放的这首歌</string>
+    <string name="assist_memories_title">Memories&#160;标&#8288;题</string>
     <string name="assist_memories_body">%1$s 会给专辑 Memories 写标题和文案</string>
 
     <string name="assist_scene_link_caption">复制的歌曲链接，直接在 Yoin 打开</string>
