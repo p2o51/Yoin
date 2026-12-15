@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.player
 
+import com.gpo.yoin.desktop.app.CrashLog
 import kotlin.random.Random
 
 /**
@@ -34,7 +35,16 @@ class VlcDesktopPlayer internal constructor(
     companion object {
         /** The player over the bundled (or an installed) libVLC; null when no libVLC loads. */
         fun createOrNull(): VlcDesktopPlayer? = runCatching {
-            VlcLibrary.loadOrNull()?.let { vlc -> VlcDesktopPlayer(VlcPlayerNative(JnaVlcBackend(vlc), mediaControls = SystemMediaControls.forThisOs)) }
+            VlcLibrary.loadOrNull()?.let { vlc ->
+                // YOI-80 W6: the gapless prototype (libVLC decodes, Yoin plays the PCM) only when asked for.
+                val backend = if (GaplessFlag.enabled()) {
+                    CrashLog.info("vlc", "gapless prototype on (YOIN_GAPLESS)")
+                    GaplessVlcBackend.create(vlc)
+                } else {
+                    JnaVlcBackend(vlc)
+                }
+                VlcDesktopPlayer(VlcPlayerNative(backend, mediaControls = SystemMediaControls.forThisOs))
+            }
         }.onFailure { System.err.println("[VlcPlayer] not available: $it") }.getOrNull()
     }
 }

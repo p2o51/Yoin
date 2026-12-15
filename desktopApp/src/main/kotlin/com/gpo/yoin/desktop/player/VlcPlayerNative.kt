@@ -16,7 +16,9 @@ import kotlin.math.roundToInt
  * with the [MacPlayerEvent.NETWORK_PREFIX] when the network failed rather than the song.
  *
  * libVLC plays one media at a time: the next item opens when the current one ends, so songs follow each other with
- * the short gap of opening the next stream (no gapless hand-over, unlike AVQueuePlayer's preloading).
+ * the short gap of opening the next stream (no gapless hand-over, unlike AVQueuePlayer's preloading). The engine
+ * tells the backend the next song all along ([VlcBackend.preloadNext]); the gapless prototype ([GaplessVlcBackend],
+ * [GaplessFlag]) uses it to start that song early and hand over without a gap.
  *
  * Network failures: VLC's error event carries no reason. A stream that had started playing and then fails, or that
  * ends well before its length (VLC ends a dropped HTTP stream as if it were finished), is a network failure; one that
@@ -89,7 +91,11 @@ class VlcPlayerNative(
 
     private inline fun av(engine: MacEngine, crossinline block: () -> Unit) {
         if (engine != MacEngine.AV) return
-        thread.post { if (!released) block() }
+        thread.post {
+            if (released) return@post
+            block()
+            preloadNext()
+        }
     }
 
     // region MacPlayerNative
@@ -117,6 +123,7 @@ class VlcPlayerNative(
             }
             load(start.coerceIn(0, urls.size - 1), positionMs.coerceAtLeast(0), autoplay)
             startTicker()
+            preloadNext()
         }
     }
 
@@ -219,6 +226,7 @@ class VlcPlayerNative(
     override fun setGains(gains: Map<String, Float>) = thread.post {
         this.gains = gains
         applyVolume()
+        preloadNext()
     }
 
     // Now Playing / media keys: the system's controls (SMTC on Windows), as NowPlaying.swift on the Mac.
@@ -263,6 +271,11 @@ class VlcPlayerNative(
 
     private fun onBackend(event: VlcBackend.Event) {
         if (released || !active || current < 0) return
+        onBackendEvent(event)
+        preloadNext()
+    }
+
+    private fun onBackendEvent(event: VlcBackend.Event) {
         when (event) {
             VlcBackend.Event.PLAYING -> {
                 opened = true
@@ -329,9 +342,25 @@ class VlcPlayerNative(
 
     /** libVLC's volume: the app's volume times the current song's ReplayGain (≤ 1, as on the Mac). */
     private fun applyVolume() {
-        val url = urls.getOrNull(current)
+        backend.setVolume(volumePercent(urls.getOrNull(current)))
+    }
+
+    private fun volumePercent(url: String?): Int {
         val gain = url?.let { gains[gainKey(it)] }?.coerceAtMost(1f) ?: 1f
-        backend.setVolume((volume * gain * 100f).roundToInt().coerceIn(0, 100))
+        return (volume * gain * 100f).roundToInt().coerceIn(0, 100)
+    }
+
+    /**
+     * Tells the backend the song that comes after the current one (repeat one: the same song again), with its volume,
+     * so a gapless backend can start it before this one ends. Nothing while stopped, finished or not playing a queue.
+     */
+    private fun preloadNext() {
+        val next = when {
+            released || !active || ended || current < 0 -> null
+            repeatOne -> urls.getOrNull(current)
+            else -> urls.getOrNull(current + 1)
+        }
+        backend.preloadNext(next, volumePercent(next))
     }
 
     private fun startTicker() {

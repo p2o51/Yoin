@@ -27,8 +27,10 @@ libVLC on the Windows CI runner (`-Pyoin.vlcDir=<folder>`; skipped elsewhere).
 - Network: libVLC's error event has no reason. A stream that fails after it started, or ends ≥ 5 s before its length (a
   dropped HTTP stream), is a network failure → reconnect at the position. One that fails before it opens is probed (a
   HEAD of the server's root, not the stream): no answer → reconnect, an answer → skip the song.
-- **Not gapless.** libVLC plays one media at a time; the next song opens when one ends (a short gap). Repeat one
-  re-opens the song. A gapless engine would need libVLC 4's media list player or our own decoder.
+- **Not gapless by default.** libVLC plays one media at a time; the next song opens when one ends (150–250 ms measured
+  on libVLC 3.0.24, more with a sound card and HTTP). Repeat one re-opens the song. A gapless prototype (libVLC
+  decodes into callbacks, Yoin plays the PCM on one Java Sound line, two decoders take turns: `GaplessVlcBackend`) is
+  in behind `YOIN_GAPLESS=1`, off by default: see [windows-gapless.md](windows-gapless.md).
 
 ## Self test
 
@@ -125,8 +127,8 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
 ## Build
 
 - `fetchVlc` downloads VLC 3.0.24 for win64 from videolan.org (SHA-256 pinned in `desktopApp/build.gradle.kts`),
-  keeps libvlc/libvlccore, the 53 plugins audio playback needs (an allowlist; the task fails if one is missing from a
-  new VLC zip) and VLC's COPYING.txt (≈ 32 MB unpacked, was ≈ 49 MB), and puts them in the app's resources
+  keeps libvlc/libvlccore, the 54 plugins audio playback needs (the allowlist is
+  `licenses/libvlc-files.tsv`; the task fails if one is missing from a new VLC zip) and VLC's COPYING.txt (≈ 32 MB unpacked, was ≈ 49 MB), and puts them in the app's resources
   (`windows-x64/vlc`). It runs on Windows hosts only (or with `-Pyoin.vlcZip=<zip>`).
   No plugins cache (`vlc-cache-gen`'s plugins.dat): it records each plugin's modification time, the MSI install gives
   new ones, and libVLC then logs one "stale plugins cache" error per plugin and scans anyway. yoin.log says how long
@@ -169,7 +171,7 @@ from has the LGPL-2.1+ header (checked against the 3.0.24 tag; `opus_header.c` i
 | codec | adpcm, araw, avcodec, flac, g711, lpcm, mpg123, opus, speex, vorbis | FFmpeg (LGPL-2.1+: VLC's contrib build passes no `--enable-gpl`), mpg123 (LGPL-2.1), FLAC, libvorbis, libopus, Speex (BSD-3) |
 | audio_filter | audio_format, remap, scaletempo, simple_channel_mixer, speex_resampler, trivial_channel_mixer, ugly_resampler | SpeexDSP (BSD-3) |
 | audio_mixer | float_mixer, integer_mixer | — |
-| audio_output | adummy, directsound, mmdevice, wasapi, waveout | — |
+| audio_output | adummy, amem (the gapless prototype's callbacks), directsound, mmdevice, wasapi, waveout | — |
 | stream_filter | cache_block, cache_read, inflate, prefetch, skiptags | zlib |
 | misc | gnutls | GnuTLS, libtasn1 (LGPL-2.1+), **Nettle and GMP (LGPL-3.0-or-later OR GPL-2.0-or-later)** |
 | keystore, logger | memory_keystore, console_logger | — |

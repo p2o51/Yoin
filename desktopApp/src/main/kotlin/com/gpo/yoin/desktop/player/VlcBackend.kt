@@ -29,6 +29,12 @@ interface VlcBackend {
     fun timeMs(): Long
     fun lengthMs(): Long
     fun release()
+
+    /**
+     * The song that follows the current one ([mrl], null: none) and its volume, kept up to date by [VlcPlayerNative].
+     * A gapless backend ([GaplessVlcBackend]) starts it before the current one ends; the default player ignores it.
+     */
+    fun preloadNext(mrl: String?, volumePercent: Int) {}
 }
 
 /**

@@ -48,6 +48,7 @@ plugins/audio_filter/libugly_resampler_plugin.dll	LGPL-2.1-or-later	-
 plugins/audio_mixer/libfloat_mixer_plugin.dll	LGPL-2.1-or-later	-
 plugins/audio_mixer/libinteger_mixer_plugin.dll	LGPL-2.1-or-later	-
 plugins/audio_output/libadummy_plugin.dll	LGPL-2.1-or-later	-
+plugins/audio_output/libamem_plugin.dll	LGPL-2.1-or-later	-
 plugins/audio_output/libdirectsound_plugin.dll	LGPL-2.1-or-later	-
 plugins/audio_output/libmmdevice_plugin.dll	LGPL-2.1-or-later	-
 plugins/audio_output/libwasapi_plugin.dll	LGPL-2.1-or-later	-

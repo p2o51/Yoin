@@ -44,6 +44,11 @@ class FakeVlcBackend : VlcBackend {
     override fun timeMs(): Long = time
     override fun lengthMs(): Long = length
     override fun release() { released = true }
+
+    /** The song the engine says comes next, with its volume ([VlcBackend.preloadNext]). */
+    var preload: Pair<String?, Int>? = null
+        private set
+    override fun preloadNext(mrl: String?, volumePercent: Int) { preload = mrl to volumePercent }
 }
 
 /** [VlcThread] run by hand: [drain] runs what was posted, [tick] the ticker, [probe] the background work. */
@@ -332,6 +337,30 @@ class VlcDesktopPlayerTest {
         opened()
         finish()
         assertEquals(50, backend.volume, "an untagged song plays at the volume")
+    }
+
+    /** YOI-80 W6: the engine keeps telling the backend the next song (a gapless backend starts it early). */
+    @Test
+    fun theBackendAlwaysKnowsTheNextSongAndItsVolume() {
+        val loud = nd("loud").copy(replayGain = TrackReplayGain(trackGainDb = -6f, albumGainDb = -6f, trackPeak = 0.5f, albumPeak = 0.5f))
+        step { player.setReplayGainMode(ReplayGainMode.TRACK) }
+        step { player.play(listOf(nd("a"), loud, nd("c")), 0) }
+        val gain = ReplayGainRules.table(listOf(loud), ReplayGainMode.TRACK).getValue("loud")
+        assertEquals(loud.streamUrl to Math.round(gain * 100), backend.preload, "the next song at its own gain")
+        step { player.setVolume(0.5f) }
+        assertEquals(loud.streamUrl to Math.round(gain * 50), backend.preload)
+        opened()
+        finish()
+        assertEquals(nd("c").streamUrl to 50, backend.preload)
+        // Play next goes in front of it.
+        step { player.playNext(listOf(nd("n"))) }
+        assertEquals(nd("n").streamUrl to 50, backend.preload)
+        step { player.setPlayMode(PlayMode.REPEAT_ONE) }
+        assertEquals(loud.streamUrl to Math.round(gain * 50), backend.preload, "repeat one: the same song again")
+        step { player.setPlayMode(PlayMode.REPEAT_OFF) }
+        step { player.skipToIndex(3) }
+        assertEquals("c", playing)
+        assertEquals(null to 50, backend.preload, "the last song: nothing follows")
     }
 
     // ------------------------------------------------------------------ failures
