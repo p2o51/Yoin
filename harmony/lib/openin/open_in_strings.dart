@@ -29,6 +29,8 @@ class OpenInStrings {
   String get dismiss => _zh ? '关闭' : 'Dismiss'; // cmp_snackbar_dismiss
 
   /// A link's service as the card names it (open_in_service_*, settings_service_name_*).
+  String get addToInbox => _zh ? '加入收件箱' : 'Add to Inbox'; // inbox_card_add
+
   String service(MusicLinkService s) => switch (s) {
     MusicLinkService.spotify => 'Spotify', // settings_service_name_spotify
     MusicLinkService.appleMusic => 'Apple Music', // settings_service_name_apple

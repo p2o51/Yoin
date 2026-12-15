@@ -2118,7 +2118,7 @@ class _BarScrollHideDemoState extends State<BarScrollHideDemo> with DemoSceneSta
       strings.sectionRecentlyAdded,
       strings.sectionRecentlyPlayed,
       strings.sectionMadeForYou,
-      strings.sectionRediscover,
+      strings.echoesName,
     ];
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return DemoPhone(

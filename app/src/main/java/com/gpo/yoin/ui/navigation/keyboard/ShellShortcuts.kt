@@ -36,6 +36,15 @@ enum class ShellShortcut {
     Library,
     Memories,
     AllMemories,
+
+    /** The desktop shell's full-window Focus. */
+    Focus,
+
+    /** The desktop shell's Note key: write a note at this second. */
+    WriteNote,
+
+    /** The desktop shell's library rail: covers ⇄ a list with names. */
+    ToggleRail,
 }
 
 /** A key with exactly these modifiers held. */
@@ -80,6 +89,11 @@ val ShellShortcut.chords: List<ShortcutChord>
         ShellShortcut.Library -> listOf(ShortcutChord(KeyEvent.KEYCODE_2, ctrl = true))
         ShellShortcut.Memories -> listOf(ShortcutChord(KeyEvent.KEYCODE_3, ctrl = true))
         ShellShortcut.AllMemories -> listOf(ShortcutChord(KeyEvent.KEYCODE_4, ctrl = true))
+        // The desktop shell's Focus has no key of its own: Ctrl+L is Lyrics, and in the desktop shell Lyrics opens
+        // Focus (as the desktop app's ⌘L).
+        ShellShortcut.Focus -> emptyList()
+        ShellShortcut.WriteNote -> listOf(ShortcutChord(KeyEvent.KEYCODE_N, ctrl = true))
+        ShellShortcut.ToggleRail -> listOf(ShortcutChord(KeyEvent.KEYCODE_B, ctrl = true))
     }
 
 /** The chord the system's shortcut list shows for [this]. */
@@ -241,6 +255,8 @@ fun ShellShortcut.isAvailable(
     ShellShortcut.Repeat,
     ShellShortcut.Lyrics,
     ShellShortcut.Queue,
+    ShellShortcut.Focus,
+    ShellShortcut.WriteNote,
     -> hasTrack
     ShellShortcut.Like -> hasTrack && canLike
     ShellShortcut.NowPlaying -> hasTrack || nowPlayingOpen
@@ -251,6 +267,7 @@ fun ShellShortcut.isAvailable(
     ShellShortcut.Library,
     ShellShortcut.Memories,
     ShellShortcut.AllMemories,
+    ShellShortcut.ToggleRail,
     -> true
 }
 

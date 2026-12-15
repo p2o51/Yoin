@@ -207,7 +207,7 @@ void main() {
       expect(c.read(homeEditProvider).editing, isTrue);
       expect(c.read(homeEditProvider).hints.newBadges, {HomeSection.rediscover});
       await tester.dragUntilVisible(find.byType(HomeEditTrayRow), find.byType(HomeScreen), const Offset(0, -300));
-      final row = find.widgetWithText(HomeEditTrayRow, 'Rediscover');
+      final row = find.widgetWithText(HomeEditTrayRow, 'Echoes');
       expect(chipIn(row), findsOneWidget);
       // Marked seen at once, on this device.
       await frames(tester, 5);

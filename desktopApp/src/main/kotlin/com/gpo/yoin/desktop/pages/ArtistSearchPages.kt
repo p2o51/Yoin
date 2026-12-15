@@ -88,6 +88,9 @@ import com.gpo.yoin.desktop.res.search_empty
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_no_results
 import com.gpo.yoin.desktop.res.search_notes
+import com.gpo.yoin.desktop.res.search_no_memories
+import com.gpo.yoin.desktop.res.search_show_all
+import com.gpo.yoin.shared.search.SearchFilter
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
@@ -321,16 +324,6 @@ private fun highlight(text: String, q: String?) = buildAnnotatedString {
     }
 }
 
-/** A note found by search: which song, the second, and its words. */
-data class NoteHit(val trackKey: String, val title: String, val atMs: Long?, val text: String)
-
-/** Notes whose words contain [q] (prototype: "memories = notes that mention the query"). */
-fun searchNotes(q: String, notes: Map<String, List<com.gpo.yoin.desktop.data.Note>>, titleOf: (String) -> String?): List<NoteHit> {
-    val s = q.trim()
-    if (s.isEmpty()) return emptyList()
-    return notes.flatMap { (k, list) -> list.filter { it.text.contains(s, true) }.map { NoteHit(k, titleOf(k) ?: k, it.atMs, it.text) } }
-}
-
 /** How long Search waits after a keystroke before it asks the server (YOI-61: 250 → 120 ms; local hits render at 0 ms). */
 const val SEARCH_DEBOUNCE_MS = 120L
 
@@ -392,16 +385,21 @@ fun mergeSearchHits(local: SearchHits, remote: SearchHits): SearchHits {
 
 /**
  * Search (prototype dkSearch): the top row's field drives it (or this page's own field when the row only
- * has the round search key); best match, songs, your notes, albums, artists, playlists.
+ * has the round search key); Android's type chips (All, Songs, Albums, Memories, Artists, Playlists), then best match,
+ * songs, your notes and memories, albums, artists, playlists.
  *
- * YOI-61 phase 4: matches the in-memory [LibraryContents] and notes synchronously at 0 ms on every keystroke, then
- * seamlessly merges server results once the debounced remote search returns.
+ * YOI-61 phase 4: matches the in-memory [LibraryContents] synchronously at 0 ms on every keystroke, then
+ * seamlessly merges server results once the debounced remote search returns. YOI-81: notes and memories are :shared's
+ * search over every account's memory ledger ([searchMemories]: song and album notes, reviews, Memory titles, folded the
+ * same as on Android and iOS), also at 0 ms, and each one opens where it was written ([openSearchHit]).
  */
 @Composable
 fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val q = app.searchQuery
     val trimmed = q.trim()
     var debounced by remember { mutableStateOf(trimmed) }
+    val filters = remember { desktopSearchFilters() }
+    var filter by remember { mutableStateOf(SearchFilter.All) }
     // Keep the in-memory library warm so local search answers on frame 0 even before opening Library.
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
     LaunchedEffect(trimmed) {
@@ -415,17 +413,9 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val feed by app.libraryFeed.state.collectAsState()
     val store by app.store.data.collectAsState()
     val localHits = remember(trimmed, feed.contents) { localSearch(trimmed, feed.contents) }
-    val playTitleByKey = remember(store.plays) {
-        buildMap(store.plays.size) {
-            store.plays.forEach { p ->
-                val k = "${p.track.source.name.lowercase()}:${p.track.id}"
-                putIfAbsent(k, p.track.title)
-            }
-        }
-    }
-    val noteHits = remember(trimmed, store.notes, playTitleByKey) {
-        searchNotes(trimmed, store.notes) { k -> playTitleByKey[k] }
-    }
+    val ledger = rememberMemoryLedger(app)
+    val aiTitles = remember(store.memoryCopies) { memoryAiTitles(store) }
+    val activeId = store.activeAccount?.id
     Column(Modifier.fillMaxSize()) {
         if (m.search == ShellLayout.Search.ICON) {
             val focus = remember { FocusRequester() }
@@ -453,6 +443,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             return@Column
         }
+        SearchFilterChips(filters, filter, Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp)) { filter = it }
         val (remoteLoad, retry) = rememberStaleLoad(app.libraryEpoch, debounced) {
             if (debounced.isEmpty()) Pair("", SearchHits()) else Pair(debounced, app.library.value?.search(debounced) ?: SearchHits())
         }
@@ -460,7 +451,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
         val remoteForCurrent = remoteReady?.takeIf { it.first == trimmed }?.second
         val remoteSettled = remoteReady != null && remoteReady.first == trimmed
         // Use instant local hits immediately on keystroke; when remote settles for this exact query, merge both.
-        val r = remember(localHits, remoteForCurrent, remoteReady) {
+        val merged = remember(localHits, remoteForCurrent, remoteReady) {
             when {
                 remoteForCurrent != null -> mergeSearchHits(localHits, remoteForCurrent)
                 !localHits.isEmpty -> localHits
@@ -468,75 +459,114 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                 else -> SearchHits()
             }
         }
-        val hasAny = !r.isEmpty || noteHits.isNotEmpty()
+        // What the chip lists of the service's rows (Memories none of them); the notes and memories are laid out
+        // against what All shows, so a note on a listed song joins it.
+        val r = remember(merged, filter) { merged.shownFor(filter) }
+        val allRows = remember(merged) { merged.shownFor(SearchFilter.All) }
+        val memoryTiles = remember(trimmed, allRows, ledger, aiTitles, activeId) {
+            searchMemories(trimmed, allRows, ledger.orEmpty(), aiTitles, activeId).memories
+        }
+        val showMemories = filter == SearchFilter.All || filter == SearchFilter.Memories
+        val hasAny = !r.isEmpty || (showMemories && memoryTiles.isNotEmpty())
+        val stillLoading = if (filter == SearchFilter.Memories) ledger == null else !remoteSettled
         when {
-            !hasAny && remoteLoad is Load.Failed -> FailedState(remoteLoad.error, retry)
-            !hasAny && !remoteSettled -> LoadingState()
+            !hasAny && filter != SearchFilter.Memories && remoteLoad is Load.Failed -> FailedState(remoteLoad.error, retry)
+            !hasAny && stillLoading -> LoadingState()
             !hasAny -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(Res.string.search_no_results, trimmed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (filter == SearchFilter.Memories) stringResource(Res.string.search_no_memories) else stringResource(Res.string.search_no_results, trimmed),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 return@Column
             }
             else -> {
                 val scroll = rememberScrollState()
-                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + noteHits.size
+                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + if (showMemories) memoryTiles.size else 0
                 Box(Modifier.fillMaxSize().latencyMark("search.results", "$trimmed:$hitCount")) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        best?.let { b ->
-                            val hover = remember { MutableInteractionSource() }
-                            Column(Modifier.width(360.dp)) {
-                                SectionTitle(stringResource(Res.string.search_best), Modifier.padding(start = 12.dp, bottom = 8.dp))
-                                Row(
-                                    Modifier.fillMaxWidth().height(150.dp).clip(YoinContainerShapes.Panel).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .itemGestures(app, b, hover).padding(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CoverWithPlay(app, b, hover) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
-                                    Column(Modifier.padding(start = 16.dp)) {
-                                        Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            listOfNotNull(stringResource(if (b.kind == ItemKind.ARTIST) Res.string.kind_artist else Res.string.kind_album), b.subtitle, b.year?.toString()).joinToString(" · "),
-                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (r.songs.isNotEmpty()) {
-                            Column(Modifier.weight(1f)) {
-                                SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
-                                SongRows(app, r.songs.take(6), trimmed)
-                            }
-                        }
-                    }
-                    if (noteHits.isNotEmpty()) {
-                        Column {
-                            SectionTitle(stringResource(Res.string.search_notes), Modifier.padding(start = 12.dp, bottom = 8.dp))
-                            noteHits.take(6).forEach { n ->
-                                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp)) {
-                                    Text(n.atMs?.let { formatTrackDuration(it) } ?: "—", style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.width(48.dp))
-                                    Column {
-                                        Text(n.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Text(highlight(n.text, trimmed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    listOf(Res.string.filter_albums to r.albums, Res.string.filter_artists to r.artists, Res.string.filter_playlists to r.playlists).forEach { (t, list) ->
-                        if (list.isNotEmpty()) {
-                            Column {
-                                SectionTitle(stringResource(t), Modifier.padding(start = 12.dp, bottom = 10.dp))
-                                CoverGrid(app, list, Modifier.padding(start = 12.dp), size = 100)
-                            }
-                        }
+                    when (filter) {
+                        SearchFilter.All -> SearchAll(app, r, trimmed, memoryTiles, allRows, activeId) { filter = SearchFilter.Memories }
+                        SearchFilter.Songs -> SongRows(app, r.songs, trimmed)
+                        SearchFilter.Memories -> MemoryHitRows(app, memoryTiles, allRows, activeId, Modifier.padding(horizontal = 12.dp))
+                        SearchFilter.Albums, SearchFilter.Artists, SearchFilter.Playlists ->
+                            CoverGrid(app, r.albums + r.artists + r.playlists, Modifier.padding(start = 12.dp), size = 112)
                     }
                 }
                 PageScrollbar(scroll)
                 }
+            }
+        }
+    }
+}
+
+/** How many notes and memories All shows before "Show all" (the Memories chip lists every one). */
+const val SEARCH_ALL_MEMORIES = 6
+
+/** The All list: best match and songs side by side, your notes and memories, then albums, artists and playlists. */
+@Composable
+private fun SearchAll(
+    app: YoinApp,
+    r: SearchHits,
+    trimmed: String,
+    memoryTiles: List<com.gpo.yoin.shared.search.SearchPageTile>,
+    rows: SearchHits,
+    activeId: String?,
+    onShowAllMemories: () -> Unit,
+) {
+    val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        best?.let { b ->
+            val hover = remember { MutableInteractionSource() }
+            Column(Modifier.width(360.dp)) {
+                SectionTitle(stringResource(Res.string.search_best), Modifier.padding(start = 12.dp, bottom = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().height(150.dp).clip(YoinContainerShapes.Panel).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .itemGestures(app, b, hover).padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverWithPlay(app, b, hover) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(stringResource(if (b.kind == ItemKind.ARTIST) Res.string.kind_artist else Res.string.kind_album), b.subtitle, b.year?.toString()).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        if (r.songs.isNotEmpty()) {
+            Column(Modifier.weight(1f)) {
+                SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
+                SongRows(app, r.songs.take(6), trimmed)
+            }
+        }
+    }
+    if (memoryTiles.isNotEmpty()) {
+        Column {
+            SectionTitle(
+                stringResource(Res.string.search_notes), Modifier.padding(start = 12.dp, bottom = 8.dp),
+                trailing = if (memoryTiles.size > SEARCH_ALL_MEMORIES) {
+                    {
+                        Text(
+                            stringResource(Res.string.search_show_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(YoinShapeTokens.Full).testTag(SearchTags.SHOW_ALL_MEMORIES)
+                                .desktopClickable(role = androidx.compose.ui.semantics.Role.Button, focusShape = YoinShapeTokens.Full, onClick = onShowAllMemories)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                } else null,
+            )
+            MemoryHitRows(app, memoryTiles.take(SEARCH_ALL_MEMORIES), rows, activeId, Modifier.padding(horizontal = 12.dp))
+        }
+    }
+    listOf(Res.string.filter_albums to r.albums, Res.string.filter_artists to r.artists, Res.string.filter_playlists to r.playlists).forEach { (t, list) ->
+        if (list.isNotEmpty()) {
+            Column {
+                SectionTitle(stringResource(t), Modifier.padding(start = 12.dp, bottom = 10.dp))
+                CoverGrid(app, list, Modifier.padding(start = 12.dp), size = 100)
             }
         }
     }

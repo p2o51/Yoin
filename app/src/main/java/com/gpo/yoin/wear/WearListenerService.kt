@@ -14,6 +14,9 @@ import com.gpo.yoin.shared.wear.WearLoginError
 import com.gpo.yoin.shared.wear.WearLoginGrant
 import com.gpo.yoin.shared.wear.WearLoginRequest
 import com.gpo.yoin.shared.wear.WearPaths
+import com.gpo.yoin.shared.wear.WearTracksAnswer
+import com.gpo.yoin.shared.wear.WearTracksError
+import com.gpo.yoin.shared.wear.WearTracksRequest
 import com.gpo.yoin.widget.yoinContainer
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +26,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Where the watch reaches the phone (docs/wear.md): command requests on [WearPaths.COMMAND], sign-in requests on
- * [WearPaths.LOGIN] (P2) and the rating / heart / note / play inbox under [WearPaths.INBOX_PREFIX]. Google Play services binds it, starting Yoin's process when it
+ * [WearPaths.LOGIN] (P2), track-list requests on [WearPaths.TRACKS] and the rating / heart / note / play inbox
+ * under [WearPaths.INBOX_PREFIX]. Google Play services binds it, starting Yoin's process when it
  * isn't running. The work runs on an app-wide scope, not the service's: Play services may unbind before a
  * command (a start that waits for the song) is done.
  */
@@ -31,6 +35,7 @@ class WearListenerService : WearableListenerService() {
 
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
         if (path == WearPaths.LOGIN) return login(request)
+        if (path == WearPaths.TRACKS) return tracks(request)
         if (path != WearPaths.COMMAND) return null
         val answer = TaskCompletionSource<ByteArray>()
         val container = applicationContext.yoinContainer
@@ -64,6 +69,24 @@ class WearListenerService : WearableListenerService() {
                 onFailure = { WearLoginGrant(ok = false, error = WearLoginError.UNSUPPORTED) },
             )
             answer.setResult(WearJson.encodeToString(WearLoginGrant.serializer(), grant).encodeToByteArray())
+        }.invokeOnCompletion { failure ->
+            if (failure != null) answer.trySetException(failure as? Exception ?: RuntimeException(failure))
+        }
+        return answer.task
+    }
+
+    /** An album's or playlist's songs for the watch's track list ([WearTrackLists]). */
+    private fun tracks(request: ByteArray): Task<ByteArray> {
+        val answer = TaskCompletionSource<ByteArray>()
+        val container = applicationContext.yoinContainer
+        scope.launch {
+            val result = runCatching {
+                WearJson.decodeFromString(WearTracksRequest.serializer(), request.decodeToString())
+            }.fold(
+                onSuccess = { WearTrackLists.answer(container, it) },
+                onFailure = { WearTracksAnswer(ok = false, error = WearTracksError.UNSUPPORTED) },
+            )
+            answer.setResult(WearJson.encodeToString(WearTracksAnswer.serializer(), result).encodeToByteArray())
         }.invokeOnCompletion { failure ->
             if (failure != null) answer.trySetException(failure as? Exception ?: RuntimeException(failure))
         }

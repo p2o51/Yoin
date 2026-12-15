@@ -9,6 +9,30 @@ import 'library_playlists_by_you.dart';
 import 'library_sort.dart';
 import 'library_strings.dart';
 
+/// The Inbox's chip in Library's row (Android LibraryInboxChip; docs/design.md
+/// › Inbox): on or off, and whether the free Inbox is full (the red mark by
+/// its label, which opens the capacity page).
+@immutable
+class LibraryInboxChip {
+  const LibraryInboxChip({
+    required this.label,
+    required this.selected,
+    required this.full,
+    required this.fullLabel,
+    required this.onSelectedChange,
+    required this.onFullTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool full;
+
+  /// The red mark's spoken name ("Inbox is full").
+  final String fullLabel;
+  final ValueChanged<bool> onSelectedChange;
+  final VoidCallback onFullTap;
+}
+
 /// The chip just turned on is scrolled at least this clear of both ends.
 const chipRevealMargin = 24.0;
 
@@ -39,6 +63,7 @@ class LibraryFilterRow extends StatefulWidget {
     required this.onSelect,
     this.byYou = const PlaylistsByYou(),
     this.onByYouChange,
+    this.inbox,
   });
 
   final List<LibraryTab> tabs;
@@ -51,6 +76,9 @@ class LibraryFilterRow extends StatefulWidget {
   final PlaylistsByYou byYou;
   final ValueChanged<bool>? onByYouChange;
 
+  /// The Inbox's chip, first in the row; null where there is none.
+  final LibraryInboxChip? inbox;
+
   @override
   State<LibraryFilterRow> createState() => _LibraryFilterRowState();
 }
@@ -59,9 +87,10 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
   final _scroll = ScrollController();
   final _keys = <LibraryTab, GlobalKey>{};
   final _byYouKey = GlobalKey(debugLabel: 'by you');
+  final _inboxKey = GlobalKey(debugLabel: 'inbox');
   late final SpringValue _start = SpringValue(
     vsync: this,
-    initial: widget.selected == LibraryTab.all ? 16 : 8,
+    initial: _filtered(widget) ? 8 : 16,
     spring: YoinSprings.standardDefaultSpatial,
   );
   late final SpringValue _reveal = SpringValue(vsync: this, initial: 0, spring: YoinSprings.standardDefaultSpatial);
@@ -73,7 +102,11 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
     _reveal.animation.addListener(_applyReveal);
   }
 
-  bool _byYouShown(LibraryFilterRow w) => w.selected == LibraryTab.playlists && w.byYou.available;
+  bool _byYouShown(LibraryFilterRow w) =>
+      w.selected == LibraryTab.playlists && w.byYou.available && w.inbox?.selected != true;
+
+  /// A view or the Inbox is on: the ✕ shows.
+  bool _filtered(LibraryFilterRow w) => w.selected != LibraryTab.all || w.inbox?.selected == true;
 
   @override
   void didUpdateWidget(LibraryFilterRow old) {
@@ -83,9 +116,9 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
       _revealFrames = 30;
       WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
     }
-    if (old.selected != widget.selected) {
-      _start.animateTo(widget.selected == LibraryTab.all ? 16 : 8);
-      if (widget.selected != LibraryTab.all) {
+    if (old.selected != widget.selected || old.inbox?.selected != widget.inbox?.selected) {
+      _start.animateTo(_filtered(widget) ? 8 : 16);
+      if (_filtered(widget)) {
         // Follow the chip while the ✕ unfolds (about 30 frames), then once more.
         _revealFrames = 30;
         WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
@@ -103,7 +136,8 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
 
   void _revealSelected() {
     if (!mounted || !_scroll.hasClients) return;
-    final chip = _keys[widget.selected]?.currentContext?.findRenderObject() as RenderBox?;
+    final chip = (widget.inbox?.selected == true ? _inboxKey : _keys[widget.selected])?.currentContext?.findRenderObject()
+        as RenderBox?;
     final row = context.findRenderObject() as RenderBox?;
     if (chip == null || row == null || !chip.attached) return;
     final left = chip.localToGlobal(Offset.zero, ancestor: row).dx;
@@ -133,7 +167,9 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
   Widget build(BuildContext context) {
     final strings = LibraryStrings.of(context);
     final colors = Theme.of(context).colorScheme;
-    final on = widget.selected != LibraryTab.all;
+    final on = _filtered(widget);
+    final inbox = widget.inbox;
+    final inboxOn = inbox?.selected == true;
     return Semantics(
       container: true,
       child: Row(
@@ -151,7 +187,7 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
                   minimumSize: const Size.square(LibraryTokens.chipHeight),
                 ),
                 icon: const Icon(YoinSymbols.close, size: LibraryTokens.clearIcon),
-                onPressed: () => widget.onSelect(widget.selected),
+                onPressed: () => inboxOn ? inbox!.onSelectedChange(false) : widget.onSelect(widget.selected),
               ),
             ),
           ),
@@ -175,13 +211,33 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
                     padding: EdgeInsetsDirectional.only(start: _start.value, end: 16),
                     child: Row(
                       children: [
+                        // The Inbox first: the one view with something to do.
+                        if (inbox != null) ...[
+                          _InboxChip(
+                            key: _inboxKey,
+                            chip: inbox,
+                            onTap: () {
+                              if (!inboxOn && widget.selected != LibraryTab.all) widget.onSelect(widget.selected);
+                              inbox.onSelectedChange(!inboxOn);
+                            },
+                          ),
+                          if (widget.tabs.isNotEmpty) const SizedBox(width: LibraryTokens.chipGap),
+                        ],
                         for (final (i, tab) in widget.tabs.indexed) ...[
                           if (i > 0) const SizedBox(width: LibraryTokens.chipGap),
                           ExpressiveSegmentChip(
                             key: _keys.putIfAbsent(tab, GlobalKey.new),
                             label: libraryTabLabel(strings, tab),
-                            selected: widget.selected == tab,
-                            onTap: () => widget.onSelect(tab),
+                            // With the Inbox on none of the views reads on.
+                            selected: widget.selected == tab && !inboxOn,
+                            onTap: () {
+                              if (inboxOn) {
+                                inbox!.onSelectedChange(false);
+                                if (widget.selected != tab) widget.onSelect(tab);
+                                return;
+                              }
+                              widget.onSelect(tab);
+                            },
                           ),
                           // A chip and its sub-chip are one item: the gap unfolds with By You.
                           if (tab == LibraryTab.playlists)
@@ -210,6 +266,43 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The Inbox chip, with the red mark by its label while the free Inbox is full.
+class _InboxChip extends StatelessWidget {
+  const _InboxChip({super.key, required this.chip, required this.onTap});
+
+  final LibraryInboxChip chip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final face = ExpressiveSegmentChip(label: chip.label, selected: chip.selected, onTap: onTap);
+    if (!chip.full) return face;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        face,
+        const SizedBox(width: 4),
+        Semantics(
+          button: true,
+          label: chip.fullLabel,
+          excludeSemantics: true,
+          child: GestureDetector(
+            onTap: chip.onFullTap,
+            child: Container(
+              width: 20,
+              height: 20,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: colors.error, shape: BoxShape.circle),
+              child: Text('!', style: TextStyle(color: colors.onError, fontWeight: FontWeight.w700, fontSize: 13)),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

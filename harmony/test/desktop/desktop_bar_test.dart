@@ -143,11 +143,16 @@ void main() {
         expect(_likes(app), 0, reason: 'a hold is not a like');
         expect(find.byType(AddToPlaylistSheet), findsOneWidget, reason: 'letting go leaves the sheet open');
         await tester.tap(find.descendant(of: find.byType(AddToPlaylistSheet), matching: find.text('Playlist p2')));
+        await desktopFrames(tester, 10);
+        expect(app.source.playlistAdds, isEmpty, reason: 'Saved in stages a tick; leaving the sheet writes it');
+        await tester.tap(find.bySemanticsLabel('Close and save'));
         await desktopFrames(tester, 30);
+        expect(find.byType(AddToPlaylistSheet), findsNothing);
         expect(app.source.playlistAdds, hasLength(1));
         expect(app.source.playlistAdds.single.$1, MediaId.subsonic('p2'));
         expect(app.source.playlistAdds.single.$2, [MediaId.subsonic('t4')], reason: 'the playing song goes in');
-        expect(find.text('Added to playlist'), findsOneWidget);
+        expect(find.text('Added to Playlist p2'), findsOneWidget);
+        expect(find.text('Undo'), findsOneWidget);
         await finishDesktopApp(tester, app);
       });
 
