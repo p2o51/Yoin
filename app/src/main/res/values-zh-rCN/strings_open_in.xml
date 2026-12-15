@@ -30,7 +30,7 @@
     <string name="settings_clipboard_links_title">识别剪贴板中的音乐链接</string>
     <string name="settings_clipboard_links_summary">仅在打开 Yoin 时检查剪贴板，只识别音乐链接，其他内容不会上传或保存。</string>
     <string name="settings_music_links_share_title">在 Yoin 中打开</string>
-    <string name="settings_music_links_share_body">在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。</string>
+    <string name="settings_music_links_share_body">在其他应用的分享菜单里选「在 Yoin 中打开」，歌曲或链接会直接发到 Yoin。</string>
     <string name="settings_music_links_cross_title">跨服务打开与搜索</string>
-    <string name="settings_music_links_cross_body">默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。</string>
+    <string name="settings_music_links_cross_body">默认用当前的服务打开或搜索链接，也可以从卡片菜单换到其他账号。</string>
 </resources>

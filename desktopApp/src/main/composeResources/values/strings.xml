@@ -896,7 +896,7 @@
     <string name="inbox_archive_note_ok">Got it</string>
     <string name="inbox_footnote_count">%1$d/%2$d</string>
     <string name="inbox_footnote_count_cd">%1$d in your Inbox, room for %2$d</string>
-    <string name="inbox_full_body">The free Inbox holds %1$d songs. Once it's full, the oldest one quietly makes room for each new one.</string>
+    <string name="inbox_full_body">The free Inbox holds %1$d songs. Once it's full, each new one replaces the oldest.</string>
     <string name="inbox_added_toast">Added to your Inbox</string>
     <string name="tip_library_title">One Library, three ways in</string>
     <string name="tip_library_inbox">Inbox</string>

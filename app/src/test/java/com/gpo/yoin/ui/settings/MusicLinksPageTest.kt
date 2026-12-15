@@ -70,9 +70,9 @@ class MusicLinksPageTest {
         listOf(
             "识别剪贴板中的音乐链接",
             "在 Yoin 中打开",
-            "在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。",
+            "在其他应用的分享菜单里选「在 Yoin 中打开」，歌曲或链接会直接发到 Yoin。",
             "跨服务打开与搜索",
-            "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。",
+            "默认用当前的服务打开或搜索链接，也可以从卡片菜单换到其他账号。",
         ).forEach { text -> rule.onNodeWithText(text).performScrollTo().assertIsDisplayed() }
     }
 

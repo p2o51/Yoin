@@ -128,7 +128,7 @@ enum Tips {
             title: "Clear a rating",
             text: "Hold the rating bar and drag onto the clear button below to remove it",
             titleZhHans: "清除评分",
-            textZhHans: "按住评分条，拖到下方清除图标上松手"),
+            textZhHans: "按住评分条，拖到下方清除图标上，松手即可清除评分"),
         // Apple Music song names (Settings › Apple Music account › Song names).
         Tip(id: "AppleMusicSongNames", icon: "translate", updated: "2026-11-23",
             title: "Apple Music song names",
@@ -202,9 +202,9 @@ enum Tips {
         // No swap symbol in YoinSymbols yet: the music note.
         Tip(id: "SpotifyElsewhere", icon: "music_note", updated: "2026-11-10",
             title: "Switch to Spotify",
-            text: "While in another account, if Spotify is playing or paused on a song, tap the pill at the top of Home to switch to it",
+            text: "While in another account, if Spotify is playing or paused on a song, tap the pill at the top of Home to switch to that Spotify account",
             titleZhHans: "切换到 Spotify",
-            textZhHans: "在其他账号下，已登录的 Spotify 有歌正在播放或暂停时，点首页顶部的胶囊即可切换过去"),
+            textZhHans: "在其他账号下，已登录的 Spotify 有歌正在播放或暂停时，点首页顶部的胶囊即可切换至该 Spotify 账号"),
         // Handoff of the playing song (App/PlayingHandoff.swift; Android's ContinueOn).
         Tip(id: "ContinueOn", icon: "devices", updated: "2026-11-13",
             title: "Continue on another device",
@@ -222,7 +222,7 @@ enum Tips {
             title: "Memories across accounts",
             text: "Memories includes all your accounts, and switches to that account first when you play or go to the album",
             titleZhHans: "各账号的 Memories",
-            textZhHans: "Memories 会显示你所有账号的记录，播放或去专辑会先切换到该账号"),
+            textZhHans: "Memories 会显示你所有账号的记录，播放或去专辑时会先切到对应的账号"),
         // Yoin's Devices sheet for a Spotify song (Android SpotifySpeakers, #176; iOS SpotifyDevicesSheet /
         // SpotifyDeviceMemory). Gemini's iOS line (.argon/ios-tips-1115, 2026-11-15): Android's said More devices
         // switches to Sonos, which on iOS opens the Spotify app.
@@ -230,7 +230,7 @@ enum Tips {
             title: "Spotify speakers",
             text: "In Now Playing > Devices, switch Spotify to a speaker and keep controlling it in Yoin; tap refresh to update, and recently used speakers stay in the list",
             titleZhHans: "Spotify 音箱",
-            textZhHans: "正在播放 > 设备里将 Spotify 切到音箱上，继续在 Yoin 里控制；点刷新可更新，最近用过的音箱会留在列表里"),
+            textZhHans: "正在播放 > 设备里把 Spotify 切到音箱上，继续在 Yoin 里控制；点刷新可更新，最近用过的音箱会留在列表里"),
         // Experimental features (Settings IA v4; since 2026-12-02 spread over Settings › Smart assist's pages, the path
         // as Android's line has it).
         Tip(id: "Labs", icon: "sparkle", updated: "2026-11-24",

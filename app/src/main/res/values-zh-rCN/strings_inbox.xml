@@ -62,7 +62,7 @@
     <string name="inbox_full_badge_cd">收件箱已满</string>
     <string name="inbox_full_title">收件箱容量</string>
     <plurals name="inbox_full_body">
-        <item quantity="other">免费的收件箱可以放 %1$d 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。</item>
+        <item quantity="other">免费的收件箱可以放 %1$d 首。满了以后，每加一首新的，最早的那首会被移出。</item>
     </plurals>
     <string name="inbox_full_price">¥12 · 一次购买，一直有效</string>
     <string name="inbox_full_unlock">解锁无限收件箱</string>
@@ -110,7 +110,7 @@
     <string name="inbox_quick_add_added">已加入收件箱</string>
     <string name="inbox_quick_add_moved">已在收件箱，移到了最前面</string>
     <string name="inbox_source_added">在 Yoin 中添加</string>
-    <string name="inbox_artist_other_account">这位艺术家在另一个账号里，切换到该账号后即可打开。</string>
+    <string name="inbox_artist_other_account">这位艺术家在另一个账号里，切换过去就能打开。</string>
 
     <!-- 收件箱歌单自动匹配、上下文播放与缺失曲目处理 -->
     <string name="inbox_playlist_live_matching">正在为 %1$s 匹配歌单</string>
