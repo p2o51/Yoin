@@ -23,6 +23,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.ReleaseType
+import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -43,9 +44,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * YOI-92's review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder): Library's Inbox, All,
- * Playlists, Albums and Songs as they are today and under each second-level prototype ([LibraryTabOption]), on a
- * phone (393dp) and a tablet in portrait (800dp), light and dark, in 中文. Files:
- * `<YOIN_RENDER_OUT>/yoi92-<frame>-<theme>-<option>-<view>.png`.
+ * Playlists, Albums, Songs and Favorites as they are today and under each one-row prototype ([LibraryTabOption]), on
+ * a phone (393dp) and a tablet in portrait (800dp), light and dark, in 中文, into
+ * `<YOIN_RENDER_OUT>/yoi92-<frame>-<theme>-<option>-<view>.png`; and the switch Playlists → Albums a few frames at a
+ * time (`yoi92-motion-*`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LibraryTabPrototypeRenders'`
  */
@@ -58,10 +60,13 @@ class LibraryTabPrototypeRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    private enum class View { Inbox, All, Playlists, Albums, Songs }
+    private enum class View { Inbox, All, Playlists, Albums, Songs, Favorites }
 
     private var view by mutableStateOf(View.All)
     private var option by mutableStateOf(LibraryTabOption.Current)
+
+    /** A motion run keeps one page across the switch, so the row animates instead of starting over. */
+    private var motion = false
 
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 393, 852)
@@ -75,10 +80,49 @@ class LibraryTabPrototypeRenders {
     @Config(qualifiers = "zh-rCN-w800dp-h1280dp-night-xhdpi")
     @Test fun tabletDark() = render("tablet", "dark", 800, 1280)
 
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
+    @Test fun phoneMotionLight() = renderMotion("phone", "light", 393, 852)
+
+    /** Playlists → Albums, a few frames each: the old sub-views fold away, the new ones unfold after 专辑. */
+    private fun renderMotion(frame: String, theme: String, width: Int, height: Int) {
+        val dir = out
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        dir!!.mkdirs()
+        motion = true
+        setUp(width, height)
+        for (shownOption in listOf(LibraryTabOption.InlineExpand, LibraryTabOption.SplitChip)) {
+            rule.mainClock.autoAdvance = true
+            option = shownOption
+            view = View.Playlists
+            settle()
+            rule.mainClock.autoAdvance = false
+            view = View.Albums
+            var elapsed = 0L
+            for (at in MotionFramesMs) {
+                rule.mainClock.advanceTimeBy(at - elapsed)
+                elapsed = at
+                capture(dir, "yoi92-motion-$frame-$theme-${shownOption.name.lowercase()}-${at.toString().padStart(3, '0')}ms")
+            }
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
     private fun render(frame: String, theme: String, width: Int, height: Int) {
         val dir = out
         assumeTrue("YOIN_RENDER_OUT not set", dir != null)
         dir!!.mkdirs()
+        setUp(width, height)
+        for (shownOption in LibraryTabOption.entries) {
+            for (shownView in View.entries) {
+                option = shownOption
+                view = shownView
+                settle()
+                capture(dir, "yoi92-$frame-$theme-${shownOption.name.lowercase()}-${shownView.name.lowercase()}")
+            }
+        }
+    }
+
+    private fun setUp(width: Int, height: Int) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(context).build())
         InboxInspection.still = true
@@ -88,16 +132,8 @@ class LibraryTabPrototypeRenders {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = width, heightDp = height) {
-                    key(option, view) { Page(data, cover) }
+                    key(option, if (motion) Unit else view) { Page(data, cover) }
                 }
-            }
-        }
-        for (shownOption in LibraryTabOption.entries) {
-            for (shownView in View.entries) {
-                option = shownOption
-                view = shownView
-                settle()
-                capture(dir, "yoi92-$frame-$theme-${shownOption.name.lowercase()}-${shownView.name.lowercase()}")
             }
         }
     }
@@ -110,6 +146,7 @@ class LibraryTabPrototypeRenders {
             View.Playlists -> LibraryTab.Playlists
             View.Albums -> LibraryTab.Albums
             View.Songs -> LibraryTab.Songs
+            View.Favorites -> LibraryTab.Favorites
         }
         val kindFilter = remember { mutableStateOf(ReleaseKindFilter.All) }
         val inboxState = remember { InboxUiState(InboxRenders.rows(cover), loaded = true) }
@@ -124,7 +161,7 @@ class LibraryTabPrototypeRenders {
                     albums = data.albums,
                     songs = data.songs,
                     playlists = data.playlists,
-                    favorites = null,
+                    favorites = data.favorites,
                     searchQuery = "",
                     searchResults = null,
                     isSearching = false,
@@ -233,6 +270,7 @@ class LibraryTabPrototypeRenders {
                 userRating = null,
             )
         }
+        val favorites = Starred(tracks = songs.take(5), albums = albums.take(3), artists = artists.take(3))
         val all = buildList {
             val a = artists.iterator()
             val b = albums.iterator()
@@ -246,6 +284,7 @@ class LibraryTabPrototypeRenders {
     }
 
     private companion object {
+        val MotionFramesMs = listOf(16L, 64L, 128L, 192L, 288L, 480L)
         val Sorts = mapOf(
             LibraryTab.All to LibrarySort.Recents,
             LibraryTab.Playlists to LibrarySort.Recents,

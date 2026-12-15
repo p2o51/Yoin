@@ -1189,7 +1189,23 @@ private fun LibraryContentBody(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             // Wide 桌面档与手机横屏的 chips 已并进头排,这里不再重复渲染一份。
-            if (!isDesktopWide && !isLandscapePhone) {
+            // YOI-92's render-only prototypes draw their own one-row chips (LibraryLevelPrototype; null in the app).
+            val levelPrototype = LocalLibraryLevelPrototype.current
+            if (!isDesktopWide && !isLandscapePhone && levelPrototype != null) {
+                levelPrototype.row(
+                    LibraryLevelRow(
+                        state = state,
+                        inbox = inbox?.chip,
+                        onTabSelected = onTabSelected,
+                        layout = libraryLayout,
+                        onLayoutChange = onLibraryLayoutChange,
+                        onSortSelected = onSortSelected,
+                        onPlaylistsByYouChange = onPlaylistsByYouChange,
+                        onReshuffleSongs = onReshuffleSongs,
+                    ),
+                    Modifier,
+                )
+            } else if (!isDesktopWide && !isLandscapePhone) {
                 LibraryFilterChips(
                     tabs = state.availableTabs,
                     selectedTab = state.selectedTab,
@@ -1199,19 +1215,6 @@ private fun LibraryContentBody(
                     inbox = inbox?.chip,
                 )
             }
-            // YOI-92's render-only prototypes: one second level under the chips, for every view (null in the app).
-            LocalLibraryLevelPrototype.current?.secondLevel?.invoke(
-                LibraryLevelTwo(
-                    state = state,
-                    inboxOn = inbox?.chip?.selected == true,
-                    layout = libraryLayout,
-                    onLayoutChange = onLibraryLayoutChange,
-                    onSortSelected = onSortSelected,
-                    onPlaylistsByYouChange = onPlaylistsByYouChange,
-                    onReshuffleSongs = onReshuffleSongs,
-                ),
-                Modifier,
-            )
             // A pull on any view reads that view again (iOS's .refreshable). The
             // views never move for it: the indicator alone comes down from under
             // this box's top edge, the same line their items dissolve into
