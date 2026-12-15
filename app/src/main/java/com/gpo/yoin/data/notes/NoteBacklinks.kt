@@ -5,6 +5,8 @@ import com.gpo.yoin.data.local.MentionSongNoteRow
 import com.gpo.yoin.data.local.MentionReviewRow
 import com.gpo.yoin.data.local.NoteMentionDao
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.notes.MentionAccountRef
+import com.gpo.yoin.shared.notes.MentionAccounts
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.MentionMatcher
 import com.gpo.yoin.shared.notes.NoteMarkup
@@ -100,17 +102,20 @@ data class NoteBacklink(
     val marks: List<IntRange> = emptyList(),
 )
 
-/** The writings among [writings] that mention [target], newest first. Pure. */
-fun findBacklinks(writings: List<BacklinkWriting>, target: BacklinkTarget): List<NoteBacklink> =
+/**
+ * The writings among [writings] that mention [target], newest first. Pure. [accountKey]: the key of the account
+ * the target and the writings belong to (YOI-94), so a mention of another server's song of the same id isn't one.
+ */
+fun findBacklinks(writings: List<BacklinkWriting>, target: BacklinkTarget, accountKey: String? = null): List<NoteBacklink> =
     writings.asSequence()
         .filterNot { target.owns(it.source) }
         .mapNotNull { writing ->
-            val hits = NoteMarkup.mentions(writing.text).filter(target::isMentionedBy)
+            val hits = NoteMarkup.mentions(writing.text).filter { target.isMentionedBy(it, accountKey) }
             if (hits.isEmpty()) {
                 null
             } else {
                 val snippet = NoteMarkup.snippetWithMentions(writing.text)
-                val marks = snippet.mentions.filter { target.isMentionedBy(it.mention) }.map { it.start until it.end }
+                val marks = snippet.mentions.filter { target.isMentionedBy(it.mention, accountKey) }.map { it.start until it.end }
                 NoteBacklink(writing.source, writing.text, snippet.text, writing.at, hits, marks)
             }
         }
@@ -121,11 +126,14 @@ fun findBacklinks(writings: List<BacklinkWriting>, target: BacklinkTarget): List
  * Whether [mention] points at this target: by id on the target's provider, by name on any other. On Spotify
  * and Apple Music a same-service mention whose id differs may still be this item (an Apple Music `library:`
  * id against a catalogue id, a deluxe or regional reissue), so names are compared there too; a Subsonic id
- * is the server's own and stays id-only. (Tapping a mention, MentionResolver, stays id-first.)
+ * is the server's own and stays id-only. A mention that names another account ([NoteMention.account], YOI-94)
+ * whose id means nothing here (another Subsonic server's) is matched by name, as another service's is; [accountKey]
+ * is the target's account key. (Tapping a mention, MentionResolver, stays id-first.)
  */
-fun BacklinkTarget.isMentionedBy(mention: NoteMention): Boolean {
+fun BacklinkTarget.isMentionedBy(mention: NoteMention, accountKey: String? = null): Boolean {
     val sameProvider = mention.provider == id.provider
-    val idMatches = sameProvider && when (this) {
+    val idFits = MentionAccounts.idFits(mention, MentionAccountRef("", id.provider, accountKey))
+    val idMatches = idFits && when (this) {
         is BacklinkTarget.Album -> when (mention.kind) {
             MentionKind.Album -> mention.id == id.rawId
             MentionKind.Track -> tracks.any { it.id.provider == mention.provider && it.id.rawId == mention.id }
@@ -135,7 +143,7 @@ fun BacklinkTarget.isMentionedBy(mention: NoteMention): Boolean {
         is BacklinkTarget.Artist -> mention.kind == MentionKind.Artist && mention.id == id.rawId
     }
     if (idMatches) return true
-    if (sameProvider && id.provider !in BacklinkNameMatchedServices) return false
+    if (idFits && id.provider !in BacklinkNameMatchedServices) return false
     return when (this) {
         is BacklinkTarget.Album -> when (mention.kind) {
             MentionKind.Album -> MentionMatcher.namesMatchAlbum(mention, title, artist)
@@ -167,6 +175,8 @@ private fun BacklinkTarget.owns(source: BacklinkSource): Boolean = when (this) {
 class NoteBacklinkRepository(
     private val dao: NoteMentionDao,
     private val activeProfileId: Flow<String?>,
+    // The account's key, what a mention's `acc` names (YOI-94); null when not known.
+    private val accountKey: suspend (profileId: String) -> String? = { null },
 ) {
     fun observe(target: BacklinkTarget): Flow<List<NoteBacklink>> =
         activeProfileId
@@ -175,12 +185,13 @@ class NoteBacklinkRepository(
                 if (profileId.isNullOrBlank()) {
                     flowOf(emptyList())
                 } else {
+                    val key = accountKey(profileId)
                     combine(
                         dao.observeSongNotesWithMentions(profileId),
                         dao.observeAlbumNotesWithMentions(profileId),
                         dao.observeReviewsWithMentions(profileId),
                     ) { songNotes, albumNotes, reviews ->
-                        findBacklinks(backlinkWritings(songNotes, albumNotes, reviews), target)
+                        findBacklinks(backlinkWritings(songNotes, albumNotes, reviews), target, key)
                     }.flowOn(Dispatchers.Default)
                 }
             }

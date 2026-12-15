@@ -11,6 +11,7 @@ class FakeAiClient implements AiClient {
   Object? error;
   final prompts = <String>[];
   final useSearch = <bool>[];
+  final deepThinking = <bool>[];
   final queries = <String>[];
 
   @override
@@ -20,9 +21,11 @@ class FakeAiClient implements AiClient {
     required double temperature,
     required bool useSearch,
     Duration? timeout,
+    bool deepThinking = false,
   }) async {
     prompts.add(prompt);
     this.useSearch.add(useSearch);
+    this.deepThinking.add(deepThinking);
     if (error case final e?) throw e;
     return reply;
   }

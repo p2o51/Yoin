@@ -104,7 +104,7 @@ void main() {
       expect(tester.element(_cell(const LibraryHeadCell().key)), same(head), reason: 'the head stays in place');
       expect(tester.element(find.byKey(libraryCollectionKey)), same(collection), reason: 'one scroll, not a page');
       expect(_cell('artist:${MediaId.subsonic('ar0')}'), findsNothing);
-      expect(_cell(const LibraryKindFilterCell().key), findsNothing, reason: 'one kind on the shelf: no filter');
+      expect(find.byKey(const ValueKey('library-kind-all')), findsNothing, reason: 'one kind on the shelf: no pill');
     });
 
     testWidgets('should_glideSharedCells_when_filterSwitches', (tester) async {
@@ -159,9 +159,12 @@ void main() {
       final (c, _) = await _pump(tester, source);
       await _vm(c).selectTab(LibraryTab.albums);
       await _settle(tester);
-      expect(_cell(const LibraryKindFilterCell().key), findsOneWidget);
+      // The kinds are Albums' split pill in the chip row (YOI-92), not a line of the grid.
+      expect(find.byKey(const ValueKey('library-kind-all')), findsOneWidget);
 
-      await tester.tap(find.text('Singles & EPs'));
+      // On a phone the pill runs past the row's end: the row scrolls on to the part.
+      await tester.ensureVisible(find.byKey(const ValueKey('library-kind-singlesAndEps')));
+      await tester.tap(find.byKey(const ValueKey('library-kind-singlesAndEps')));
       await _settle(tester);
       expect(_cell('album:${MediaId.subsonic('a')}'), findsNothing);
       expect(_cell('album:${MediaId.subsonic('s')}'), findsOneWidget);

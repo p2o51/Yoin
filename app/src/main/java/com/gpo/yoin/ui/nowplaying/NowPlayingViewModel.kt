@@ -11,6 +11,7 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.YoinDevice
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.SongLinks
@@ -616,7 +617,8 @@ class NowPlayingViewModel(
 
     fun onAskBarCollapseRequested() = aboutController.onAskBarCollapseRequested()
 
-    fun askQuestion(question: String) = aboutController.askQuestion(question)
+    fun askQuestion(question: String, context: AskContext = AskContext.None) =
+        aboutController.askQuestion(question, context)
 
     fun regenerateAbout(entry: SongAboutEntry) = aboutController.regenerateAbout(entry)
 

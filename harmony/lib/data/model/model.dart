@@ -254,6 +254,7 @@ final class Track {
     bool clearUserRating = false,
     MediaId? albumId,
     MediaId? artistId,
+    CoverRef? coverArt,
   }) => Track(
         id: id,
         title: title,
@@ -261,7 +262,7 @@ final class Track {
         artistId: artistId ?? this.artistId,
         album: album,
         albumId: albumId ?? this.albumId,
-        coverArt: coverArt,
+        coverArt: coverArt ?? this.coverArt,
         durationSec: durationSec,
         trackNumber: trackNumber,
         discNumber: discNumber,
@@ -359,6 +360,30 @@ final class Album {
   /// [artist] / [artistId] are the first. Empty where the service names only [artist]. The album
   /// header's artist link offers each (albumArtistLinks in album_artist_links.dart; Android Album.artistCredits).
   final List<ArtistCredit> artistCredits;
+
+  /// The same album with another cover (the @ picker's results from another account carry URLs).
+  Album copyWith({CoverRef? coverArt}) => Album(
+    id: id,
+    name: name,
+    artist: artist,
+    artistId: artistId,
+    coverArt: coverArt ?? this.coverArt,
+    songCount: songCount,
+    durationSec: durationSec,
+    year: year,
+    genre: genre,
+    isStarred: isStarred,
+    tracks: tracks,
+    starredAt: starredAt,
+    addedAt: addedAt,
+    releaseType: releaseType,
+    version: version,
+    releaseDate: releaseDate,
+    recordLabels: recordLabels,
+    originalReleaseDate: originalReleaseDate,
+    contentRating: contentRating,
+    artistCredits: artistCredits,
+  );
 }
 
 final class Artist {
@@ -368,6 +393,10 @@ final class Artist {
   final int? albumCount;
   final CoverRef? coverArt;
   final bool isStarred;
+
+  /// The same artist with another picture.
+  Artist copyWith({CoverRef? coverArt}) =>
+      Artist(id: id, name: name, albumCount: albumCount, coverArt: coverArt ?? this.coverArt, isStarred: isStarred);
 }
 
 final class ArtistDetail {
@@ -425,6 +454,7 @@ final class Playlist {
   /// login name, ignoring case; no owner is null. Apple Music: a library
   /// playlist's `canEdit`; catalogue playlists stay null.
   final bool? ownedByMe;
+
   /// The service's own date for the playlist, ISO-8601 (Subsonic `created`,
   /// Apple Music `dateAdded`; Android Playlist.libraryAddedAt): a playlist
   /// backup shows it as "Playlist created".

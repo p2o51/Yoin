@@ -237,4 +237,34 @@ class NoteMentionControllerTest {
         assertEquals("https://covers/t2", c.artworkUrl(ownTrack))
         assertEquals(3, fetched)
     }
+
+    @Test
+    fun should_drawAnotherAccountsMention_andOpenItThere() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val studio = NoteMention(MentionKind.Track, "subsonic", "t-1", "Low Tide", account = "s-studio")
+        val elsewhere = MentionResolution.Elsewhere(studio, "p2", MediaId.subsonic("t-1"))
+        val sent = mutableListOf<MentionResolution.Elsewhere>()
+        val opened = mutableListOf<NoteDestination>()
+        var clock = 0L
+        val c = NoteMentionController(
+            resolver = MentionResolver { elsewhere },
+            account = { MentionAccount("p1", "subsonic") },
+            scope = scope,
+            trackAlbum = { MediaId.subsonic("al-1") },
+            navigate = { _, destination -> opened += destination },
+            now = { clock += 10 * NoteMentionController.OPEN_COOLDOWN_MS; clock },
+            openElsewhere = { _, it -> sent += it },
+        )
+
+        // it names another account: not taken at once for this one's song of the same id
+        assertFalse(c.isResolved(studio))
+        scope.advanceUntilIdle()
+        assertTrue(c.isResolved(studio))
+
+        c.open(context, studio)
+        scope.advanceUntilIdle()
+        assertEquals(listOf(elsewhere), sent)
+        // nothing opens in the account in use
+        assertTrue(opened.isEmpty())
+    }
 }
