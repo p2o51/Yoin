@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,10 @@ import com.gpo.yoin.desktop.res.settings_add_subsonic
 import com.gpo.yoin.desktop.res.spotify_plan_premium_required
 import com.gpo.yoin.desktop.res.spotify_reconnect_body
 import com.gpo.yoin.desktop.res.spotify_sign_in_again
+import com.gpo.yoin.desktop.res.settings_spotify_background_body
+import com.gpo.yoin.desktop.res.settings_spotify_background_missing
+import com.gpo.yoin.desktop.res.settings_spotify_background_title
+import com.gpo.yoin.desktop.res.settings_spotify_get
 import com.gpo.yoin.desktop.res.settings_keychain_note
 import com.gpo.yoin.desktop.res.settings_no_accounts
 import com.gpo.yoin.desktop.res.settings_player_fake
@@ -181,6 +186,10 @@ fun SettingsPage(app: YoinApp) {
                     ) { Text(signOutLabel) }
                 }
             }
+            // Spotify's account area: background playback through the Spotify app (Mac only; hidden on Windows).
+            if (store.accounts.any { it.kind == AccountKind.SPOTIFY }) {
+                app.spotifyBackground?.let { SpotifyBackgroundSetting(app, it, store.settings.spotifyBackground) }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_add_subsonic)) }
                 if (store.accounts.none { it.kind == AccountKind.APPLE_MUSIC }) {
@@ -265,9 +274,48 @@ fun SettingsPage(app: YoinApp) {
 
 /** Test tags of Settings › Streaming quality and Lyrics. */
 object SettingsTags {
+    const val SPOTIFY_BACKGROUND = "settings.spotifyBackground"
+    const val SPOTIFY_BACKGROUND_GET = "settings.spotifyBackground.get"
     fun quality(key: String) = "settings.quality.$key"
     fun leveling(key: String) = "settings.leveling.$key"
     fun language(name: String) = "settings.translationLanguage.$name"
+}
+
+/**
+ * Settings › Spotify › Play through Spotify in the background (hidden), Mac only: a switch, what it does (the Dock icon
+ * stays), and — when the Spotify app isn't installed — that it's needed, with a link to get it (the switch is off
+ * then). Installed is read again every few seconds while Settings is open, so installing Spotify needs no restart.
+ */
+@Composable
+private fun SpotifyBackgroundSetting(app: YoinApp, background: com.gpo.yoin.desktop.spotify.SpotifyBackground, on: Boolean) {
+    val first = remember(background) { background.host.installed() }
+    val installed by androidx.compose.runtime.produceState(first, background) {
+        while (true) {
+            kotlinx.coroutines.delay(3_000)
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { background.host.installed() }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(YoinContainerShapes.Card).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(stringResource(Res.string.settings_spotify_background_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(if (installed) Res.string.settings_spotify_background_body else Res.string.settings_spotify_background_missing),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!installed) {
+                TextButton(onClick = { app.getSpotify() }, modifier = Modifier.offset(x = (-12).dp).handCursor().testTag(SettingsTags.SPOTIFY_BACKGROUND_GET)) {
+                    Text(stringResource(Res.string.settings_spotify_get))
+                }
+            }
+        }
+        androidx.compose.material3.Switch(
+            checked = on && installed, onCheckedChange = { app.setSpotifyBackground(it) }, enabled = installed,
+            modifier = Modifier.testTag(SettingsTags.SPOTIFY_BACKGROUND).handCursor(),
+        )
+    }
 }
 
 /**

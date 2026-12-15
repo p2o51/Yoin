@@ -58,6 +58,8 @@ import com.gpo.yoin.desktop.res.devices_choose_macos
 import com.gpo.yoin.desktop.res.devices_current
 import com.gpo.yoin.desktop.res.devices_follows_macos
 import com.gpo.yoin.desktop.res.devices_open_spotify_sub
+import com.gpo.yoin.desktop.res.devices_play_here
+import com.gpo.yoin.desktop.res.devices_play_here_sub
 import com.gpo.yoin.desktop.res.devices_playing_on
 import com.gpo.yoin.desktop.res.devices_refresh
 import com.gpo.yoin.desktop.res.devices_spotify_empty
@@ -213,10 +215,21 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
                 )
             }
             if (ui.loaded && ui.devices.none { it.id == ui.thisMacId && ui.thisMacId != null }) {
-                DeviceRow(
-                    YoinSymbols.Launch, stringResource(Res.string.spotify_open), stringResource(Res.string.devices_open_spotify_sub), current = false, playing = false,
-                    modifier = Modifier.testTag(SpotifyTags.OPEN_SPOTIFY),
-                ) { app.openSpotify() }
+                // Settings' background playback on: This Mac starts Spotify hidden and plays here, instead of opening it.
+                val store by app.store.data.collectAsState()
+                val background = app.spotifyBackground
+                val hidden = remember(store.settings.spotifyBackground, background) { background?.ready() == true }
+                if (hidden) {
+                    DeviceRow(
+                        YoinSymbols.Computer, stringResource(Res.string.devices_play_here), stringResource(Res.string.devices_play_here_sub), current = false, playing = false,
+                        modifier = Modifier.testTag(SpotifyTags.PLAY_HERE),
+                    ) { app.playOnThisMac() }
+                } else {
+                    DeviceRow(
+                        YoinSymbols.Launch, stringResource(Res.string.spotify_open), stringResource(Res.string.devices_open_spotify_sub), current = false, playing = false,
+                        modifier = Modifier.testTag(SpotifyTags.OPEN_SPOTIFY),
+                    ) { app.openSpotify() }
+                }
             }
             HandOff(app)
         }

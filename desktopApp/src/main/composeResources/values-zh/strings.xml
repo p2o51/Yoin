@@ -232,6 +232,14 @@
     <string name="spotify_reconnect">Spotify 授权已过期。请在设置中重新连接。</string>
     <string name="spotify_devices_permission">列出设备需要重新连接 Spotify（新权限）。</string>
     <string name="spotify_unavailable">Spotify 播放不可用。</string>
+    <string name="settings_spotify_background_title">在后台使用 Spotify 播放（隐藏窗口）</string>
+    <string name="settings_spotify_background_body">没有设备在播放时，Yoin 会在后台打开 Spotify，不显示窗口，在这台 Mac 上播放。程序坞里的 Spotify 图标会保留。</string>
+    <string name="settings_spotify_background_missing">需要这台 Mac 上装有 Spotify App，现在还没装。</string>
+    <string name="settings_spotify_get">下载 Spotify</string>
+    <string name="spotify_starting_background">正在后台打开 Spotify…</string>
+    <string name="spotify_background_failed">Spotify 没能在后台打开。打开它就能播放。</string>
+    <string name="devices_play_here">在这台 Mac 上播放</string>
+    <string name="devices_play_here_sub">在后台打开 Spotify，不显示窗口</string>
     <string name="settings_add_spotify">添加 Spotify</string>
     <string name="spotify_tagline">你的 Spotify 资料库，通过 Spotify 应用播放</string>
     <string name="spotify_intro_library_title">资料库</string>

@@ -109,6 +109,7 @@ object SpotifyTags {
     const val DEVICES_ERROR = "spotify-devices-error"
     const val REFRESH = "spotify-devices-refresh"
     const val OPEN_SPOTIFY = "spotify-open"
+    const val PLAY_HERE = "spotify-play-here"
     fun device(id: String) = "spotify-device-$id"
 }
 

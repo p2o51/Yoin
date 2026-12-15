@@ -111,8 +111,17 @@ fun main() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + com.gpo.yoin.desktop.app.CrashLog.coroutineHandler)
     // Spotify plays in the Spotify app or on a Connect speaker; Yoin drives it (SpotifyConnectPlayer).
     var appRef: YoinApp? = null
-    val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false })
     val store = LocalStore(storeFile)
+    // Settings › Play through Spotify in the background (Mac): starts the Spotify app hidden when there's nowhere to
+    // play. Against a fake Spotify server the fake is told instead (never the real app); elsewhere nothing runs.
+    val spotifyBackground = com.gpo.yoin.desktop.spotify.SpotifyBackground(
+        scope = appScope,
+        host = if (SpotifyAuthConfig.isFake) FakeServerSpotifyApp else com.gpo.yoin.desktop.spotify.MacSpotifyAppHost.orNone(),
+        enabled = { store.data.value.settings.spotifyBackground },
+        yoinInputAgeS = YoinInput::ageSeconds,
+    )
+    YoinInput.install()
+    val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false }, background = spotifyBackground)
     val secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore()
     // Cloud sync with Android (Google Drive appDataFolder); off until the user turns it on in Settings.
     val cloudSync = com.gpo.yoin.desktop.sync.MacCloudSync(
@@ -135,7 +144,8 @@ fun main() {
         openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
         revealFile = ::revealInFinder,
-        openExternal = ::openServicePage,
+        // Open in Spotify shows Spotify: a hidden start stops keeping it hidden.
+        openExternal = { url -> spotifyBackground.stopHiding(); openServicePage(url) },
         // Library's lists and covers are kept in the cache folder: a launch shows the last library at once.
         libraryCache = com.gpo.yoin.desktop.data.LibraryCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
     )
@@ -233,6 +243,46 @@ private fun launchSpotifyApp() {
         return
     }
     runCatching { ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() }
+}
+
+/**
+ * The Spotify app for background playback against a fake Spotify server (development): "starting" it posts the fake's
+ * `/_dev/open-spotify` (adds this Mac's device), so the real Spotify app is never launched or hidden.
+ */
+private object FakeServerSpotifyApp : com.gpo.yoin.desktop.spotify.SpotifyAppHost {
+    override val supported = true
+    override fun installed() = true
+    override fun launchHidden(): com.gpo.yoin.desktop.spotify.SpotifyAppLaunch {
+        launchSpotifyApp()
+        System.err.println("yoin.spotify: fake server — would start com.spotify.client hidden")
+        return com.gpo.yoin.desktop.spotify.SpotifyAppLaunch.STARTED
+    }
+    override fun state(): com.gpo.yoin.desktop.spotify.SpotifyAppState? = null
+    override fun hide() = Unit
+    override fun secondsSinceUserInput() = Double.POSITIVE_INFINITY
+}
+
+/**
+ * When Yoin's own windows last got a click or key press (an AWT listener), so background playback can tell a click in
+ * Yoin from a Dock click on Spotify ([com.gpo.yoin.desktop.spotify.SpotifyHideRule]).
+ */
+private object YoinInput {
+    @Volatile
+    private var lastNanos = 0L
+
+    fun ageSeconds(): Double = if (lastNanos == 0L) Double.POSITIVE_INFINITY else (System.nanoTime() - lastNanos) / 1e9
+
+    fun install() {
+        if (java.awt.GraphicsEnvironment.isHeadless()) return
+        runCatching {
+            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+                { e ->
+                    if (e.id == java.awt.event.MouseEvent.MOUSE_PRESSED || e.id == java.awt.event.KeyEvent.KEY_PRESSED) lastNanos = System.nanoTime()
+                },
+                java.awt.AWTEvent.MOUSE_EVENT_MASK or java.awt.AWTEvent.KEY_EVENT_MASK,
+            )
+        }
+    }
 }
 
 /** macOS's Sound settings (the Devices popover's AirPlay & Bluetooth hand-off) — only from that click. */
