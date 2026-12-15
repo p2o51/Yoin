@@ -111,6 +111,7 @@ object LibraryTags {
     const val SORT = "library.sort"
     const val LAYOUT = "library.layout"
     const val GRID = "library.grid"
+    const val COLLAPSE = "library.collapse"
     fun chip(f: LibraryFilter) = "library.chip.${f.name}"
     fun cell(key: String) = "library.cell.$key"
 }
@@ -178,9 +179,13 @@ private data class LibraryStoreSlice(
     val plays: List<com.gpo.yoin.desktop.data.PlayRecord>,
 )
 
+/**
+ * The one Library (YOI-93): drawn in the window's large room while the Library is expanded, Home compact beside it.
+ * [onCollapse] puts a key at the head's end that hands the large room back (⌘B).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryPage(app: YoinApp) {
+fun LibraryPage(app: YoinApp, onCollapse: (() -> Unit)? = null) {
     LibraryBench.pageOpened()
     val view by app.libraryFeed.state.collectAsState()
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
@@ -235,7 +240,15 @@ fun LibraryPage(app: YoinApp) {
                 }
                 Spacer(Modifier.width(16.dp))
             }
-            LibraryStatus(view, Modifier.weight(1f))
+            // The status line takes the rest of the row (it may be empty), so the collapse key keeps the row's end.
+            Box(Modifier.weight(1f)) { LibraryStatus(view) }
+            if (onCollapse != null) {
+                RoundKey(
+                    YoinSymbols.ChevronLeft, stringResource(Res.string.library_collapse), onCollapse,
+                    modifier = Modifier.testTag(LibraryTags.COLLAPSE), keys = "${com.gpo.yoin.desktop.shell.CMD} B", size = 36.dp, iconSize = 20.dp,
+                    fire = ClickFire.Press,
+                )
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.popAnchor(app, Anchors.LIBRARY_CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

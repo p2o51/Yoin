@@ -103,17 +103,18 @@ queue — song ids only — after each edit).
 
 | Piece | File | Notes |
 |---|---|---|
-| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; as the window narrows the expanded rail collapses, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
-| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred, greeting + shortcuts + settings + avatar (account menu with Edit Home) |
-| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp collapsed, 48 dp expanded; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail, collapsed or expanded (the collapsed rail's tooltip has it); ⌘B expands (filters, titles) |
+| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; the large room ≥ 560; as the window narrows the panel narrows (360 → 312), then (Library expanded) compact Home steps aside, then the panel closes; compact Home is 24 % of the window, 280–320; search field → compact → round key; greeting hides < 1120 and while compact Home shows it |
+| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + Library + search centred (whichever room is large is lit; Library ⌘B swaps, Home ⌘1 takes the large room back), greeting + shortcuts + settings + avatar (account menu with Edit Home) |
+| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail (the tooltip has it); the handle at its foot (or ⌘B) expands the Library: "Library expanded" below |
 | Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like, on the press (YOI-61); **Add to playlist** is its right-click menu (Add to playlist ›, the picker cascading as in the track menus; it was a 0.45 s hold, Android's `onLongClick`, owner 2026-12-07) and ⇧⌘D; where the account can't add to playlists (Apple Music's library key, as Android) there's no menu. Mode and volume persist in settings |
 | Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`ported/component/EdgeFade.kt`) |
 | Add to playlist | `shell/PlaylistPopover.kt` | a popover ("Popup system" below) from ⇧⌘D and the menus' Add to playlist › submenu (the heart's right-click menu too): search, New playlist (inline, or `New playlist "query"`), Saved in (Liked Songs) / Recently updated, multi-toggle, Cancel / Done, Undo toast. Playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time, most recently changed first |
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
-| Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
-| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2 (Home / Library), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
+| Library expanded | `shell/LibraryHomeRooms.kt`, `pages/CompactHome.kt` | YOI-93, below |
+| Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"; the large room while expanded, not a page of its own), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1 / ⌘2 (Home large / Library expanded), ⌘B (swap), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
 **First acceptance pass (YOI-43, 2026-12-05).** Ring hold rates / heart hold adds to a playlist (above); side-panel
@@ -551,7 +552,7 @@ longer rows (`AppleMusicMapper.song`).
   flushes the store and stops the player). Then:
   - **File**: Close Window ⌘W.
   - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A — a click sends the chord to the focused field.
-  - **View**: Home ⌘1, Library ⌘2, Search ⌘F, Back ⌘[, Forward ⌘], Expand / Collapse Sidebar ⌘B, Show / Hide Lyrics,
+  - **View**: Home ⌘1, Library ⌘2, Search ⌘F, Back ⌘[, Forward ⌘], Expand / Collapse Library ⌘B, Show / Hide Lyrics,
     About and Note ⇧⌘P, Focus ⌘L (checked).
   - **Playback**: Play / Pause (Space; the label follows the player), Next Song ⌘→, Previous Song ⌘←, Shuffle (checked),
     Repeat › Off / All / One (the phone's modes: shuffle always loops, so Off is greyed while shuffled), Increase /
@@ -1008,6 +1009,46 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
   PNGs light / dark).
 
+## Library expanded: Library large, Home compact (YOI-93, 2026-12-15)
+
+The owner: Home and Library sit side by side, one large and one small; opening Library must not push a new Library
+page — the other one becomes compact. So the window has two rooms with one edge between them
+(`shell/LibraryHomeRooms.kt`):
+
+- **Collapsed** (the default, as before): the Library is its rail (76 dp) on the left, the page — Home, or whatever is
+  open — the large room.
+- **Expanded** (⌘B, the top row's Library key, View › Expand Library, ⌘2 / View › Library, the rail's foot handle): the
+  Library takes the large room — the one Library page (Inbox, the filter chips, search, sort, grid / list, in its
+  existing style; the separate Library route is gone) — and Home becomes **compact Home** in the room on the **right**
+  (24 % of the window, 280–320 dp, `pages/CompactHome.kt`): "Home" + the greeting + the account, then in the account's
+  Home order (Edit Home's switches hold) Activities as rows (cover on its shape, title, artist · when), Jump Back In as
+  small covers three to a row, Recently Played as a shelf of 64 dp covers; hover play key, right-click menus as on Home.
+  Echoes, Recently Added, Your Playlists and Memories wait for Home large. "Expand Home" (⌘1) in its head, or the
+  Library's ‹ key, hands the large room back. The top row's greeting moves into compact Home while it shows.
+- **Why the right**: the Library grows out of its own rail and Home keeps its side, so the swap is one edge gliding
+  across the window; nothing crosses or teleports, and the reading order stays Library → Home.
+- **Motion**: toggled where you are, the edge glides (`YoinMotion.swapSpec`, critically damped ≈ 300 ms on the desktop,
+  the slow spatial spring on the phone profile); each room's contents keep their final width (no reflow per frame) — the
+  Library uncovered from the left, the page / compact Home kept to the right edge — the outgoing ones fade out by 30 %
+  of the glide, the incoming in from 30 % (Library) / 55 % (Home), and the tints follow (the large room's gradient, the
+  small room's flat surface). Reduce motion: the rooms take their sizes at once, the contents only cross-fade. A page
+  change never glides (YOI-61: pages appear in the next frame).
+- **History**: expanded is a state of the place you're on (`Navigator.libraryExpanded`), not a place: toggles never
+  enter Back / Forward. Opening an album / artist / playlist (from the Library, compact Home or anywhere) pushes it
+  as before and shows it large with the Library back on its rail; **Back returns to the expanded Library**, its scroll
+  and filter as left. Search, Settings, Memories likewise open large. Opening the page that is under the expanded
+  Library shows it (no new place).
+- **Kept**: `settings.railExpanded` (the old key) follows what the window shows, so a relaunch opens as it was left.
+- **Narrow windows**: the Library keeps ≥ 560; with the panel open the panel narrows first, then compact Home steps
+  aside (the Library then takes the whole room), then the panel closes. At the minimum window (960) without the panel
+  compact Home keeps 280.
+- **Focus**: only the visible content of each room is composed, so Tab goes top row → Library → compact Home (or rail →
+  page) → panel → bar.
+- Tests: `ShellLayoutTest` (widths, the narrowing order), `NavigatorTest` (state of the place, Back / Forward),
+  `MacMenusTest`, `LibraryExpandedUiTest` (the glide in the real shell, pages from either side, Back, Expand Home,
+  Reduce motion, the minimum window; PNGs `yoi93-*`: collapsed / expanded, light / dark, 1280 and 960 wide, Chinese, and
+  three frames of the glide).
+
 ## Desktop feel: instant clicks, no phone motion (YOI-61 phase 1, 2026-12-07)
 
 The Mac app responds where and when you click, as AppKit and Spotify do. Owner's decisions (2026-12-07): the desktop
@@ -1021,7 +1062,7 @@ closes it; menu rows keep the arrow cursor, keys and cards the hand.
 | Clicks | `shell/DesktopClickable.kt` (`Modifier.desktopClickable`) | acts on the **press** for selection and navigation (rail, cards, rows, chips, Back / Forward / Home / Settings, the Queue and Devices keys) and on the **release** for commits (play / pause, next / previous, dialog buttons); a double-click is told by macOS's click count (`MouseEvent.getClickCount`, the user's own speed), so the first click is never held back (Compose's `combinedClickable` waited 300 ms on every one). Hand cursor, Tab focus + the 2 dp ring, Return / Space, Button role and VoiceOver's click built in; the secondary button is left to `contextMenu`. Track rows: press selects, the second click plays; the rail: press opens, the second click plays; song rows (Library, Artist, Search) and Inbox rows: press plays / opens; lyric note lines: press seeks, the second click edits |
 | Cards | `pages/HomePage.kt` (`itemGestures`, `CoverWithPlay`) | Home, Library, Artist and Search cells open on the press; while hovered a primary play key sits on the cover's corner and plays on release. No double-click |
 | State layer | `theme/DesktopFeel.kt` (`DesktopStateLayer`, the theme's `LocalIndication`) | the content colour at 8 % on hover and 12 % while pressed, drawn the frame after the event, no fade, draw-only; no ripple anywhere (`LocalRippleConfiguration` null) |
-| Motion | `ported/theme/YoinShapesMotion.kt` (`MotionProfile.DESKTOP`), `DesktopMotionScheme` for Material | every spring critically damped: movement ≈ 66 ms, fades ≈ 86 ms, cover cross-fades ≈ 133 ms, hover / press colours none; nothing scales or slides in; no press or hover scales (heart squish, bar cover 1.04, rail artist lift); the rail's morph ≈ 110 ms; the lyrics' auto-scroll keeps a calm glide. `-Pyoin.dev.motion=phone` brings the expressive springs back for A/B. Android is untouched |
+| Motion | `ported/theme/YoinShapesMotion.kt` (`MotionProfile.DESKTOP`), `DesktopMotionScheme` for Material | every spring critically damped: movement ≈ 66 ms, fades ≈ 86 ms, cover cross-fades ≈ 133 ms, hover / press colours none; nothing scales or slides in; no press or hover scales (heart squish, bar cover 1.04, rail artist lift); the rail's morph ≈ 110 ms; the lyrics' auto-scroll keeps a calm glide; the Library ⇄ Home swap ≈ 300 ms (YOI-93). `-Pyoin.dev.motion=phone` brings the expressive springs back for A/B. Android is untouched |
 | Pages | `shell/YoinShell.kt` | the new page replaces the old one in the next frame (no cross-fade, no scale) |
 | Surfaces | `shell/Popups.kt` (`AnchoredSurface`), `Overlays.kt`, `ConfirmDialog.kt`, `Common.kt` (`TipBubble`) | fully drawn in their first frame; close with a ≈ 74 ms fade; a click outside a popover closes it and does nothing else |
 | Theme | `theme/DesktopTheme.kt` | a new cover's colours snap (one recomposition) instead of 27 colours animating for ≈ 240 ms |

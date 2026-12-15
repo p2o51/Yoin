@@ -10,10 +10,10 @@ class NavigatorTest {
     @Test
     fun backAndForwardWalkTheHistory() {
         val n = Navigator()
-        n.go(Route.Library)
+        n.go(Route.Settings)
         n.go(Route.Album("a", DesktopSource.SUBSONIC))
         assertTrue(n.back())
-        assertEquals(Route.Library, n.current)
+        assertEquals(Route.Settings, n.current)
         assertTrue(n.canGoForward)
         assertTrue(n.forward())
         assertEquals(Route.Album("a", DesktopSource.SUBSONIC), n.current)
@@ -23,9 +23,9 @@ class NavigatorTest {
     @Test
     fun goingSomewhereNewDropsTheForwardHistory() {
         val n = Navigator()
-        n.go(Route.Library)
-        n.back()
         n.go(Route.Settings)
+        n.back()
+        n.go(Route.MemoryLedger)
         assertFalse(n.canGoForward)
     }
 
@@ -43,8 +43,8 @@ class NavigatorTest {
     @Test
     fun theSamePageTwiceIsOneStep() {
         val n = Navigator()
-        n.go(Route.Library)
-        n.go(Route.Library)
+        n.go(Route.Settings)
+        n.go(Route.Settings)
         n.back()
         assertEquals(Route.Home, n.current)
         assertFalse(n.canGoBack)
@@ -67,7 +67,7 @@ class NavigatorTest {
         val n = Navigator()
         n.go(Route.Album("a", DesktopSource.SUBSONIC))
         val first = n.currentKey
-        n.go(Route.Library)
+        n.go(Route.Settings)
         n.go(Route.Album("a", DesktopSource.SUBSONIC))
         assertTrue(n.currentKey != first, "a new visit starts at the top, as in a browser")
     }
@@ -86,7 +86,7 @@ class NavigatorTest {
         val n = Navigator()
         val forgotten = mutableListOf<Long>()
         n.onForget = { forgotten += it }
-        n.go(Route.Library)
+        n.go(Route.MemoryLedger)
         n.go(Route.Settings)
         val settings = n.currentKey
         n.back()
@@ -107,5 +107,41 @@ class NavigatorTest {
         var steps = 0
         while (n.back()) steps++
         assertEquals(Navigator.MAX_HISTORY, steps)
+    }
+
+    @Test
+    fun theExpandedLibraryIsAStateOfThePlaceNotAPlace() {
+        val seen = mutableListOf<Boolean>()
+        val n = Navigator(startLibraryExpanded = true)
+        n.onLibraryExpanded = { seen += it }
+        assertTrue(n.libraryExpanded, "the window opens as it was left")
+        n.setLibraryExpanded(false)
+        n.setLibraryExpanded(true)
+        assertFalse(n.canGoBack, "toggling never fills the history")
+        assertTrue(n.libraryChangeAnimates, "a toggle glides")
+        val album = Route.Album("a", DesktopSource.SUBSONIC)
+        n.go(album)
+        assertFalse(n.libraryExpanded, "a page opened from the expanded Library shows large")
+        assertFalse(n.libraryChangeAnimates, "a page change snaps")
+        assertTrue(n.back())
+        assertTrue(n.libraryExpanded, "Back: the expanded Library again")
+        assertTrue(n.forward())
+        assertFalse(n.libraryExpanded)
+        assertEquals(listOf(false, true, false, true, false), seen)
+    }
+
+    @Test
+    fun openingThePageUnderTheExpandedLibraryShowsIt() {
+        val n = Navigator()
+        val album = Route.Album("a", DesktopSource.SUBSONIC)
+        n.go(album)
+        n.setLibraryExpanded(true)
+        n.go(album)
+        assertFalse(n.libraryExpanded)
+        assertEquals(album, n.current)
+        assertTrue(n.canGoBack)
+        n.back()
+        assertEquals(Route.Home, n.current)
+        assertFalse(n.canGoBack, "no extra place")
     }
 }

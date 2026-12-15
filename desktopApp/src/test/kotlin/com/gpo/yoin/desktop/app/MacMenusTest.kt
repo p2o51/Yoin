@@ -175,7 +175,10 @@ class MacMenusTest {
         w.mainShown = false
         command(app, "view.library").action()
         assertEquals(listOf("showMain"), w.calls)
-        assertEquals(Route.Library, app.nav.current)
+        assertTrue(app.libraryExpanded, "View › Library expands the one Library (YOI-93)")
+        assertEquals(Route.Home, app.nav.current)
+        command(app, "view.home").action()
+        assertFalse(app.libraryExpanded, "View › Home gives Home the large room back")
         w.mainShown = false
         command(app, "help.shortcuts").action()
         assertEquals(Overlay.Shortcuts, app.overlay)

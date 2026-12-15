@@ -53,6 +53,13 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     @Volatile
     var albumGate: java.util.concurrent.CountDownLatch? = null
 
+    /**
+     * `getCoverArt` answers a made-up cover (a two-tone PNG, its hues from the id) instead of an error, so screenshots
+     * show covers (YOI-93's boards).
+     */
+    @Volatile
+    var coverArt = false
+
     /** Every `getAlbum` request's id. */
     val albumCalls = CopyOnWriteArrayList<String>()
 
@@ -103,6 +110,13 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
             val params = pairs.toMap()
             fun all(key: String) = pairs.filter { it.first == key }.map { it.second }
             val id = params["id"].orEmpty()
+            if (endpoint == "getCoverArt" && coverArt) {
+                val png = cover(id, params["size"]?.toIntOrNull()?.coerceIn(32, 600) ?: 300)
+                ex.responseHeaders.add("Content-Type", "image/png")
+                ex.sendResponseHeaders(200, png.size.toLong())
+                ex.responseBody.use { it.write(png) }
+                return@createContext
+            }
             val body = when (endpoint) {
                 "ping" -> ok("")
                 "getAlbumList2" -> {
@@ -221,6 +235,23 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
 
     private fun failed() =
         """{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":0,"message":"refused"}}}"""
+
+    /** A made-up cover for [id]: two hues from its hash, a soft diagonal and a disc, [size] px square. */
+    private fun cover(id: String, size: Int): ByteArray {
+        val h = (id.hashCode() and 0x7fffffff)
+        val a = java.awt.Color.getHSBColor((h % 360) / 360f, 0.55f, 0.82f)
+        val b = java.awt.Color.getHSBColor(((h / 360 + 140) % 360) / 360f, 0.6f, 0.42f)
+        val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = img.createGraphics()
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g.paint = java.awt.GradientPaint(0f, 0f, a, size.toFloat(), size.toFloat(), b)
+        g.fillRect(0, 0, size, size)
+        g.color = java.awt.Color(255, 255, 255, 70)
+        val d = size * (0.3f + (h % 5) * 0.08f)
+        g.fillOval(((size - d) * ((h % 7) / 6f)).toInt(), ((size - d) * ((h % 3) / 2f)).toInt(), d.toInt(), d.toInt())
+        g.dispose()
+        return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+    }
 
     override fun close() = server.stop(0)
 }

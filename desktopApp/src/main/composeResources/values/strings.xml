@@ -137,9 +137,10 @@
     <string name="panel_note">Note</string>
     <string name="queue_empty">Nothing queued</string>
     <string name="queue_title">Queue</string>
-    <string name="rail_collapse">Collapse</string>
-    <string name="rail_expand">Expand</string>
-    <string name="rail_title">Your library</string>
+    <string name="nav_library">Library</string>
+    <string name="library_collapse">Collapse Library</string>
+    <string name="home_expand">Expand Home</string>
+    <string name="rail_expand">Expand Library</string>
     <string name="retry">Try again</string>
     <string name="sc_esc">Back out one layer</string>
     <string name="sc_focus">Focus</string>
@@ -151,7 +152,7 @@
     <string name="sc_play_pause">Play / pause</string>
     <string name="sc_playback">Playback</string>
     <string name="sc_prev_next">Previous / next</string>
-    <string name="sc_rail">Collapse / expand the rail</string>
+    <string name="sc_rail">Swap Library and Home</string>
     <string name="sc_search">Search</string>
     <string name="sc_seek">Back / forward 5 s</string>
     <string name="sc_sheet">This sheet</string>
@@ -542,8 +543,8 @@
     <string name="mb_search">Search</string>
     <string name="mb_back">Back</string>
     <string name="mb_forward">Forward</string>
-    <string name="mb_expand_rail">Expand Sidebar</string>
-    <string name="mb_collapse_rail">Collapse Sidebar</string>
+    <string name="mb_expand_rail">Expand Library</string>
+    <string name="mb_collapse_rail">Collapse Library</string>
     <string name="mb_show_panel">Show Lyrics, About and Note</string>
     <string name="mb_hide_panel">Hide Lyrics, About and Note</string>
     <string name="mb_focus">Focus</string>

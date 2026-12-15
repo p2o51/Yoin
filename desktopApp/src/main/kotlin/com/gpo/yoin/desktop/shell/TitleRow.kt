@@ -68,6 +68,8 @@ import com.gpo.yoin.desktop.res.greeting_night
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.nav_forward
 import com.gpo.yoin.desktop.res.nav_home
+import com.gpo.yoin.desktop.res.nav_library
+import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_title
 import com.gpo.yoin.desktop.res.settings
@@ -104,8 +106,15 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val home = app.nav.current == Route.Home
-            HomeKey(home) { app.nav.root(Route.Home) }
+            // Home and Library side by side (YOI-93): whichever has the large room is lit. Library swaps the two rooms'
+            // sizes where you are (⌘B); Home takes the large room back, or goes Home.
+            val expanded = app.libraryExpanded
+            HomeKey(app.nav.current == Route.Home && !expanded) { app.showHome() }
+            RoundKey(
+                if (expanded) YoinSymbols.LibraryFilled else YoinSymbols.Library,
+                stringResource(Res.string.nav_library), app::toggleLibrary, keys = "$CMD B", selected = expanded, size = 44.dp,
+                modifier = Modifier.testTag(TitleTags.LIBRARY), fire = ClickFire.Press,
+            )
             SearchBox(app, m)
         }
         Row(
@@ -128,8 +137,15 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
     }
 }
 
+/** Test tags of the top row. */
+object TitleTags {
+    const val HOME = "title.home"
+    const val LIBRARY = "title.library"
+}
+
+/** The time of day's greeting (the top row's, and compact Home's while it is shown). */
 @Composable
-private fun greeting(): String {
+fun greeting(): String {
     val h = LocalTime.now().hour
     return stringResource(
         when (h) {
@@ -146,6 +162,7 @@ private fun HomeKey(selected: Boolean, onClick: () -> Unit) {
     RoundKey(
         if (selected) YoinSymbols.HomeFilled else YoinSymbols.Home,
         stringResource(Res.string.nav_home), onClick, keys = "$CMD 1", selected = selected, size = 44.dp, fire = ClickFire.Press,
+        modifier = Modifier.testTag(TitleTags.HOME),
     )
 }
 
@@ -260,7 +277,7 @@ fun accountMenu(app: YoinApp, addAccount: String, editHome: String, settings: St
             },
             listOf(
                 MenuAction(YoinSymbols.Add, addAccount) { app.nav.go(Route.SignIn) },
-                MenuAction(YoinSymbols.Edit, editHome) { app.nav.root(Route.Home); app.overlay = Overlay.EditHome },
+                MenuAction(YoinSymbols.Edit, editHome) { app.showHome(); app.overlay = Overlay.EditHome },
                 MenuAction(YoinSymbols.Settings, settings, "$CMD ,") { app.nav.go(Route.Settings) },
             ),
         ).filter { it.isNotEmpty() },

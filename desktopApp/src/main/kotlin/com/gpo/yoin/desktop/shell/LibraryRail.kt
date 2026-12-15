@@ -1,11 +1,8 @@
 package com.gpo.yoin.desktop.shell
 
 import com.gpo.yoin.desktop.pages.prefetchOnHover
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,15 +64,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import com.gpo.yoin.desktop.res.filter_albums
-import com.gpo.yoin.desktop.res.filter_all
-import com.gpo.yoin.desktop.res.filter_artists
-import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.kind_artist
 import com.gpo.yoin.desktop.res.kind_playlist
-import com.gpo.yoin.desktop.res.rail_collapse
 import com.gpo.yoin.desktop.res.rail_expand
-import com.gpo.yoin.desktop.res.rail_title
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -84,7 +75,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyTarget
-import androidx.compose.foundation.LocalIndication
 
 /** The rail's shelf: what was played lately first, then the playlists, then a few artists (loaded in parallel). */
 suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
@@ -100,14 +90,20 @@ suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
 }
 
 /**
- * The left library rail (prototype V1 .rail): collapsed, a column of covers on their Yoin shapes, the open
- * page's and the playing one's marked on the edge; expanded, the shelf with filters and titles. ⌘B toggles it.
+ * The left library rail (prototype V1 .rail): a column of covers on their Yoin shapes, the open page's and the playing
+ * one's marked on the edge — the Library's compact room. ⌘B (or the handle) expands the Library: it takes the large room
+ * and Home becomes the compact one (YOI-93, [YoinShell]); there is no wider rail any more. [shelf] is the shell's (kept
+ * across the swap, so the rail comes back drawn); null reads it here.
  */
 @Composable
-fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
+fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier, shelf: List<LibraryItem>? = null) {
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("rail") }
-    val (load, _) = rememberLoad(app.libraryEpoch) { loadShelf(app) }
-    val rawItems = (load as? Load.Ready)?.value.orEmpty()
+    val rawItems = if (shelf != null) {
+        shelf
+    } else {
+        val (load, _) = rememberLoad(app.libraryEpoch) { loadShelf(app) }
+        (load as? Load.Ready)?.value.orEmpty()
+    }
     // A playlist deleted here leaves at once; one renamed shows its new name (Mac 0.8 WP12).
     val hiddenPlaylists = app.hiddenPlaylists.toSet()
     val items = remember(rawItems, hiddenPlaylists, app.playlistsEpoch) {
@@ -118,59 +114,29 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
         .collectAsState(app.store.data.value.shownAlbumScores)
     val playingAlbum by remember(app) { app.playback.map { it.current?.let { t -> app.itemFor(t).albumId } }.distinctUntilChanged() }
         .collectAsState(app.playback.value.current?.let { app.itemFor(it).albumId })
-    var filter by remember { mutableStateOf("all") }
-    val shown = remember(items, m.railExpanded, filter) {
-        if (!m.railExpanded || filter == "all") items else items.filter {
-            when (filter) {
-                "albums" -> it.kind == ItemKind.ALBUM
-                "playlists" -> it.kind == ItemKind.PLAYLIST
-                else -> it.kind == ItemKind.ARTIST
-            }
-        }
-    }
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxHeight().width(m.railWidth.dp).clip(YoinShapeTokens.ExtraLarge).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(m.railExpanded, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
-                Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(Res.string.rail_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                        RoundKey(YoinSymbols.ChevronLeft, stringResource(Res.string.rail_collapse), app::toggleRail, keys = "$CMD B", size = 36.dp)
-                    }
-                    Row(Modifier.padding(top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("all" to Res.string.filter_all, "albums" to Res.string.filter_albums, "playlists" to Res.string.filter_playlists, "artists" to Res.string.filter_artists)
-                            .forEach { (k, r) -> Chip(stringResource(r), filter == k) { filter = k } }
-                    }
-                }
-            }
-            val railList = androidx.compose.foundation.lazy.rememberLazyListState()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                Modifier.fillMaxSize(), state = railList,
-                contentPadding = PaddingValues(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
-            ) {
-                items(shown, key = { it.key }) { item ->
-                    // An album's score (yours, else the mean of its rated songs): the collapsed rail's tooltip only — the
-                    // rail itself shows no score, collapsed or expanded (YOI-43 round 2: "keep it minimal").
-                    val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
-                    val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
-                    RailItem(
-                        app, item, m.railExpanded, now, score,
-                        modifier = itemPlacement().latencyTarget("rail:" + item.key).contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
-                        onPlay = { scope.launch { app.playItem(item) } },
-                    )
-                }
-            }
-            if (m.railExpanded) PageScrollbar(railList)
+    Box(modifier.fillMaxHeight().width(m.railWidth.dp).testTag(RailTags.RAIL)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 52.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(items, key = { it.key }) { item ->
+                // An album's score (yours, else the mean of its rated songs): the tooltip only — the rail itself shows no
+                // score (YOI-43 round 2: "keep it minimal").
+                val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
+                val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
+                RailItem(
+                    app, item, now, score,
+                    modifier = itemPlacement().latencyTarget("rail:" + item.key).contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
+                    onPlay = { scope.launch { app.playItem(item) } },
+                )
             }
         }
-        // The pull handle on the edge (prototype .rl-h).
-        if (!m.railExpanded) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
-                RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.rail_expand), app::toggleRail, keys = "$CMD B", size = 32.dp, iconSize = 18.dp)
-            }
+        // The pull handle on the edge (prototype .rl-h): the Library takes the large room.
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
+            RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.rail_expand), app::toggleLibrary, keys = "$CMD B", size = 32.dp, iconSize = 18.dp)
         }
     }
 }
@@ -211,14 +177,13 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
  * One rail entry. The open page's entry is marked by the accent bar on the rail's edge only (YOI-43: no
  * tinted box behind it); the playing record, when it isn't the open one, by a short tick in the same place.
  * Each cover sits on its entity's Yoin shape (Home's backdrop), which morphs into the triangle on hover; no score
- * on the rail (the collapsed rail's tooltip carries it).
+ * on the rail (the tooltip carries it).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RailItem(
     app: YoinApp,
     item: LibraryItem,
-    expanded: Boolean,
     now: Boolean,
     score: Float?,
     modifier: Modifier,
@@ -231,7 +196,6 @@ private fun RailItem(
         is Route.Artist -> item.kind == ItemKind.ARTIST && r.id == item.id
         else -> false
     }
-    // Expanded rows: the theme's state layer on hover and press (instant). Collapsed: the cover's own hover morph.
     // The edge mark: the open entry's full bar; the playing one's short tick.
     val barHeight by animateFloatAsState(
         when {
@@ -249,35 +213,34 @@ private fun RailItem(
         ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
         else -> item.subtitle.orEmpty()
     }
-    val content = @Composable {
+    val tipSub = listOfNotNull(sub.ifBlank { null }, scoreText).joinToString(" · ").ifBlank { null }
+    Tip(item.title, tipSub) {
         Row(
-            modifier.fillMaxWidth().padding(horizontal = if (expanded) 8.dp else 0.dp)
+            modifier.fillMaxWidth()
                 .prefetchOnHover(app, item)
                 .clip(RoundedCornerShape(12.dp))
                 // YOI-61: the press opens; the second click of a double-click (macOS's click count) plays, the page
                 // staying put — the first click is never held back to wait for it.
                 .desktopClickable(
                     interactionSource = source,
-                    indication = if (expanded) LocalIndication.current else null,
+                    indication = null,
                     focusShape = RoundedCornerShape(12.dp),
                     onDoubleClick = onPlay,
                 ) { app.open(item) }
-                // VoiceOver: the collapsed rail is covers only — name each ("Title, Album / Playlist / Artist"), the open
-                // one selected, the playing one said so; double-click's play is an action.
+                // VoiceOver: the rail is covers only — name each ("Title, Album / Playlist / Artist"), the open one
+                // selected, the playing one said so; double-click's play is an action.
                 .semantics(mergeDescendants = true) {
                     contentDescription = listOf(item.title, sub).filter { it.isNotBlank() }.joinToString(", ")
                     if (open) this.selected = true
                     if (now) stateDescription = playingLabel
                     customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(playLabel) { onPlay(); true })
-                }
-                .padding(horizontal = if (expanded) 8.dp else 0.dp, vertical = if (expanded) 6.dp else 0.dp),
+                },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
+            horizontalArrangement = Arrangement.Center,
         ) {
             Box {
-                // The bar sits 4 dp in from the rail's edge either way: collapsed, the item is centred in the rail.
-                val artSize = if (expanded) RAIL_ART_EXPANDED else RAIL_ART_COLLAPSED
-                val barX = if (expanded) (-12).dp else -((ShellLayout.RAIL_COLLAPSED.dp - artSize) / 2 - 4.dp)
+                // The bar sits 4 dp in from the rail's edge: the item is centred in the rail.
+                val barX = -((ShellLayout.RAIL_COLLAPSED.dp - RAIL_ART_COLLAPSED) / 2 - 4.dp)
                 Box(
                     Modifier.testTag(RailTags.mark(item.key)).align(Alignment.CenterStart).offset(x = barX)
                         .width(3.dp).height(barHeight.dp).clip(CircleShape)
@@ -289,32 +252,20 @@ private fun RailItem(
                 BackdropArtwork(
                     item.coverUrl, item.kind,
                     Modifier.testTag(RailTags.art(item.key)),
-                    size = artSize,
+                    size = RAIL_ART_COLLAPSED,
                     interactionSource = source,
                 )
             }
-            if (expanded) {
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        item.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (open || now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
         }
     }
-    val tipSub = listOfNotNull(sub.ifBlank { null }, scoreText).joinToString(" · ").ifBlank { null }
-    if (expanded) content() else Tip(item.title, tipSub) { content() }
 }
 
 /** Test tags for the rail. */
 object RailTags {
+    const val RAIL = "rail"
     fun mark(key: String) = "rail.mark.$key"
     fun art(key: String) = "rail.art.$key"
 }
 
-/** The rail's artwork: the Yoin shape with the cover at 72 % in its corner (collapsed ≈ 40 dp cover, expanded ≈ 35). */
+/** The rail's artwork: the Yoin shape with the cover at 72 % in its corner (≈ 40 dp cover). */
 val RAIL_ART_COLLAPSED = 56.dp
-val RAIL_ART_EXPANDED = 48.dp

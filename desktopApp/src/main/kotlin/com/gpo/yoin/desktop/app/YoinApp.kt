@@ -225,7 +225,10 @@ class YoinApp(
     @Volatile
     var windowVisible: Boolean = true
 
-    val nav = Navigator()
+    /** The history; its first place opens with the Library as the window was left (settings.railExpanded, YOI-93). */
+    val nav = Navigator(startLibraryExpanded = store.data.value.settings.railExpanded).also { n ->
+        n.onLibraryExpanded = { on -> if (store.data.value.settings.railExpanded != on) store.settings { it.copy(railExpanded = on) } }
+    }
 
     /** Inbox entries being looked for in the account in use (Mac 0.8 WP17). */
     val inboxSearchingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
@@ -312,8 +315,12 @@ class YoinApp(
         private set
 
     // Window UI state.
-    var railExpanded by mutableStateOf(store.data.value.settings.railExpanded)
-        private set
+    /**
+     * YOI-93: the Library is expanded — the large room, the whole Library — and Home is the compact room beside it.
+     * Collapsed (the default): Home (or the page open) large, the Library its rail. A state of the place you're on
+     * ([Navigator.libraryExpanded]), so toggling never fills Back / Forward.
+     */
+    val libraryExpanded: Boolean get() = nav.libraryExpanded
     var panelOpen by mutableStateOf(store.data.value.settings.panelOpen)
         private set
     var panelTab by mutableStateOf(runCatching { PanelTab.valueOf(store.data.value.settings.panelTab.uppercase()) }.getOrDefault(PanelTab.LYRICS))
@@ -741,9 +748,15 @@ class YoinApp(
 
     // --------------------------------------------------------------- the window
 
-    fun toggleRail() {
-        railExpanded = !railExpanded
-        store.settings { it.copy(railExpanded = railExpanded) }
+    /** ⌘B, the top row's Library key, View › Expand / Collapse Library: Library and Home swap sizes where you are. */
+    fun toggleLibrary() = nav.setLibraryExpanded(!nav.libraryExpanded)
+
+    /** ⌘2, View › Library: the Library expanded (the one Library: there is no Library page). */
+    fun showLibrary() = nav.setLibraryExpanded(true)
+
+    /** ⌘1, the Home key, View › Home: Home large — on Home, the expanded Library steps back to its rail (no new place). */
+    fun showHome() {
+        if (nav.current == Route.Home) nav.setLibraryExpanded(false) else nav.root(Route.Home)
     }
 
     fun togglePanel(tab: PanelTab? = null) {
@@ -1084,7 +1097,7 @@ class YoinApp(
      */
     fun deletePlaylist(item: LibraryItem) {
         val lib = libraryOf(item.source) ?: return
-        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Library) }
+        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Home) }
         if (item.id !in hiddenPlaylists) hiddenPlaylists += item.id
         scope.launch {
             suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)

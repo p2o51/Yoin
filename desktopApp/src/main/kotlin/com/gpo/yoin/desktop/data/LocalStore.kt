@@ -90,6 +90,7 @@ val DefaultHomeBlocks = HomeBlock.entries.map { HomeBlockPref(it) }
 
 @Serializable
 data class Settings(
+    /** YOI-93: the Library expanded (large, Home compact beside it) as the window was last left; the old name is kept. */
     val railExpanded: Boolean = false,
     val panelOpen: Boolean = false,
     val panelTab: String = "lyrics",

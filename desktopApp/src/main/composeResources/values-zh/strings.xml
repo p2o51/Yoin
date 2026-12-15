@@ -137,9 +137,10 @@
     <string name="panel_note">笔记</string>
     <string name="queue_empty">队列是空的</string>
     <string name="queue_title">队列</string>
-    <string name="rail_collapse">收起</string>
-    <string name="rail_expand">展开</string>
-    <string name="rail_title">你的资料库</string>
+    <string name="nav_library">资料库</string>
+    <string name="library_collapse">收起资料库</string>
+    <string name="home_expand">展开首页</string>
+    <string name="rail_expand">展开资料库</string>
     <string name="retry">重试</string>
     <string name="sc_esc">退回一层</string>
     <string name="sc_focus">专注</string>
@@ -151,7 +152,7 @@
     <string name="sc_play_pause">播放 / 暂停</string>
     <string name="sc_playback">播放</string>
     <string name="sc_prev_next">上一首 / 下一首</string>
-    <string name="sc_rail">收起 / 展开侧栏</string>
+    <string name="sc_rail">资料库与首页互换大小</string>
     <string name="sc_search">搜索</string>
     <string name="sc_seek">后退 / 前进 5 秒</string>
     <string name="sc_sheet">显示本页</string>
@@ -531,8 +532,8 @@
     <string name="mb_search">搜索</string>
     <string name="mb_back">返回</string>
     <string name="mb_forward">前进</string>
-    <string name="mb_expand_rail">展开侧栏</string>
-    <string name="mb_collapse_rail">收起侧栏</string>
+    <string name="mb_expand_rail">展开资料库</string>
+    <string name="mb_collapse_rail">收起资料库</string>
     <string name="mb_show_panel">显示歌词、关于和笔记</string>
     <string name="mb_hide_panel">隐藏歌词、关于和笔记</string>
     <string name="mb_focus">专注</string>
