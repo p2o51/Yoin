@@ -184,7 +184,11 @@ an Undo of an add removes every copy of the song (its API removes by URI).
 - `data/SubsonicLibrary.kt` over `:shared`'s `SubsonicClient`; sign-in pings with the password and
   keeps only the token pair, in the login Keychain (`data/Secrets.kt`, `security -i` on stdin).
 - `data/AppleMusicLibrary.kt`: REST (`/v1/me/library/*`, `/v1/me/recent/played`, catalog search and
-  albums) with `AppleMusicTokens` from the player library.
+  albums) with `AppleMusicTokens` from the player library. Artwork comes as a template (`…/{w}x{h}bb.jpg`, sometimes
+  `{c}` / `{f}`): `image/ArtworkUrls.fill` sets them where the library builds URLs, where another account's cover
+  reference is used as a URL (Memories, All Memories, the Inbox), and in `CoverImages` as a last resort (YOI-95: a
+  template from the Apple Music account reached the loader while Spotify was in use and every fetch failed with
+  `URISyntaxException`).
 - `spotify/SpotifyLibrary.kt` over the Web API (`spotify/SpotifyApi.kt`); the tokens (`SpotifyTokens`, with the Client ID
   they belong to) in the login Keychain under the account id, written back on every refresh; the Client ID itself in
   settings (`spotifyClientId`, a public identifier).

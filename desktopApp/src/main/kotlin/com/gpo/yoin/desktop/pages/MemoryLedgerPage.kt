@@ -317,8 +317,7 @@ fun ledgerCover(app: YoinApp, album: MemoryLedgerAlbum?, sizePx: Int = 300): Str
     val mac = MacMemoryLedger.macAlbum(album) ?: return null
     return when {
         album.profileId == app.store.data.value.activeAccount?.id && lib?.source == mac.first -> lib.coverUrl(ref, sizePx)
-        ref.startsWith("http") -> ref
-        else -> null
+        else -> com.gpo.yoin.desktop.image.ArtworkUrls.asUrl(ref, sizePx)
     }
 }
 

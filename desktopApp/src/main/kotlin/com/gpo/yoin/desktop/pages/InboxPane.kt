@@ -265,8 +265,7 @@ private fun InboxRow(app: YoinApp, e: InboxEntryRecord, modifier: Modifier) {
     val cover = when {
         e.coverRef == null -> null
         e.coverAccountId == app.store.data.value.activeAccount?.id && lib != null -> lib.coverUrl(e.coverRef, 160)
-        e.coverRef.startsWith("http") -> e.coverRef
-        else -> null
+        else -> com.gpo.yoin.desktop.image.ArtworkUrls.asUrl(e.coverRef, 160)
     }
     val canAdd = found && app.inboxCanAddToLibrary(e) && match?.inLibrary != true
     val addLabel = stringResource(Res.string.inbox_add_to_library)

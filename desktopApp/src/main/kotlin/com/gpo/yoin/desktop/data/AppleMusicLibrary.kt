@@ -44,7 +44,7 @@ object NoAppleMusicTokens : AppleMusicTokenSource {
 object AppleMusicMapper {
     /** `{w}x{h}` artwork template → a URL at [px]. */
     fun artwork(attributes: JsonObject?, px: Int = 600): String? =
-        attributes?.obj("artwork")?.str("url")?.replace("{w}", "$px")?.replace("{h}", "$px")?.replace("{f}", "jpg")
+        attributes?.obj("artwork")?.str("url")?.let { com.gpo.yoin.desktop.image.ArtworkUrls.fill(it, px) }
 
     fun item(resource: JsonObject): LibraryItem? {
         val id = resource.str("id") ?: return null
@@ -369,7 +369,7 @@ class AppleMusicLibrary(
     }
 
     override fun coverUrl(coverRef: String?, sizePx: Int): String? =
-        coverRef?.replace("{w}", "$sizePx")?.replace("{h}", "$sizePx")?.replace("{f}", "jpg")
+        coverRef?.let { com.gpo.yoin.desktop.image.ArtworkUrls.fill(it, sizePx) }
 
     // ---- the heart slot: library membership (Android AppleMusicWriteCoordinator + AppleMusicApiClient).
     // Apple Music takes no rating and has no favorite here: setRating / setStarred stay unsupported.
