@@ -431,7 +431,8 @@ private fun CollectionGrid(
         if (list) GridCells.Adaptive(320.dp) else GridCells.Adaptive(116.dp),
         state = grid,
         modifier = Modifier.testTag(LibraryTags.GRID),
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        // The top 6: the first row's hover layer reaches past its cells (CellOutset).
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = CellOutset, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (list) 12.dp else 16.dp),
     ) {
@@ -493,7 +494,7 @@ fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.
 private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover)) {
-        CoverWithPlay(app, a, hover) {
+        CoverWithPlay(app, a, morphs = false) {
             CoverImage(
                 a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
                 if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
@@ -523,10 +524,10 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
     val v = MaterialTheme.colorScheme.onSurfaceVariant
     val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a, hover).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, a, hover, keySize = 28.dp) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
+        CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = 56.dp, interactionSource = m) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {

@@ -44,7 +44,7 @@ object NoAppleMusicTokens : AppleMusicTokenSource {
 object AppleMusicMapper {
     /** `{w}x{h}` artwork template → a URL at [px]. */
     fun artwork(attributes: JsonObject?, px: Int = 600): String? =
-        attributes?.obj("artwork")?.str("url")?.replace("{w}", "$px")?.replace("{h}", "$px")?.replace("{f}", "jpg")
+        attributes?.obj("artwork")?.str("url")?.let { com.gpo.yoin.desktop.image.ArtworkUrls.fill(it, px) }
 
     fun item(resource: JsonObject): LibraryItem? {
         val id = resource.str("id") ?: return null
@@ -182,9 +182,9 @@ class AppleMusicLibrary(
     }
 
     private fun fail(status: Int): Nothing = when (status) {
-        401, 403 -> throw LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, "Apple Music $status")
-        404 -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music 404")
-        else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status")
+        401, 403 -> throw LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, "Apple Music $status", status = status)
+        404 -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music 404", status = status)
+        else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status", status = status)
     }
 
     /**
@@ -369,7 +369,7 @@ class AppleMusicLibrary(
     }
 
     override fun coverUrl(coverRef: String?, sizePx: Int): String? =
-        coverRef?.replace("{w}", "$sizePx")?.replace("{h}", "$sizePx")?.replace("{f}", "jpg")
+        coverRef?.let { com.gpo.yoin.desktop.image.ArtworkUrls.fill(it, sizePx) }
 
     // ---- the heart slot: library membership (Android AppleMusicWriteCoordinator + AppleMusicApiClient).
     // Apple Music takes no rating and has no favorite here: setRating / setStarred stay unsupported.

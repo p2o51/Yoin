@@ -161,8 +161,7 @@ class MemoriesState(private val app: YoinApp, private val random: Random = Rando
         val lib = app.library.value
         return when {
             memory.otherAccount == null && lib?.source == memory.ref.source -> lib.coverUrl(ref, sizePx)
-            ref.startsWith("http") -> ref
-            else -> null
+            else -> com.gpo.yoin.desktop.image.ArtworkUrls.asUrl(ref, sizePx)
         }
     }
 }

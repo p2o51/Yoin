@@ -74,6 +74,8 @@
     <string name="done">完成</string>
     <string name="edit_home">编辑首页</string>
     <string name="edit_home_body">显示、隐藏或调整这个账号首页各区块的顺序，云同步会带到手机上。</string>
+    <string name="home_section_failed">这一部分暂时没能加载。</string>
+    <string name="home_section_retry">重试</string>
     <string name="error_load">这一页没能加载</string>
     <string name="error_sign_in_again">请重新登录后再试</string>
     <string name="error_unavailable">这台 Mac 上暂不可用</string>
@@ -120,6 +122,7 @@
     <string name="menu_write_note">写笔记</string>
     <string name="mouse_double">从这里播放</string>
     <string name="mouse_hold_heart">按住爱心：添加到播放列表</string>
+    <string name="mouse_cover">单击封面：播放 · 单击文字：打开</string>
     <string name="mouse_hover">悬停提示快捷键</string>
     <string name="mouse_move">唤出专注模式的控件</string>
     <string name="mouse_right">歌曲和唱片菜单</string>
@@ -262,7 +265,7 @@
     <string name="spotify_intro_extras_body">保存在 Yoin 本地</string>
     <string name="spotify_needs">Spotify Premium 与 Spotify 应用</string>
     <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并登记以下重定向 URI：</string>
+    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并原样添加下面这个重定向 URI。登录后浏览器会回到这台电脑上的 Yoin。</string>
     <string name="spotify_continue">通过 Spotify 继续</string>
     <string name="spotify_need_client">请先在下方添加你的 Client ID。</string>
     <string name="spotify_waiting">在浏览器里完成登录，再回到这里。</string>

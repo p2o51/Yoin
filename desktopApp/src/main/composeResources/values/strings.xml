@@ -74,6 +74,8 @@
     <string name="done">Done</string>
     <string name="edit_home">Edit Home</string>
     <string name="edit_home_body">Show, hide and reorder Home's sections for this account. Cloud sync brings them to your phone.</string>
+    <string name="home_section_failed">Couldn't load this section just now.</string>
+    <string name="home_section_retry">Try again</string>
     <string name="error_load">Couldn't load this page</string>
     <string name="error_sign_in_again">Sign in again to load this</string>
     <string name="error_unavailable">Not available on this Mac yet</string>
@@ -120,6 +122,7 @@
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
     <string name="mouse_hold_heart">Hold the heart: add to a playlist</string>
+    <string name="mouse_cover">Click a cover: play it · the words: open it</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
     <string name="mouse_right">Track and record menu</string>
@@ -264,7 +267,7 @@
     <string name="spotify_intro_extras_body">Saved locally in Yoin</string>
     <string name="spotify_needs">Spotify Premium and the Spotify app</string>
     <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">Create an app at developer.spotify.com and register these redirect URIs:</string>
+    <string name="spotify_client_help">Create an app at developer.spotify.com and add this redirect URI to it, exactly as shown. The browser comes back to Yoin on this computer.</string>
     <string name="spotify_continue">Continue with Spotify</string>
     <string name="spotify_need_client">Add your Client ID below first.</string>
     <string name="spotify_waiting">Finish signing in in your browser, then come back.</string>

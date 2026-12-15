@@ -32,6 +32,10 @@ import kotlinx.serialization.json.Json
  * (registered in Info.plist next to `yoin`), macOS hands the URL to the app (AWT open-URI handler), the code is
  * swapped for tokens. iOS-type clients have no secret. Scope drive.appdata only, as on Android and iOS.
  *
+ * Since YOI-95 the Mac, too, signs in through the loopback redirect below with the Desktop app client when the build has
+ * one ([GoogleAuthConfig.usesLoopback]), so sign-in never depends on a URL scheme; tokens kept from "Yoin Mac" keep
+ * refreshing through it ([GoogleAuthConfig.clientFor]).
+ *
  * Off the Mac (Windows, YOI-80) no URL scheme is registered, so the browser comes back through a loopback redirect
  * (RFC 8252 §7.3, as HarmonyOS does): a one-shot listener on 127.0.0.1 with an OS-assigned port
  * ([com.gpo.yoin.desktop.auth.LoopbackRedirect]), PKCE as on the Mac. Google refuses loopback redirects for iOS-type
@@ -65,15 +69,34 @@ object GoogleAuthConfig {
     val desktopClientSecret: String?
         get() = (setting("yoin.google.desktopClientSecret") ?: com.gpo.yoin.desktop.about.BuildInfo.googleDesktopClientSecret).takeIf { it.isNotBlank() }
 
-    /** The browser comes back through a loopback listener (off the Mac; `-Dyoin.google.loopback` on the Mac to try it). */
-    val usesLoopback: Boolean get() = !com.gpo.yoin.desktop.DesktopOs.isMac || setting("yoin.google.loopback") != null
+    /**
+     * The browser comes back through a loopback listener: always off the Mac; on the Mac (YOI-95) whenever this build
+     * has the Desktop app client ([desktopClientId]) — Google takes loopback redirects only for that client type — so
+     * sign-in never depends on a URL scheme macOS may hand to another app. Without it the Mac keeps "Yoin Mac" and its
+     * URL scheme; `-Dyoin.google.urlScheme` keeps them even with it.
+     */
+    val usesLoopback: Boolean
+        get() = !com.gpo.yoin.desktop.DesktopOs.isMac ||
+            (setting("yoin.google.urlScheme") == null && (desktopClientId.isNotBlank() || setting("yoin.google.loopback") != null))
 
     /**
-     * The client this build signs in with: "Yoin Mac" with its URL scheme on the Mac; off the Mac the Desktop app
-     * client (blank when none was set up). Against a fake Google (development) the Mac client id, whichever the OS.
+     * The client this build signs in with: the Desktop app client with the loopback redirect (blank off the Mac when
+     * none was set up), else "Yoin Mac" with its URL scheme. Against a fake Google (development) the Mac client id.
      */
     fun defaultClient(): GoogleOAuthClient =
         if (usesLoopback && !isFake) GoogleOAuthClient(clientId = desktopClientId, clientSecret = desktopClientSecret) else GoogleOAuthClient()
+
+    /**
+     * The client that refreshes a token kept by an earlier sign-in ([GoogleSecret.clientId]; none recorded = "Yoin Mac"
+     * on the Mac, the Desktop app client off it): a refresh token only works with the client it was issued to, so a Mac
+     * signed in before YOI-95 keeps syncing through "Yoin Mac" until it signs in again.
+     */
+    fun clientFor(keptClientId: String?, current: GoogleOAuthClient): GoogleOAuthClient = when {
+        keptClientId == null && com.gpo.yoin.desktop.DesktopOs.isMac && current.clientId != CLIENT_ID -> current.withClient(CLIENT_ID, null)
+        keptClientId == null || keptClientId == current.clientId -> current
+        keptClientId == CLIENT_ID -> current.withClient(CLIENT_ID, null)
+        else -> current
+    }
 
     /** Keychain account (service com.gpo.yoin.desktop) of the refresh token. */
     const val SECRET_ACCOUNT = "google-drive-sync"
@@ -94,7 +117,12 @@ object GoogleAuthConfig {
 
 /** What the Keychain keeps for Google: the refresh token and the scopes it carries, never the access token. */
 @Serializable
-data class GoogleSecret(val refreshToken: String, val scopes: List<String> = emptyList()) {
+data class GoogleSecret(
+    val refreshToken: String,
+    val scopes: List<String> = emptyList(),
+    /** The OAuth client the refresh token was issued to (null: from before YOI-95, see [GoogleAuthConfig.clientFor]). */
+    val clientId: String? = null,
+) {
     fun encode(): String = JSON.encodeToString(serializer(), this)
 
     override fun toString() = "GoogleSecret(scopes=${scopes.size})"
@@ -166,6 +194,9 @@ class GoogleOAuthClient(
     /** A client id is set (off the Mac it comes from the build; see [GoogleAuthConfig.desktopClientId]). */
     val isConfigured: Boolean get() = clientId.isNotBlank()
 
+    /** The same endpoints and HTTP client for another OAuth client (a token kept from another client's sign-in). */
+    fun withClient(clientId: String, clientSecret: String?) = GoogleOAuthClient(tokenUrl, authorizeBase, clientId, http, clientSecret)
+
     fun authorizeUrl(challenge: String, state: String, redirectUri: String = GoogleAuthConfig.REDIRECT_URI): String = "$authorizeBase?" + listOf(
         "client_id" to clientId,
         "redirect_uri" to redirectUri,
@@ -226,6 +257,8 @@ class GoogleOAuthClient(
 class GoogleTokens(
     private val secrets: SecretStore,
     private val oauth: GoogleOAuthClient,
+    /** The client that refreshes a kept token, by the client it was issued to ([GoogleAuthConfig.clientFor]). */
+    private val clientFor: (String?) -> GoogleOAuthClient = { GoogleAuthConfig.clientFor(it, oauth) },
     private val now: () -> Long = System::currentTimeMillis,
 ) : SyncTokenProvider {
     private val lock = Mutex()
@@ -243,14 +276,17 @@ class GoogleTokens(
     fun signedIn(tokens: GoogleTokenResponse, previousRefresh: String? = null): Boolean {
         val refresh = tokens.refreshToken ?: previousRefresh ?: return false
         val scopes = tokens.scope?.split(' ')?.filter(String::isNotBlank).orEmpty()
-        if (!secrets.put(GoogleAuthConfig.SECRET_ACCOUNT, GoogleSecret(refresh, scopes).encode())) return false
+        if (!secrets.put(GoogleAuthConfig.SECRET_ACCOUNT, GoogleSecret(refresh, scopes, oauth.clientId).encode())) return false
         access = tokens.accessToken
         expiresAt = now() + tokens.expiresInSec * 1000
         return true
     }
 
-    /** The refresh token kept from an earlier sign-in (a new sign-in that returns none keeps using it). */
-    fun refreshToken(): String? = secret()?.refreshToken
+    /**
+     * The refresh token kept from an earlier sign-in (a new sign-in that returns none keeps using it) — only one issued
+     * to this sign-in's client: another client's can't be refreshed by it.
+     */
+    fun refreshToken(): String? = secret()?.takeIf { clientFor(it.clientId).clientId == oauth.clientId }?.refreshToken
 
     fun signOut() {
         access = null
@@ -260,9 +296,10 @@ class GoogleTokens(
 
     override suspend fun token(): String = lock.withLock {
         access?.takeIf { now() < expiresAt - EARLY_REFRESH_MS }?.let { return@withLock it }
-        val refresh = secret()?.refreshToken ?: throw SyncTransportException.Unauthorized("Not signed in to Google")
+        val kept = secret() ?: throw SyncTransportException.Unauthorized("Not signed in to Google")
+        val refresh = kept.refreshToken
         val reply = try {
-            withContext(Dispatchers.IO) { oauth.refresh(refresh) }
+            withContext(Dispatchers.IO) { clientFor(kept.clientId).refresh(refresh) }
         } catch (e: GoogleAuthException) {
             if (e.isRevoked) {
                 signOut()
@@ -273,7 +310,7 @@ class GoogleTokens(
         }
         // Google may rotate the refresh token; keep the newest.
         if (reply.refreshToken != null && reply.refreshToken != refresh) {
-            secrets.put(GoogleAuthConfig.SECRET_ACCOUNT, GoogleSecret(reply.refreshToken, secret()?.scopes.orEmpty()).encode())
+            secrets.put(GoogleAuthConfig.SECRET_ACCOUNT, GoogleSecret(reply.refreshToken, kept.scopes, kept.clientId).encode())
         }
         access = reply.accessToken
         expiresAt = now() + reply.expiresInSec * 1000

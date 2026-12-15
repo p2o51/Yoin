@@ -127,6 +127,21 @@ object MacMemoryLedger {
         return out.sortedWith(compareByDescending<MemoryLedgerEntry> { it.at }.thenBy { it.id })
     }
 
+    /**
+     * The memory title an album shows in All Memories: **your** title for it as the store holds it now (set here, or on
+     * the phone and pulled by cloud sync as `album_title`), else [given] (the newest Title entry among the entries the
+     * view was built from), else the phone's AI title (`memory_title`), else none (the album's name stands alone).
+     *
+     * Read from the store, not only from [given] (YOI-95): the Timeline builds each month's album card from that
+     * month's entries, so a title given in October was missing from November's card of the same album, and the card
+     * fell back to the AI title — the owner's edited titles never showed on the Mac.
+     */
+    fun title(d: StoreData, album: MemoryLedgerAlbum, given: String? = null): String? =
+        d.albumMemoryTitle(album.profileId, album.provider, album.albumId)?.title?.trim()?.takeIf(String::isNotEmpty)
+            ?: given?.takeIf(String::isNotBlank)
+            ?: d.memoryCopy(album.profileId, album.provider, com.gpo.yoin.desktop.data.MemoryCopyRecord.ALBUM, album.albumId)
+                ?.title?.trim()?.takeIf(String::isNotEmpty)
+
     /** The Mac's album for a ledger album (the service and the id the Mac opens it by), or null for a service it lacks. */
     fun macAlbum(a: MemoryLedgerAlbum): Pair<DesktopSource, String>? {
         val source = sourceOfProvider(a.provider) ?: return null
