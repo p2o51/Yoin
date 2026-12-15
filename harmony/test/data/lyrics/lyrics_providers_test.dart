@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -89,10 +90,10 @@ void main() {
 
   group('NetEaseLyricsProvider', () {
     test('should_readCloudsearch_when_searching', () async {
-      late Uri asked;
+      late http.Request asked;
       final provider = NetEaseLyricsProvider(
         client: MockClient((request) async {
-          asked = request.url;
+          asked = request;
           return _json({
             'result': {
               'songs': [
@@ -110,8 +111,11 @@ void main() {
         }),
       );
       final matches = await provider.searchMultiple('Viva La Vida Coldplay', '');
-      expect(asked.path, '/cloudsearch');
-      expect(asked.queryParameters['keywords'], 'Viva La Vida Coldplay ');
+      expect(asked.method, 'POST');
+      expect(asked.url.toString(), 'https://music.163.com/api/cloudsearch/pc');
+      expect(asked.headers['Referer'], 'https://music.163.com/');
+      expect(asked.headers['User-Agent'], startsWith('Mozilla/5.0'));
+      expect(asked.bodyFields, {'s': 'Viva La Vida Coldplay ', 'type': '1', 'limit': '3', 'offset': '0'});
       expect(matches, [const SongMatch(songId: '3986017', title: 'Viva La Vida', artist: 'Coldplay')]);
     });
 
@@ -125,6 +129,68 @@ void main() {
         ),
       );
       expect(await provider.fetchLyric('1'), '[00:01.00]line');
+    });
+
+    // Live music.163.com answers recorded 2026-12-15 (YOI-87), the same files as
+    // Android's src/test/resources/lyrics/netease/: songs trimmed to the fields
+    // read, lyric bodies cut to their opening lines.
+    String fixture(String name) => File('test/data/lyrics/fixtures/netease/$name').readAsStringSync();
+    http.Response raw(String body) =>
+        http.Response.bytes(utf8.encode(body), 200, headers: {'content-type': 'application/json'});
+
+    test('should_pickOriginal_when_cloudsearchPcAnswers', () async {
+      final provider = NetEaseLyricsProvider(
+        client: MockClient((_) async => raw(fixture('cloudsearch_pc_shape_of_you.json'))),
+      );
+      expect(
+        await provider.search('Shape of You', 'Ed Sheeran', durationMs: 233713),
+        const SongMatch(songId: '451703096', title: 'Shape of You', artist: 'Ed Sheeran'),
+      );
+    });
+
+    test('should_pickStudioSong_when_liveAndCantoneseVersionsAnswerToo', () async {
+      final provider = NetEaseLyricsProvider(
+        client: MockClient((_) async => raw(fixture('cloudsearch_pc_jiangnan.json'))),
+      );
+      expect((await provider.search('江南', '林俊杰', durationMs: 267000))?.songId, '108914');
+    });
+
+    test('should_returnLyricAndTranslation_when_songLyricAnswers', () async {
+      late http.Request asked;
+      final provider = NetEaseLyricsProvider(
+        client: MockClient((request) async {
+          asked = request;
+          return raw(fixture('lyric_shape_of_you.json'));
+        }),
+      );
+      final payload = await provider.fetchLyricWithTranslation('451703096');
+      expect(asked.method, 'GET');
+      expect(asked.url.path, '/api/song/lyric');
+      expect(asked.url.queryParameters, {'id': '451703096', 'lv': '1', 'tv': '1'});
+      expect(asked.headers['Referer'], 'https://music.163.com/');
+      expect(payload!.lyric.split('\n').first, '[00:00.000] 制作人 : Steve Mac');
+      expect(payload.lyric, contains("[00:09.480]The club isn't the best place to find a lover"));
+      expect(payload.translatedLyric!.split('\n').first, '[00:09.480]夜店不是寻找情人的好地方');
+    });
+
+    test('should_returnNoTranslation_when_tlyricIsEmpty', () async {
+      final provider = NetEaseLyricsProvider(client: MockClient((_) async => raw(fixture('lyric_jiangnan.json'))));
+      final payload = await provider.fetchLyricWithTranslation('108914');
+      expect(payload!.lyric, startsWith('[00:00.000] 作词 : 林秋离\n'));
+      expect(payload.translatedLyric, isNull);
+    });
+
+    test('should_returnNothing_when_songIsPureMusic', () async {
+      // `pureMusic: true` with an empty `lrc`: the next provider gets its turn, as before.
+      final provider = NetEaseLyricsProvider(client: MockClient((_) async => raw(fixture('lyric_pure_music.json'))));
+      expect(await provider.fetchLyricWithTranslation('22829932'), isNull);
+    });
+
+    test('should_returnNothing_when_requestsFail', () async {
+      // The disabled Vercel proxy's answer (YOI-87), now from any host.
+      final provider = NetEaseLyricsProvider(client: MockClient((_) async => http.Response('Payment required', 402)));
+      expect(await provider.searchMultiple('a', 'b'), isEmpty);
+      expect(await provider.fetchLyricWithTranslation('1'), isNull);
     });
 
     test('should_convertWordTimedJson_when_providerSendsIt', () {

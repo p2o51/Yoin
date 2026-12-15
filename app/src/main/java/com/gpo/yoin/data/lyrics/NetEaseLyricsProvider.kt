@@ -15,16 +15,23 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * 网易云音乐歌词源，通过 Spotoolfy 官方的第三方代理 `api.spotoolfy.gojyuplus.com`
- * 间接调用网易 API（避开官方反爬）。Port 自
+ * 网易云音乐歌词源，直接调网易自己的公开接口（YOI-87：原先走的 Spotoolfy 代理
+ * `api.spotoolfy.gojyuplus.com` 被 Vercel 停用，一律 402）：
+ * - 搜索：`POST music.163.com/api/cloudsearch/pc`，表单 `s`、`type=1`、`limit`、`offset`；
+ *   回答和代理的 `/cloudsearch` 同形（代理就是包的它）。
+ * - 歌词：`GET music.163.com/api/song/lyric?id=…&lv=1&tv=1`，`lrc` 原文 + `tlyric` 中文翻译，
+ *   和代理的 `/lyric/new` 同名同形；没有逐字 `yrc`，这里本来也不用。
+ * 两个请求都带网易网页版的 Referer 和浏览器 User-Agent。Port 自
  * `spotoolfy_flutter/lib/services/lyrics/netease_provider.dart`。
  *
- * 逐字 JSON 歌词会被转换为标准 LRC（见 [parseJsonLyric]）。
+ * 逐字 JSON 形式的歌词行（`/api/song/lyric/v1` 和旧代理会这样给署名行）仍会被转换为
+ * 标准 LRC（见 [parseJsonLyric]）。
  *
  * 自动匹配（[search]）多要几条，交给 [LyricCandidateMatcher] 校验，和 QQ、华为同一套
  * 规则：标题必须对上，艺人能比就必须对上，原版优先于 Live / Remix，伴奏不算。认不出
@@ -69,15 +76,21 @@ class NetEaseLyricsProvider(
     }
 
     /**
-     * `cloudsearch`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败）；
+     * `cloudsearch/pc`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败）；
      * 空列表是真实的"搜不到"。没有 id 的条目取不了词，直接跳过。
      */
     private suspend fun findSongs(title: String, artist: String, pageSize: Int): List<NetEaseSong>? {
-        val url = "$baseUrl/cloudsearch".toHttpUrl().newBuilder()
-            .addQueryParameter("keywords", "$title $artist")
-            .addQueryParameter("limit", pageSize.toString())
+        val form = FormBody.Builder()
+            .add("s", "$title $artist")
+            .add("type", "1")
+            .add("limit", pageSize.toString())
+            .add("offset", "0")
             .build()
-        val request = Request.Builder().url(url).get().build()
+        val request = Request.Builder().url("$baseUrl/api/cloudsearch/pc")
+            .header("Referer", REFERER)
+            .header("User-Agent", USER_AGENT)
+            .post(form)
+            .build()
 
         return try {
             client.awaitResponse(request).use { response ->
@@ -147,10 +160,16 @@ class NetEaseLyricsProvider(
         }
 
     private suspend fun fetchLyricPayload(songId: String): LyricPayload? {
-        val url = "$baseUrl/lyric/new".toHttpUrl().newBuilder()
+        val url = "$baseUrl/api/song/lyric".toHttpUrl().newBuilder()
             .addQueryParameter("id", songId)
+            .addQueryParameter("lv", "1")
+            .addQueryParameter("tv", "1")
             .build()
-        val request = Request.Builder().url(url).get().build()
+        val request = Request.Builder().url(url)
+            .header("Referer", REFERER)
+            .header("User-Agent", USER_AGENT)
+            .get()
+            .build()
 
         return runCatching {
             client.awaitResponse(request).use { response ->
@@ -219,7 +238,13 @@ class NetEaseLyricsProvider(
 
     companion object {
         private const val TAG = "NetEaseLyricsProvider"
-        private const val DEFAULT_BASE_URL = "https://api.spotoolfy.gojyuplus.com"
+        private const val DEFAULT_BASE_URL = "https://music.163.com"
+
+        /** 照网页版的样子带上来源和桌面浏览器 UA，和 Yoin 其他直连网易的请求一样。 */
+        private const val REFERER = "https://music.163.com/"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/126.0.0.0 Safari/537.36"
 
         /** 自动匹配时要的候选数，和 QQ 一致。 */
         private const val SEARCH_PAGE_SIZE = 10

@@ -1,7 +1,8 @@
 package com.gpo.yoin.shared.data.lyrics
 
 /*
- * Live provider responses recorded 2026-10-04/05 (search lists trimmed to the fields the providers read, lyric
+ * Live provider responses recorded 2026-10-04/05 (NetEase's `cloudsearch_pc_*` and `lyric_*`: 2026-12-15, straight from
+ * music.163.com; search lists trimmed to the fields the providers read, lyric
  * bodies cut to their opening lines — no full song texts). Ported verbatim from the Android app's
  * src/test/resources/lyrics/{qq,huawei,netease}.
  */
@@ -1724,6 +1725,318 @@ internal object NeteaseFixtures {
  "code": 200
 }
 """
+
+    val cloudsearchPcJiangnanJson: String = """{
+ "result": {
+  "songs": [
+   {
+    "id": 108914,
+    "name": "江南",
+    "ar": [
+     {
+      "id": 3684,
+      "name": "林俊杰"
+     }
+    ],
+    "al": {
+     "id": 10804,
+     "name": "第二天堂"
+    },
+    "dt": 267946
+   },
+   {
+    "id": 26305527,
+    "name": "江南",
+    "ar": [
+     {
+      "id": 3684,
+      "name": "林俊杰"
+     }
+    ],
+    "al": {
+     "id": 2448339,
+     "name": "他是…JJ林俊杰"
+    },
+    "dt": 267000
+   },
+   {
+    "id": 108779,
+    "name": "江南 (Live)",
+    "ar": [
+     {
+      "id": 3684,
+      "name": "林俊杰"
+     }
+    ],
+    "al": {
+     "id": 10786,
+     "name": "2006就是俊杰世界巡回演唱会"
+    },
+    "dt": 268040
+   },
+   {
+    "id": 25729758,
+    "name": "江南(粤语版)",
+    "ar": [
+     {
+      "id": 3684,
+      "name": "林俊杰"
+     }
+    ],
+    "al": {
+     "id": 10777,
+     "name": "西界"
+    },
+    "dt": 260946
+   },
+   {
+    "id": 108691,
+    "name": "江南 (Live)",
+    "ar": [
+     {
+      "id": 3684,
+      "name": "林俊杰"
+     }
+    ],
+    "al": {
+     "id": 10783,
+     "name": "音乐进化全过程"
+    },
+    "dt": 268040
+   }
+  ],
+  "songCount": 187
+ },
+ "code": 200
+}
+"""
+
+    val cloudsearchPcShapeOfYouJson: String = """{
+ "result": {
+  "songs": [
+   {
+    "id": 451703096,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 35114127,
+     "name": "Shape of You"
+    },
+    "dt": 233712
+   },
+   {
+    "id": 1304875455,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 72583168,
+     "name": "÷"
+    },
+    "dt": 233712
+   },
+   {
+    "id": 459720198,
+    "name": "Shape Of You (Galantis Extended Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     },
+     {
+      "id": 851397,
+      "name": "Galantis"
+     }
+    ],
+    "al": {
+     "id": 35150433,
+     "name": "Shape of You (Galantis Remix)"
+    },
+    "dt": 235415
+   },
+   {
+    "id": 458697799,
+    "name": "Shape of You (Galantis Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     },
+     {
+      "id": 851397,
+      "name": "Galantis"
+     }
+    ],
+    "al": {
+     "id": 35150433,
+     "name": "Shape of You (Galantis Remix)"
+    },
+    "dt": 195988
+   },
+   {
+    "id": 1998395142,
+    "name": "Shape Of You (Breaux Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 154906303,
+     "name": "Shape Of You (Breaux Remix)"
+    },
+    "dt": 207673
+   },
+   {
+    "id": 2659782246,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 257862593,
+     "name": "+-=÷× (Tour Collection: Live)"
+    },
+    "dt": 233712
+   },
+   {
+    "id": 2659779522,
+    "name": "Shape of You (Live)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 257862593,
+     "name": "+-=÷× (Tour Collection: Live)"
+    },
+    "dt": 286201
+   },
+   {
+    "id": 465973758,
+    "name": "Shape of You (Latin Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     },
+     {
+      "id": 85134,
+      "name": "Zion & Lennox"
+     }
+    ],
+    "al": {
+     "id": 35241794,
+     "name": "Shape of You (Latin Remix)"
+    },
+    "dt": 237664
+   },
+   {
+    "id": 467590256,
+    "name": "Shape of You (Extended Mix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 35114127,
+     "name": "Shape of You"
+    },
+    "dt": 235357
+   },
+   {
+    "id": 2630189452,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 248787585,
+     "name": "+-=÷× (TOUR COLLECTION)"
+    },
+    "dt": 233712
+   }
+  ],
+  "songCount": 336
+ },
+ "code": 200
+}
+"""
+
+    val lyricJiangnanJson: String = """{
+ "sgc": false,
+ "sfy": false,
+ "qfy": false,
+ "lrc": {
+  "version": 3,
+  "lyric": "[00:00.000] 作词 : 林秋离\n[00:01.000] 作曲 : 林俊杰\n[00:02.000] 编曲 : 蔡政勋/陈建玮\n[00:03.000] 制作人 : 许环良\n[00:37.010] 风到这里就是粘\n[00:40.534] 粘住过客的思念\n[00:44.795] 雨到了这里缠成线\n"
+ },
+ "tlyric": {
+  "version": 0,
+  "lyric": ""
+ },
+ "code": 200
+}
+"""
+
+    val lyricPureMusicJson: String = """{
+ "sgc": false,
+ "sfy": false,
+ "qfy": false,
+ "needDesc": true,
+ "pureMusic": true,
+ "lrc": {
+  "version": 1,
+  "lyric": ""
+ },
+ "code": 200,
+ "briefDesc": null
+}
+"""
+
+    val lyricShapeOfYouJson: String = """{
+ "sgc": false,
+ "sfy": false,
+ "qfy": false,
+ "transUser": {
+  "id": 0,
+  "status": 99,
+  "demand": 1,
+  "userid": 0,
+  "nickname": "placeholder",
+  "uptime": 1483687401355
+ },
+ "lrc": {
+  "version": 40,
+  "lyric": "[00:00.000] 制作人 : Steve Mac\n[00:01.000] 作词 : Ed Sheeran/Johnny McDaid/Kandi Burruss/Kevin Briggs/Steve Mac/Tameka Cottle\n[00:02.000] 作曲 : Ed Sheeran/Johnny McDaid/Kandi Burruss/Kevin Briggs/Steve Mac/Tameka Cottle\n[00:09.480]The club isn't the best place to find a lover\n[00:11.750]So the bar is where I go\n[00:14.590]Me and my friends at the table doing shots\n[00:16.760]Drinking fast and then we talk slow\n[00:19.500]come over and start up a conversation with just me\n[00:21.820]And trust me I'll give it a chance now\n"
+ },
+ "tlyric": {
+  "version": 15,
+  "lyric": "[00:09.480]夜店不是寻找情人的好地方\n[00:11.750]所以我去了酒吧\n[00:14.590]我和我朋友们在桌前干着杯\n[00:16.760]一饮而尽 再缓缓诉起衷肠\n"
+ },
+ "code": 200
+}
+"""
 }
 
 /** Fixture by its original Android file name. */
@@ -1763,4 +2076,9 @@ internal val NETEASE_FIXTURES: Map<String, String> = mapOf(
     "cloudsearch_stupid_love_katakana.json" to NeteaseFixtures.cloudsearchStupidLoveKatakanaJson,
     "cloudsearch_what_was_that_katakana.json" to NeteaseFixtures.cloudsearchWhatWasThatKatakanaJson,
     "cloudsearch_yesterday.json" to NeteaseFixtures.cloudsearchYesterdayJson,
+    "cloudsearch_pc_jiangnan.json" to NeteaseFixtures.cloudsearchPcJiangnanJson,
+    "cloudsearch_pc_shape_of_you.json" to NeteaseFixtures.cloudsearchPcShapeOfYouJson,
+    "lyric_jiangnan.json" to NeteaseFixtures.lyricJiangnanJson,
+    "lyric_pure_music.json" to NeteaseFixtures.lyricPureMusicJson,
+    "lyric_shape_of_you.json" to NeteaseFixtures.lyricShapeOfYouJson,
 )

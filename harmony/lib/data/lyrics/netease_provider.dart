@@ -7,9 +7,14 @@ import 'package:http/http.dart' as http;
 import 'lyric_candidate_matcher.dart';
 import 'lyric_provider.dart';
 
-/// NetEase Cloud Music through Spotoolfy's proxy (Android
-/// NetEaseLyricsProvider.kt): `cloudsearch`, then `lyric/new`. Word-timed
-/// JSON lyrics are turned into plain LRC.
+/// NetEase Cloud Music, straight from music.163.com (Android
+/// NetEaseLyricsProvider.kt; YOI-87: Spotoolfy's Vercel proxy is disabled and
+/// answers every request with 402): `POST /api/cloudsearch/pc` (form `s`,
+/// `type=1`, `limit`, `offset`; the JSON the proxy's `cloudsearch` passed on),
+/// then `GET /api/song/lyric?id=…&lv=1&tv=1` (`lrc` and the `tlyric`
+/// translation, as the proxy's `lyric/new` had them). Both carry NetEase's web
+/// Referer and a desktop browser User-Agent. Word-timed JSON lyric lines are
+/// still turned into plain LRC.
 ///
 /// The automatic match ([search]) asks for more hits and lets
 /// [LyricCandidateMatcher] check them — NetEase's first hit is often a cover,
@@ -19,7 +24,7 @@ import 'lyric_provider.dart';
 class NetEaseLyricsProvider extends LyricProvider {
   NetEaseLyricsProvider({
     http.Client? client,
-    this.baseUrl = 'https://api.spotoolfy.gojyuplus.com',
+    this.baseUrl = 'https://music.163.com',
     LyricCandidateMatcher? matcher,
   }) : _client = client ?? http.Client(),
        _matcher = matcher ?? LyricCandidateMatcher();
@@ -32,6 +37,14 @@ class NetEaseLyricsProvider extends LyricProvider {
 
   /// Hits the automatic match looks through (SEARCH_PAGE_SIZE, as QQ).
   static const int _searchPageSize = 10;
+
+  /// What NetEase's own web player sends, as on Android.
+  static const Map<String, String> _headers = {
+    'Referer': 'https://music.163.com/',
+    'User-Agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+        '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  };
 
   @override
   String get name => 'netease';
@@ -60,15 +73,15 @@ class NetEaseLyricsProvider extends LyricProvider {
     for (final c in await searchCandidates(title, artist, limit: limit)) c.match,
   ];
 
-  /// `cloudsearch` in NetEase's own order, with what the translation lookup
+  /// `cloudsearch/pc` in NetEase's own order, with what the translation lookup
   /// matches on (artists, album, length). Entries without an id are skipped.
   Future<List<NetEaseCandidate>> searchCandidates(String title, String artist, {int limit = 10}) async {
     if (limit <= 0) return const [];
-    final uri = Uri.parse(
-      '$baseUrl/cloudsearch',
-    ).replace(queryParameters: {'keywords': '$title $artist', 'limit': '$limit'});
+    final uri = Uri.parse('$baseUrl/api/cloudsearch/pc');
     try {
-      final response = await _client.get(uri).timeout(_timeout);
+      final response = await _client
+          .post(uri, headers: _headers, body: {'s': '$title $artist', 'type': '1', 'limit': '$limit', 'offset': '0'})
+          .timeout(_timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) return const [];
       final root = jsonDecode(utf8.decode(response.bodyBytes));
       final songs = root is Map ? (root['result'] is Map ? root['result']['songs'] : null) : null;
@@ -116,9 +129,9 @@ class NetEaseLyricsProvider extends LyricProvider {
   /// `tlyric` — null when it has none.
   @override
   Future<LyricPayload?> fetchLyricWithTranslation(String songId) async {
-    final uri = Uri.parse('$baseUrl/lyric/new').replace(queryParameters: {'id': songId});
+    final uri = Uri.parse('$baseUrl/api/song/lyric').replace(queryParameters: {'id': songId, 'lv': '1', 'tv': '1'});
     try {
-      final response = await _client.get(uri).timeout(_timeout);
+      final response = await _client.get(uri, headers: _headers).timeout(_timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final root = jsonDecode(utf8.decode(response.bodyBytes));
       if (root is! Map || root['lrc'] is! Map) return null;

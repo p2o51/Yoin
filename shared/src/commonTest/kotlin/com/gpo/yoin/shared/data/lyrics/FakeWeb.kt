@@ -6,7 +6,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 
@@ -39,7 +39,8 @@ internal class RecordedRequest(private val data: HttpRequestData) {
     val body: String
         get() = when (val b = data.body) {
             is TextContent -> b.text
-            is ByteArrayContent -> b.bytes().decodeToString()
+            // ByteArrayContent, and FormDataContent (a form POST)
+            is OutgoingContent.ByteArrayContent -> b.bytes().decodeToString()
             else -> ""
         }
 }
