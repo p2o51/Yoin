@@ -112,6 +112,8 @@ Respond strictly in the tagged format above. Every field must include its corres
         question: String,
         targetLanguage: String,
         searchLead: String,
+        // What the listener attached with @ (YOI-94); none leaves the prompt exactly as before.
+        context: AskContext = AskContext.None,
     ): String = """
 Answer the following question about the song "$title" from the album "$album" by $artist.
 $searchLead
@@ -126,7 +128,7 @@ A concise headline that summarises the question — no more than 8 words, no tra
 [ANSWER]
 The detailed answer. No more than 120 words. Plain prose only — no citation markers, headers, or bullet points.
 [/ANSWER]
-
+${AskContextPrompt.render(context).let { block -> if (block.isEmpty()) "" else "\n$block\n" }}
 Question: $question
     """.trimIndent()
 

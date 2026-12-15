@@ -544,6 +544,17 @@ abstract final class NowPlayingAboutTokens {
   static const double askFieldGap = 12;
   static const double askLoadingIndicator = 28;
 
+  /// The open card's @ button (YOI-94): its touch target overhangs the mark-high line, and its glyph.
+  static const double askAttachTarget = 40;
+  static const double askAttachGlyph = 22;
+
+  /// An attached item's chip in the open card's top line: gap before it, its padding, the ×.
+  static const double askChipGap = 8;
+  static const double askChipPadStart = 12;
+  static const double askChipPadEnd = 8;
+  static const double askChipClose = 16;
+  static const double askChipCloseGap = 4;
+
   /// The Expanded page's accessory slot while the Ask bar is focused (Android 276 dp).
   static const double askFocusedSlot = 276;
 
