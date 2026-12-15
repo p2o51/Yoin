@@ -133,9 +133,18 @@ data class SpotifyHideRule(
      * [inputAgeS]: seconds since the computer's last click / key; [yoinInputAgeS]: since Yoin's own window got one
      * (infinite when unknown).
      */
-    fun next(state: SpotifyAppState?, sinceLaunchMs: Long, inputAgeS: Double, yoinInputAgeS: Double, hides: Int): Step = when {
-        state == null -> Step.STOP
+    fun next(
+        state: SpotifyAppState?,
+        sinceLaunchMs: Long,
+        inputAgeS: Double,
+        yoinInputAgeS: Double,
+        hides: Int,
+        /** Whether the watch has seen the app running yet (a launch may not be listed for a moment). */
+        seenRunning: Boolean = true,
+    ): Step = when {
         sinceLaunchMs >= launchWindowMs -> Step.STOP
+        // Right after the launch the app may not be listed yet: keep looking until it is; once seen, gone = quit.
+        state == null -> if (seenRunning) Step.STOP else Step.WATCH
         !state.showing -> Step.WATCH
         userActedElsewhere(sinceLaunchMs, inputAgeS, yoinInputAgeS) -> Step.STOP
         hides >= maxHides -> Step.STOP
@@ -190,6 +199,7 @@ class SpotifyBackground(
         } catch (e: Throwable) {
             SpotifyAppLaunch.FAILED
         }
+        com.gpo.yoin.desktop.app.CrashLog.info("spotify-bg", "launch: $result")
         if (result == SpotifyAppLaunch.STARTED) watch()
         return result
     }
@@ -207,13 +217,20 @@ class SpotifyBackground(
         hides = 0
         val startedAt = clock()
         watchJob = scope.launch(io) {
+            var seenRunning = false
             while (isActive) {
+                val state = host.state()
+                if (state != null) seenRunning = true
                 val step = rule.next(
-                    host.state(), clock() - startedAt, host.secondsSinceUserInput(), yoinInputAgeS(), hides,
+                    state, clock() - startedAt, host.secondsSinceUserInput(), yoinInputAgeS(), hides, seenRunning,
                 )
                 when (step) {
-                    SpotifyHideRule.Step.STOP -> return@launch
+                    SpotifyHideRule.Step.STOP -> {
+                        com.gpo.yoin.desktop.app.CrashLog.info("spotify-bg", "watch stops after ${clock() - startedAt} ms, hides=$hides")
+                        return@launch
+                    }
                     SpotifyHideRule.Step.HIDE -> {
+                        com.gpo.yoin.desktop.app.CrashLog.info("spotify-bg", "hide #${hides + 1} at ${clock() - startedAt} ms")
                         host.hide()
                         hides++
                         delay(hideSettleMs)

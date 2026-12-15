@@ -132,6 +132,15 @@ class SpotifyBackgroundTest {
     }
 
     @Test
+    fun should_keepWatching_when_theLaunchedAppIsNotListedYet() {
+        // Real Mac (12-15 session): right after the launch Spotify isn't in the running apps yet; giving up then left
+        // its window open. Not seen yet = keep looking; seen and then gone = it quit.
+        assertEquals(SpotifyHideRule.Step.WATCH, rule.next(null, 300, 60.0, 60.0, 0, seenRunning = false))
+        assertEquals(SpotifyHideRule.Step.STOP, rule.next(null, 3_000, 60.0, 60.0, 0, seenRunning = true))
+        assertEquals(SpotifyHideRule.Step.STOP, rule.next(null, 20_000, 60.0, 60.0, 0, seenRunning = false))
+    }
+
+    @Test
     fun should_leaveSpotifyOpen_when_theUserJustSwitchedToIt() {
         // A click outside Yoin 0.3 s ago (Yoin's own last click was 4 s ago): a Dock click, ⌘-Tab. Watching stops.
         assertEquals(SpotifyHideRule.Step.STOP, rule.next(showing, 5_000, inputAgeS = 0.3, yoinInputAgeS = 4.0, hides = 0))
