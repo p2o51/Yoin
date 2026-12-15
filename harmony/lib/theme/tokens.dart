@@ -1573,9 +1573,6 @@ abstract final class SheetTokens {
   static const double queueHandleBox = 48;
   static const double queueHandlePaddingEnd = 8;
 
-  /// A held row's lift (shadow elevation).
-  static const double queueLiftElevation = 8;
-
   /// Swipe to remove: past this fraction of the row's width, or flung faster
   /// than this (px/s), the row leaves.
   static const double swipeRemoveFraction = 0.4;

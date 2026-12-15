@@ -401,15 +401,9 @@ class HomeEditPlate extends StatelessWidget {
       colors.surfaceContainerHighest,
       liftTint.clamp(0.0, 1.0),
     )!;
-    final shadows = lift <= 0
-        ? null
-        : [
-            BoxShadow(
-              color: colors.shadow.withValues(alpha: HomeEditMetrics.liftShadowAlpha * lift),
-              blurRadius: HomeEditMetrics.liftShadow * 2 * lift,
-              offset: Offset(0, HomeEditMetrics.liftShadow / 2 * lift),
-            ),
-          ];
+    // No lift shadow while it is carried (YOI-97: no shadow on press or drag anywhere): the plate's lifted tint says
+    // it is picked up.
+    const List<BoxShadow>? shadows = null;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final strings = HomeStrings.of(context);
     final vertical = HomeEditMetrics.plateOutsetV * e;

@@ -269,7 +269,6 @@ private class DemoEditFeed {
 private fun DemoEditFeedBody(state: DemoEditFeed, editProgress: () -> Float, modifier: Modifier = Modifier) {
     val covers = demoCoverUrls()
     val colors = MaterialTheme.colorScheme
-    val density = LocalDensity.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -298,7 +297,7 @@ private fun DemoEditFeedBody(state: DemoEditFeed, editProgress: () -> Float, mod
                         val scale = 1f + 0.03f * lift
                         scaleX = scale
                         scaleY = scale
-                        shadowElevation = with(density) { 12.dp.toPx() } * lift
+                        // As Home's own edit: the lift is a scale, no shadow (YOI-97).
                         shape = DemoPlateShape
                         clip = true
                     }

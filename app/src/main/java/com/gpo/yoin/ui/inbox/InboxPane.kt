@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -851,6 +852,9 @@ internal fun InboxRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val title = rowTitle(row)
+                // The cover's press is its own squeeze (elasticPress), never a ripple: a ripple fills the cover's
+                // square box and read as a square shadow under the shaped cover (YOI-97).
+                val coverPress = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .size(RowCover)
@@ -868,7 +872,12 @@ internal fun InboxRow(
                         .then(
                             if (row.canPlay) {
                                 Modifier
-                                    .clickable(role = Role.Button, onClickLabel = playLabel) {
+                                    .clickable(
+                                        interactionSource = coverPress,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClickLabel = playLabel,
+                                    ) {
                                         haptics.performClick()
                                         actions.play(row.id)
                                     }
@@ -884,6 +893,7 @@ internal fun InboxRow(
                         contentDescription = title,
                         extractBackdropColors = true,
                         requestSizePx = 256,
+                        interactionSource = coverPress.takeIf { row.canPlay },
                         pressMorph = false,
                         modifier = Modifier.fillMaxSize(),
                     )

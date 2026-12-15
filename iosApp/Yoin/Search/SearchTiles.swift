@@ -359,8 +359,8 @@ private struct SearchTileFrame<Art: View>: View {
                 Button(action: onTap) { face }
             }
         }
+        // PressScale's own hover grow; a highlight here filled the tile's square around the cover (YOI-97).
         .buttonStyle(PressScale())
-        .pointerHighlight()
     }
 
     private var face: some View {
@@ -555,8 +555,8 @@ private struct SearchBestMatchCard: View {
                 .background(scheme.surfaceContainer, in: .rect(cornerRadius: 28, style: .continuous))
                 .contentShape(.rect)
             }
+            // PressScale's own hover grow; no square highlight around the rounded card (YOI-97).
             .buttonStyle(PressScale())
-            .pointerHighlight()
         }
     }
 }

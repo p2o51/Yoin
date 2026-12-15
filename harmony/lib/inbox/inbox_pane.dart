@@ -423,8 +423,13 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
             Semantics(
               button: true,
               label: strings.play,
-              child: GestureDetector(
+              // An ink response of its own that draws nothing: it keeps the row's InkWell from lighting its square
+              // under the cover while the cover is held (YOI-97: no square shadow under the cover).
+              child: InkWell(
                 onTap: () => unawaited(InboxActions.of(context, ref).playOriginal(entry.id)),
+                customBorder: const CircleBorder(),
+                splashFactory: NoSplash.splashFactory,
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                 child: Stack(
                   alignment: Alignment.center,
                   children: [

@@ -2,7 +2,6 @@ package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
-import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
@@ -1635,7 +1634,8 @@ private fun ArtistGridItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Column(
-        modifier = modifier.pointerPressPreview(interactionSource).noRippleClickable(interactionSource = interactionSource, onClick = onClick),
+        // The portrait lifts under the pointer itself (elasticPress); no rectangular wash over the circle (YOI-97).
+        modifier = modifier.handPointer().noRippleClickable(interactionSource = interactionSource, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // The shared artwork: its fallback icon on a failed load, and the retry
