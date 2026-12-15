@@ -45,6 +45,28 @@ class TitleBarBridge(private val window: Window) {
             )
         }
 
+    init {
+        // Diagnostics (YOI-80: on the tester's Surface the wheel didn't scroll; CI's real mouse did): log the first
+        // few wheel events this window gets, so a log from that machine says whether they reach Java.
+        if (com.gpo.yoin.desktop.DesktopOs.isWindows) {
+            var seen = 0
+            runCatching {
+                java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+                    { e ->
+                        if (seen < 8 && e is java.awt.event.MouseWheelEvent) {
+                            seen++
+                            com.gpo.yoin.desktop.app.CrashLog.info(
+                                "input",
+                                "wheel ${e.preciseWheelRotation} at ${e.x},${e.y} on ${e.component?.javaClass?.simpleName}",
+                            )
+                        }
+                    },
+                    java.awt.AWTEvent.MOUSE_WHEEL_EVENT_MASK,
+                )
+            }
+        }
+    }
+
     val isNative: Boolean get() = titleBar != null
 
     /** The traffic lights' width (left inset), for the row's leading space; none off the Mac. */

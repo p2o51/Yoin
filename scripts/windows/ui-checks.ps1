@@ -13,6 +13,7 @@
 #   scroll    the mouse wheel scrolls Settings (screenshots checks-scroll*-before/after.png), also with the real
 #             player (scrollReal), at Java UI scale 2 (scroll2x) and both (scrollReal2x)
 #   scrollbar dragging the scrollbar thumb scrolls Settings
+#   scrollAfterUse the wheel still scrolls Settings after the drags, click and maximise / restore above
 #   covers    Home's covers load (screenshot covers-home.png after a long settle; checked by eye)
 param(
     [string]$Out = "shots",
@@ -172,6 +173,22 @@ try {
         Shot $h "checks-narrow-$w.png"
     }
     $results["narrow"] = $true
+
+    # scrollAfterUse: the same session, after the drags, the click into Settings and maximise / restore (the tester
+    # did all of those before trying to scroll; each scroll check above starts a fresh window)
+    [YoinIn]::MoveWindow($h, 120, 120, $Width, $Height, $true) | Out-Null
+    Start-Sleep -Seconds 2
+    $f = Frame $h
+    [YoinIn]::SetCursorPos([int](($f.Left + $f.Right) / 2), [int](($f.Top + $f.Bottom) / 2)) | Out-Null
+    Start-Sleep -Milliseconds 400
+    Shot $h "checks-scrollAfterUse-before.png"
+    foreach ($i in 1..6) { [YoinIn]::mouse_event([YoinIn]::WHEEL, 0, 0, [uint32]([uint32]::MaxValue - 119), [UIntPtr]::Zero); Start-Sleep -Milliseconds 120 }
+    Start-Sleep -Seconds 1
+    Shot $h "checks-scrollAfterUse-after.png"
+    $a = (Get-FileHash (Join-Path $Out "checks-scrollAfterUse-before.png")).Hash
+    $b = (Get-FileHash (Join-Path $Out "checks-scrollAfterUse-after.png")).Hash
+    $results["scrollAfterUse"] = ($a -ne $b)
+    Write-Host "scrollAfterUse: changed the page: $($a -ne $b)"
     Quit
 
     # scroll: the mouse wheel scrolls Settings (Leon, Surface at 200%, real player, 0.8.27: neither the wheel nor the
