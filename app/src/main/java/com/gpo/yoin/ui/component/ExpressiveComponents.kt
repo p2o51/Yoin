@@ -444,6 +444,8 @@ internal fun ExpressiveSegmentChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingIcon: ImageVector? = null,
+    // Before the label (the @ picker's account chips: the account's avatar).
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
@@ -487,6 +489,10 @@ internal fun ExpressiveSegmentChip(
         ),
         elevation = null,
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,

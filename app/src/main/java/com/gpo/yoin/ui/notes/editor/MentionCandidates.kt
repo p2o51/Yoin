@@ -1,18 +1,14 @@
 package com.gpo.yoin.ui.notes.editor
 
 import androidx.compose.runtime.Immutable
-import com.gpo.yoin.data.local.PlayHistory
-import com.gpo.yoin.data.model.Album
-import com.gpo.yoin.data.model.Artist
-import com.gpo.yoin.data.model.CoverRef
-import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMention
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+
+/*
+ * The @ rows of the notes revamp's caret popup. The editor's @ now opens the Library search as a picker
+ * (MentionPicker, YOI-94); these rows remain for the Tips demo, which draws them in its phone, and for the @
+ * ranking ([MentionRanking]) whose golden vectors the other ports are tested against.
+ */
 
 /** One row of the @ popup: what it inserts, and how it's shown. */
 @Immutable
@@ -67,131 +63,30 @@ data class MentionCandidates(
     }
 }
 
-/** Where the @ popup and the full search sheet get their rows. */
-fun interface MentionCandidateSource {
-    /** [query] blank: what's playing (song, album, artist) and recent plays; otherwise search results. */
-    suspend fun candidates(query: String, limit: Int): MentionCandidates
+/** The pool filtered for [query] at once (rows the account already knew drop out when they don't match). */
+internal fun mentionRowsWhileSearching(query: String, pool: MentionCandidates, romanizer: MentionRomanizer): MentionCandidates =
+    MentionRanking.rank(query, pool.withoutSearchRows(), romanizer).capped()
 
-    companion object {
-        val None = MentionCandidateSource { _, _ -> MentionCandidates.Empty }
-    }
+/** The search's rows for [query], with any row from [pool] that matches better ranked in among them. */
+internal fun mentionRowsAfterSearch(
+    query: String,
+    found: MentionCandidates,
+    pool: MentionCandidates,
+    romanizer: MentionRomanizer,
+): MentionCandidates {
+    if (query.isEmpty()) return found
+    return MentionRanking.rank(query, found.merge(pool.withoutSearchRows()), romanizer).capped()
 }
 
-/**
- * The active account's rows: an empty query offers the song playing, its album and artist, then recent
- * plays; a query searches the account's service (library + catalogue, as Library search does) and puts
- * matching recent plays first. A failed or slow search falls back to the recent plays that match.
- */
-class RepositoryMentionCandidateSource(
-    private val repository: YoinRepository,
-    private val nowPlaying: () -> Track?,
-    private val romanizer: MentionRomanizer = IcuMentionRomanizer,
-) : MentionCandidateSource {
-
-    override suspend fun candidates(query: String, limit: Int): MentionCandidates {
-        val q = query.trim()
-        val recents = recentTracks()
-        if (q.isEmpty()) {
-            val current = nowPlaying()
-            val tracks = (listOfNotNull(current?.let { trackCandidate(it, MentionCandidate.Source.Current) }) + recents)
-                .distinctBy { it.mention.ref }
-                .take(limit)
-            val album = current?.takeIf { it.albumId != null && !it.album.isNullOrBlank() }?.let { track ->
-                candidate(
-                    MentionKind.Album, track.albumId!!, track.album!!, track.artist, null, track.coverArt,
-                    MentionCandidate.Source.Current,
-                )
-            }
-            val artist = current?.takeIf { it.artistId != null && !it.artist.isNullOrBlank() }?.let { track ->
-                candidate(
-                    MentionKind.Artist, track.artistId!!, track.artist!!, null, null, null,
-                    MentionCandidate.Source.Current,
-                )
-            }
-            return MentionCandidates(tracks = tracks, albums = listOfNotNull(album), artists = listOfNotNull(artist))
-        }
-        val results = try {
-            withTimeoutOrNull(SEARCH_TIMEOUT_MS) { repository.search(q) }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-            null
-        }
-        // Recent plays that match (by name, initials or pinyin) go first, then the search, ranked together.
-        val ranked = MentionRanking.rank(
-            q,
-            MentionCandidates(
-                tracks = (recents + results?.tracks.orEmpty().map { trackCandidate(it) }).distinctBy { it.mention.ref },
-                albums = results?.albums.orEmpty().map(::albumCandidate),
-                artists = results?.artists.orEmpty().map(::artistCandidate),
-            ),
-            romanizer,
-        )
-        return ranked.copy(
-            tracks = ranked.tracks.take(limit),
-            albums = ranked.albums.take(limit / 2 + 1),
-            artists = ranked.artists.take(limit / 2 + 1),
-        )
+/** An earlier search's rows: listed after the current search's, and only while they still match. */
+private fun MentionCandidates.withoutSearchRows(): MentionCandidates {
+    fun List<MentionCandidate>.known() = map {
+        if (it.source == MentionCandidate.Source.Search) it.copy(source = MentionCandidate.Source.Seen) else it
     }
-
-    private suspend fun recentTracks(): List<MentionCandidate> = try {
-        repository.getRecentHistory(RECENT_LIMIT).first()
-            .distinctBy { it.songId }
-            .mapNotNull(::historyCandidate)
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        emptyList()
-    }
-
-    private fun historyCandidate(row: PlayHistory): MentionCandidate? {
-        if (row.songId.isBlank() || row.title.isBlank() || row.provider.isBlank()) return null
-        return candidate(
-            MentionKind.Track,
-            MediaId(row.provider, MediaId.storedRawId(row.provider, row.songId)),
-            row.title,
-            row.artist,
-            row.album,
-            CoverRef.fromStorageKey(row.coverArtId),
-            MentionCandidate.Source.Recent,
-        )
-    }
-
-    private fun trackCandidate(track: Track, source: MentionCandidate.Source = MentionCandidate.Source.Search) =
-        candidate(MentionKind.Track, track.id, track.title.orEmpty(), track.artist, track.album, track.coverArt, source)
-
-    private fun albumCandidate(album: Album) =
-        candidate(MentionKind.Album, album.id, album.name, album.artist, null, album.coverArt)
-
-    private fun artistCandidate(artist: Artist) =
-        candidate(MentionKind.Artist, artist.id, artist.name, null, null, artist.coverArt)
-
-    private fun candidate(
-        kind: MentionKind,
-        id: MediaId,
-        title: String,
-        artist: String?,
-        album: String?,
-        cover: CoverRef?,
-        source: MentionCandidate.Source = MentionCandidate.Source.Search,
-    ) = MentionCandidate(
-        mention = NoteMention(
-            kind = kind,
-            provider = id.provider,
-            id = id.rawId,
-            title = title.ifBlank { id.rawId },
-            artist = artist?.takeIf { kind != MentionKind.Artist && it.isNotBlank() },
-            album = album?.takeIf { kind == MentionKind.Track && it.isNotBlank() },
-        ),
-        coverUrl = repository.resolveCoverUrl(cover, COVER_SIZE),
-        artist = artist?.takeIf { kind != MentionKind.Artist && it.isNotBlank() },
-        album = album?.takeIf { kind == MentionKind.Track && it.isNotBlank() },
-        source = source,
-    )
-
-    private companion object {
-        const val RECENT_LIMIT = 40
-        const val SEARCH_TIMEOUT_MS = 6_000L
-        const val COVER_SIZE = 120
-    }
+    return copy(tracks = tracks.known(), albums = albums.known(), artists = artists.known())
 }
+
+private fun MentionCandidates.capped(): MentionCandidates =
+    copy(tracks = tracks.take(RowsPerKind), albums = albums.take(RowsPerKind), artists = artists.take(RowsPerKind))
+
+private const val RowsPerKind = 5

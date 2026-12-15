@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Notes revamp phase B. REVIEW: English drafted from the prototype's Chinese (copy review pending). -->
-    <string name="notes_mention_popup_title">Mention</string>
-    <string name="notes_mention_expand">Search all</string>
-    <string name="notes_mention_section_tracks">Songs</string>
-    <string name="notes_mention_section_albums">Albums</string>
-    <string name="notes_mention_section_artists">Artists</string>
-    <string name="notes_mention_loading">Searching…</string>
-    <string name="notes_mention_empty">No results</string>
-    <string name="notes_mention_search_hint">Search your library</string>
+    <string name="notes_mention_search_hint">Search to mention</string>
+    <!-- The @ picker (YOI-94): Library search over any account on this device -->
+    <string name="notes_mention_picker_recent">Played lately</string>
+    <string name="notes_mention_picker_type_to_search">Type a name to search %1$s</string>
     <string name="notes_mention_cd_track">Song: %1$s</string>
     <string name="notes_mention_cd_album">Album: %1$s</string>
     <string name="notes_mention_cd_artist">Artist: %1$s</string>
