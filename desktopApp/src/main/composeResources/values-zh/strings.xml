@@ -298,7 +298,7 @@
     <string name="sync_start_syncing">开始同步</string>
     <string name="sync_keep_before">继续按原账号同步</string>
     <string name="sync_start_fresh">作为新账号重新开始</string>
-    <string name="sync_fresh_body">“%1$s”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的 Drive 与其他设备仍保留旧数据。</string>
+    <string name="sync_fresh_body">“%1$s”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。</string>
     <string name="sync_link_to">关联到 %1$s</string>
     <string name="sync_resume">恢复同步</string>
     <string name="sync_from_device">来自 %1$s</string>
@@ -851,7 +851,7 @@
     <string name="inbox_archive_note_ok">知道了</string>
     <string name="inbox_footnote_count">%1$d/%2$d</string>
     <string name="inbox_footnote_count_cd">收件箱里有 %1$d 首，可以放 %2$d 首</string>
-    <string name="inbox_full_body">免费的收件箱可以放 %1$d 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。</string>
+    <string name="inbox_full_body">免费的收件箱可以放 %1$d 首。满了以后，每加一首新的，最早的那首会被移出。</string>
     <string name="inbox_added_toast">已加入收件箱</string>
     <string name="tip_library_title">资料库的三种用法</string>
     <string name="tip_library_inbox">收件箱</string>

@@ -124,7 +124,7 @@ enum InboxCopy {
     static var fullTitle: String { String(localized: "inbox.full.title", defaultValue: "Inbox capacity") }
     static func fullBody(_ n: Int) -> String {
         String.localizedStringWithFormat(NSLocalizedString("inbox.full.body %lld",
-            value: "The free Inbox holds %lld songs. Once it's full, the oldest one quietly makes room for each new one.",
+            value: "The free Inbox holds %lld songs. Once it's full, each new one replaces the oldest.",
             comment: ""), n)
     }
     static var fullOK: String { String(localized: "inbox.full.ok", defaultValue: "OK") }

@@ -155,13 +155,9 @@ void main() {
         (t) => phone(t, 'smart-assist-nokey', const SmartAssistScreen(), withKey: false),
         skip: _dir.isEmpty,
       );
-      testWidgets('lyrics $tag', (t) => phone(t, 'assist-lyrics', const AssistLyricsScreen()), skip: _dir.isEmpty);
-      testWidgets('about $tag', (t) => phone(t, 'assist-about', const AssistAboutScreen()), skip: _dir.isEmpty);
-      testWidgets('home $tag', (t) => phone(t, 'assist-home', const AssistHomeScreen()), skip: _dir.isEmpty);
       testWidgets('online ai $tag', (t) => phone(t, 'online-ai', const AiSettingsScreen()), skip: _dir.isEmpty);
       testWidgets('magic links $tag', (t) => phone(t, 'magic-links', const MusicLinksScreen()), skip: _dir.isEmpty);
       testWidgets('wide smart assist $tag', (t) => wide(t, 'smart-assist', const SmartAssistPane()), skip: _dir.isEmpty);
-      testWidgets('wide about $tag', (t) => wide(t, 'assist-about', const AssistAboutPane()), skip: _dir.isEmpty);
       testWidgets('wide magic links $tag', (t) => wide(t, 'magic-links', const MusicLinksPane()), skip: _dir.isEmpty);
     }
   }

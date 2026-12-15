@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -91,6 +94,36 @@ class SmartAssistPageTest {
                 opened,
             )
         }
+    }
+
+    @Test
+    fun should_sayWhatTheOnlineAiDoesInPlainLines_when_aSubPageOpens() {
+        val state = SmartAssistState(
+            aiPrefs = AiProviderPrefs(provider = AiProvider.Gemini),
+            geminiKey = "AIza-key",
+            nano = NanoStatus.AVAILABLE,
+        )
+        rule.setContent {
+            YoinTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    val actions = object : SmartAssistActions {
+                        override fun open(feature: SettingsFeature) {
+                            opened += feature
+                        }
+                    }
+                    AssistAboutPageBody(state = state, actions = actions)
+                    AssistHomePageBody(state = state, actions = actions)
+                }
+            }
+        }
+        val notTappable = SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick)
+        listOf(
+            "Gemini writes the About for songs and albums",
+            "Ask Gemini about the song you're playing",
+            "Gemini writes titles and lines for your album Memories",
+        ).forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed().assert(notTappable) }
+        assertEquals(2, rule.onAllNodesWithText("Powered by Gemini Nano").fetchSemanticsNodes().size)
+        rule.runOnIdle { assertEquals(emptyList<SettingsFeature>(), opened) }
     }
 
     @Config(qualifiers = "zh-rCN")
