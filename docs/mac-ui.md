@@ -932,7 +932,10 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
   Recent, Highest score or Name; the view is kept in settings), "From <account>" when two accounts have memories, and
   "Kept since …". Entries are every account's song notes, scored songs, album notes, album scores, reviews and titles, the
   phone's synced ones too (`MacMemoryLedger`, Android's ids and kinds); an album opens its page (another account's after
-  the notice).
+  the notice). An album's title on every view is **yours** as the store holds it now (set here or on the phone, through
+  `album_title`), else the phone's AI title (`MacMemoryLedger.title`). YOI-95: the Timeline builds a month's album card from
+  that month's entries only, so a title given in an earlier month was missing from it and the AI title showed instead — the
+  owner's edited titles never appeared on the Mac; the title is now read from the store.
 - **Home**: All Memories' slot (now named so in Edit Home, with Android's supporting line) shows the Memories deck — the
   pool's best five, fanned; the top card opens Memories on it — and Android's All Memories card (the count of memories
   written, or of scores, over the wall), which opens All Memories.

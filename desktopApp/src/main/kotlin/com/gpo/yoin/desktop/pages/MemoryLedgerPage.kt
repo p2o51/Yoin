@@ -452,9 +452,8 @@ private fun FromMark(text: String?) {
     }
 }
 
-/** The memory title an album shows in the ledger: the one given (its newest Title entry), else the phone's AI title. */
-private fun ledgerTitle(store: StoreData, item: MemoryLedgerItem.Album): String? = item.title
-    ?: store.memoryCopy(item.album.profileId, item.album.provider, com.gpo.yoin.desktop.data.MemoryCopyRecord.ALBUM, item.album.albumId)?.title?.takeIf(String::isNotBlank)
+/** The memory title an album shows in the ledger: yours (as the store holds it now), else the phone's AI title. */
+private fun ledgerTitle(store: StoreData, item: MemoryLedgerItem.Album): String? = MacMemoryLedger.title(store, item.album, item.title)
 
 @Composable
 private fun TimelineRow(app: YoinApp, store: StoreData, row: MemoryTimelineRow, today: LocalDate, from: (String) -> String?) {
