@@ -20,8 +20,15 @@ final class _Names implements MentionNameLookup {
   Future<List<MentionNameRow>> albums() async => albumRows;
 }
 
-NoteMention _m(MentionKind kind, String provider, String id, String title, {String? artist, String? album}) =>
-    NoteMention(kind: kind, provider: provider, id: id, title: title, artist: artist, album: album);
+NoteMention _m(
+  MentionKind kind,
+  String provider,
+  String id,
+  String title, {
+  String? artist,
+  String? album,
+  String? account,
+}) => NoteMention(kind: kind, provider: provider, id: id, title: title, artist: artist, album: album, account: account);
 
 const _account = MentionAccount('p', MediaId.providerSubsonic);
 
@@ -98,5 +105,84 @@ void main() {
       _m(MentionKind.album, 'spotify', 'a', 'Titanic Rising', artist: 'Weyes Blood'),
     );
     expect((album as MentionResolved).id, MediaId.subsonic('al'));
+  });
+
+  group('YOI-94 other accounts', () {
+    const home = MentionAccount('p-home', MediaId.providerSubsonic, key: 's-home');
+    const studio = MentionAccount('p-studio', MediaId.providerSubsonic, key: 's-studio');
+    const spotify = MentionAccount('p-spotify', MediaId.providerSpotify);
+    const apple = MentionAccount('p-apple', MediaId.providerAppleMusic, key: 'sync-a');
+
+    test('should_resolveById_when_theMentionNamesTheAccountInUse', () async {
+      final resolver = LocalMentionResolver(account: home, names: _Names(), others: const [studio]);
+      final answer = await resolver.resolve(_m(MentionKind.track, 'subsonic', 't1', 'x', account: 's-home'));
+      expect((answer as MentionResolved).id, MediaId.subsonic('t1'));
+      expect(answer.via, MentionVia.id);
+    });
+
+    test('should_openInTheNamedAccount_when_anotherServersSongIsntKnownHere', () async {
+      final resolver = LocalMentionResolver(account: home, names: _Names(), others: const [studio, spotify]);
+      final answer = await resolver.resolve(_m(MentionKind.track, 'subsonic', 't1', 'Low Tide', account: 's-studio'));
+      expect(answer, isA<MentionElsewhere>());
+      answer as MentionElsewhere;
+      expect(answer.owner, studio);
+      expect(answer.id, MediaId.subsonic('t1'));
+    });
+
+    test('should_preferTheNameMatchHere_over_switchingAccounts', () async {
+      final names = _Names(trackRows: [MentionNameRow(MediaId.subsonic('mine'), 'Low Tide', artist: 'Beach House')]);
+      final resolver = LocalMentionResolver(account: home, names: names, others: const [studio]);
+      final answer = await resolver.resolve(
+        _m(MentionKind.track, 'subsonic', 't1', 'Low Tide', artist: 'Beach House', account: 's-studio'),
+      );
+      expect((answer as MentionResolved).id, MediaId.subsonic('mine'), reason: 'this account has it too');
+      expect(answer.via, MentionVia.name);
+    });
+
+    test('should_openAGlobalIdInTheFirstAccountOfItsService_when_noneIsInUse', () async {
+      final resolver = LocalMentionResolver(account: home, names: _Names(), others: const [studio, spotify, apple]);
+      final song = await resolver.resolve(_m(MentionKind.track, 'spotify', 'sp1', 'x'));
+      expect((song as MentionElsewhere).owner, spotify);
+      expect(song.id, MediaId(MediaId.providerSpotify, 'sp1'));
+      final album = await resolver.resolve(_m(MentionKind.album, 'applemusic', '1445', 'y', account: 'sync-gone'));
+      expect((album as MentionElsewhere).owner, apple, reason: 'a catalogue id means the same item there');
+      expect(
+        await resolver.resolve(_m(MentionKind.album, 'applemusic', 'l.abc', 'z', account: 'sync-gone')),
+        isA<MentionUnresolved>(),
+        reason: "a library id is only its own listener's",
+      );
+    });
+
+    test('should_readOldMentionsAsBefore_when_theyNameNoAccount', () async {
+      final resolver = LocalMentionResolver(account: home, names: _Names(), others: const [studio, spotify]);
+      final mine = await resolver.resolve(NoteMarkup.mentions('[@A](yoin:track/subsonic:t9?a=B)').single);
+      expect((mine as MentionResolved).id, MediaId.subsonic('t9'), reason: 'trusted on the account in use');
+      final unknownKey = LocalMentionResolver(
+        account: const MentionAccount('p', MediaId.providerSubsonic),
+        names: _Names(),
+        others: const [studio],
+      );
+      expect(
+        await unknownKey.resolve(_m(MentionKind.track, 'subsonic', 't1', 'x', account: 's-studio')),
+        isA<MentionResolved>(),
+        reason: "this account's key unknown: its id is trusted",
+      );
+    });
+
+    test('should_leaveItUnresolved_when_noAccountHereOwnsIt', () async {
+      final resolver = LocalMentionResolver(account: home, names: _Names(), others: const [studio]);
+      expect(
+        await resolver.resolve(_m(MentionKind.track, 'subsonic', 't1', 'x', account: 's-gone')),
+        isA<MentionUnresolved>(),
+      );
+      expect(
+        await resolver.resolve(_m(MentionKind.artist, 'spotify', 'a', 'x')),
+        isA<MentionUnresolved>(),
+        reason: 'no Spotify account here',
+      );
+      // the account in use never counts as "another" one
+      final self = LocalMentionResolver(account: home, names: _Names(), others: const [home]);
+      expect(await self.resolve(_m(MentionKind.track, 'spotify', 's', 'x')), isA<MentionUnresolved>());
+    });
   });
 }

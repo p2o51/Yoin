@@ -12160,56 +12160,6 @@
         }
       }
     },
-    "Mention": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提及"
-          }
-        }
-      }
-    },
-    "Searching…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索中…"
-          }
-        }
-      }
-    },
-    "Song: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "歌曲：%@"
-          }
-        }
-      }
-    },
-    "Album: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "专辑：%@"
-          }
-        }
-      }
-    },
-    "Artist: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "艺术家：%@"
-          }
-        }
-      }
-    },
     "Bold": {
       "localizations": {
         "zh-Hans": {
@@ -12256,22 +12206,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "提及歌曲、专辑或艺术家"
-          }
-        }
-      }
-    },
-    "notes.mention.empty": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No results"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有匹配结果"
           }
         }
       }
@@ -22432,38 +22366,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "乐评"
-          }
-        }
-      }
-    },
-    "notes_mention_expand": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search all"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展开搜索"
-          }
-        }
-      }
-    },
-    "notes_mention_search_hint": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search your library"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索资料库"
           }
         }
       }

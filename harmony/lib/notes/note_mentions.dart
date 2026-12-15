@@ -5,6 +5,9 @@
 /// account's own provider resolves at once; another provider's is matched by
 /// name in the background. Unresolved ones draw as plain text and take no tap
 /// (owner 2026-11-22). The answers are the account's: a switch starts over.
+/// A mention another account on this device owns (YOI-94: it names that
+/// account, `acc`) is tappable too: the one-off switching notice, the switch,
+/// then it opens there.
 library;
 
 import 'dart:async';
@@ -19,10 +22,100 @@ import '../data/model/model.dart';
 import '../data/notes/mention_resolver.dart';
 import '../data/notes/note_backlinks.dart';
 import '../data/notes/note_markup.dart';
+import '../data/profile/profile.dart';
 import '../data/source/music_source.dart';
+import '../data/sync/cloud_sync_providers.dart';
+import '../data/sync/identity/account_keys.dart';
 import '../detail/detail_routes.dart';
 import '../detail/scrapbook_focus.dart';
+import '../memories/memories_ui_state.dart';
+import '../memories/other_profiles.dart';
+import '../settings/account_identity.dart';
+import '../settings/settings_view_model.dart';
 import '../theme/tokens.dart';
+
+/// A profile's account key as every device knows it (Android
+/// AccountKeys.of): its sync binding's id, else a Subsonic server + user
+/// fingerprint; null when neither is known. Tests replace it.
+final mentionAccountKeyProvider = Provider<Future<String?> Function(Profile profile)>((ref) {
+  final repo = ref.watch(profileRepositoryProvider);
+  return (profile) async {
+    try {
+      final sync = ref.read(cloudSyncProvider);
+      return await AccountKeys(binding: sync.bindingFor, credentials: repo.credentials).of(profile);
+    } catch (_) {
+      // No sync store here: a Subsonic account's key is still its fingerprint's.
+      try {
+        return await AccountKeys(binding: (_) async => null, credentials: repo.credentials).of(profile);
+      } catch (_) {
+        return null;
+      }
+    }
+  };
+});
+
+/// This device's accounts as mentions see them (YOI-94): the one in use and
+/// the others Yoin can switch to, each with its account key, and their faces
+/// (name, service, avatar shape) for the switching notice and the @ picker.
+@immutable
+final class MentionAccountsOnDevice {
+  const MentionAccountsOnDevice({this.current, this.others = const [], this.faces = const {}, this.all = const []});
+
+  static const none = MentionAccountsOnDevice();
+
+  final MentionAccount? current;
+  final List<MentionAccount> others;
+
+  /// Every account here by profile id (the one in use too), as the notice and the picker name them.
+  final Map<String, MemoryOtherProfile> faces;
+
+  /// The one in use and the others, in the device's order.
+  final List<MentionAccount> all;
+
+  /// The others' faces only: an account to switch to.
+  MemoryOtherProfile? owner(String profileId) => profileId == current?.profileId ? null : faces[profileId];
+}
+
+/// Rebuilt with the account in use and when an account is edited.
+final mentionAccountsProvider = FutureProvider<MentionAccountsOnDevice>((ref) async {
+  await ref.watch(activeSourceProvider.future);
+  ref.watch(accountsRevisionProvider);
+  final repo = ref.watch(profileRepositoryProvider);
+  final keyOf = ref.watch(mentionAccountKeyProvider);
+  final List<Profile> profiles;
+  final Profile? active;
+  try {
+    profiles = await repo.profiles();
+    active = await repo.activeProfile();
+  } catch (_) {
+    return MentionAccountsOnDevice.none;
+  }
+  final shapes = assignAvatarShapes([for (final p in profiles) p.id]);
+  MentionAccount? current;
+  final others = <MentionAccount>[];
+  final all = <MentionAccount>[];
+  final faces = <String, MemoryOtherProfile>{};
+  for (final p in profiles) {
+    final isActive = p.id == active?.id;
+    ProfileCredentials? credentials;
+    try {
+      credentials = await repo.credentials(p.id);
+    } catch (_) {
+      credentials = null;
+    }
+    final card = accountCardFor(p, credentials, isActive: isActive, avatarShape: shapes[p.id] ?? 0);
+    if (!isActive && usableOtherAccounts([card]).isEmpty) continue;
+    final account = MentionAccount(p.id, p.provider, key: await keyOf(p));
+    all.add(account);
+    faces[p.id] = MemoryOtherProfile(id: p.id, name: card.title, provider: p.provider, shape: card.avatarShape);
+    if (isActive) {
+      current = account;
+    } else {
+      others.add(account);
+    }
+  }
+  return MentionAccountsOnDevice(current: current, others: others, faces: faces, all: all);
+});
 
 /// Where a mention takes the reader.
 sealed class NoteDestination {
@@ -59,20 +152,21 @@ class NoteMentionLeave extends InheritedWidget {
   bool updateShouldNotify(NoteMentionLeave oldWidget) => false;
 }
 
-/// Answers by mention for the account in use: true = resolved (tappable, in the mention colour).
-class NoteMentions extends Notifier<Map<MentionRef, bool>> {
+/// Answers by mention (its item and the account it names) for the account in
+/// use: true = resolved here or in another account (tappable, in the mention colour).
+class NoteMentions extends Notifier<Map<MentionKey, bool>> {
   /// How long after opening a page another tap is taken as the same one.
   static const openCooldown = Duration(seconds: 1);
 
-  final Set<MentionRef> _asked = {};
-  final Map<MentionRef, String?> _artworks = {};
-  final Set<MentionRef> _artworkAsked = {};
+  final Set<MentionKey> _asked = {};
+  final Map<MentionKey, String?> _artworks = {};
+  final Set<MentionKey> _artworkAsked = {};
   int _generation = 0;
   bool _opening = false;
   DateTime? _openedAt;
 
   @override
-  Map<MentionRef, bool> build() {
+  Map<MentionKey, bool> build() {
     // A new account (or its source landing) starts over.
     ref.watch(activeSourceProvider);
     _asked.clear();
@@ -86,8 +180,8 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
   /// Read in build like [isResolved]: null until it is known (asked for once
   /// in the background, a landing answer redraws), and for one with none.
   String? artworkUrl(NoteMention mention) {
-    if (_artworks.containsKey(mention.ref)) return _artworks[mention.ref];
-    if (_artworkAsked.add(mention.ref)) {
+    if (_artworks.containsKey(mention.key)) return _artworks[mention.key];
+    if (_artworkAsked.add(mention.key)) {
       final generation = _generation;
       unawaited(
         Future.microtask(() async {
@@ -98,7 +192,7 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
             url = null;
           }
           if (!ref.mounted || generation != _generation) return;
-          _artworks[mention.ref] = url;
+          _artworks[mention.key] = url;
           // A new map: the drawn notes redraw with the cover.
           if (url != null) state = {...state};
         }),
@@ -137,16 +231,23 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
   bool isResolved(NoteMention mention) {
     final provider = ref.read(activeSourceProvider).value?.provider;
     if (provider == null) return false;
-    if (mention.provider == provider) return true;
-    final known = state[mention.ref];
+    // The id names the item here: a mention that names no account (every one
+    // written before YOI-94), or names this one.
+    final current = ref.read(mentionAccountsProvider).value?.current;
+    if (current != null && current.provider == provider) {
+      if (MentionAccounts.idFits(mention, current)) return true;
+    } else if (mention.provider == provider && mention.account == null) {
+      return true;
+    }
+    final known = state[mention.key];
     if (known != null) return known;
-    if (_asked.add(mention.ref)) {
+    if (_asked.add(mention.key)) {
       final generation = _generation;
       unawaited(
         Future(() async {
           final answer = await (await _resolver()).resolve(mention);
           if (!ref.mounted || generation != _generation) return;
-          state = {...state, mention.ref: answer is MentionResolved};
+          state = {...state, mention.key: answer is MentionResolved || answer is MentionElsewhere};
         }),
       );
     }
@@ -155,11 +256,49 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
 
   /// Opens what [mention] names: an album's scrapbook, a song's album
   /// scrapbook on that song, an artist. One open at a time: a second tap while
-  /// one is being looked up, or right after one opened, does nothing.
+  /// one is being looked up, or right after one opened, does nothing. One
+  /// another account owns opens there, after the switch ([_openElsewhere]).
   Future<void> open(BuildContext context, NoteMention mention) => _launch(context, () async {
     final answer = await (await _resolver()).resolve(mention);
-    return answer is MentionResolved ? destinationOf(answer) : null;
+    return switch (answer) {
+      MentionResolved() => destinationOf(answer),
+      MentionElsewhere() => context.mounted ? _openElsewhere(context, answer) : null,
+      MentionUnresolved() => null,
+    };
   });
+
+  /// The one-off "switching accounts" notice the first time (as for another
+  /// account's memory), the switch, then the mention opens in that account.
+  /// Nothing opens here meanwhile (null).
+  Future<NoteDestination?> _openElsewhere(BuildContext context, MentionElsewhere elsewhere) async {
+    final owner = (await ref.read(mentionAccountsProvider.future)).owner(elsewhere.owner.profileId);
+    if (!context.mounted) return null;
+    if (owner == null) return null;
+    final container = ProviderScope.containerOf(context, listen: false);
+    unawaited(
+      requestAccountSwitch(
+        context,
+        owner: owner,
+        subject: elsewhere.mention.title,
+        purpose: AccountSwitchPurpose.openAlbum,
+        proceed: () => unawaited(
+          switchAccountThen(
+            container,
+            owner.id,
+            provider: elsewhere.owner.provider,
+            onLanded: (_) async {
+              if (!context.mounted || !ref.mounted) return;
+              await _launch(
+                context,
+                () => destinationOf(MentionResolved(elsewhere.mention, elsewhere.id, MentionVia.id)),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    return null;
+  }
 
   /// Opens where a 被提及 clipping was written: that album's scrapbook (a song note: on its song).
   Future<void> openSource(BuildContext context, BacklinkSource source) => _launch(context, () async {
@@ -227,8 +366,18 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
     final source = await ref.read(activeSourceProvider.future);
     final store = await ref.read(memoryStoreProvider.future);
     if (source == null || store == null) return const LocalMentionResolver(account: null, names: null);
+    MentionAccountsOnDevice accounts;
+    try {
+      accounts = await ref.read(mentionAccountsProvider.future);
+    } catch (_) {
+      accounts = MentionAccountsOnDevice.none;
+    }
+    final current = accounts.current;
     return LocalMentionResolver(
-      account: MentionAccount(store.profileId, source.provider),
+      account: current != null && current.profileId == store.profileId && current.provider == source.provider
+          ? current
+          : MentionAccount(store.profileId, source.provider),
+      others: accounts.others,
       names: MemoryMentionNameLookup(
         store,
         links: TrackAlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId),
@@ -262,4 +411,4 @@ class NoteMentions extends Notifier<Map<MentionRef, bool>> {
   }
 }
 
-final noteMentionsProvider = NotifierProvider<NoteMentions, Map<MentionRef, bool>>(NoteMentions.new);
+final noteMentionsProvider = NotifierProvider<NoteMentions, Map<MentionKey, bool>>(NoteMentions.new);
