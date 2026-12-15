@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -50,7 +51,9 @@ import com.gpo.yoin.ui.settings.ai.tierName
  *   On-device models (Gemini Nano, Lyra Sing, diagnostics)
  *
  * A feature sits where the user meets it (lyrics page, About, Home), not by which model runs it; the two
- * model rows hold what the features share.
+ * model rows hold what the features share. On a sub-page what the online AI does (and has no switch of its own)
+ * sits at the top as plain rows, icon and words without a card, not rows to tap (owner, YOI-90); the Gemini Nano
+ * switches sit under "Powered by Gemini Nano".
  */
 
 /** What the Smart assist rows summarise: the AI service, the clipboard switch and the on-device features. */
@@ -336,33 +339,24 @@ private fun AssistRow(icon: ImageVector, title: String, lead: String, onClick: (
 
 // ── Sub-pages ─────────────────────────────────────────────────────────
 
-/** Lyrics: translation and finding lyrics (the AI service), and Sing's on-device model. */
+/** Lyrics: translation and finding lyrics (the AI service, plain rows), and Sing's on-device model. */
 @Composable
 internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     val provider = aiProviderName(state.ai.provider)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        SettingsSegments {
-            item(key = "translation") {
-                SettingsItem(
-                    icon = YoinSymbols.Translate,
-                    title = stringResource(R.string.assist_lyrics_translation_title),
-                    summary = YoinAlbumAbout.tightenCjkSpaces(
-                        stringResource(
-                            R.string.assist_lyrics_translation_body,
-                            provider,
-                            answerLanguageName(state.targetLanguage),
-                        ),
-                    ),
-                    onClick = { actions.open(SettingsFeature.Gemini) },
-                )
-            }
-            item(key = "find") {
-                SettingsItem(
-                    icon = YoinSymbols.Search,
-                    title = stringResource(R.string.assist_lyrics_find_title),
-                    summary = YoinAlbumAbout.tightenCjkSpaces(stringResource(R.string.assist_lyrics_find_body, provider)),
-                )
-            }
+        OnlineAiRows {
+            OnlineAiRow(
+                icon = YoinSymbols.Translate,
+                title = stringResource(R.string.assist_lyrics_translation_title),
+                body = YoinAlbumAbout.tightenCjkSpaces(
+                    stringResource(R.string.assist_lyrics_translation_body, provider, answerLanguageName(state.targetLanguage)),
+                ),
+            )
+            OnlineAiRow(
+                icon = YoinSymbols.Search,
+                title = stringResource(R.string.assist_lyrics_find_title),
+                body = YoinAlbumAbout.tightenCjkSpaces(stringResource(R.string.assist_lyrics_find_body, provider)),
+            )
         }
         state.singModel?.let { overview ->
             SettingsGroup(title = stringResource(R.string.np_sing)) {
@@ -374,26 +368,21 @@ internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistA
     }
 }
 
-/** About and Ask: About and Ask (the AI service), and suggested questions (Gemini Nano). */
+/** About and Ask: About and Ask (the AI service, plain rows), and suggested questions (Gemini Nano). */
 @Composable
 internal fun AssistAboutPageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        SettingsSegments {
-            item(key = "about") {
-                SettingsItem(
-                    icon = YoinSymbols.Article,
-                    title = stringResource(R.string.assist_about_info_title),
-                    summary = aiString(R.string.assist_about_info_body, state.ai.provider),
-                    onClick = { actions.open(SettingsFeature.Gemini) },
-                )
-            }
-            item(key = "ask") {
-                SettingsItem(
-                    icon = YoinSymbols.Dialogue,
-                    title = aiString(R.string.ai_ask_provider, state.ai.provider),
-                    summary = stringResource(R.string.assist_about_ask_body),
-                )
-            }
+        OnlineAiRows {
+            OnlineAiRow(
+                icon = YoinSymbols.Article,
+                title = stringResource(R.string.assist_about_info_title),
+                body = aiString(R.string.assist_about_info_body, state.ai.provider),
+            )
+            OnlineAiRow(
+                icon = YoinSymbols.Dialogue,
+                title = aiString(R.string.ai_ask_provider, state.ai.provider),
+                body = stringResource(R.string.assist_about_ask_body),
+            )
         }
         NanoSwitches(state) {
             item(key = "followups") {
@@ -410,10 +399,17 @@ internal fun AssistAboutPageBody(state: SmartAssistState, actions: SmartAssistAc
     }
 }
 
-/** Home and Memories: the greeting and Lyric Cards (Gemini Nano), Memories titles (the AI service). */
+/** Home and Memories: Memories titles (the AI service, a plain row), the greeting and Lyric Cards (Gemini Nano). */
 @Composable
 internal fun AssistHomePageBody(state: SmartAssistState, actions: SmartAssistActions, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        OnlineAiRows {
+            OnlineAiRow(
+                icon = YoinSymbols.Memory,
+                title = stringResource(R.string.assist_memories_title),
+                body = aiString(R.string.assist_memories_body, state.ai.provider),
+            )
+        }
         NanoSwitches(state) {
             item(key = "greeting") {
                 NanoSwitchRow(
@@ -433,16 +429,6 @@ internal fun AssistHomePageBody(state: SmartAssistState, actions: SmartAssistAct
                     summary = stringResource(R.string.labs_lyrics_detail),
                     on = state.lyricCardsOn,
                     onChange = actions::setLyricCards,
-                )
-            }
-        }
-        SettingsSegments {
-            item(key = "memories") {
-                SettingsItem(
-                    icon = YoinSymbols.Memory,
-                    title = stringResource(R.string.assist_memories_title),
-                    summary = aiString(R.string.assist_memories_body, state.ai.provider),
-                    onClick = { actions.open(SettingsFeature.Gemini) },
                 )
             }
         }
@@ -482,11 +468,27 @@ internal fun AssistOnDevicePageBody(state: SmartAssistState, actions: SmartAssis
     }
 }
 
-/** A group of Gemini Nano switches, with the reason under it when this device has no Nano. */
+/**
+ * What the online AI does on a page, at its top: rows that keep their icon, title and line but sit on no card, with
+ * no tap, ripple or arrow (owner, YOI-90: these only said where the AI service is set, so they shouldn't look like
+ * something to press). Plain text to TalkBack too.
+ */
+@Composable
+private fun OnlineAiRows(content: @Composable () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) { content() }
+}
+
+/** One of [OnlineAiRows]: a [SettingsItem] without onClick, so no surface, ripple or click semantics. */
+@Composable
+private fun OnlineAiRow(icon: ImageVector, title: String, body: String) {
+    SettingsItem(icon = icon, title = title, summary = body)
+}
+
+/** A group of Gemini Nano switches, "Powered by Gemini Nano", with the reason under it when this device has none. */
 @Composable
 private fun NanoSwitches(state: SmartAssistState, content: SettingsGroupScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsGroup(title = stringResource(R.string.labs_nano_name), content = content)
+        SettingsGroup(title = stringResource(R.string.assist_powered_by_nano), content = content)
         if (state.nano == NanoStatus.UNAVAILABLE) PageNote(stringResource(R.string.labs_nano_unsupported))
     }
 }
