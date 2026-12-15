@@ -69,6 +69,24 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     /** Songs the server marks explicit (OpenSubsonic `explicitStatus`). */
     val explicitSongs: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** `getCoverArt` answers a generated PNG (a two-tone gradient picked from the id) instead of an error. */
+    @Volatile var covers = false
+
+    private fun coverPng(id: String): ByteArray {
+        val r = java.util.Random(id.hashCode().toLong() * 7919)
+        val top = java.awt.Color.getHSBColor(r.nextFloat(), 0.55f, 0.45f)
+        val bottom = java.awt.Color.getHSBColor(r.nextFloat(), 0.45f, 0.85f)
+        val n = 240
+        val img = java.awt.image.BufferedImage(n, n, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = img.createGraphics()
+        g.paint = java.awt.GradientPaint(0f, 0f, top, 0f, n.toFloat(), bottom)
+        g.fillRect(0, 0, n, n)
+        g.color = java.awt.Color(0xF6, 0xEB, 0xC8)
+        g.fillOval(n / 2 - 36, n / 2 - 36, 72, 72)
+        g.dispose()
+        return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+    }
+
     /** The one artist every album belongs to (`ar-1`): its name, for getArtists / getArtist / search3. */
     var artistName = "Artist"
 
@@ -103,6 +121,13 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
             val params = pairs.toMap()
             fun all(key: String) = pairs.filter { it.first == key }.map { it.second }
             val id = params["id"].orEmpty()
+            if (endpoint == "getCoverArt" && covers) {
+                val png = coverPng(id)
+                ex.responseHeaders.add("Content-Type", "image/png")
+                ex.sendResponseHeaders(200, png.size.toLong())
+                ex.responseBody.use { it.write(png) }
+                return@createContext
+            }
             val body = when (endpoint) {
                 "ping" -> ok("")
                 "getAlbumList2" -> {

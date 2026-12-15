@@ -431,7 +431,8 @@ private fun CollectionGrid(
         if (list) GridCells.Adaptive(320.dp) else GridCells.Adaptive(116.dp),
         state = grid,
         modifier = Modifier.testTag(LibraryTags.GRID),
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        // The top 6: the first row's hover layer reaches past its cells (CellOutset).
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = CellOutset, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (list) 12.dp else 16.dp),
     ) {
@@ -523,7 +524,7 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
     val v = MaterialTheme.colorScheme.onSurfaceVariant
     val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a, hover).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CoverWithPlay(app, a, hover, keySize = 28.dp) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }

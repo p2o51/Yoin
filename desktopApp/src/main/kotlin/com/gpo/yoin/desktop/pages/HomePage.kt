@@ -1,5 +1,8 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.theme.ShapedStateLayer
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
 import com.gpo.yoin.desktop.app.latencyLive
 import com.gpo.yoin.desktop.shell.YoinButton
 import com.gpo.yoin.desktop.app.latencyMark
@@ -461,14 +464,34 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
  * instead of double-click to play). [source] shares the cell's hover with that key.
  */
 @Composable
-fun Modifier.itemGestures(app: YoinApp, item: LibraryItem, source: MutableInteractionSource? = null): Modifier {
+fun Modifier.itemGestures(
+    app: YoinApp,
+    item: LibraryItem,
+    source: MutableInteractionSource? = null,
+    shape: Shape = CellShape,
+    outset: Dp = CellOutset,
+): Modifier {
     val scope = rememberCoroutineScope()
     val labels = menuLabels()
+    // The hover / press layer is the rounded [shape] grown by [outset] around the cell; the cell itself is never
+    // clipped to it (YOI-95: the clip shaved the first letter of a card's last line, "LLIT" for "ILLIT").
+    val layer = remember(shape, outset) { ShapedStateLayer(shape, outset) }
     return this.latencyTarget("item:" + item.key)
         .prefetchOnHover(app, item)
         .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) }
-        .clip(CellShape)
-        .desktopClickable(interactionSource = source) { app.open(item) }
+        .desktopClickable(interactionSource = source, indication = layer) { app.open(item) }
+}
+
+/**
+ * Lets a clipping list (a LazyRow shelf) draw [by] past its edges, where a cell's hover layer reaches ([CellOutset]),
+ * while it keeps its place: it is laid out [by] larger on every side and pulled back; give it [by] of content padding.
+ */
+fun Modifier.bleed(by: Dp): Modifier = layout { m, c ->
+    val px = by.roundToPx()
+    val grownW = if (c.hasBoundedWidth) c.maxWidth + 2 * px else c.maxWidth
+    val grownH = if (c.hasBoundedHeight) c.maxHeight + 2 * px else c.maxHeight
+    val p = m.measure(c.copy(minWidth = c.minWidth + 2 * px, maxWidth = grownW, minHeight = c.minHeight + 2 * px, maxHeight = grownH))
+    layout(p.width - 2 * px, p.height - 2 * px) { p.place(-px, -px) }
 }
 
 /**
@@ -495,6 +518,9 @@ fun Modifier.prefetchOnHover(app: YoinApp, item: LibraryItem): Modifier {
 
 private val CellShape = RoundedCornerShape(12.dp)
 
+/** How far a cell's hover layer reaches past the cell, so its words never sit on the layer's rounded edge. */
+val CellOutset = 6.dp
+
 /**
  * A cell's cover with Spotify's play key over its bottom-end corner while the cell ([hover], the source passed to
  * [itemGestures]) is hovered; the key plays the album / playlist / artist (on release) and the click under it never
@@ -509,7 +535,7 @@ fun CoverWithPlay(
     keySize: Dp = 36.dp,
     cover: @Composable () -> Unit,
 ) {
-    Box(modifier) {
+    Box(modifier.testTag(HomeTags.cover(item.key))) {
         cover()
         val hovered by hover.collectIsHoveredAsState()
         if (hovered && item.kind != ItemKind.SONG) {
@@ -540,6 +566,7 @@ fun HoverPlayKey(app: YoinApp, item: LibraryItem, modifier: Modifier = Modifier,
 /** Test tags of Home's (and every cell's) pieces. */
 object HomeTags {
     fun playKey(key: String) = "cell.play.$key"
+    fun cover(key: String) = "cell.cover.$key"
 }
 
 @Composable
@@ -768,7 +795,7 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { a ->
                         val hover = remember { MutableInteractionSource() }
-                        Row(Modifier.width(190.dp).clip(RoundedCornerShape(10.dp)).itemGestures(app, a, hover), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.width(190.dp).itemGestures(app, a, hover, shape = RoundedCornerShape(10.dp), outset = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             CoverWithPlay(app, a, hover, keySize = 28.dp) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
                             Column(Modifier.padding(start = 10.dp)) {
                                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -786,7 +813,10 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
 /** A horizontal shelf of covers on their backdrops. */
 @Composable
 fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Dp = 88.dp) {
-    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 12.dp)) {
+    LazyRow(
+        modifier.bleed(CellOutset), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = CellOutset, end = 12.dp + CellOutset, top = CellOutset, bottom = CellOutset),
+    ) {
         items(items, key = { it.key }) { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
