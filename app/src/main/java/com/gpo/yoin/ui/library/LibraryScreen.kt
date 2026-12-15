@@ -1199,6 +1199,19 @@ private fun LibraryContentBody(
                     inbox = inbox?.chip,
                 )
             }
+            // YOI-92's render-only prototypes: one second level under the chips, for every view (null in the app).
+            LocalLibraryLevelPrototype.current?.secondLevel?.invoke(
+                LibraryLevelTwo(
+                    state = state,
+                    inboxOn = inbox?.chip?.selected == true,
+                    layout = libraryLayout,
+                    onLayoutChange = onLibraryLayoutChange,
+                    onSortSelected = onSortSelected,
+                    onPlaylistsByYouChange = onPlaylistsByYouChange,
+                    onReshuffleSongs = onReshuffleSongs,
+                ),
+                Modifier,
+            )
             // A pull on any view reads that view again (iOS's .refreshable). The
             // views never move for it: the indicator alone comes down from under
             // this box's top edge, the same line their items dissolve into

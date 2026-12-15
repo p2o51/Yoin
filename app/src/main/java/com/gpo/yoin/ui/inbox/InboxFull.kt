@@ -191,15 +191,17 @@ internal fun InboxChip(
     onClick: () -> Unit,
     onFullClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        targetValue = if (selected) selectedContainerColor else MaterialTheme.colorScheme.surfaceContainerHigh,
         animationSpec = YoinMotion.effectsSpring(),
         label = "inboxChipContainer",
     )
     val content by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (selected) selectedContentColor else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = YoinMotion.effectsSpring(),
         label = "inboxChipContent",
     )

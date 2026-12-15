@@ -444,11 +444,13 @@ internal fun ExpressiveSegmentChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingIcon: ImageVector? = null,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
+            selectedContainerColor
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
@@ -457,7 +459,7 @@ internal fun ExpressiveSegmentChip(
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
+            selectedContentColor
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },

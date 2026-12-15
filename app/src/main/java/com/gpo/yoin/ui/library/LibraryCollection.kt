@@ -168,11 +168,15 @@ internal fun LibraryCollection(
     val kindFilters = remember(state.albums) {
         state.albums?.let { albums -> ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }.orEmpty()
     }
+    // YOI-92's render-only prototypes draw the head lines under the chips instead (LibraryLevelPrototype).
+    val levelPrototype = LocalLibraryLevelPrototype.current
     val model = remember(
         tab, state.allItems, state.playlists, state.playlistsByYou, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
-        kindFilters, kindFilter,
-    ) { libraryCollection(state, kindFilters, kindFilter) }
+        kindFilters, kindFilter, levelPrototype,
+    ) {
+        libraryCollection(state, kindFilters, kindFilter).let { if (levelPrototype != null) it.withoutHeadLines() else it }
+    }
 
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
     LoadMoreSongsEffect(

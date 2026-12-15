@@ -133,6 +133,20 @@ internal fun LibraryFilterRow(
     inbox: LibraryInboxChip? = null
 ) {
     val chips = remember(tabs) { tabs.filter { it != LibraryTab.All } }
+    // YOI-92's render-only prototypes (LibraryLevelPrototype): By You moves to the second level, and the chip on
+    // may take the ink. Null in the app.
+    val prototype = LocalLibraryLevelPrototype.current
+    val byYouHere = prototype == null && playlistsByYou.available
+    val selectedContainer = if (prototype?.inkFirstLevel == true) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val selectedContent = if (prototype?.inkFirstLevel == true) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
     // The Inbox chip on is a view of its own: the views' chips read off, the ✕ turns it off.
     val inboxOn = inbox?.selected == true
     val filtered = selectedTab != LibraryTab.All || inboxOn
@@ -200,7 +214,9 @@ internal fun LibraryFilterRow(
                             haptics.performContextClick()
                             inbox.onFullClick()
                         },
-                        modifier = reveal.demoTarget("libraryChip-Inbox")
+                        modifier = reveal.demoTarget("libraryChip-Inbox"),
+                        selectedContainerColor = selectedContainer,
+                        selectedContentColor = selectedContent
                     )
                 }
             }
@@ -214,7 +230,7 @@ internal fun LibraryFilterRow(
                     // each time), following the row while the ✕ unfolds —
                     // Playlists with By You unfolding after it excepted: By You
                     // brings it along, and two reveals would undo each other.
-                    val reveal = if (selected && !(tab == LibraryTab.Playlists && playlistsByYou.available)) {
+                    val reveal = if (selected && !(tab == LibraryTab.Playlists && byYouHere)) {
                         rememberRevealOnArrival(
                             arriving = { !clearChipVisibility.isIdle },
                             rowWidth = { rowWidth }
@@ -236,11 +252,13 @@ internal fun LibraryFilterRow(
                                 Modifier.onSizeChanged { chipWidth = it.width }.then(reveal)
                             } else {
                                 reveal
-                            }.demoTarget("libraryChip-${tab.name}")
+                            }.demoTarget("libraryChip-${tab.name}"),
+                            selectedContainerColor = selectedContainer,
+                            selectedContentColor = selectedContent
                         )
                         if (tab == LibraryTab.Playlists) {
                             LibraryByYouChip(
-                                visible = selected && tab == LibraryTab.Playlists && playlistsByYou.available,
+                                visible = selected && tab == LibraryTab.Playlists && byYouHere,
                                 selected = playlistsByYou.selected,
                                 onSelectedChange = onPlaylistsByYouChange,
                                 rowWidth = { rowWidth },

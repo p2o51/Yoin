@@ -1,0 +1,279 @@
+package com.gpo.yoin.ui.library
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.Artist
+import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.ReleaseType
+import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.ui.component.ReleaseKindFilter
+import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.inbox.InboxInspection
+import com.gpo.yoin.ui.inbox.InboxPane
+import com.gpo.yoin.ui.inbox.InboxRenders
+import com.gpo.yoin.ui.inbox.InboxUiState
+import com.gpo.yoin.ui.inbox.rememberInboxSwipeStates
+import com.gpo.yoin.ui.theme.YoinTheme
+import java.io.File
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * YOI-92's review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder): Library's Inbox, All,
+ * Playlists, Albums and Songs as they are today and under each second-level prototype ([LibraryTabOption]), on a
+ * phone (393dp) and a tablet in portrait (800dp), light and dark, in 中文. Files:
+ * `<YOIN_RENDER_OUT>/yoi92-<frame>-<theme>-<option>-<view>.png`.
+ *
+ * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LibraryTabPrototypeRenders'`
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LibraryTabPrototypeRenders {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+
+    private enum class View { Inbox, All, Playlists, Albums, Songs }
+
+    private var view by mutableStateOf(View.All)
+    private var option by mutableStateOf(LibraryTabOption.Current)
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
+    @Test fun phoneLight() = render("phone", "light", 393, 852)
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-night-xxhdpi")
+    @Test fun phoneDark() = render("phone", "dark", 393, 852)
+
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight-xhdpi")
+    @Test fun tabletLight() = render("tablet", "light", 800, 1280)
+
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-night-xhdpi")
+    @Test fun tabletDark() = render("tablet", "dark", 800, 1280)
+
+    private fun render(frame: String, theme: String, width: Int, height: Int) {
+        val dir = out
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        dir!!.mkdirs()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        SingletonImageLoader.setUnsafe(ImageLoader.Builder(context).build())
+        InboxInspection.still = true
+        val covers = File(context.cacheDir, "yoi92-render-covers").apply { mkdirs() }
+        val cover: (String, Int) -> String = { name, seed -> InboxRenders.coverFile(covers, name, seed) }
+        val data = Data(cover)
+        rule.setContent {
+            YoinTheme {
+                ProvidePreviewWindow(widthDp = width, heightDp = height) {
+                    key(option, view) { Page(data, cover) }
+                }
+            }
+        }
+        for (shownOption in LibraryTabOption.entries) {
+            for (shownView in View.entries) {
+                option = shownOption
+                view = shownView
+                settle()
+                capture(dir, "yoi92-$frame-$theme-${shownOption.name.lowercase()}-${shownView.name.lowercase()}")
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Page(data: Data, cover: (String, Int) -> String) {
+        val inboxOn = view == View.Inbox
+        val tab = when (view) {
+            View.Inbox, View.All -> LibraryTab.All
+            View.Playlists -> LibraryTab.Playlists
+            View.Albums -> LibraryTab.Albums
+            View.Songs -> LibraryTab.Songs
+        }
+        val kindFilter = remember { mutableStateOf(ReleaseKindFilter.All) }
+        val inboxState = remember { InboxUiState(InboxRenders.rows(cover), loaded = true) }
+        CompositionLocalProvider(
+            LocalLibraryLevelPrototype provides option.prototype(),
+            LocalLibraryKindFilter provides kindFilter,
+        ) {
+            LibraryContent(
+                uiState = LibraryUiState.Content(
+                    selectedTab = tab,
+                    artists = data.artists,
+                    albums = data.albums,
+                    songs = data.songs,
+                    playlists = data.playlists,
+                    favorites = null,
+                    searchQuery = "",
+                    searchResults = null,
+                    isSearching = false,
+                    availableTabs = listOf(LibraryTab.Playlists, LibraryTab.Artists, LibraryTab.Albums, LibraryTab.Songs, LibraryTab.Favorites),
+                    allItems = data.all,
+                    sorts = Sorts,
+                    sortOptions = SortOptions,
+                    playlistsByYou = PlaylistsByYou(available = true),
+                    // Navidrome's Songs: a random sample, with its reshuffle.
+                    canReshuffleSongs = true,
+                ),
+                activeSongId = data.songs[1].id.toString(),
+                onTabSelected = {},
+                onSearchQueryChanged = {},
+                onClearSearch = {},
+                onNavigateToSettings = {},
+                onArtistClick = {},
+                onAlbumClick = {},
+                onPlaylistClick = {},
+                onSongClick = {},
+                onRetry = {},
+                coverArtUrlBuilder = null,
+                libraryLayout = LibraryLayout.Grid,
+                inbox = LibraryInboxSlot(
+                    chip = LibraryInboxChip(selected = inboxOn, full = false, onSelectedChange = {}, onFullClick = {}),
+                ) { modifier ->
+                    InboxPane(
+                        state = inboxState,
+                        onAddToLibrary = { _, _ -> },
+                        onResearch = { _, _ -> },
+                        onAddClick = {},
+                        onCapacityClick = {},
+                        modifier = modifier,
+                        now = InboxRenders.NOW,
+                        gridState = remember { LazyStaggeredGridState() },
+                        swipeStates = rememberInboxSwipeStates(),
+                    )
+                },
+            )
+        }
+    }
+
+    private fun settle() {
+        // Covers come off the image loader's own threads: give them a few rounds.
+        repeat(8) {
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+            Thread.sleep(50)
+        }
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.waitForIdle()
+    }
+
+    private fun capture(dir: File, name: String) {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The collection the renders show: LibraryCollectionRenders' made-up shelf, a little shorter. */
+    private class Data(private val cover: (String, Int) -> String) {
+        private fun ref(name: String, seed: Int) = CoverRef.Url(Uri.parse(cover(name, seed)).toString())
+
+        val artists = ArtistNames.mapIndexed { i, name -> Artist(MediaId.spotify("ar$i"), name, albumCount = i % 5 + 1, coverArt = ref("ar$i", i)) }
+        val albums = AlbumNames.mapIndexed { i, (name, artist) ->
+            Album(
+                id = MediaId.spotify("al$i"),
+                name = name,
+                artist = artist,
+                artistId = null,
+                coverArt = ref("al$i", i + 3),
+                songCount = 10,
+                durationSec = null,
+                year = 2024,
+                genre = null,
+                releaseType = when (i % 5) {
+                    1 -> ReleaseType.Single
+                    3 -> ReleaseType.EP
+                    else -> ReleaseType.Album
+                },
+            )
+        }
+        val playlists = PlaylistNames.mapIndexed { i, name ->
+            Playlist(
+                id = MediaId.spotify("pl$i"),
+                name = name,
+                owner = if (i % 3 == 0) "Spotify" else "gpo",
+                coverArt = ref("pl$i", i + 7),
+                songCount = 12 + i * 7,
+                durationSec = (12 + i * 7) * 210,
+                ownedByMe = i % 3 != 0,
+            )
+        }
+        val songs = SongNames.mapIndexed { i, (title, artist) ->
+            Track(
+                id = MediaId.spotify("s$i"),
+                title = title,
+                artist = artist,
+                artistId = null,
+                album = AlbumNames[i % AlbumNames.size].first,
+                albumId = null,
+                coverArt = ref("al${i % AlbumNames.size}", i % AlbumNames.size + 3),
+                durationSec = 150 + i * 17,
+                trackNumber = null,
+                year = null,
+                genre = null,
+                userRating = null,
+            )
+        }
+        val all = buildList {
+            val a = artists.iterator()
+            val b = albums.iterator()
+            val p = playlists.iterator()
+            while (a.hasNext() || b.hasNext() || p.hasNext()) {
+                if (a.hasNext()) add(LibraryItem.ArtistItem(a.next()))
+                if (b.hasNext()) add(LibraryItem.AlbumItem(b.next()))
+                if (p.hasNext()) add(LibraryItem.PlaylistItem(p.next()))
+            }
+        }
+    }
+
+    private companion object {
+        val Sorts = mapOf(
+            LibraryTab.All to LibrarySort.Recents,
+            LibraryTab.Playlists to LibrarySort.Recents,
+            LibraryTab.Artists to LibrarySort.Recents,
+            LibraryTab.Albums to LibrarySort.Recents,
+        )
+        val SortOptions = mapOf(
+            LibraryTab.All to listOf(LibrarySort.Recents, LibrarySort.Alphabetical, LibrarySort.Creator),
+            LibraryTab.Playlists to listOf(LibrarySort.Recents, LibrarySort.Alphabetical, LibrarySort.Creator),
+            LibraryTab.Artists to listOf(LibrarySort.Recents, LibrarySort.Alphabetical),
+            LibraryTab.Albums to listOf(LibrarySort.Recents, LibrarySort.Alphabetical, LibrarySort.Creator),
+        )
+        val ArtistNames = listOf("Aimer", "Remi Wolf", "Muse", "IVE", "Hannah Jadagu", "SZA", "Adrianne Lenker", "Alvvays")
+        val AlbumNames = listOf(
+            "Ajala (Single Edit)" to "Ezra Collective", "Big Ideas" to "Remi Wolf", "Absolution" to "Muse",
+            "After LIKE" to "IVE", "Describe" to "Hannah Jadagu", "SOS" to "SZA", "Bright Future" to "Adrianne Lenker",
+            "Glow On" to "Turnstile", "Mercurial World" to "Magdalena Bay", "Blue Rev" to "Alvvays",
+            "Preacher's Daughter" to "Ethel Cain", "Cherry Blossom" to "Aimer",
+        )
+        val PlaylistNames = listOf(
+            "Let It Roll", "早安，中野", "Endless Natsu", "お気に入りの曲", "My playlist #54", "久久爱听～2024全記録",
+            "游戏电台 1", "Cotton", "Late night drive", "Run club",
+        )
+        val SongNames = listOf(
+            "Ajala" to "Ezra Collective", "Liquor Store" to "Remi Wolf", "Starlight" to "Muse", "After LIKE" to "IVE",
+            "Say It Now" to "Hannah Jadagu", "Kill Bill" to "SZA", "Sadness as a Gift" to "Adrianne Lenker",
+            "Mystery" to "Turnstile", "Image" to "Magdalena Bay", "Pharmacist" to "Alvvays", "American Teenager" to "Ethel Cain",
+            "Brave Shine" to "Aimer", "Fading" to "Alice Phoebe Lou", "Faded" to "Alan Walker",
+        )
+    }
+}
