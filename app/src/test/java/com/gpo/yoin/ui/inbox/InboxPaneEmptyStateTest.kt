@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
@@ -90,6 +92,7 @@ class InboxPaneEmptyStateTest {
         state = InboxUiState(rows = emptyList(), loaded = true, limit = null, archived = listOf(row))
         show()
         rule.onNodeWithText(emptyLine).assertDoesNotExist()
-        rule.onNodeWithText(context.getString(R.string.inbox_archived), substring = true).assertExists()
+        // The archive's folded header at the list's end, and 已归档 on the tools line above (YOI-92).
+        rule.onAllNodesWithText(context.getString(R.string.inbox_archived), substring = true).assertCountEquals(2)
     }
 }

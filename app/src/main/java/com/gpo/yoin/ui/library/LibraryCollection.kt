@@ -35,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +61,6 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
-import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
@@ -77,7 +75,6 @@ import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
-import com.gpo.yoin.ui.component.releaseKindFilterLabel
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.shownAlbum
@@ -92,7 +89,6 @@ import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.launch
 
 /**
@@ -127,8 +123,8 @@ private val LibraryGridRowGap = 16.dp
  */
 
 /**
- * Library's release-kind filter (Albums), held outside the page: the Tips demo phone sets it to act the
- * chips out. Null (everywhere else) leaves the page its own.
+ * Library's release-kind filter (Albums' split pill), held outside the page: the Tips demo phone sets it to act the
+ * chips out. Null (everywhere else) leaves the page its own (LibraryContent keeps it for the session).
  */
 internal val LocalLibraryKindFilter = staticCompositionLocalOf<MutableState<ReleaseKindFilter>?> { null }
 @Composable
@@ -153,6 +149,9 @@ internal fun LibraryCollection(
     onCreatePlaylist: ((name: String) -> Unit)?,
     coverArtUrlBuilder: ((String) -> String)?,
     modifier: Modifier = Modifier,
+    // Albums' kind and Favorites' group, picked in the chip row's split pill (YOI-92).
+    kindFilter: ReleaseKindFilter = ReleaseKindFilter.All,
+    favoritesSection: LibraryFavoritesSection? = null,
 ) {
     val tab = state.selectedTab
     val entityLongClick = LocalLibraryEntityLongClick.current
@@ -160,19 +159,15 @@ internal fun LibraryCollection(
     val haptics = rememberYoinHaptics()
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
 
-    // Albums' kind tabs (owner 2026-11-26), offered while the shelf holds two kinds or more.
-    // The tip demo drives the kind filter from outside (LocalLibraryKindFilter); the page keeps its own otherwise.
-    val ownKindFilter = rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
-    val kindFilterState: MutableState<ReleaseKindFilter> = LocalLibraryKindFilter.current ?: ownKindFilter
-    var kindFilter by kindFilterState
+    // Albums' kinds (owner 2026-11-26), offered while the shelf holds two kinds or more.
     val kindFilters = remember(state.albums) {
         state.albums?.let { albums -> ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }.orEmpty()
     }
     val model = remember(
         tab, state.allItems, state.playlists, state.playlistsByYou, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
-        kindFilters, kindFilter,
-    ) { libraryCollection(state, kindFilters, kindFilter) }
+        kindFilters, kindFilter, favoritesSection,
+    ) { libraryCollection(state, kindFilters, kindFilter, favoritesSection) }
 
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
     LoadMoreSongsEffect(
@@ -275,24 +270,15 @@ internal fun LibraryCollection(
                             layout = layout,
                             onLayoutChange = onLayoutChange,
                             modifier = itemModifier,
-                        )
-                        LibraryCell.KindFilter -> {
-                            val kindLabels = kindFilters.associateWith { releaseKindFilterLabel(it) }
-                            ExpressiveSegmentedTabs(
-                            items = kindFilters,
-                            selectedItem = kindFilter.takeIf { it in kindFilters } ?: ReleaseKindFilter.All,
-                            label = { kindLabels.getValue(it) },
-                            onSelectedChange = { kindFilter = it },
-                            modifier = itemModifier.demoTarget("kindFilterRow"),
-                        )
-                        }
-                        LibraryCell.RandomMix -> RandomMixHeader(
-                            onReshuffle = {
-                                onReshuffleSongs()
-                                // A fresh sample shares nothing with the old one.
-                                scope.launch { lazyState.scrollToItem(0) }
+                            onReshuffle = if (tab == LibraryTab.Songs && state.canReshuffleSongs && state.songs != null) {
+                                {
+                                    onReshuffleSongs()
+                                    // A fresh sample shares nothing with the old one.
+                                    scope.launch { lazyState.scrollToItem(0) }
+                                }
+                            } else {
+                                null
                             },
-                            modifier = itemModifier,
                         )
                         is LibraryCell.Section -> SectionHeader(
                             title = stringResource(
