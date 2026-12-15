@@ -122,6 +122,8 @@ import com.gpo.yoin.desktop.res.spotify_pick_device
 import com.gpo.yoin.desktop.res.spotify_premium_required
 import com.gpo.yoin.desktop.res.spotify_reconnect
 import com.gpo.yoin.desktop.res.spotify_unavailable
+import com.gpo.yoin.desktop.res.spotify_starting_background
+import com.gpo.yoin.desktop.res.spotify_background_failed
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.playback_reconnecting
@@ -1395,6 +1397,26 @@ class YoinApp(
         spotifyPlayer?.wakeSpotify(launchSpotify)
     }
 
+    /** Settings' "Play through Spotify in the background" (Mac only): null on Windows or without the Swift library. */
+    val spotifyBackground: com.gpo.yoin.desktop.spotify.SpotifyBackground?
+        get() = spotifyPlayer?.background?.takeIf { it.supported }
+
+    fun setSpotifyBackground(on: Boolean) {
+        store.settings { it.copy(spotifyBackground = on) }
+        if (!on) spotifyPlayer?.background?.stopHiding()
+    }
+
+    /** Spotify's download page (Settings, when the Spotify app isn't installed) — only on that click. */
+    fun getSpotify() = openUrl(SPOTIFY_DOWNLOAD_URL)
+
+    /**
+     * Devices › This Mac when the Spotify app isn't a device yet: with background playback on, Spotify starts hidden
+     * and plays here; otherwise Open Spotify as before.
+     */
+    fun playOnThisMac() {
+        if (spotifyPlayer?.playOnThisMac() != true) openSpotify()
+    }
+
     private fun spotifyMessage(event: SpotifyEvent) {
         scope.launch {
             suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
@@ -1406,6 +1428,8 @@ class YoinApp(
                 SpotifyEvent.RECONNECT -> showSnack(s(Res.string.spotify_reconnect), s(Res.string.settings)) { nav.go(Route.Settings) }
                 SpotifyEvent.DEVICES_NEED_SCOPE -> showSnack(s(Res.string.spotify_devices_permission))
                 SpotifyEvent.UNAVAILABLE -> showSnack(s(Res.string.spotify_unavailable))
+                SpotifyEvent.STARTING_IN_BACKGROUND -> showSnack(s(Res.string.spotify_starting_background))
+                SpotifyEvent.BACKGROUND_FAILED -> showSnack(s(Res.string.spotify_background_failed), s(Res.string.spotify_open)) { openSpotify() }
             }
         }
     }
@@ -1612,6 +1636,9 @@ class YoinApp(
 
         /** How long the store's notices stay (longer than a toast: they explain something that happened to data). */
         const val NOTICE_MS = 12_000L
+
+        /** Spotify's Mac download page (Settings › background playback, when the app isn't installed). */
+        const val SPOTIFY_DOWNLOAD_URL = "https://www.spotify.com/download/mac/"
     }
 
     fun shutdown() {
