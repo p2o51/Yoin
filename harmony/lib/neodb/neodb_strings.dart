@@ -52,6 +52,10 @@ class NeoDbStrings {
   String get voicesDouban => zh ? '豆瓣' : 'Douban'; // neodb_voices_douban
   String get voicesRym => 'RYM'; // neodb_voices_rym (not translated)
   String get voicesAoty => 'AOTY'; // neodb_voices_aoty (not translated)
+  String get voicesElsewhere => zh ? '在别处看看' : 'Look elsewhere'; // neodb_voices_elsewhere
+  String get voicesDiscogs => 'Discogs'; // neodb_voices_discogs (not translated)
+  String get voicesAllMusic => 'AllMusic'; // neodb_voices_allmusic (not translated)
+  String get voicesWikipedia => 'Wikipedia'; // neodb_voices_wikipedia (not translated)
 
   // ---- Settings (strings_settings.xml) ----
   String get settingsTitle => 'NeoDB'; // settings_neodb_title / _title_page (not translated)

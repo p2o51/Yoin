@@ -9486,6 +9486,16 @@
         }
       }
     },
+    "Look elsewhere": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在别处看看"
+          }
+        }
+      }
+    },
     "tip.next": {
       "localizations": {
         "en": {

@@ -261,6 +261,8 @@ class AppContainer(private val context: Context) {
     val aboutFollowUpGenerator: AboutFollowUpGenerator get() = featureGraph.aboutFollowUpGenerator
     val neoDbSyncService: NeoDBSyncService get() = featureGraph.neoDbSyncService
     val neoDbVoicesService: NeoDbVoicesService get() = featureGraph.neoDbVoicesService
+    val elsewhereLinksResolver: com.gpo.yoin.data.integration.neodb.ElsewhereLinksResolver
+        get() = featureGraph.elsewhereLinksResolver
     val memoriesDeckCoordinator: MemoriesDeckCoordinator get() = featureGraph.memoriesDeckCoordinator
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill get() = featureGraph.libraryAlbumDateBackfill
     val echoesRepository: EchoesRepository get() = featureGraph.echoesRepository

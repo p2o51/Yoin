@@ -11,9 +11,13 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
 import com.gpo.yoin.ui.component.YoinPageWidths
@@ -40,6 +44,9 @@ class NeoDbVoicesScreenTest {
     /** What the page shows; a test moves it on to follow a load. */
     private var shown by mutableStateOf<NeoDbVoicesUiState>(NeoDbVoicesUiState.Loading)
 
+    /** The pages found elsewhere; a test moves it on to follow the lookup. */
+    private var elsewhere by mutableStateOf(ElsewhereLinks.None)
+
     private fun show(state: NeoDbVoicesUiState) {
         shown = state
         rule.setContent {
@@ -53,6 +60,7 @@ class NeoDbVoicesScreenTest {
                     onLoadMore = {},
                     onOpenUrl = { opened += it },
                     modifier = Modifier.fillMaxSize(),
+                    elsewhere = elsewhere,
                 )
             }
         }
@@ -169,6 +177,58 @@ class NeoDbVoicesScreenTest {
         rule.waitForIdle()
 
         assertEquals(listOf(SEARCH_URL), opened)
+    }
+
+    @Test
+    fun should_lookElsewhere_when_neoDbHasNoSuchAlbum() {
+        show(NeoDbVoicesUiState.NotFound(searchUrl = SEARCH_URL))
+
+        // Searches until the album's pages are found.
+        rule.onNodeWithText("Look elsewhere", substring = true).assertIsDisplayed().clickLink("Discogs")
+        rule.onNodeWithText("Look elsewhere", substring = true).clickLink("AllMusic")
+        rule.onNodeWithText("Look elsewhere", substring = true).clickLink("Wikipedia")
+
+        assertEquals(
+            listOf(
+                "https://www.discogs.com/search/?q=OK+Computer+Radiohead&type=master",
+                "https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead",
+                "https://en.wikipedia.org/w/index.php?search=OK+Computer+Radiohead",
+            ),
+            opened,
+        )
+    }
+
+    @Test
+    fun should_openTheAlbumsPagesInPlace_when_theyAreFoundAfterThePage() {
+        show(content(voices = listOf(voice(id = "a", text = "Still sounds new"))))
+        val line = rule.onNodeWithText("Look elsewhere", substring = true)
+        line.assertIsDisplayed()
+        val before = line.getUnclippedBoundsInRoot()
+
+        elsewhere = ElsewhereLinks(
+            discogs = "https://www.discogs.com/master/21491",
+            wikipedia = mapOf("en" to "https://en.wikipedia.org/wiki/OK_Computer"),
+        )
+        rule.waitForIdle()
+
+        // The same words in the same place; only where two of them lead has changed.
+        assertEquals(before, line.getUnclippedBoundsInRoot())
+        line.clickLink("Discogs")
+        line.clickLink("AllMusic")
+        line.clickLink("Wikipedia")
+        assertEquals(
+            listOf(
+                "https://www.discogs.com/master/21491",
+                "https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead",
+                "https://en.wikipedia.org/wiki/OK_Computer",
+            ),
+            opened,
+        )
+    }
+
+    private fun SemanticsNodeInteraction.clickLink(name: String) {
+        performFirstLinkClick { (it.item as? LinkAnnotation.Clickable)?.tag == name }
+        rule.waitForIdle()
     }
 
     private fun content(voices: List<NeoDbVoice> = emptyList()) = NeoDbVoicesUiState.Content(

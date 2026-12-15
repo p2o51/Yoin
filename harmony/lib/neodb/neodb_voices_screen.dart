@@ -12,9 +12,13 @@
 /// Top to bottom: the score spread (five columns), the average and how many
 /// rated, other catalogues' scores, then what people wrote (long words across
 /// the width, short ones two by two), and at the bottom the ways out: NeoDB,
-/// Douban, RYM, AOTY. Nothing here compares anyone with the user.
+/// Douban, RYM, AOTY. After the list (or under the message when NeoDB has
+/// nothing), one quiet line, 在别处看看: Discogs, AllMusic and Wikipedia as text
+/// links, to the album's page there once it is found, a search until then.
+/// Nothing here compares anyone with the user.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,6 +71,7 @@ class NeoDbVoicesScreen extends ConsumerWidget {
     final query = (albumName: albumName, artistName: artistName);
     final state = ref.watch(neoDbVoicesViewModelProvider(query));
     final vm = ref.read(neoDbVoicesViewModelProvider(query).notifier);
+    final elsewhere = ref.watch(neoDbElsewhereProvider(query)).value ?? ElsewhereLinks.none;
     final openLink = ref.read(neoDbOpenLinkProvider);
     void open(String url) {
       // Only a web address is handed to the browser, never another scheme.
@@ -86,6 +91,7 @@ class NeoDbVoicesScreen extends ConsumerWidget {
           onRetry: vm.load,
           onLoadMore: vm.loadMore,
           onOpenUrl: open,
+          elsewhere: elsewhere,
         ),
       ),
     );
@@ -102,6 +108,7 @@ class NeoDbVoicesView extends StatelessWidget {
     required this.onRetry,
     required this.onLoadMore,
     required this.onOpenUrl,
+    this.elsewhere = ElsewhereLinks.none,
   });
 
   final NeoDbVoicesUiState state;
@@ -111,6 +118,9 @@ class NeoDbVoicesView extends StatelessWidget {
   final VoidCallback onLoadMore;
   final ValueChanged<String> onOpenUrl;
 
+  /// The album's pages found elsewhere; the line links searches until then.
+  final ElsewhereLinks elsewhere;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -118,6 +128,14 @@ class NeoDbVoicesView extends StatelessWidget {
     final padding = MediaQuery.paddingOf(context);
     final current = state;
     final content = current is NeoDbVoicesContent ? current : null;
+    final wikiLanguage = ElsewhereLinksParsing.wikiLanguage(Localizations.maybeLocaleOf(context)?.languageCode);
+    ElsewhereTargets targets({String? neoDbDiscogs}) => ElsewhereLinksParsing.targets(
+      elsewhere,
+      neoDbDiscogs: neoDbDiscogs,
+      albumName: albumName,
+      artist: artistName,
+      wikiLanguage: wikiLanguage,
+    );
     return Material(
       color: colors.surface,
       // A landscape phone: the camera cutout and a side bar stay clear of the page.
@@ -136,13 +154,26 @@ class NeoDbVoicesView extends StatelessWidget {
                 childKey: current.runtimeType,
                 child: switch (current) {
                   NeoDbVoicesLoading() => const Center(child: YoinLoadingIndicator()),
-                  NeoDbVoicesFailed() => _Message(text: strings.voicesFailed, action: strings.retry, onAction: onRetry),
+                  NeoDbVoicesFailed() => _Message(
+                    text: strings.voicesFailed,
+                    action: strings.retry,
+                    onAction: onRetry,
+                    elsewhere: targets(),
+                    onOpenUrl: onOpenUrl,
+                  ),
                   NeoDbVoicesNotFound(:final searchUrl) => _Message(
                     text: strings.voicesNotFound,
                     action: strings.voicesSearch,
                     onAction: () => onOpenUrl(searchUrl),
+                    elsewhere: targets(),
+                    onOpenUrl: onOpenUrl,
                   ),
-                  NeoDbVoicesContent() => _VoicesList(state: current, onLoadMore: onLoadMore, onOpenUrl: onOpenUrl),
+                  NeoDbVoicesContent() => _VoicesList(
+                    state: current,
+                    elsewhere: targets(neoDbDiscogs: current.album.discogsUrl),
+                    onLoadMore: onLoadMore,
+                    onOpenUrl: onOpenUrl,
+                  ),
                 },
               ),
             ),
@@ -276,11 +307,19 @@ class _TopBar extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  const _Message({required this.text, required this.action, required this.onAction});
+  const _Message({
+    required this.text,
+    required this.action,
+    required this.onAction,
+    required this.elsewhere,
+    required this.onOpenUrl,
+  });
 
   final String text;
   final String action;
   final VoidCallback onAction;
+  final ElsewhereTargets elsewhere;
+  final ValueChanged<String> onOpenUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +336,10 @@ class _Message extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
             ),
             TextButton(onPressed: onAction, child: Text(action)),
+            Padding(
+              padding: const EdgeInsets.only(top: NeoDbTokens.elsewhereMessageTop),
+              child: _Elsewhere(targets: elsewhere, onOpenUrl: onOpenUrl),
+            ),
           ],
         ),
       ),
@@ -321,9 +364,10 @@ final class _Pairs extends _Segment {
 }
 
 class _VoicesList extends StatefulWidget {
-  const _VoicesList({required this.state, required this.onLoadMore, required this.onOpenUrl});
+  const _VoicesList({required this.state, required this.elsewhere, required this.onLoadMore, required this.onOpenUrl});
 
   final NeoDbVoicesContent state;
+  final ElsewhereTargets elsewhere;
   final VoidCallback onLoadMore;
   final ValueChanged<String> onOpenUrl;
 
@@ -471,9 +515,75 @@ class _VoicesListState extends State<_VoicesList> {
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: NeoDbTokens.tailPaddingV),
-      child: Center(
-        child: SpringCrossFade(childKey: child.runtimeType, fit: StackFit.loose, child: child),
+      child: Column(
+        children: [
+          Center(
+            child: SpringCrossFade(childKey: child.runtimeType, fit: StackFit.loose, child: child),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: NeoDbTokens.elsewhereTop),
+            child: _Elsewhere(targets: widget.elsewhere, onOpenUrl: widget.onOpenUrl),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// 在别处看看, then Discogs, AllMusic and Wikipedia as text links: one line in
+/// the page's quiet tone, no card and no count. The words never change when a
+/// search gives way to the album's page, so the line never moves.
+class _Elsewhere extends StatefulWidget {
+  const _Elsewhere({required this.targets, required this.onOpenUrl});
+
+  final ElsewhereTargets targets;
+  final ValueChanged<String> onOpenUrl;
+
+  @override
+  State<_Elsewhere> createState() => _ElsewhereState();
+}
+
+class _ElsewhereState extends State<_Elsewhere> {
+  // Each link reads the widget's current target when tapped: a found page
+  // replaces a search without new recognizers.
+  late final _discogs = _link(() => widget.targets.discogs);
+  late final _allMusic = _link(() => widget.targets.allMusic);
+  late final _wikipedia = _link(() => widget.targets.wikipedia);
+
+  TapGestureRecognizer _link(String Function() url) => TapGestureRecognizer()
+    ..onTap = () {
+      YoinHaptics.click();
+      widget.onOpenUrl(url());
+    };
+
+  @override
+  void dispose() {
+    _discogs.dispose();
+    _allMusic.dispose();
+    _wikipedia.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final strings = NeoDbStrings.of(context);
+    const link = TextStyle(decoration: TextDecoration.underline);
+    TextSpan place(String name, TapGestureRecognizer recognizer) =>
+        TextSpan(text: name, style: link, recognizer: recognizer, mouseCursor: SystemMouseCursors.click);
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: '${strings.voicesElsewhere}\u2002'),
+          place(strings.voicesDiscogs, _discogs),
+          const TextSpan(text: ' \u00B7 '),
+          place(strings.voicesAllMusic, _allMusic),
+          const TextSpan(text: ' \u00B7 '),
+          place(strings.voicesWikipedia, _wikipedia),
+        ],
+      ),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
     );
   }
 }

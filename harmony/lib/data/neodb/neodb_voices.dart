@@ -4,6 +4,8 @@
 /// (NeoDB, Douban, RYM, AOTY). No comparison with the user's own score.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'neodb_models.dart';
@@ -183,6 +185,12 @@ abstract final class NeoDbVoicesParsing {
       if (_normalizeName(part).isNotEmpty) _normalizeName(part),
   ];
 
+  /// "A, B & C feat. D" → "A", "B", "C", "D", as written.
+  static List<String> _artistNames(String? artistName) => [
+    for (final part in (artistName ?? '').split(_artistSplit))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+
   static _Agreement _artistAgreement(List<String> keys, List<String> itemArtists) {
     final names = [
       for (final a in itemArtists)
@@ -207,15 +215,21 @@ abstract final class NeoDbVoicesParsing {
   /// don't make a different album. A title of signs alone ("?", "÷") keeps
   /// them: they are all there is to compare.
   static String normalizeTitle(String title) {
+    final lowered = withoutTrailingBrackets(title).toLowerCase();
+    final kept = _keepLettersAndDigits(lowered);
+    return kept.isNotEmpty ? kept : lowered.replaceAll(_whitespace, '');
+  }
+
+  /// "OK Computer (Remastered) [Deluxe]" → "OK Computer"; a title that is
+  /// only brackets stays as it is.
+  static String withoutTrailingBrackets(String title) {
     var t = title.trim();
     while (true) {
       final stripped = t.replaceAll(_trailingBracket, '');
       if (stripped == t || stripped.trim().isEmpty) break;
       t = stripped;
     }
-    final lowered = t.toLowerCase();
-    final kept = _keepLettersAndDigits(lowered);
-    return kept.isNotEmpty ? kept : lowered.replaceAll(_whitespace, '');
+    return t;
   }
 
   static NeoDbAlbumVoices? albumVoices(String instance, CatalogItem item) {
@@ -373,3 +387,231 @@ abstract final class NeoDbVoicesParsing {
 }
 
 enum _Agreement { same, differs, unknown }
+
+// ---------------------------------------------------------------------------
+// Look elsewhere (Android ElsewhereLinks.kt; owner 2026-12-16): the page ends in
+// one quiet line, 在别处看看, with Discogs, AllMusic and Wikipedia as text
+// links for whoever wants to keep looking. Nothing of what those places say is
+// shown in Yoin.
+// ---------------------------------------------------------------------------
+
+/// The album's own pages on Discogs, AllMusic and Wikipedia, as far as they
+/// were found. Null where no page was found: the line links a search instead.
+@immutable
+final class ElsewhereLinks {
+  const ElsewhereLinks({this.discogs, this.allMusic, this.wikipedia = const {}});
+
+  static const none = ElsewhereLinks();
+
+  final String? discogs;
+  final String? allMusic;
+
+  /// Wikipedia articles by language ("en", "zh").
+  final Map<String, String> wikipedia;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ElsewhereLinks &&
+      other.discogs == discogs &&
+      other.allMusic == allMusic &&
+      mapEquals(other.wikipedia, wikipedia);
+
+  @override
+  int get hashCode =>
+      Object.hash(discogs, allMusic, Object.hashAllUnordered(wikipedia.entries.map((e) => e.toString())));
+
+  @override
+  String toString() => 'ElsewhereLinks($discogs, $allMusic, $wikipedia)';
+}
+
+/// What each link in the line opens: the album's page when it is known, else a search for it.
+@immutable
+final class ElsewhereTargets {
+  const ElsewhereTargets({required this.discogs, required this.allMusic, required this.wikipedia});
+
+  final String discogs;
+  final String allMusic;
+  final String wikipedia;
+}
+
+/// What a MusicBrainz release group links to, from its url-rels.
+@immutable
+final class ReleaseGroupRelations {
+  const ReleaseGroupRelations({this.discogs, this.allMusic, this.wikidataId, this.wikipedia = const {}});
+
+  final String? discogs;
+  final String? allMusic;
+
+  /// `Q202996`.
+  final String? wikidataId;
+
+  /// Wikipedia articles MusicBrainz links straight to, by language (older entries have them).
+  final Map<String, String> wikipedia;
+}
+
+/// Android ElsewhereLinksParsing, line for line.
+abstract final class ElsewhereLinksParsing {
+  /// The Wikipedias the line may open: the UI's languages.
+  static const wikis = ['zh', 'en'];
+  static const _fallbackWiki = 'en';
+
+  /// The Wikipedia the line opens: Chinese for a Chinese UI, English otherwise.
+  static String wikiLanguage(String? languageCode) => languageCode == 'zh' ? 'zh' : 'en';
+
+  /// Each link: the page found ([links]; for Discogs NeoDB's link next), else
+  /// the search. A Chinese reader with only an English article gets the
+  /// article, not a Chinese search.
+  static ElsewhereTargets targets(
+    ElsewhereLinks links, {
+    String? neoDbDiscogs,
+    required String albumName,
+    String? artist,
+    required String wikiLanguage,
+  }) => ElsewhereTargets(
+    discogs:
+        links.discogs ??
+        (neoDbDiscogs != null && _discogsPage.hasMatch(neoDbDiscogs) ? neoDbDiscogs : null) ??
+        discogsSearchUrl(albumName, artist),
+    allMusic: links.allMusic ?? allMusicSearchUrl(albumName, artist),
+    wikipedia:
+        links.wikipedia[wikiLanguage] ??
+        links.wikipedia[_fallbackWiki] ??
+        wikipediaSearchUrl(wikiLanguage, albumName, artist),
+  );
+
+  static String discogsSearchUrl(String albumName, String? artist) =>
+      'https://www.discogs.com/search/?q=${_encode(_query(albumName, artist))}&type=master';
+
+  static String allMusicSearchUrl(String albumName, String? artist) =>
+      'https://www.allmusic.com/search/albums/${_encode(_query(albumName, artist)).replaceAll('+', '%20')}';
+
+  static String wikipediaSearchUrl(String language, String albumName, String? artist) =>
+      'https://$language.wikipedia.org/w/index.php?search=${_encode(_query(albumName, artist))}';
+
+  static String _query(String albumName, String? artist) =>
+      NeoDbVoicesParsing.query(NeoDbVoicesParsing.withoutTrailingBrackets(albumName), artist);
+
+  /// The release-group search for the album: its title as a phrase (without
+  /// a trailing "(Remastered)"), and the first credited artist as a phrase.
+  /// Null without an artist: a title alone ("Museum") names too many albums.
+  static String? musicBrainzQuery(String albumName, String? artist) {
+    final title = NeoDbVoicesParsing.withoutTrailingBrackets(albumName);
+    final names = NeoDbVoicesParsing._artistNames(artist);
+    if (title.trim().isEmpty || names.isEmpty) return null;
+    return 'releasegroup:${_phrase(title)} AND artist:${_phrase(names.first)}';
+  }
+
+  static String _phrase(String value) => '"${value.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
+
+  /// The release group in a search answer that is the album: the same title,
+  /// or the title plus an edition's words when the artist agrees outright;
+  /// and an artist credit (its names and their aliases, so 电台司令 finds
+  /// Radiohead) that doesn't name someone else. Search order breaks ties.
+  static String? pickReleaseGroup(String body, String albumName, String? artist) {
+    final root = _object(body);
+    if (root == null) return null;
+    final key = NeoDbVoicesParsing.normalizeTitle(albumName);
+    if (key.isEmpty) return null;
+    final keys = NeoDbVoicesParsing._artistKeys(artist);
+    String? loose;
+    for (final group in _objects(root['release-groups'])) {
+      final id = group['id'];
+      if (id is! String || id.isEmpty) continue;
+      final title = NeoDbVoicesParsing.normalizeTitle(group['title'] is String ? group['title']! as String : '');
+      if (title.isEmpty) continue;
+      final agreement = NeoDbVoicesParsing._artistAgreement(keys, _creditNames(group));
+      if (title == key && agreement != _Agreement.differs) return id;
+      if (loose == null && agreement == _Agreement.same && NeoDbVoicesParsing._isEditionOf(title, key)) loose = id;
+    }
+    return loose;
+  }
+
+  static List<String> _creditNames(JsonObject group) => [
+    for (final credit in _objects(group['artist-credit'])) ...[
+      if (credit['name'] case final String name) name,
+      if (credit['artist'] case final Map artist) ...[
+        if (artist['name'] case final String name) name,
+        for (final alias in _objects(artist['aliases']))
+          if (alias['name'] case final String name) name,
+      ],
+    ],
+  ];
+
+  /// A release group's links (`/ws/2/release-group/<mbid>?inc=url-rels`): only those still current.
+  static ReleaseGroupRelations? releaseGroupRelations(String body) {
+    final root = _object(body);
+    if (root == null) return null;
+    final urls = <(String, String)>[
+      for (final relation in _objects(root['relations']))
+        if (relation['ended'] != true)
+          if (relation['url'] case {'resource': final String url})
+            (relation['type'] is String ? relation['type']! as String : '', url),
+    ];
+    final wikipedia = <String, String>{};
+    for (final (type, url) in urls) {
+      if (type != 'wikipedia') continue;
+      final article = _wikipediaArticle(url);
+      if (article != null) wikipedia.putIfAbsent(article.$1, () => article.$2);
+    }
+    String? first(bool Function(String type, String url) test) {
+      for (final (type, url) in urls) {
+        if (test(type, url)) return url;
+      }
+      return null;
+    }
+
+    final discogs = first((type, url) => type == 'discogs' && _discogsPage.hasMatch(url));
+    final allMusic = first((type, url) => type == 'allmusic' && _allMusicPage.hasMatch(url));
+    final wikidata = first((type, _) => type == 'wikidata');
+    return ReleaseGroupRelations(
+      discogs: discogs == null ? null : _https(discogs),
+      allMusic: allMusic == null ? null : _https(allMusic),
+      wikidataId: wikidata == null ? null : _wikidataId.firstMatch(wikidata)?.group(0),
+      wikipedia: wikipedia,
+    );
+  }
+
+  /// The Wikipedia articles an item links in `wbgetentities` (`props=sitelinks/urls`), by language.
+  static Map<String, String> wikipediaSitelinks(String body, String wikidataId) {
+    final root = _object(body);
+    final entities = root?['entities'];
+    final entity = entities is Map ? entities[wikidataId] : null;
+    final sitelinks = entity is Map ? entity['sitelinks'] : null;
+    if (sitelinks is! Map) return const {};
+    return {
+      for (final language in wikis)
+        if (sitelinks['${language}wiki'] case {'url': final String url})
+          if (_wikipediaArticle(url) case (final found, final article) when found == language) language: article,
+    };
+  }
+
+  /// `https://en.wikipedia.org/wiki/OK_Computer` → ("en", that URL over https).
+  static (String, String)? _wikipediaArticle(String url) {
+    final m = _wikipediaArticlePattern.firstMatch(url);
+    return m == null ? null : (m.group(1)!, _https(url));
+  }
+
+  static String _https(String url) => url.startsWith('http://') ? 'https://${url.substring('http://'.length)}' : url;
+
+  static JsonObject? _object(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map ? decoded.cast<String, Object?>() : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static List<JsonObject> _objects(Object? value) => [
+    if (value is List)
+      for (final o in value)
+        if (o is Map) o.cast<String, Object?>(),
+  ];
+
+  static String _encode(String value) => Uri.encodeQueryComponent(value);
+
+  static final _discogsPage = RegExp(r'^https?://(?:www\.)?discogs\.com/(?:[a-z]{2}/)?(?:master|release)/\d+');
+  static final _allMusicPage = RegExp(r'^https?://(?:www\.)?allmusic\.com/album/');
+  static final _wikidataId = RegExp(r'Q\d+$');
+  static final _wikipediaArticlePattern = RegExp(r'^https?://([a-z]{2,3})\.wikipedia\.org/wiki/.+');
+}

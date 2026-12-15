@@ -258,6 +258,7 @@
     <string name="neodb_voices_failed">连不上 NeoDB。</string>
     <string name="neodb_voices_open_neodb">在 NeoDB 里看全部</string>
     <string name="neodb_voices_douban">豆瓣</string>
+    <string name="neodb_voices_elsewhere">在别处看看</string>
 
     <!-- PROPOSED: needs Rebecca/Argon -->
     <!-- 专辑「关于」：剪贴簿专辑名下的一行制作信息（owner + Carbon 2026-11-25）。 -->

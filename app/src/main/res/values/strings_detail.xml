@@ -312,6 +312,11 @@
     <string name="neodb_voices_douban">Douban</string>
     <string name="neodb_voices_rym" translatable="false">RYM</string>
     <string name="neodb_voices_aoty" translatable="false">AOTY</string>
+    <!-- The last line of 别人怎么说: other places to look, as text links after it. -->
+    <string name="neodb_voices_elsewhere">Look elsewhere</string>
+    <string name="neodb_voices_discogs" translatable="false">Discogs</string>
+    <string name="neodb_voices_allmusic" translatable="false">AllMusic</string>
+    <string name="neodb_voices_wikipedia" translatable="false">Wikipedia</string>
 
     <!-- PROPOSED: needs Rebecca/Argon -->
     <!-- Album About: the scrapbook's credits line under the album title (owner + Carbon 2026-11-25).

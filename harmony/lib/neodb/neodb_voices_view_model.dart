@@ -159,5 +159,13 @@ class NeoDbVoicesViewModel extends Notifier<NeoDbVoicesUiState> {
   }
 }
 
+/// The album's own pages on Discogs, AllMusic and Wikipedia for the page's
+/// 在别处看看 line (Android NeoDbVoicesViewModel.elsewhere). Apart from NeoDB's
+/// state: the line is there whatever NeoDB answers, with searches until (and
+/// unless) the pages are found. Never fails ([ElsewhereLinks.none] instead).
+final neoDbElsewhereProvider = FutureProvider.autoDispose.family<ElsewhereLinks, NeoDbVoicesQuery>(
+  (ref, query) => ref.watch(elsewhereLinksResolverProvider).resolve(query.albumName, query.artistName),
+);
+
 final neoDbVoicesViewModelProvider = NotifierProvider.autoDispose
     .family<NeoDbVoicesViewModel, NeoDbVoicesUiState, NeoDbVoicesQuery>(NeoDbVoicesViewModel.new);

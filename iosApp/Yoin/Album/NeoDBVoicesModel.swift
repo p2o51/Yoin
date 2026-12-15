@@ -40,19 +40,36 @@ final class NeoDBVoicesModel {
     let albumName: String
     let artistName: String?
     private(set) var state: NeoDBVoicesState = .loading
+    /// The album's own pages on Discogs, AllMusic and Wikipedia, for the Look elsewhere line. Apart from
+    /// NeoDB's state: the line is there whatever NeoDB answers, with searches until (and unless) they're found.
+    private(set) var elsewhere: ElsewhereLinks = .none
 
     @ObservationIgnored private let service: any NeoDBVoicesReading
+    @ObservationIgnored private let elsewhereResolver: (any ElsewhereLinksResolving)?
+    @ObservationIgnored private var elsewhereTask: Task<Void, Never>?
     @ObservationIgnored private var nextPage = 1
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var pageTask: Task<Void, Never>?
     /// Bumped by every load: a page from an earlier load never lands on a later one.
     @ObservationIgnored private var generation = 0
 
-    init(albumName: String, artistName: String?, service: any NeoDBVoicesReading) {
+    init(albumName: String, artistName: String?, service: any NeoDBVoicesReading,
+         elsewhere: (any ElsewhereLinksResolving)? = nil) {
         self.albumName = albumName
         let artist = artistName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.artistName = artist?.isEmpty == false ? artist : nil
         self.service = service
+        self.elsewhereResolver = elsewhere
+    }
+
+    /// Looks the album up elsewhere, once per page (the resolver keeps what it found for later visits).
+    func lookElsewhere() {
+        guard elsewhereTask == nil, let resolver = elsewhereResolver else { return }
+        elsewhereTask = Task { [albumName, artistName] in
+            let links = await resolver.resolve(albumName: albumName, artist: artistName)
+            guard !Task.isCancelled else { return }
+            self.elsewhere = links
+        }
     }
 
     var content: NeoDBVoicesState.Content? {
@@ -138,5 +155,6 @@ final class NeoDBVoicesModel {
     func settle() async {
         await loadTask?.value
         await pageTask?.value
+        await elsewhereTask?.value
     }
 }

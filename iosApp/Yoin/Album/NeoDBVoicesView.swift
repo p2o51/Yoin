@@ -4,7 +4,9 @@ import SwiftUI
  * What others say on NeoDB (Android ui/detail/NeoDbVoicesScreen.kt, #192; owner 2026-11-09, a test entry).
  * Top to bottom: the score spread (five columns, one per star count), a small line with the average and how
  * many rated, other catalogues' scores, then what people wrote (long words across the width, short ones two
- * by two), and pinned at the bottom the ways out: NeoDB, Douban, RYM, AOTY. Nothing here compares anyone
+ * by two), and pinned at the bottom the ways out: NeoDB, Douban, RYM, AOTY. After the list (or under the
+ * message when NeoDB has nothing), one quiet line, Look elsewhere: Discogs, AllMusic and Wikipedia as text
+ * links, to the album's page there once it is found, a search until then. Nothing here compares anyone
  * with the user. A pushed page (PushPage): the ← and the edge swipe both pop the path. It wears the album's
  * colours. Works signed out (neodb.social, read-only).
  */
@@ -17,10 +19,11 @@ struct NeoDBVoicesView: View {
     @State private var unfolded: Set<String> = []
     @State private var started = false
 
-    init(album: Album, service: any NeoDBVoicesReading = NeoDBVoicesView.defaultService()) {
+    init(album: Album, service: any NeoDBVoicesReading = NeoDBVoicesView.defaultService(),
+         elsewhere: (any ElsewhereLinksResolving)? = NeoDBVoicesView.defaultElsewhere()) {
         self.album = album
         _model = State(initialValue: NeoDBVoicesModel(albumName: album.title, artistName: album.artist,
-                                                      service: service))
+                                                      service: service, elsewhere: elsewhere))
     }
 
     private var scheme: CoverScheme { CoverScheme(album: album, dark: colorScheme == .dark) }
@@ -64,6 +67,7 @@ struct NeoDBVoicesView: View {
             guard !started else { return }
             started = true
             model.load()
+            model.lookElsewhere()
         }
     }
 
@@ -76,6 +80,14 @@ struct NeoDBVoicesView: View {
         if let fake = NeoDBVoicesDebug.service() { return fake }
         #endif
         return NeoDBVoicesService()
+    }
+
+    static func defaultElsewhere() -> (any ElsewhereLinksResolving)? {
+        #if DEBUG
+        // The debug stand-ins are for screenshots without the network: the line keeps its searches.
+        if UserDefaults.standard.string(forKey: "neodbVoicesFake") != nil { return nil }
+        #endif
+        return ElsewhereLinksResolver.shared
     }
 
     private func open(_ url: String) {
@@ -132,9 +144,40 @@ struct NeoDBVoicesView: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(PressScale())
+            elsewhereLine(neoDBDiscogs: nil)
+                .padding(.top, 16)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Look elsewhere, then Discogs, AllMusic and Wikipedia as text links: one line in the page's quiet tone,
+    /// no card and no count. The words never change when a search gives way to the album's page, so the line
+    /// never moves.
+    private func elsewhereLine(neoDBDiscogs: String?) -> some View {
+        let targets = ElsewhereLinksParsing.targets(
+            model.elsewhere, neoDBDiscogs: neoDBDiscogs, albumName: model.albumName, artist: model.artistName,
+            wikiLanguage: ElsewhereLinksParsing.wikiLanguage(Bundle.main.preferredLocalizations.first))
+        var line = AttributedString(String(localized: "Look elsewhere"))
+        line.append(AttributedString("\u{2002}"))
+        let places = [("Discogs", targets.discogs), ("AllMusic", targets.allMusic), ("Wikipedia", targets.wikipedia)]
+        for (i, place) in places.enumerated() {
+            if i > 0 { line.append(AttributedString(" \u{00B7} ")) }
+            var link = AttributedString(place.0)
+            link.link = URL(string: place.1)
+            link.underlineStyle = .single
+            line.append(link)
+        }
+        return Text(line)
+            .yoinRole(Tokens.type.bodySmall)
+            .foregroundStyle(scheme.onSurfaceVariant)
+            .tint(scheme.onSurfaceVariant)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .environment(\.openURL, OpenURLAction { url in
+                open(url.absoluteString)
+                return .handled
+            })
     }
 
     // MARK: Content
@@ -206,6 +249,14 @@ struct NeoDBVoicesView: View {
     }
 
     private func tail(_ c: NeoDBVoicesState.Content) -> some View {
+        VStack(spacing: 16) {
+            tailStatus(c)
+            elsewhereLine(neoDBDiscogs: c.album.discogsUrl)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func tailStatus(_ c: NeoDBVoicesState.Content) -> some View {
         ZStack {
             if c.loadingMore {
                 SkeletonBlock(color: scheme.surfaceContainerHigh, cornerRadius: 12)
@@ -230,7 +281,6 @@ struct NeoDBVoicesView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 40)
-        .padding(.vertical, 8)
         .animation(Yoin.effects, value: c.loadingMore)
         .animation(Yoin.effects, value: c.moreFailed)
         .onAppear { model.loadMore() }

@@ -1,10 +1,13 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/neodb/elsewhere_links_resolver.dart';
 import 'package:yoin/data/neodb/neodb_api.dart';
 import 'package:yoin/data/neodb/neodb_config.dart';
 import 'package:yoin/data/neodb/neodb_voices.dart';
@@ -158,10 +161,18 @@ void main() {
   });
 
   group('page', () {
-    Future<List<String>> pump(WidgetTester tester, NeoDbVoicesUiState state) async {
+    Future<List<String>> pump(
+      WidgetTester tester,
+      NeoDbVoicesUiState state, {
+      ElsewhereLinks elsewhere = ElsewhereLinks.none,
+      Locale? locale,
+    }) async {
       final opened = <String>[];
       await tester.pumpWidget(
         MaterialApp(
+          locale: locale,
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: NeoDbVoicesView(
             state: state,
             albumName: 'Blue',
@@ -169,11 +180,24 @@ void main() {
             onRetry: () {},
             onLoadMore: () {},
             onOpenUrl: opened.add,
+            elsewhere: elsewhere,
           ),
         ),
       );
       await tester.pumpAndSettle();
       return opened;
+    }
+
+    /// Taps the link [name] in the Look elsewhere line.
+    void tapLink(WidgetTester tester, String name) {
+      final line = tester.widget<Text>(find.textContaining('Discogs'));
+      line.textSpan!.visitChildren((span) {
+        if (span is TextSpan && span.text == name) {
+          (span.recognizer! as TapGestureRecognizer).onTap!();
+          return false;
+        }
+        return true;
+      });
     }
 
     testWidgets('should_showSpreadVoicesAndWaysOut_when_content', (tester) async {
@@ -237,7 +261,8 @@ void main() {
       // The name stronger, the instance quieter beside it: no dot between them.
       expect(tester.widget<Text>(find.text('Bob')).style?.color, colors.onSurface);
       expect(tester.widget<Text>(find.text('mastodon.social')).style?.color, colors.onSurfaceVariant);
-      expect(find.textContaining('·'), findsNothing);
+      final byline = find.ancestor(of: find.text('Bob'), matching: find.byType(Row)).last;
+      expect(find.descendant(of: byline, matching: find.textContaining('·')), findsNothing);
       // The page's own instance isn't named.
       expect(find.text('Listener 1'), findsOneWidget);
       expect(find.text('neodb.social'), findsNothing);
@@ -271,6 +296,46 @@ void main() {
       expect(find.text('No one on NeoDB has written about this album yet.'), findsOneWidget);
     });
 
+    testWidgets('should_lookElsewhere_when_neoDbHasNoSuchAlbum', (tester) async {
+      final opened = await pump(tester, const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'));
+      expect(find.textContaining('Look elsewhere'), findsOneWidget);
+      for (final name in ['Discogs', 'AllMusic', 'Wikipedia']) {
+        tapLink(tester, name);
+      }
+      expect(opened, [
+        'https://www.discogs.com/search/?q=Blue+Joni+Mitchell&type=master',
+        'https://www.allmusic.com/search/albums/Blue%20Joni%20Mitchell',
+        'https://en.wikipedia.org/w/index.php?search=Blue+Joni+Mitchell',
+      ]);
+    });
+
+    testWidgets('should_openTheAlbumsPagesInPlace_when_theyAreFound', (tester) async {
+      final content = NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true);
+      await pump(tester, content, locale: const Locale('zh'));
+      final before = tester.getRect(find.textContaining('Discogs'));
+      expect(find.textContaining('在别处看看'), findsOneWidget);
+
+      final opened = await pump(
+        tester,
+        content,
+        locale: const Locale('zh'),
+        elsewhere: const ElsewhereLinks(
+          discogs: 'https://www.discogs.com/master/1',
+          wikipedia: {'zh': 'https://zh.wikipedia.org/wiki/Blue', 'en': 'https://en.wikipedia.org/wiki/Blue'},
+        ),
+      );
+      // The same words in the same place; only where they lead has changed.
+      expect(tester.getRect(find.textContaining('Discogs')), before);
+      for (final name in ['Discogs', 'AllMusic', 'Wikipedia']) {
+        tapLink(tester, name);
+      }
+      expect(opened, [
+        'https://www.discogs.com/master/1',
+        'https://www.allmusic.com/search/albums/Blue%20Joni%20Mitchell',
+        'https://zh.wikipedia.org/wiki/Blue',
+      ]);
+    });
+
     testWidgets('should_offerRetry_when_failed', (tester) async {
       await pump(tester, const NeoDbVoicesFailed());
       expect(find.text("Couldn't reach NeoDB."), findsOneWidget);
@@ -287,6 +352,9 @@ void main() {
       ProviderScope(
         overrides: [
           neoDbVoicesServiceProvider.overrideWithValue(fake),
+          elsewhereLinksResolverProvider.overrideWithValue(
+            ElsewhereLinksResolver(client: MockClient((_) async => http.Response('', 503))),
+          ),
           keyValueStoreProvider.overrideWithValue(InMemoryStore()),
         ],
         child: MaterialApp(

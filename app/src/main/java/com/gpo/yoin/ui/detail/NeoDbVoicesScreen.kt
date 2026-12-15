@@ -65,20 +65,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinksParsing
+import com.gpo.yoin.data.integration.neodb.ElsewhereTargets
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbReferenceScore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
@@ -105,6 +116,7 @@ internal fun NeoDbVoicesRoute(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val elsewhere by viewModel.elsewhere.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The page wears the album's colours, like the album page.
     MaterialTheme(colorScheme = rememberCoverColorScheme(coverArtUrl) ?: MaterialTheme.colorScheme) {
@@ -117,6 +129,7 @@ internal fun NeoDbVoicesRoute(
             onLoadMore = viewModel::loadMore,
             onOpenUrl = { url -> context.openExternal(url) },
             modifier = modifier,
+            elsewhere = elsewhere,
         )
     }
 }
@@ -125,6 +138,10 @@ internal fun NeoDbVoicesRoute(
  * Top to bottom: the score spread (five columns, NeoDB's moons), a small line with the average and how many
  * rated, other catalogues' scores, then what people wrote (long words across the width, short ones two by two),
  * and at the bottom the ways out: NeoDB, Douban, RYM, AOTY. Nothing here compares anyone with the user.
+ *
+ * After the list (or under the message when NeoDB has nothing), one quiet line, 在别处看看: Discogs, AllMusic and
+ * Wikipedia as plain text links, to the album's page there when [elsewhere] found it, else a search. Nothing of
+ * what those places say comes into the page.
  */
 @Composable
 internal fun NeoDbVoicesScreen(
@@ -136,8 +153,13 @@ internal fun NeoDbVoicesScreen(
     onLoadMore: () -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    elsewhere: ElsewhereLinks = ElsewhereLinks.None,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val wikiLanguage = ElsewhereLinksParsing.wikiLanguage(LocalConfiguration.current.locales[0])
+    // The searches stand in until the pages are found: the line's words stay the same, only where they lead.
+    fun elsewhereTargets(neoDbDiscogs: String?) =
+        ElsewhereLinksParsing.targets(elsewhere, neoDbDiscogs, albumName, artistName, wikiLanguage)
     val statusTop = WindowInsets.topBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
@@ -175,14 +197,19 @@ internal fun NeoDbVoicesScreen(
                     text = stringResource(R.string.neodb_voices_failed),
                     action = stringResource(R.string.detail_retry),
                     onAction = onRetry,
+                    elsewhere = elsewhereTargets(neoDbDiscogs = null),
+                    onOpenUrl = onOpenUrl,
                 )
                 is NeoDbVoicesUiState.NotFound -> VoicesMessage(
                     text = stringResource(R.string.neodb_voices_not_found),
                     action = stringResource(R.string.neodb_voices_search),
                     onAction = { onOpenUrl(state.searchUrl) },
+                    elsewhere = elsewhereTargets(neoDbDiscogs = null),
+                    onOpenUrl = onOpenUrl,
                 )
                 is NeoDbVoicesUiState.Content -> VoicesContent(
                     state = state,
+                    elsewhere = elsewhereTargets(neoDbDiscogs = state.album.discogsUrl),
                     onLoadMore = onLoadMore,
                     onOpenUrl = onOpenUrl,
                 )
@@ -230,7 +257,13 @@ private fun VoicesTopBar(albumName: String, onBackClick: () -> Unit, modifier: M
 }
 
 @Composable
-private fun VoicesMessage(text: String, action: String, onAction: () -> Unit) {
+private fun VoicesMessage(
+    text: String,
+    action: String,
+    onAction: () -> Unit,
+    elsewhere: ElsewhereTargets,
+    onOpenUrl: (String) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -244,12 +277,14 @@ private fun VoicesMessage(text: String, action: String, onAction: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         TextButton(onClick = onAction, modifier = Modifier.handPointer()) { Text(action) }
+        Elsewhere(targets = elsewhere, onOpenUrl = onOpenUrl, modifier = Modifier.padding(top = 24.dp))
     }
 }
 
 @Composable
 private fun VoicesContent(
     state: NeoDbVoicesUiState.Content,
+    elsewhere: ElsewhereTargets,
     onLoadMore: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -320,12 +355,12 @@ private fun VoicesContent(
             )
         }
         item(key = "tail", span = StaggeredGridItemSpan.FullLine) {
-            Box(
+            Column(
                 modifier = Modifier
                     .animateItem(itemFade, itemPlacement, itemFade)
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when {
                     state.loadingMore -> YoinLoadingIndicator(size = 32.dp)
@@ -338,6 +373,7 @@ private fun VoicesContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Elsewhere(targets = elsewhere, onOpenUrl = onOpenUrl, modifier = Modifier.padding(top = 16.dp))
             }
         }
     }
@@ -670,6 +706,42 @@ private fun OtherWayOut(label: String, onClick: () -> Unit, modifier: Modifier =
     ) { Text(label, maxLines = 1) }
 }
 
+/**
+ * 在别处看看, then Discogs, AllMusic and Wikipedia as text links: one line in the page's quiet tone, no card and
+ * no count. The words never change when a search gives way to the album's page, so the line never moves.
+ */
+@Composable
+private fun Elsewhere(targets: ElsewhereTargets, onOpenUrl: (String) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberYoinHaptics()
+    val label = stringResource(R.string.neodb_voices_elsewhere)
+    val places = listOf(
+        stringResource(R.string.neodb_voices_discogs) to targets.discogs,
+        stringResource(R.string.neodb_voices_allmusic) to targets.allMusic,
+        stringResource(R.string.neodb_voices_wikipedia) to targets.wikipedia,
+    )
+    val linkStyles = TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline))
+    val text = buildAnnotatedString {
+        append(label)
+        append(ELSEWHERE_GAP)
+        places.forEachIndexed { i, (name, url) ->
+            if (i > 0) append(ELSEWHERE_SEPARATOR)
+            withLink(
+                LinkAnnotation.Clickable(tag = name, styles = linkStyles) {
+                    haptics.performClick()
+                    onOpenUrl(url)
+                },
+            ) { append(name) }
+        }
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
+}
+
 private fun Context.openExternal(url: String) {
     if (!NeoDbVoicesParsing.isWebLink(url)) {
         Log.w("NeoDbVoices", "not a web link, left unopened: $url")
@@ -684,6 +756,8 @@ private fun Context.openExternal(url: String) {
     }
 }
 
+private const val ELSEWHERE_GAP = "\u2002"
+private const val ELSEWHERE_SEPARATOR = " \u00B7 "
 private const val LOAD_MORE_AHEAD = 4
 private const val LONG_VOICE_CHARS = 40
 private val SpreadBarMax = 92.dp

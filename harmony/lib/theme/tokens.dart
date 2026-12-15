@@ -2998,6 +2998,10 @@ abstract final class NeoDbTokens {
   static const double tailPaddingV = 8;
   static const double tailIndicator = 32;
 
+  /// The 在别处看看 line: its gap under the list's end, and under a message's action.
+  static const double elsewhereTop = 16;
+  static const double elsewhereMessageTop = 24;
+
   // ---- the spread ----
   static const double spreadPaddingV = 8;
   static const double spreadGap = 10;
