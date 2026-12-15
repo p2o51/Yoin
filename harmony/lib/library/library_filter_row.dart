@@ -5,7 +5,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/expressive_segment_chip.dart';
 import '../ui/component/song_list_item.dart';
-import 'library_playlists_by_you.dart';
+import 'library_tab_chip.dart';
 import 'library_sort.dart';
 import 'library_strings.dart';
 
@@ -21,6 +21,7 @@ class LibraryInboxChip {
     required this.fullLabel,
     required this.onSelectedChange,
     required this.onFullTap,
+    this.parts,
   });
 
   final String label;
@@ -31,6 +32,9 @@ class LibraryInboxChip {
   final String fullLabel;
   final ValueChanged<bool> onSelectedChange;
   final VoidCallback onFullTap;
+
+  /// The Inbox's kinds, while it holds two or more (YOI-92).
+  final LibraryTabParts? parts;
 }
 
 /// The chip just turned on is scrolled at least this clear of both ends.
@@ -50,19 +54,19 @@ String libraryTabLabel(LibraryStrings s, LibraryTab tab) => switch (tab) {
 /// The chip just turned on scrolls into view (spring), alongside the unfold
 /// and once more when it lands; then the row belongs to the user.
 ///
-/// With Playlists on, its By You sub-chip unfolds right after it whenever the
-/// playlists are mixed ([PlaylistsByYou.available]), and the chips after it
-/// make way on the same spatial spring. By You is a toggle over the
-/// Playlists view, not a view: leaving Playlists folds it away and keeps it
-/// as it was; unfolding, it comes into view with Playlists.
+/// Both of Library's levels sit in this one row (YOI-92): the chip on that has
+/// sub-views of its own ([parts]: Playlists' All | By You, Albums' kinds,
+/// Favorites' groups; the Inbox's kinds on its chip) grows into a split pill
+/// holding them ([LibraryTabChip]). A pill wider than the row lands with its
+/// start in view and the row, not the pill, scrolls on. The ✕ puts the view's
+/// part back to All too.
 class LibraryFilterRow extends StatefulWidget {
   const LibraryFilterRow({
     super.key,
     required this.tabs,
     required this.selected,
     required this.onSelect,
-    this.byYou = const PlaylistsByYou(),
-    this.onByYouChange,
+    this.parts,
     this.inbox,
   });
 
@@ -72,9 +76,8 @@ class LibraryFilterRow extends StatefulWidget {
   /// Called with the tapped chip (the view model turns a second tap into All).
   final ValueChanged<LibraryTab> onSelect;
 
-  /// Playlists' By You sub-chip, and its toggle.
-  final PlaylistsByYou byYou;
-  final ValueChanged<bool>? onByYouChange;
+  /// A view's own sub-views, offered while it is on (null: a plain chip).
+  final LibraryTabParts? Function(LibraryTab tab)? parts;
 
   /// The Inbox's chip, first in the row; null where there is none.
   final LibraryInboxChip? inbox;
@@ -86,8 +89,8 @@ class LibraryFilterRow extends StatefulWidget {
 class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProviderStateMixin {
   final _scroll = ScrollController();
   final _keys = <LibraryTab, GlobalKey>{};
-  final _byYouKey = GlobalKey(debugLabel: 'by you');
   final _inboxKey = GlobalKey(debugLabel: 'inbox');
+  final _viewportKey = GlobalKey(debugLabel: 'chips viewport');
   late final SpringValue _start = SpringValue(
     vsync: this,
     initial: _filtered(widget) ? 8 : 16,
@@ -102,20 +105,12 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
     _reveal.animation.addListener(_applyReveal);
   }
 
-  bool _byYouShown(LibraryFilterRow w) =>
-      w.selected == LibraryTab.playlists && w.byYou.available && w.inbox?.selected != true;
-
   /// A view or the Inbox is on: the ✕ shows.
   bool _filtered(LibraryFilterRow w) => w.selected != LibraryTab.all || w.inbox?.selected == true;
 
   @override
   void didUpdateWidget(LibraryFilterRow old) {
     super.didUpdateWidget(old);
-    if (!_byYouShown(old) && _byYouShown(widget) && old.selected == widget.selected) {
-      // By You unfolds on its own (the playlists turned mixed): it comes into view as it lands.
-      _revealFrames = 30;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
-    }
     if (old.selected != widget.selected || old.inbox?.selected != widget.inbox?.selected) {
       _start.animateTo(_filtered(widget) ? 8 : 16);
       if (_filtered(widget)) {
@@ -138,19 +133,20 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
     if (!mounted || !_scroll.hasClients) return;
     final chip = (widget.inbox?.selected == true ? _inboxKey : _keys[widget.selected])?.currentContext?.findRenderObject()
         as RenderBox?;
-    final row = context.findRenderObject() as RenderBox?;
-    if (chip == null || row == null || !chip.attached) return;
+    // Measured in the chips' own viewport (after the ✕), the part of the row that scrolls.
+    final row = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (chip == null || row == null || !chip.attached || !row.attached) return;
     final left = chip.localToGlobal(Offset.zero, ancestor: row).dx;
-    // Playlists brings its By You along: the two land in view together.
-    final byYou = _byYouShown(widget) ? _byYouKey.currentContext?.findRenderObject() as RenderBox? : null;
-    final right = byYou != null && byYou.attached
-        ? byYou.localToGlobal(Offset.zero, ancestor: row).dx + byYou.size.width
-        : left + chip.size.width;
+    final right = left + chip.size.width;
     final width = row.size.width;
     final p = _scroll.position;
     var target = p.pixels;
-    if (left < chipRevealMargin) target += left - chipRevealMargin;
-    if (right > width - chipRevealMargin) target += right - (width - chipRevealMargin);
+    if (left < chipRevealMargin || right - left > width - 2 * chipRevealMargin) {
+      // A split pill wider than the row lands with its start in view.
+      target += left - chipRevealMargin;
+    } else if (right > width - chipRevealMargin) {
+      target += right - (width - chipRevealMargin);
+    }
     target = target.clamp(p.minScrollExtent, p.maxScrollExtent);
     if ((target - p.pixels).abs() > 0.5) {
       if ((_reveal.value - p.pixels).abs() > 1) _reveal.snapTo(p.pixels);
@@ -187,7 +183,16 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
                   minimumSize: const Size.square(LibraryTokens.chipHeight),
                 ),
                 icon: const Icon(YoinSymbols.close, size: LibraryTokens.clearIcon),
-                onPressed: () => inboxOn ? inbox!.onSelectedChange(false) : widget.onSelect(widget.selected),
+                onPressed: () {
+                  // The view's own part goes back to All too.
+                  if (inboxOn) {
+                    inbox!.parts?.onSelect(0);
+                    inbox.onSelectedChange(false);
+                  } else {
+                    widget.parts?.call(widget.selected)?.onSelect(0);
+                    widget.onSelect(widget.selected);
+                  }
+                },
               ),
             ),
           ),
@@ -202,6 +207,7 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
                 return false;
               },
               child: HorizontalEdgeFade(
+                key: _viewportKey,
                 controller: _scroll,
                 child: AnimatedBuilder(
                   animation: _start.animation,
@@ -225,11 +231,12 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
                         ],
                         for (final (i, tab) in widget.tabs.indexed) ...[
                           if (i > 0) const SizedBox(width: LibraryTokens.chipGap),
-                          ExpressiveSegmentChip(
+                          LibraryTabChip(
                             key: _keys.putIfAbsent(tab, GlobalKey.new),
                             label: libraryTabLabel(strings, tab),
                             // With the Inbox on none of the views reads on.
                             selected: widget.selected == tab && !inboxOn,
+                            parts: widget.selected == tab && !inboxOn ? widget.parts?.call(tab) : null,
                             onTap: () {
                               if (inboxOn) {
                                 inbox!.onSelectedChange(false);
@@ -239,23 +246,6 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
                               widget.onSelect(tab);
                             },
                           ),
-                          // A chip and its sub-chip are one item: the gap unfolds with By You.
-                          if (tab == LibraryTab.playlists)
-                            HorizontalSpringReveal(
-                              visible: _byYouShown(widget),
-                              child: Padding(
-                                padding: const EdgeInsetsDirectional.only(start: LibraryTokens.chipGap),
-                                child: Semantics(
-                                  checked: widget.byYou.selected,
-                                  child: ExpressiveSegmentChip(
-                                    key: _byYouKey,
-                                    label: strings.filterByYou,
-                                    selected: widget.byYou.selected,
-                                    onTap: () => widget.onByYouChange?.call(!widget.byYou.selected),
-                                  ),
-                                ),
-                              ),
-                            ),
                         ],
                       ],
                     ),
@@ -270,7 +260,8 @@ class _LibraryFilterRowState extends State<LibraryFilterRow> with TickerProvider
   }
 }
 
-/// The Inbox chip, with the red mark by its label while the free Inbox is full.
+/// The Inbox chip ([LibraryTabChip], its kinds' split pill while on), with the red mark by its label while the
+/// free Inbox is full.
 class _InboxChip extends StatelessWidget {
   const _InboxChip({super.key, required this.chip, required this.onTap});
 
@@ -280,29 +271,28 @@ class _InboxChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final face = ExpressiveSegmentChip(label: chip.label, selected: chip.selected, onTap: onTap);
-    if (!chip.full) return face;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        face,
-        const SizedBox(width: 4),
-        Semantics(
-          button: true,
-          label: chip.fullLabel,
-          excludeSemantics: true,
-          child: GestureDetector(
-            onTap: chip.onFullTap,
-            child: Container(
-              width: 20,
-              height: 20,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: colors.error, shape: BoxShape.circle),
-              child: Text('!', style: TextStyle(color: colors.onError, fontWeight: FontWeight.w700, fontSize: 13)),
+    return LibraryTabChip(
+      label: chip.label,
+      selected: chip.selected,
+      onTap: onTap,
+      parts: chip.selected ? chip.parts : null,
+      trailing: !chip.full
+          ? null
+          : Semantics(
+              button: true,
+              label: chip.fullLabel,
+              excludeSemantics: true,
+              child: GestureDetector(
+                onTap: chip.onFullTap,
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: colors.error, shape: BoxShape.circle),
+                  child: Text('!', style: TextStyle(color: colors.onError, fontWeight: FontWeight.w700, fontSize: 13)),
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
     );
   }
 }

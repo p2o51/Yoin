@@ -139,8 +139,8 @@ struct DemoLibraryPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: LibraryFilterRow.Style.current.isTrack ? 0 : -4) {
                     header
-                    LibraryFilterRow(filter: filterBinding, kinds: shelf.kinds, scheme: scheme, style: .current,
-                                     overContent: false)
+                    LibraryFilterRow(filter: filterBinding, kinds: shelf.kinds, parts: kindParts, scheme: scheme,
+                                     style: .current, overContent: false)
                         .opacity(searching ? 0 : 1)
                         .animation(searching ? nil : Yoin.effects, value: searching)
                 }
@@ -206,7 +206,6 @@ struct DemoLibraryPage: View {
     private func wideCell(_ c: LibraryCell) -> some View {
         switch c {
         case .head: headRow
-        case .kindFilter: kindFilterRow
         default: EmptyView()
         }
     }
@@ -255,25 +254,14 @@ struct DemoLibraryPage: View {
         }
     }
 
-    /// LibraryView.kindFilterRow: Albums' release-kind tabs.
-    private var kindFilterRow: some View {
+    /// LibraryView.tabParts: Albums' release kinds in its split pill while Albums is on (YOI-92).
+    private func kindParts(_ chip: LibraryFilterRow.Chip) -> LibraryTabParts? {
+        guard chip == .kind(.albums), filterBinding.wrappedValue == .albums else { return nil }
         let kinds = shelf.kindFilters
-        let current = kinds.contains(kindBinding.wrappedValue) ? kindBinding.wrappedValue : .all
-        return ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(kinds, id: \.self) { k in
-                    LibraryKindChip(title: k.label, on: current == k, scheme: scheme) {
-                        withAnimation(Yoin.spatial) { kindBinding.wrappedValue = k }
-                    }
-                    .demoTarget("kind.\(k.rawValue)")
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        .padding(.horizontal, -16)
-        .padding(.bottom, 8)
-        .transition(.opacity)
+        guard !kinds.isEmpty else { return nil }
+        return LibraryTabParts(labels: kinds.map(\.label), selected: kinds.firstIndex(of: kindBinding.wrappedValue) ?? 0,
+                               keys: kinds.map { "kind.\($0.rawValue)" },
+                               onSelect: { kindBinding.wrappedValue = kinds[$0] })
     }
 
     /// LibraryView.collectionGrid: one grid for every view, in the grid's columns or the list's one.

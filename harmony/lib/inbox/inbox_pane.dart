@@ -51,6 +51,36 @@ class LibraryInboxOn extends Notifier<bool> {
   void set(bool on) => state = on;
 }
 
+/// The kind picked in the Inbox chip's split pill (YOI-92); null = every kind. Kept for the session.
+final libraryInboxKindProvider = NotifierProvider<LibraryInboxKind, InboxKind?>(LibraryInboxKind.new);
+
+class LibraryInboxKind extends Notifier<InboxKind?> {
+  @override
+  InboxKind? build() => null;
+
+  void set(InboxKind? kind) => state = kind;
+}
+
+/// The Inbox's kinds its split pill offers (Android inboxKindsOffered): those its entries (listed or archived)
+/// are, in the kinds' order, while two or more.
+List<InboxKind> inboxKindsOffered(Iterable<InboxKind> kinds) {
+  final held = {...kinds};
+  final offered = [for (final k in InboxKind.values) if (held.contains(k)) k];
+  return offered.length >= 2 ? offered : const [];
+}
+
+/// The kind in force: the one picked while the Inbox still holds it, else every kind (null).
+InboxKind? inboxKindShown(WidgetRef ref) {
+  final repository = ref.watch(inboxRepositoryProvider);
+  final kind = ref.watch(libraryInboxKindProvider);
+  if (kind == null) return null;
+  final offered = inboxKindsOffered([
+    for (final i in repository.items) i.entry.kind,
+    for (final e in repository.archived) e.kind,
+  ]);
+  return offered.contains(kind) ? kind : null;
+}
+
 /// The listener's accounts for the rows' lines, the one in use first; again when the account changes.
 final inboxProfilesProvider = FutureProvider<(List<Profile>, String?)>((ref) async {
   await ref.watch(activeSourceProvider.future);
@@ -80,6 +110,28 @@ class InboxPane extends ConsumerStatefulWidget {
 }
 
 class _InboxPaneState extends ConsumerState<InboxPane> {
+  final _scroll = ScrollController();
+
+  /// The unlimited Inbox's 已归档 opened, by its header or the tools line.
+  bool _archiveOpen = false;
+
+  /// The tools line's 已归档: the archive opens and the list goes to its end, where it is.
+  void _showArchive() {
+    setState(() => _archiveOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      final end = _scroll.position.maxScrollExtent;
+      reduce ? _scroll.jumpTo(end) : _scroll.animateTo(end, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -104,9 +156,14 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     ref.watch(inboxRevisionProvider);
     final strings = InboxStrings.of(context);
     final repository = ref.watch(inboxRepositoryProvider);
-    final items = repository.items;
+    final allItems = repository.items;
     final limit = repository.limit;
-    final archived = repository.archived;
+    final allArchived = repository.archived;
+    // The kind picked in the chip's split pill (YOI-92): the rows and the archive narrowed to it; the footnote
+    // still counts every row.
+    final kind = inboxKindShown(ref);
+    final items = kind == null ? allItems : [for (final i in allItems) if (i.entry.kind == kind) i];
+    final archived = kind == null ? allArchived : [for (final e in allArchived) if (e.kind == kind) e];
     final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
     final now = (widget.now ?? DateTime.now)().millisecondsSinceEpoch;
     final colors = Theme.of(context).colorScheme;
@@ -115,7 +172,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     final bottom = libraryBottomPadding(context);
     return Stack(
       children: [
-        if (items.isEmpty && archived.isEmpty)
+        if (allItems.isEmpty && allArchived.isEmpty)
           ListView(
             // Pull to refresh still reaches it.
             physics: const AlwaysScrollableScrollPhysics(),
@@ -136,9 +193,12 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
           )
         else
           ListView(
+            controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.only(bottom: bottom + 88),
             children: [
+              // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive.
+              if (archived.isNotEmpty) _ToolsRow(label: strings.archived, onTap: _showArchive),
               for (final item in items)
                 InboxRow(
                   key: ValueKey(item.entry.id),
@@ -147,8 +207,13 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                   activeProfileId: profiles.$2,
                   nowMs: now,
                 ),
-              if (limit != null) _Footnote(count: items.length, limit: limit),
-              if (archived.isNotEmpty) _ArchivedSection(entries: archived),
+              if (limit != null) _Footnote(count: allItems.length, limit: limit),
+              if (archived.isNotEmpty)
+                _ArchivedSection(
+                  entries: archived,
+                  open: _archiveOpen,
+                  onToggle: () => setState(() => _archiveOpen = !_archiveOpen),
+                ),
             ],
           ),
         PositionedDirectional(
@@ -197,36 +262,63 @@ class _Footnote extends StatelessWidget {
   }
 }
 
-/// The unlimited Inbox's folded 已归档 section: each back to the list by a tap.
-class _ArchivedSection extends ConsumerStatefulWidget {
-  const _ArchivedSection({required this.entries});
+/// Android InboxToolsRow: 已归档 at the line's end, in the order's look; it opens the archive and goes to it.
+class _ToolsRow extends StatelessWidget {
+  const _ToolsRow({required this.label, required this.onTap});
 
-  final List<InboxEntry> entries;
-
-  @override
-  ConsumerState<_ArchivedSection> createState() => _ArchivedSectionState();
-}
-
-class _ArchivedSectionState extends ConsumerState<_ArchivedSection> {
-  bool _open = false;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(color: colors.onSurface);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: style),
+              const SizedBox(width: 6),
+              Icon(YoinSymbols.folder, size: 18, color: colors.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The unlimited Inbox's folded 已归档 section: each back to the list by a tap.
+class _ArchivedSection extends ConsumerWidget {
+  const _ArchivedSection({required this.entries, required this.open, required this.onToggle});
+
+  final List<InboxEntry> entries;
+  final bool open;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final strings = InboxStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ListTile(
-          title: Text('${strings.archived} (${widget.entries.length})'),
-          trailing: Icon(_open ? YoinSymbols.chevronUp : YoinSymbols.chevronDown),
-          onTap: () => setState(() => _open = !_open),
+          title: Text('${strings.archived} (${entries.length})'),
+          trailing: Icon(open ? YoinSymbols.chevronUp : YoinSymbols.chevronDown),
+          onTap: onToggle,
         ),
         AnimatedSize(
           duration: const Duration(milliseconds: 250),
-          child: _open
+          child: open
               ? Column(
                   children: [
-                    for (final e in widget.entries)
+                    for (final e in entries)
                       ListTile(
                         title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(e.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
