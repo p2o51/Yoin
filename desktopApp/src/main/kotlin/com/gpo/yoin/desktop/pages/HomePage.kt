@@ -460,8 +460,9 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
 
 /**
  * A click opens — on the press, never held back for a double-click (YOI-61) — and a right-click opens the menu: every
- * Home, Library, Artist and Search cell. Play is the cover's hover key ([CoverWithPlay], owner 2026-12-07: Spotify's,
- * instead of double-click to play). [source] shares the cell's hover with that key.
+ * Home, Library, Artist and Search cell. A click on the cover plays ([CoverWithPlay], YOI-95: the cover itself, its
+ * shape turning into the triangle under the pointer, instead of 2026-12-07's round hover key). [source]: the cell's
+ * hover and press.
  */
 @Composable
 fun Modifier.itemGestures(
@@ -522,50 +523,44 @@ private val CellShape = RoundedCornerShape(12.dp)
 val CellOutset = 6.dp
 
 /**
- * A cell's cover with Spotify's play key over its bottom-end corner while the cell ([hover], the source passed to
- * [itemGestures]) is hovered; the key plays the album / playlist / artist (on release) and the click under it never
- * reaches the cell. Songs have no key (their row plays).
+ * A cell's cover that plays (YOI-95, owner 2026-12-15: no round play key over the cover — "就用那个变成三角形的设计"): for
+ * an album or playlist on its Yoin backdrop, pointing at the cover morphs the shape behind it into the rounded Triangle
+ * (the rail's hover, Android's press and playing-song shape, [BackdropArtwork] with an interaction source) and a click
+ * on the cover plays it (on release); a click anywhere else on the cell (its words) opens it, as before. Return / Space
+ * on the focused cover plays too, and VoiceOver reads it as "Play <title>". Songs (their row plays), artists (a plain
+ * circle) and covers without a backdrop ([morphs] false: Library's grid, Recently Added's thumbnails) don't play from
+ * the cover: the cell opens, Play is in the right-click menu.
+ *
+ * [cover] gets the interaction source to morph by (null when the cover doesn't play).
  */
 @Composable
 fun CoverWithPlay(
     app: YoinApp,
     item: LibraryItem,
-    hover: MutableInteractionSource,
     modifier: Modifier = Modifier,
-    keySize: Dp = 36.dp,
-    cover: @Composable () -> Unit,
+    morphs: Boolean = true,
+    cover: @Composable (MutableInteractionSource?) -> Unit,
 ) {
-    Box(modifier.testTag(HomeTags.cover(item.key))) {
-        cover()
-        val hovered by hover.collectIsHoveredAsState()
-        if (hovered && item.kind != ItemKind.SONG) {
-            HoverPlayKey(app, item, Modifier.align(Alignment.BottomEnd).padding(4.dp), keySize)
-        }
+    val plays = morphs && (item.kind == ItemKind.ALBUM || item.kind == ItemKind.PLAYLIST)
+    if (!plays) {
+        Box(modifier.testTag(HomeTags.cover(item.key))) { cover(null) }
+        return
     }
-}
-
-/** The play key itself (a primary disc, the play glyph), for [CoverWithPlay]. */
-@Composable
-fun HoverPlayKey(app: YoinApp, item: LibraryItem, modifier: Modifier = Modifier, size: Dp = 36.dp) {
     val scope = rememberCoroutineScope()
+    val source = remember { MutableInteractionSource() }
     val label = stringResource(Res.string.menu_play)
-    val on = MaterialTheme.colorScheme.onPrimary
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides on) {
-        Box(
-            modifier.testTag(HomeTags.playKey(item.key)).size(size).shadow(4.dp, CircleShape).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .desktopClickable(fire = ClickFire.Release, onClickLabel = label) { scope.launch { app.playItem(item) } }
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(YoinSymbols.PlayFilled, null, tint = on, modifier = Modifier.size(size * 0.5f))
-        }
-    }
+    Box(
+        modifier.testTag(HomeTags.cover(item.key))
+            // The shape is the feedback: no state layer over the cover.
+            .desktopClickable(fire = ClickFire.Release, onClickLabel = label, interactionSource = source, indication = null) {
+                scope.launch { app.playItem(item) }
+            }
+            .semantics { contentDescription = "$label ${item.title}" },
+    ) { cover(source) }
 }
 
 /** Test tags of Home's (and every cell's) pieces. */
 object HomeTags {
-    fun playKey(key: String) = "cell.play.$key"
     fun cover(key: String) = "cell.cover.$key"
 }
 
@@ -646,7 +641,7 @@ private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, it, hover) { BackdropArtwork(it.coverUrl, it.kind, size = 92.dp) }
+        CoverWithPlay(app, it) { m -> BackdropArtwork(it.coverUrl, it.kind, size = 92.dp, interactionSource = m) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -668,7 +663,7 @@ private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, it, hover) { BackdropArtwork(it.coverUrl, it.kind, size = 84.dp) }
+        CoverWithPlay(app, it) { m -> BackdropArtwork(it.coverUrl, it.kind, size = 84.dp, interactionSource = m) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -686,7 +681,7 @@ private fun ActivitySmall(app: YoinApp, a: Activity, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            CoverWithPlay(app, it, hover, keySize = 28.dp) { BackdropArtwork(it.coverUrl, it.kind, size = 48.dp) }
+            CoverWithPlay(app, it) { m -> BackdropArtwork(it.coverUrl, it.kind, size = 48.dp, interactionSource = m) }
             Column(Modifier.padding(start = 8.dp)) {
                 Text(kindLabel(it.kind), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
                 timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -727,8 +722,8 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
                     val hover = remember { MutableInteractionSource() }
                     Row(Modifier.width(wd).itemGestures(app, c.item, hover)) {
                         Column(Modifier.width(cell.dp)) {
-                            CoverWithPlay(app, c.item, hover) {
-                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
+                            CoverWithPlay(app, c.item) { m ->
+                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null, interactionSource = m)
                             }
                             Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             Text(c.item.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -796,7 +791,7 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
                     row.forEach { a ->
                         val hover = remember { MutableInteractionSource() }
                         Row(Modifier.width(190.dp).itemGestures(app, a, hover, shape = RoundedCornerShape(10.dp), outset = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CoverWithPlay(app, a, hover, keySize = 28.dp) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
+                            CoverWithPlay(app, a, morphs = false) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
                             Column(Modifier.padding(start = 10.dp)) {
                                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -820,7 +815,7 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
         items(items, key = { it.key }) { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
-                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size) }
+                CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size, interactionSource = m) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Text(
                     if (a.kind == ItemKind.PLAYLIST) a.songCount?.let { stringResource(Res.string.n_songs, it) }.orEmpty() else a.subtitle.orEmpty(),

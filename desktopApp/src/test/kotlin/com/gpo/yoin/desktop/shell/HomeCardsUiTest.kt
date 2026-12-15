@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
@@ -33,7 +34,9 @@ import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.SubsonicSecret
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.pages.HomePage
+import com.gpo.yoin.desktop.pages.HomeTags
 import com.gpo.yoin.desktop.pages.LibraryPage
+import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.FakeMacPlayerNative
 import com.gpo.yoin.desktop.player.MacDesktopPlayer
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
@@ -52,12 +55,15 @@ import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
  * YOI-95, Home's cover cards in the real composables, light and dark, with PNGs into -Dyoin.shots:
  *  1. a card's text is never cut by the card's rounded hover shape (the owner's "aiai, homs" for "Haiai, homs" and
  *     "LLIT" for "ILLIT": the cell was clipped to a 12 dp rounded rectangle, which ate the first letter of the last line);
+ *  2. no round play key on the cover: hovering the cover morphs its backdrop into the rounded Triangle (the rail's and
+ *     Android's playing-song shape), a click on the cover plays, a click on the words opens.
  */
 @OptIn(ExperimentalTestApi::class)
 class HomeCardsUiTest {
@@ -189,6 +195,51 @@ class HomeCardsUiTest {
                 for (artist in listOf("ILLIT", "Haiai, homs", "Riria.")) {
                     assertTrue(firstLetterShortfall(artist) <= 1, "the first letter of \"$artist\" is drawn whole ($mode)")
                 }
+            }
+        }
+    }
+
+    @Test
+    fun hoverMorphsTheCoverAndItsClickPlays() {
+        for (dark in listOf(false, true)) {
+            val mode = if (dark) "dark" else "light"
+            val app = app(only = listOf(HomeSection.JumpBackIn))
+            runDesktopComposeUiTest(W * SCALE.toInt(), H * SCALE.toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark) { HomePage(app) } }
+                until("Jump Back In's cards") { exists("QUIZ") }
+                repeat(20) { frames(50); Thread.sleep(30) }
+                val cover = onNodeWithTag(HomeTags.cover("subsonic:album:al-0000"), useUnmergedTree = true)
+                val box = cover.fetchSemanticsNode().boundsInRoot
+                // Top-start of the backdrop: inside the Bun at rest, outside the Triangle once hovered.
+                fun corner() = image().getRGB((box.left + box.width * 0.16f).toInt(), (box.top + box.height * 0.14f).toInt())
+                val rest = corner()
+                val page = image().getRGB((box.left - 4 * SCALE).toInt(), (box.top + box.height * 0.14f).toInt())
+                assertTrue(dist(rest, page) > 30, "at rest the Bun fills the corner")
+                cover.performMouseInput { moveTo(center) }
+                frames(80)
+                shot("home-cover-hover-mid-$mode")
+                frames(600)
+                shot("home-cover-hover-$mode")
+                // The cell's hover layer reaches 6 dp past the cell: what's behind the Triangle, beside the cover.
+                val layer = image().getRGB((box.left - 3 * SCALE).toInt(), (box.top + box.height * 0.14f).toInt())
+                assertTrue(dist(corner(), layer) < 24, "hovered, the shape is the Triangle ($mode)")
+                // No play key anywhere: the cover is the key.
+                assertTrue(
+                    runCatching { onNodeWithTag("cell.play.subsonic:album:al-0000", useUnmergedTree = true).fetchSemanticsNode() }.isFailure,
+                    "no play key",
+                )
+                cover.performMouseInput { press(); release() }
+                until("the album plays") { app.player.state.value.current?.id == "al-0000-1" }
+                assertEquals(Route.Home, app.nav.current, "a click on the cover plays, it doesn't open")
+                // The pointer gone (onto another card), the Bun comes back.
+                onNodeWithText("ILLIT", useUnmergedTree = true).performMouseInput { moveTo(center) }
+                frames(600)
+                assertTrue(dist(corner(), rest) < 30, "the Bun again")
+                // The words open the album.
+                onNodeWithText("QUIZ", useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
+                frames(300)
+                assertEquals(Route.Album("al-0000", DesktopSource.SUBSONIC), app.nav.current)
             }
         }
     }
