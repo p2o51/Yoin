@@ -49,7 +49,7 @@ List<String> magicSharingSteps({required bool zh}) => zh
     ? const [
         '在歌曲菜单里长按「分享」', // tip_magic_sharing_step_1
         '上方是通用链接，下方按各平台分开展示', // tip_magic_sharing_step_2
-        '点卡片上的分享，直接发该平台链接', // tip_magic_sharing_step_3
+        '点卡片上的分享，直接发这个平台的链接', // tip_magic_sharing_step_3
         '没配准时点搜索，手动换一个版本', // tip_magic_sharing_step_4
         '在智慧辅助 › 魔法链接与魔法分享置顶朋友常用应用', // tip_magic_sharing_step_5
         '复制朋友发来的链接，回 Yoin 直接打开', // tip_magic_sharing_step_6

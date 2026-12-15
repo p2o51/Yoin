@@ -186,7 +186,7 @@ final class TipsTests: XCTestCase {
         XCTAssertEqual(tip.title, "Spotify speakers")
         XCTAssertEqual(tip.titleZhHans, "Spotify 音箱")
         XCTAssertEqual(tip.text, "In Now Playing > Devices, switch Spotify to a speaker and keep controlling it in Yoin; tap refresh to update, and recently used speakers stay in the list")
-        XCTAssertEqual(tip.textZhHans, "正在播放 > 设备里将 Spotify 切到音箱上，继续在 Yoin 里控制；点刷新可更新，最近用过的音箱会留在列表里")
+        XCTAssertEqual(tip.textZhHans, "正在播放 > 设备里把 Spotify 切到音箱上，继续在 Yoin 里控制；点刷新可更新，最近用过的音箱会留在列表里")
     }
 
     func test_should_includeOnlineAiAndCloudSync_andFollowMemoriesGlossary() throws {

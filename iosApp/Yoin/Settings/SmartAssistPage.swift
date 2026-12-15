@@ -12,7 +12,9 @@ import SwiftUI
  *   On-device models (Apple Intelligence where Android has Gemini Nano, Lyra Sing)
  *
  * A feature sits where the user meets it (lyrics page, About, Home), not by which model runs it; the two model
- * rows hold what the features share. iOS has no Gemini Nano diagnostics page (the system manages its model).
+ * rows hold what the features share. iOS has no Gemini Nano diagnostics page (the system manages its model). On a
+ * sub-page what the online AI does sits at the top as plain rows, icon and words on no card and nothing to tap
+ * (owner, YOI-90; Android OnlineAiRows), and the Apple Intelligence switches sit under "Powered by Apple Intelligence".
  */
 
 /// Settings › Smart assist, its own page (a pushed page, or the page beside the two-pane list).
@@ -239,14 +241,14 @@ struct AssistLyricsPage: View {
         SettingsPage(title: String(localized: "Lyrics")) { app, row in
             let provider = AiProviderName.name(gemini.prefs.provider)
             VStack(alignment: .leading, spacing: 28) {
-                AssistGroup(title: nil, app: app, row: row, rows: [
-                    AnyView(AssistInfoRow(icon: "translate", title: String(localized: "Lyrics translation"),
-                                          body: AiProviderName.copy(String(localized: "Tap Translate on the lyrics page. %1$@ translates into %2$@"),
-                                                                     provider, SmartAssistCopy.answerLanguageName(gemini.targetLanguage)),
-                                          app: app) { OnlineAIPage() }),
-                    AnyView(AssistInfoRow(icon: "search", title: String(localized: "Finding lyrics"),
-                                          body: AiProviderName.copy(String(localized: "When a title doesn't match, %@ looks up its original release name"), provider),
-                                          app: app)),
+                OnlineAIRows(rows: [
+                    AssistInfoRow(icon: "translate", title: String(localized: "Lyrics translation"),
+                                  body: AiProviderName.copy(String(localized: "Tap Translate on the lyrics page. %1$@ translates into %2$@"),
+                                                            provider, SmartAssistCopy.answerLanguageName(gemini.targetLanguage)),
+                                  app: app),
+                    AssistInfoRow(icon: "search", title: String(localized: "Finding lyrics"),
+                                  body: AiProviderName.copy(String(localized: "When a title doesn't match, %@ looks up its original release name"), provider),
+                                  app: app),
                 ])
                 AssistGroup(title: String(localized: "Sing"), app: app, row: row, rows: [AnyView(LyraSingRow(app: app))])
             }
@@ -264,12 +266,12 @@ struct AssistAboutPage: View {
         SettingsPage(title: String(localized: "About and Ask")) { app, row in
             let provider = AiProviderName.name(gemini.prefs.provider)
             VStack(alignment: .leading, spacing: 28) {
-                AssistGroup(title: nil, app: app, row: row, rows: [
-                    AnyView(AssistInfoRow(icon: "article", title: String(localized: "Song and album About"),
-                                          body: AiProviderName.copy(String(localized: "%@ writes song and album background"), provider),
-                                          app: app) { OnlineAIPage() }),
-                    AnyView(AssistInfoRow(icon: "dialogue", title: AiProviderName.ask(provider),
-                                          body: String(localized: "Ask about the song you're playing"), app: app)),
+                OnlineAIRows(rows: [
+                    AssistInfoRow(icon: "article", title: String(localized: "Song and album About"),
+                                  body: AiProviderName.copy(String(localized: "%@ writes song and album background"), provider),
+                                  app: app),
+                    AssistInfoRow(icon: "dialogue", title: AiProviderName.ask(provider),
+                                  body: String(localized: "Ask about the song you're playing"), app: app),
                 ])
                 OnDeviceSwitches(status: processor.status, app: app, row: row, rows: [
                     AnyView(AssistSwitchRow(icon: "sparkle", title: String(localized: "Suggested questions"),
@@ -284,8 +286,8 @@ struct AssistAboutPage: View {
     }
 }
 
-/// Smart assist › Home and Memories: the greeting and Lyric Cards (Apple Intelligence), Memories titles (the AI
-/// service).
+/// Smart assist › Home and Memories: Memories titles (the AI service, a line), the greeting and Lyric Cards (Apple
+/// Intelligence).
 struct AssistHomePage: View {
     private let gemini = GeminiSettings.shared
     private let processor = LyricHighlightProcessor.shared
@@ -295,6 +297,12 @@ struct AssistHomePage: View {
         SettingsPage(title: String(localized: "Home and Memories")) { app, row in
             let here = SmartAssistCopy.onDeviceHere(processor.status)
             VStack(alignment: .leading, spacing: 28) {
+                OnlineAIRows(rows: [
+                    AssistInfoRow(icon: "memory", title: String(localized: "Memories titles"),
+                                  body: AiProviderName.copy(String(localized: "%@ writes titles and lines for your album Memories"),
+                                                            AiProviderName.name(gemini.prefs.provider)),
+                                  app: app),
+                ])
                 OnDeviceSwitches(status: processor.status, app: app, row: row, rows: [
                     AnyView(AssistSwitchRow(icon: "light_mode", title: String(localized: "Home greeting"),
                                             summary: String(localized: "Generate greetings based on recent activity"),
@@ -306,12 +314,6 @@ struct AssistHomePage: View {
                                             on: Binding(get: { store.optedIn },
                                                         set: { on in withAnimation(Yoin.effects) { processor.setOptedIn(on) } }),
                                             enabled: here, app: app)),
-                ])
-                AssistGroup(title: nil, app: app, row: row, rows: [
-                    AnyView(AssistInfoRow(icon: "memory", title: String(localized: "Memories titles"),
-                                          body: AiProviderName.copy(String(localized: "%@ writes titles and lines for your album Memories"),
-                                                                    AiProviderName.name(gemini.prefs.provider)),
-                                          app: app) { OnlineAIPage() }),
                 ])
             }
         }
@@ -390,8 +392,21 @@ struct AssistGroup: View {
     }
 }
 
-/// The Apple Intelligence switches of a page (Android NanoSwitches): titled by the model, with the reason under
-/// them where this device has none.
+/// What the online AI does on a page, at its top (Android OnlineAiRows; owner, YOI-90): read-only AssistInfoRows that
+/// keep their icon, title and line but sit on no card, with nothing to tap and no chevron.
+struct OnlineAIRows: View {
+    var rows: [AssistInfoRow<EmptyView>]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(rows.indices, id: \.self) { i in rows[i] }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The Apple Intelligence switches of a page (Android NanoSwitches): "Powered by Apple Intelligence", with the reason
+/// under them where this device has none.
 struct OnDeviceSwitches: View {
     var status: OnDeviceModelStatus?
     var app: CoverScheme
@@ -399,7 +414,7 @@ struct OnDeviceSwitches: View {
     var rows: [AnyView]
 
     var body: some View {
-        AssistGroup(title: String(localized: "Apple Intelligence"), app: app, row: row, rows: rows,
+        AssistGroup(title: String(localized: "Powered by Apple Intelligence"), app: app, row: row, rows: rows,
                     note: status == .unsupported ? String(localized: "Not supported on this device") : nil)
     }
 }

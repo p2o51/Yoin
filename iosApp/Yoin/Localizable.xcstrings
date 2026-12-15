@@ -12,6 +12,17 @@
         }
       }
     },
+    "Powered by Apple Intelligence": {
+      "comment": "Smart assist's sub-pages: the title over the Apple Intelligence switches (Android assist_powered_by_nano, owner YOI-90).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 Apple 智能支持"
+          }
+        }
+      }
+    },
     "Release here to clear the rating": {
       "localizations": {
         "zh-Hans": {
@@ -114,7 +125,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的 Drive 与其他设备仍保留旧数据。"
+            "value": "“%@”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。"
           }
         }
       }
@@ -2403,7 +2414,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从你的 Google Drive 中删除该设备的副本。若该设备仍在同步，下次同步时会重新上传。"
+            "value": "从你的 Google Drive 删除这台设备的副本。如果它还在同步，下次同步时会重新上传。"
           }
         }
       }
@@ -3238,7 +3249,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无效的 NeoDB 地址。请包含有效的主机名。"
+            "value": "NeoDB 地址无效，需要包含主机名。"
           }
         }
       }
@@ -6428,7 +6439,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spotify 只向本应用提供你创建或参与协作的歌单里的歌曲。要播放这个歌单，请在 Spotify 中打开。"
+            "value": "Spotify 只让 Yoin 读取你创建或协作的歌单里的歌。要播放这个歌单，请在 Spotify 中打开。"
           }
         }
       }
@@ -6859,7 +6870,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后要更改，长按首页即可。"
+            "value": "之后长按首页，可以再改。"
           }
         }
       }
@@ -8865,7 +8876,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请安装 Spotify 应用以播放 Spotify 曲目。"
+            "value": "播放 Spotify 的歌需要安装 Spotify 应用。"
           }
         }
       }
@@ -11308,7 +11319,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择云同步的存储位置。切换时将先导出校验、导入并核对数量，确认后再完成切换。"
+            "value": "选择云同步存在哪里。切换时会先导出并校验，再导入并核对数量，确认无误后才切换。"
           }
         }
       }
@@ -11818,7 +11829,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这会从你的 iCloud 中删除此设备的副本。如果该设备仍在同步，下次同步时会重新上传。"
+            "value": "这会从你的 iCloud 删除这台设备的副本。如果它还在同步，下次同步时会重新上传。"
           }
         }
       }
@@ -11848,7 +11859,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的云端副本与其他设备仍保留旧数据。"
+            "value": "“%@”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的云端副本和其他设备仍保留旧数据。"
           }
         }
       }
@@ -12118,7 +12129,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在首页显示本机挑出的歌词，点按即可播放"
+            "value": "在首页显示本机挑出的歌词，轻点播放"
           }
         }
       }
@@ -12922,7 +12933,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此设备未登录该账号，数据将保留在云端，登录后自动关联"
+            "value": "此设备没有登录这个账号，数据会留在云端，登录后自动关联"
           }
         }
       }
@@ -16638,7 +16649,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。"
+            "value": "在其他应用的分享菜单里选「在 Yoin 中打开」，歌曲或链接会直接发到 Yoin。"
           }
         }
       }
@@ -16671,7 +16682,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+            "value": "默认用当前的服务打开或搜索链接，也可以从卡片菜单换到其他账号。"
           }
         }
       }
@@ -17638,7 +17649,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌名对不上时，由 %@ 查出原版发行名匹配歌词"
+            "value": "歌名对不上时，%@ 会查原版发行名来找歌词"
           }
         }
       }
@@ -17688,12 +17699,12 @@
       }
     },
     "%@ writes titles and lines for your album Memories": {
-      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_body",
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca; YOI-90: a plain line at the top of the page). assist_memories_body",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "由 %@ 为专辑 Memories 拟标题与文案"
+            "value": "%@ 会给专辑 Memories 写标题和文案"
           }
         }
       }
@@ -17825,7 +17836,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭后，不再识别该应用的剪贴板链接，也不会出现在「在 Yoin 中打开」里。"
+            "value": "关掉的应用，它的链接在剪贴板和「在 Yoin 中打开」里都不再识别。"
           }
         }
       }
@@ -19910,7 +19921,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这位艺术家在另一个账号里，切换到该账号后即可打开。"
+            "value": "这位艺术家在另一个账号里，切换过去就能打开。"
           }
         }
       }
@@ -19953,13 +19964,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "The free Inbox holds %lld song. Once it's full, the oldest one quietly makes room for each new one."
+                  "value": "The free Inbox holds %lld song. Once it's full, each new one replaces the oldest."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "The free Inbox holds %lld songs. Once it's full, the oldest one quietly makes room for each new one."
+                  "value": "The free Inbox holds %lld songs. Once it's full, each new one replaces the oldest."
                 }
               }
             }
@@ -19968,7 +19979,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "免费的收件箱可以放 %lld 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。"
+            "value": "免费的收件箱可以放 %lld 首。满了以后，每加一首新的，最早的那首会被移出。"
           }
         }
       }
@@ -22422,7 +22433,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每台设备保存一份完整副本。移除设备只会删除它的云端副本；若该设备仍在同步，下次会重新上传。"
+            "value": "每台设备保存一份完整副本。移除设备只会删除它的云端副本；如果那台设备还在同步，下次会重新上传。"
           }
         }
       }
