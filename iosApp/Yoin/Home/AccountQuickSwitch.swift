@@ -8,6 +8,9 @@ import UIKit
  * anywhere else and nothing happens. A short tap still does what it did; a drag before the hold is the
  * page's scroll.
  *
+ * The one under the finger swells and steps out with no lift shadow (owner 2026-12-15, D7): its name's pill
+ * and its avatar's ring turn primary, the name onPrimary, as on Android and HarmonyOS.
+ *
  * The column is drawn by the root (RootView's overlay, AccountFanLayer) at the avatar's place in the window,
  * so the page below the header can't cover it.
  */
@@ -228,19 +231,21 @@ struct AccountFanColumn: View {
                         Text(p.title)
                             .font(.gsf(14, .medium))
                             .lineLimit(1)
-                            .foregroundStyle(lifted ? scheme.onSecondaryContainer : scheme.onSurface)
+                            .foregroundStyle(lifted ? scheme.onPrimary : scheme.onSurface)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(lifted ? scheme.secondaryContainer : .clear, in: .capsule)
+                            .background(lifted ? scheme.primary : .clear, in: .capsule)
                             .yoinGlass(.capsule, tint: scheme.primary, flavor: glassFlavor, interactive: false)
                             .frame(maxWidth: AccountFanGeometry.width - AccountFanGeometry.item - 16, alignment: .trailing)
                             .opacity(fan.holding ? (lifted ? 1 : 0.85) : 0)
                             // Toward the page, a little further while under the finger.
                             .offset(x: fan.holding ? (lifted ? -10 : -4) : 8)
-                        AccountAvatar(profile: p, shape: fan.shapes[p.id] ?? 0, ring: scheme.surfaceContainerHigh,
+                        AccountAvatar(profile: p, shape: fan.shapes[p.id] ?? 0,
+                                      ring: lifted ? scheme.primary : scheme.surfaceContainerHigh,
                                       size: AccountFanGeometry.avatar)
                             .opacity(dimmed(p) ? 0.5 : 1)
                             .frame(width: AccountFanGeometry.item, height: AccountFanGeometry.item)
+                            .background(lifted ? scheme.primary : .clear, in: .circle)
                             .yoinGlass(.circle, tint: scheme.primary, flavor: glassFlavor, interactive: false)
                             .scaleEffect((fan.holding ? 1 : 0.4) * (lifted ? 1.22 : 1))
                             .opacity(fan.holding ? 1 : 0)
