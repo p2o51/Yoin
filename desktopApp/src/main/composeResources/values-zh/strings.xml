@@ -257,7 +257,7 @@
     <string name="spotify_intro_extras_body">保存在 Yoin 本地</string>
     <string name="spotify_needs">Spotify Premium 与 Spotify 应用</string>
     <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并登记以下重定向 URI：</string>
+    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并原样添加下面这个重定向 URI。登录后浏览器会回到这台电脑上的 Yoin。</string>
     <string name="spotify_continue">通过 Spotify 继续</string>
     <string name="spotify_need_client">请先在下方添加你的 Client ID。</string>
     <string name="spotify_waiting">在浏览器里完成登录，再回到这里。</string>

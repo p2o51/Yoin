@@ -73,7 +73,7 @@ class MacCloudSync(
     /** The browser comes back through a loopback listener (off the Mac) rather than the URL scheme. */
     loopback: Boolean = GoogleAuthConfig.usesLoopback,
 ) {
-    val tokens = GoogleTokens(secrets, oauth, clock)
+    val tokens = GoogleTokens(secrets, oauth, now = clock)
     val signIn = GoogleSignIn(oauth, openUrl, loopback)
     val domain = MacSyncDomain(store)
 

@@ -16,7 +16,7 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
 4. Navidrome / Subsonic: Settings (⌘,) → **Add Navidrome / Subsonic** → server URL, user, password. Only
    the Subsonic token pair is kept, in the login Keychain (item "com.gpo.yoin.desktop").
 5. Spotify: Settings → **Add Spotify** → paste the Client ID of **your own** Spotify app (developer.spotify.com; Yoin
-   ships none, as on Android) whose redirect URIs include `yoin://auth/spotify/callback` → **Continue with Spotify**.
+   ships none, as on Android) whose redirect URIs include `http://127.0.0.1:43819/callback` (YOI-95; the sheet shows it with a copy key) → **Continue with Spotify**.
    The browser signs in and comes back to Yoin; the tokens go to the login Keychain. Audio plays in the Spotify app
    (on this Mac or elsewhere) or on a Connect speaker — Yoin is the remote ("Spotify" below). Needs Premium.
 6. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, plays, settings).
@@ -69,7 +69,8 @@ Spotify, against a fake server only (`scripts/mac/mock_spotify_desktop.py`: the 
 JSON, PKCE checked, a Connect player that is only a clock; `--free` = 403 PREMIUM_REQUIRED, `--no-device`,
 `--rate-limit N`, `--record <file>`). `yoin.spotify.apiBase` / `authBase` point the app at it; `yoin.dev.spotify=<any
 client id>` signs in at launch through the real PKCE flow (the hook follows the authorize URL instead of a browser
-and hands the redirect to the same handler macOS calls for `yoin://`; tokens in memory only); Open Spotify posts the
+and delivers the redirect to the loopback listener, or to the handler macOS calls for `yoin://` with
+`yoin.spotify.urlScheme`; tokens in memory only); Open Spotify posts the
 fake's `/_dev/open-spotify` (adds this Mac's "Spotify app" device) instead of opening the real app:
 
 ```bash
@@ -377,7 +378,9 @@ an Apple Music account already in Drive), as Android. Paused / removed-from-clou
 `com.gpo.yoin.mac`, no secret) through a plain Authorization Code + PKCE flow in Kotlin (what GoogleSignIn does
 underneath; no SDK): **Turn on with Google** opens Google's consent page in the browser with scope
 `drive.appdata` only; Google redirects to `com.googleusercontent.apps.747031130557-jc008vcot35888b7aj057fptkhd8lnkt:/oauthredirect`,
-a URL scheme the app registers in Info.plist next to `yoin`, and macOS hands it to the app (AWT open-URI handler);
+a URL scheme the app registers in Info.plist next to `yoin`, and macOS hands it to the app (AWT open-URI handler) — or,
+since YOI-95, when the build has the Desktop app client (`yoin.google.desktopClientId` / `…Secret`, local.properties and
+the CI secrets), through the loopback redirect as on Windows ("Sign-in redirects" below);
 state checked, code swapped at `oauth2.googleapis.com/token`, the granted scopes checked ("Google didn't allow Drive
 access." if Drive was unticked). The refresh token goes to the login Keychain (service `com.gpo.yoin.desktop`, account
 `google-drive-sync`); access tokens stay in memory, refreshed a minute before expiry and after a 401 (Drive retries
@@ -465,7 +468,7 @@ Android's code stays in `app/` (it depends on OkHttp / Room / App Remote); the M
 
 | Android | Mac |
 |---|---|
-| Account: the user's own Client ID (Settings › Spotify, `spotifyClientIdFlow`; none built in), PKCE, redirect `yoin://auth/spotify/callback`, Android's scope list; tokens encrypted per profile | the same Client ID rule, PKCE, redirect and scopes; the **Add Spotify** sheet (Android's intro rows and copy, the redirect URI with a copy key); the browser signs in and macOS hands `yoin://…` back (`CFBundleURLTypes` in Info.plist, AWT `setOpenURIHandler`); state checked; tokens in the login Keychain, the Client ID in settings |
+| Account: the user's own Client ID (Settings › Spotify, `spotifyClientIdFlow`; none built in), PKCE, redirect `yoin://auth/spotify/callback`, Android's scope list; tokens encrypted per profile | the same Client ID rule, PKCE, redirect and scopes; the **Add Spotify** sheet (Android's intro rows and copy, the redirect URI with a copy key); the browser signs in and comes back to a one-shot listener on `127.0.0.1:43819` (YOI-95; it was `yoin://…` through `CFBundleURLTypes` / AWT `setOpenURIHandler`, which still handles other `yoin://` links); state checked; tokens in the login Keychain, the Client ID in settings |
 | Refresh: coalesced, rotated refresh token saved; `invalid_grant` → profile needs reconnecting | the same (`SpotifyTransport`); the account shows "Sign in again" in Settings, snackbar "Spotify access expired. Reconnect in Settings." |
 | Library: saved albums, playlists, followed + library artists, Liked Songs, album / playlist / artist pages, search; Development Mode's 403 on others' playlists opens the page without songs; in-memory single-flight caches + Room mirror | the same calls and rules; in-memory caches for the session (no persistent mirror; Settings › Reload library drops them) |
 | Start: `PUT /me/player/play` with the album / playlist / Liked Songs (`spotify:collection:tracks`) context at the song's URI (a playlist's proven raw offset), else the plain list (100-song window, 20 back); then the saved play mode | the same plan (`spotifyStartAttempts`, `startWindow`); then shuffle / repeat from Yoin's mode, only the setting that differs |
@@ -490,9 +493,31 @@ device, Open Spotify (the fake's stand-in) then the waiting start, Settings.
 **Not verified with a real Spotify account** (nothing here signed in to Spotify, drove the Spotify app or played
 audio): Spotify's real answers and timings (how fast `GET /me/player` reflects a command; relinked songs; Development
 Mode limits on another user's app); the Mac Spotify app's Connect device name matching the computer name; volume on
-devices that refuse it; `yoin://` reaching this app when another app on the Mac claims the scheme too (the iPad build
-of Yoin registers `yoin` as well — macOS picks one); the browser hand-off from the packaged, signed app. The owner's
-Spotify app must list `yoin://auth/spotify/callback` among its redirect URIs (Android and iOS use the same one).
+devices that refuse it; the browser hand-off from the packaged, signed app. The owner's Spotify app must list
+`http://127.0.0.1:43819/callback` among its redirect URIs (next to `yoin://auth/spotify/callback`, which Android and
+iOS use) — sign-in on the Mac no longer goes through `yoin://` ("Sign-in redirects" below).
+
+### Sign-in redirects (YOI-95, 2026-12-15)
+
+macOS hands a URL scheme to whichever app claims it, and an old iPad build of Yoin running on the owner's Mac claims
+`yoin` too: Spotify's `yoin://auth/spotify/callback` went there and the Mac app never saw it. Sign-in no longer depends
+on a URL scheme:
+- **Spotify**: always the loopback redirect (`SpotifyAuthConfig.usesLoopback`, `auth/LoopbackRedirect.kt`), as on
+  Windows: `http://127.0.0.1:43819/callback` (any free port if that one's taken; Spotify accepts any port on a
+  registered loopback path). **Register it** in the Spotify app (developer.spotify.com → the app → Edit settings →
+  Redirect URIs) — Settings › Add Spotify shows it with a copy key. Signed-in accounts keep working (refreshing needs no
+  redirect). `-Dyoin.spotify.urlScheme` / `YOIN_SPOTIFY_URLSCHEME` goes back to `yoin://` (development only).
+- **Google** (cloud sync): Google takes loopback redirects only for a "Desktop app" OAuth client, not the iOS-type
+  "Yoin Mac" — so the Mac uses the loopback redirect with the Desktop app client whenever the build has it
+  (`yoin.google.desktopClientId` / `yoin.google.desktopClientSecret`; already in local.properties and the CI secrets,
+  as Windows), and keeps "Yoin Mac" with its own scheme (`com.googleusercontent.apps.…`, not `yoin`) otherwise.
+  A refresh token from an earlier "Yoin Mac" sign-in keeps refreshing through "Yoin Mac" (`GoogleSecret.clientId`
+  records the client; none recorded = Yoin Mac on the Mac, `GoogleAuthConfig.clientFor`), so nobody is signed out; a
+  new sign-in uses the Desktop client. Google needs nothing registered for loopback on a Desktop app client.
+  `-Dyoin.google.urlScheme` keeps the URL scheme.
+- `yoin://` links other than sign-in are still handled (`YoinApp.handleOpenUri`); Info.plist keeps both schemes.
+- Tests: `SpotifyAuthTest.should_useTheRegisteredLoopbackRedirect_onEveryOs`, `GoogleAuthTest.should_signInOnTheMacThroughLoopback_…`,
+  `…should_refreshAMacTokenThroughItsOwnClient_afterSwitchingToTheDesktopClient`, `SpotifySheetsUiTest` (the sheet's URI).
 
 **Home when one library endpoint fails (YOI-95, 2026-12-15).** On the owner's Mac a Spotify account's Home said
 "Couldn't load this page" while search worked; the log said only `library read failed: LibraryException`. Home's
