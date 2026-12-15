@@ -6,6 +6,9 @@ struct YoinApp: App {
     @UIApplicationDelegateAdaptor(YoinAppDelegate.self) private var appDelegate
 
     init() {
+        // Preload persisted cover colors off the main thread before Home lays out Frame 1 (YOI-74).
+        CoverColorDiskStore.shared.startLoading()
+        LaunchSplash.shared.beginIfEligible()
         YoinFont.selfCheck()
         PlayTrace.observeApp()
         // A widget's play / pause / next may wake Yoin in the background (no window): it reaches the player here.
@@ -134,6 +137,16 @@ struct RootView: View {
                     .transition(.identity)
             }
         }
+        .onChange(
+            of: model.landing != nil || model.friendsPrompt != nil || model.section != .home
+                || !model.path.isEmpty || model.npExpanded || model.searchActive,
+            initial: true
+        ) { _, covered in
+            if covered { LaunchSplash.shared.onHomeCovered() }
+        }
+        // Cold-start splash hand-off (YOI-74): renders LaunchScreen.storyboard pixel-for-pixel on Frame 1,
+        // holds until Home's feed is ready beneath, then flies the mark into Home's header.
+        .overlay { LaunchSplashOverlay() }
         #if DEBUG
         .modifier(SpotoolfyRecapDemoHost())
         .environment(model)

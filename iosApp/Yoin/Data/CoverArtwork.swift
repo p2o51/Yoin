@@ -109,11 +109,20 @@ final class CoverArtwork: @unchecked Sendable {
         if let existing = slots.withLock({ $0[ref.key] }) {
             return existing
         }
-        // Read the tiny 14-byte persisted color sidecar outside the lock so
-        // previously seen covers paint with their true album colors on Frame 1
-        // without holding the unfair lock across disk I/O.
-        let sidecar = Self.file(for: ref.key).appendingPathExtension("colors")
-        let persisted = (try? Data(contentsOf: sidecar)).flatMap(Self.decodeColors)
+        // Check the preloaded single-file palette cache first (zero per-cover disk I/O on Frame 1),
+        // falling back once to any legacy per-cover .colors sidecar and backfilling the store.
+        let persisted: Colors?
+        if let hit = CoverColorDiskStore.shared.get(key: ref.key) {
+            persisted = hit
+        } else {
+            let sidecar = Self.file(for: ref.key).appendingPathExtension("colors")
+            if let legacy = (try? Data(contentsOf: sidecar)).flatMap(Self.decodeColors) {
+                CoverColorDiskStore.shared.put(key: ref.key, colors: legacy)
+                persisted = legacy
+            } else {
+                persisted = nil
+            }
+        }
         return slots.withLock { all in
             if let existing = all[ref.key] { return existing }
             let s = Slot()
@@ -214,10 +223,14 @@ final class CoverArtwork: @unchecked Sendable {
             guard let data = try? Data(contentsOf: file),
                   let image = decode(data, maxPixel: 640) else { return nil }
             let card = makeCardImage(from: image)
-            var loadedColors = (try? Data(contentsOf: sidecar)).flatMap(decodeColors)
+            var loadedColors = CoverColorDiskStore.shared.get(key: ref.key)
+                ?? (try? Data(contentsOf: sidecar)).flatMap(decodeColors)
             if loadedColors == nil, let computed = colors(of: image) {
                 loadedColors = computed
                 try? encodeColors(computed).write(to: sidecar, options: .atomic)
+            }
+            if let loadedColors {
+                CoverColorDiskStore.shared.put(key: ref.key, colors: loadedColors)
             }
             return FetchResult(image: image, cardImage: card, colors: loadedColors, fromDisk: true)
         }).value
@@ -243,6 +256,7 @@ final class CoverArtwork: @unchecked Sendable {
             let computed = colors(of: image)
             try? body.write(to: file, options: .atomic)
             if let computed {
+                CoverColorDiskStore.shared.put(key: ref.key, colors: computed)
                 try? encodeColors(computed).write(to: sidecar, options: .atomic)
             }
             return FetchResult(image: image, cardImage: card, colors: computed, fromDisk: false)
