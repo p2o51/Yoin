@@ -2,7 +2,6 @@ package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.desktop.player.DesktopSource
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -45,7 +44,7 @@ class LocalStoreTest {
         s.putRating(LocalRating("n", "subsonic", "1", 8.6f, 4, needsSync = true, updatedAt = 5))
         s.addNote("subsonic:1", Note(atMs = 1000, text = "hi"))
         s.flush()
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(f)))
+        assertOwnerOnly(f)
         val again = LocalStore(f)
         assertEquals(LocalRating("n", "subsonic", "1", 8.6f, 4, needsSync = true, updatedAt = 5), again.data.value.localRatings.single())
         assertEquals(8.6f, again.data.value.ratings["subsonic:1"])

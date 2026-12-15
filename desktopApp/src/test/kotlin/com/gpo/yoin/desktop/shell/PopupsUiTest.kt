@@ -224,7 +224,7 @@ class PopupsUiTest {
 
     private fun DesktopComposeUiTest.key(sc: Scene, code: Int, meta: Boolean = false, shift: Boolean = false, char: Char = KeyEvent.CHAR_UNDEFINED): Boolean {
         var mods = 0
-        if (meta) mods = mods or KeyEvent.META_DOWN_MASK
+        if (meta) mods = mods or com.gpo.yoin.desktop.DesktopOs.shortcutMask
         if (shift) mods = mods or KeyEvent.SHIFT_DOWN_MASK
         var r = false
         runOnUiThread { r = handleShortcut(sc.app, KeyEvent(java.awt.Canvas(), KeyEvent.KEY_PRESSED, 0L, mods, code, char)) }
@@ -258,7 +258,7 @@ class PopupsUiTest {
             runOnUiThread {
                 handleShortcut(
                     sc.app,
-                    java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, java.awt.event.InputEvent.META_DOWN_MASK or java.awt.event.InputEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_D, 'D'),
+                    java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, com.gpo.yoin.desktop.DesktopOs.shortcutMask or java.awt.event.InputEvent.SHIFT_DOWN_MASK, java.awt.event.KeyEvent.VK_D, 'D'),
                 )
             }
             eventually("the playlists listed") { exists(PlaylistTags.row("pl-late")) }

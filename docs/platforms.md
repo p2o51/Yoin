@@ -223,6 +223,8 @@ Legend: **Shipped** | **Partial** (scoped difference noted) | **Planned / Absent
 
 **Android Home on cold start.** When the disk snapshot contains a Jump Back In memory card, the splash gives the local memory selection up to 250 ms to replace it within the existing 2.5 s launch limit. Network shelves load independently. The 56 dp Yoin mark draws across the 48 dp header slot so the feed stays in place when Home appears. Navigation labels and their spacing shrink with the buttons while the player expands.
 
+**iOS / iPadOS Home on cold start (YOI-74).** `LaunchScreen.storyboard` draws `SplashBackground` (light `#F8F2FB` / dark `#110F17`, matching Home's first-frame lightness) with the centred flat `SplashMark`. On Frame 1, `LaunchSplashOverlay` (`App/LaunchSplash.swift`) paints the identical surface and mark via a 120 Hz `CADisplayLink`, holds until Home's feed lays out beneath (capped at 2.5 s), then flies the mark on Android's Material 3 emphasized curve (560 ms) onto Home's 56 pt header mark while fading the splash over the first 40 % and blending the arms into Home's theme colours; `HomeIntro` reveals its open mark underneath, holds 260 ms, and carries on into the spin-away → title → greeting exit (Reduce Motion or an occluded Home fades cleanly over 220 ms). `CoverColorDiskStore` (`Caches/YoinCovers/backdrop_palettes.txt`, SHA-256 keyed) preloads persisted cover colours off the main thread from `YoinApp.init` so `CoverArtwork` paints previously seen covers in their own colours on Frame 1 without per-cover main-thread disk reads.
+
 ## 4. Known Provider & Platform Limits
 
 ### Spotify Limits & 2026-02 Development Mode Changes

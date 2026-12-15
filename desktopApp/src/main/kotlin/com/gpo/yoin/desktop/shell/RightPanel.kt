@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -317,7 +318,7 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (notes.isEmpty()) {
-                item { Text(stringResource(Res.string.note_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text(com.gpo.yoin.desktop.shell.platformText(stringResource(Res.string.note_empty)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             items(notes, key = { it.id }) { n ->
                 val ref = NoteRef(item.key, n.id)
@@ -389,7 +390,7 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
                     .onFocusChanged { app.typing = it.isFocused }
                     .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isMetaPressed) {
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !(if (com.gpo.yoin.desktop.DesktopOs.isMac) e.isMetaPressed else e.isCtrlPressed)) {
                             save(); true
                         } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
                             text = ""; pinnedAt = null; false

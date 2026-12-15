@@ -1,0 +1,52 @@
+GnuTLS, libtasn1, Nettle, GMP and libunistring in Yoin for Windows
+==================================================================
+
+Yoin for Windows plays https:// streams through libVLC's TLS plugin,
+plugins/misc/libgnutls_plugin.dll, as built by VideoLAN for VLC 3.0.24
+(win64). The plugin is a separate DLL that libVLC loads at run time; it has
+these libraries built into it:
+
+  Component      Version   License                                 Yoin uses it under
+  -------------  --------  --------------------------------------  ---------------------
+  GnuTLS         3.8.13    GNU LGPL 2.1 or later                   LGPL 2.1 or later
+  libtasn1       4.20.0    GNU LGPL 2.1 or later                   LGPL 2.1 or later
+                           (copy included in GnuTLS)
+  Nettle         3.10.2    GNU LGPL 3.0 or later, or               GNU LGPL 3.0
+                           GNU GPL 2.0 or later
+  GMP            6.3.0     GNU LGPL 3.0 or later, or               GNU LGPL 3.0
+                           GNU GPL 2.0 or later
+  libunistring   parts included in GnuTLS 3.8.13:                GNU LGPL 3.0
+                 GNU LGPL 3.0 or later, or GNU GPL 2.0 or later
+                 (the rest LGPL 2.1 or later)
+
+Copyright Free Software Foundation, Inc.; Nikos Mavrogiannopoulos, Daiki Ueno
+and the GnuTLS contributors; Niels Moller and the Nettle contributors; the GMP
+contributors; Bruno Haible.
+
+Yoin uses Nettle, GMP and those libunistring parts under the GNU Lesser
+General Public License, version 3. The LGPL 3.0 is a set of additional
+permissions on top of the GNU General Public License, version 3, so both texts
+follow this notice; the GNU LGPL 2.1 text (GnuTLS, libtasn1, libVLC) comes
+after them. Yoin itself is licensed under the Apache License 2.0 and is not
+a derivative of these libraries: it reaches them only through libVLC's public
+API and the plugin DLL, which you may replace with one you build yourself from
+the sources below (modified or not).
+
+Corresponding source
+--------------------
+
+The DLL is VideoLAN's official build, unmodified:
+  https://download.videolan.org/pub/videolan/vlc/3.0.24/win64/vlc-3.0.24-win64.zip
+  (SHA-256 fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323)
+
+VLC 3.0.24 source, including the plugin and the contrib build recipes that
+fetch, patch and configure GnuTLS, Nettle and GMP (contrib/src/gnutls,
+contrib/src/nettle, contrib/src/gmp):
+  https://download.videolan.org/pub/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz
+  https://code.videolan.org/videolan/vlc/-/tree/3.0.24/contrib/src
+
+Upstream releases those recipes use:
+  GnuTLS 3.8.13 (with libtasn1 and libunistring):
+    https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.13.tar.xz
+  Nettle 3.10.2:  https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz
+  GMP 6.3.0:      https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz

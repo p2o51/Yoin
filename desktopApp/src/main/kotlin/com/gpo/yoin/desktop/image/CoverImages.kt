@@ -77,10 +77,18 @@ import org.jetbrains.skia.Surface
  */
 object CoverImages {
     private val http: HttpClient = HttpClient.newBuilder()
+        // Plain HTTP/1.1: no h2c upgrade on every cover request (some servers and proxies answer it badly).
+        .version(HttpClient.Version.HTTP_1_1)
         .connectTimeout(Duration.ofSeconds(8))
         .followRedirects(HttpClient.Redirect.NORMAL)
         .build()
     private val gate = Semaphore(6)
+    private val failuresLogged = java.util.concurrent.atomic.AtomicInteger()
+
+    /** The first few cover fetches that fail, in the log (never the URL: a Subsonic one carries credentials). */
+    private fun logFailure(what: String, error: Throwable?) {
+        if (failuresLogged.incrementAndGet() <= 5) com.gpo.yoin.desktop.app.CrashLog.warn("covers", "cover fetch failed: $what", error)
+    }
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Decoded covers stay under this many bytes of pixels (a 20,000-album grid scrolls through far more). */
@@ -324,9 +332,16 @@ object CoverImages {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val req = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).GET().build()
-                    val res = http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+                    // One more try after a refused connection: a busy server's full accept queue refuses at once.
+                    val res = try {
+                        http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+                    } catch (e: java.net.ConnectException) {
+                        kotlinx.coroutines.delay(400)
+                        http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+                    }
+                    if (res.statusCode() !in 200..299) logFailure("HTTP ${res.statusCode()}", null)
                     res.body().takeIf { res.statusCode() in 200..299 && it.isNotEmpty() }
-                }.getOrNull()?.also { b ->
+                }.onFailure { logFailure(it.javaClass.simpleName, it) }.getOrNull()?.also { b ->
                     synchronized(encoded) { encoded[url] = b }
                     if (disk != null) {
                         cacheScope.launch {

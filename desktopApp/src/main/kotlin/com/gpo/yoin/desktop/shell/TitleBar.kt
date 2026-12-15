@@ -25,25 +25,72 @@ import java.awt.Window
  */
 class TitleBarBridge(private val window: Window) {
     private val titleBar: WindowDecorations.CustomTitleBar? = runCatching {
-        if (!JBR.isWindowDecorationsSupported()) return@runCatching null
+        // The Mac, and Windows too (51, YOI-75: one row, like the Mac, with the system's own minimise / maximise /
+        // close at the end; the row leaves them [rightInset]). Elsewhere, or on a JDK without JBR's API, the system
+        // title bar stays.
+        val os = com.gpo.yoin.desktop.DesktopOs
+        if (!(os.isMac || os.isWindows) || !JBR.isWindowDecorationsSupported()) return@runCatching null
         val deco = JBR.getWindowDecorations()
         val tb = deco.createCustomTitleBar()
         tb.height = ShellLayout.TOP_ROW
-        // Keep the system's title text out of the row; the traffic lights stay.
+        // Keep the system's title text out of the row; the traffic lights (Windows: caption buttons) stay.
         tb.putProperty("controls.visible", true)
         (window as? Frame)?.let { deco.setCustomTitleBar(it, tb) }
         tb
-    }.getOrNull()
+    }.onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("chrome", "custom title bar not set", it) }.getOrNull()
+        .also {
+            com.gpo.yoin.desktop.app.CrashLog.info(
+                "chrome",
+                if (it != null) "title bar: one row (JBR), insets ${it.leftInset}/${it.rightInset}" else "title bar: system (${System.getProperty("java.vm.vendor")})",
+            )
+        }
+
+    init {
+        // Diagnostics (YOI-80: on the tester's Surface the wheel didn't scroll; CI's real mouse did): log the first
+        // few wheel events this window gets, so a log from that machine says whether they reach Java.
+        if (com.gpo.yoin.desktop.DesktopOs.isWindows) {
+            var seen = 0
+            runCatching {
+                java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+                    { e ->
+                        if (seen < 8 && e is java.awt.event.MouseWheelEvent) {
+                            seen++
+                            com.gpo.yoin.desktop.app.CrashLog.info(
+                                "input",
+                                "wheel ${e.preciseWheelRotation} at ${e.x},${e.y} on ${e.component?.javaClass?.simpleName}",
+                            )
+                        }
+                    },
+                    java.awt.AWTEvent.MOUSE_WHEEL_EVENT_MASK,
+                )
+            }
+        }
+    }
 
     val isNative: Boolean get() = titleBar != null
 
-    /** The traffic lights' width (left inset), for the row's leading space. */
-    val leftInset: Float get() = titleBar?.leftInset?.takeIf { it > 0f } ?: 78f
+    /** The traffic lights' width (left inset), for the row's leading space; none off the Mac. */
+    val leftInset: Float get() = titleBar?.leftInset?.takeIf { it > 0f } ?: if (com.gpo.yoin.desktop.DesktopOs.isMac) 78f else 0f
+
+    /** The space the system's caption buttons take at the row's end (Windows); none on the Mac. */
+    val rightInset: Float get() = titleBar?.rightInset?.takeIf { it > 0f } ?: 0f
+
+    /** Windows: the caption buttons' dark look for a dark row. */
+    fun setControlsDark(dark: Boolean) {
+        if (!com.gpo.yoin.desktop.DesktopOs.isWindows) return
+        titleBar?.putProperty("controls.dark", dark)
+    }
 
     /** Called from pointer handlers of the row's empty parts: the press belongs to the window. */
     fun passToSystem() {
         titleBar?.forceHitTest(false)
     }
+
+    /** Called for events over the row's keys: they stay in the app (Windows' title bar takes them otherwise). */
+    fun keepInApp() {
+        titleBar?.forceHitTest(true)
+    }
+
 
     fun manualDrag(start: Point, windowStart: Point) {
         val now = MouseInfo.getPointerInfo()?.location ?: return
@@ -89,3 +136,19 @@ fun Modifier.dragRegion(bridge: TitleBarBridge?): Modifier = if (bridge == null)
         }
     }
 }
+
+/**
+ * The row's keys (a group of them: Back / Forward, Home + search, the end keys): every pointer event over them stays
+ * in the app. Windows asks JBR on each mouse move whether the point is caption or app, and a move over a key that
+ * nobody claims counted as caption, so a press on the search box dragged the window (CI ui-checks, 51 YOI-75).
+ * The empty space under them hands its events to the system ([dragRegion]).
+ */
+fun Modifier.titleKeys(bridge: TitleBarBridge?): Modifier =
+    if (bridge == null || !bridge.isNative) this else pointerInput(bridge) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial)
+                bridge.keepInApp()
+            }
+        }
+    }

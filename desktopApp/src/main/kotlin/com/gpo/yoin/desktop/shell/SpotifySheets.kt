@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +50,7 @@ import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.signin_err_keychain_win
 import com.gpo.yoin.desktop.res.devices_current
 import com.gpo.yoin.desktop.res.devices_refresh
 import com.gpo.yoin.desktop.res.devices_spotify_empty
@@ -127,7 +126,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val keychainError = stringResource(Res.string.signin_err_keychain)
+    val keychainError = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.signin_err_keychain, Res.string.signin_err_keychain_win))
     LaunchedEffect(copied) {
         if (copied) {
             delay(1_600)
@@ -190,14 +189,14 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    SpotifyAuthConfig.REDIRECT_URI, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    SpotifyAuthConfig.redirectUri, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).testTag(SpotifyTags.REDIRECT),
                 )
                 RoundKey(
                     if (copied) YoinSymbols.Check else YoinSymbols.Copy, stringResource(if (copied) Res.string.spotify_copied else Res.string.spotify_copy),
                     {
                         runCatching {
-                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(SpotifyAuthConfig.REDIRECT_URI), null)
+                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(SpotifyAuthConfig.redirectUri), null)
                         }
                         copied = true
                     },
@@ -209,7 +208,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(SpotifyTags.ERROR)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.handCursor(!busy && clientId.isNotBlank()).testTag(SpotifyTags.CONTINUE)) {
+                YoinButton(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.handCursor(!busy && clientId.isNotBlank()).testTag(SpotifyTags.CONTINUE)) {
                     Text(stringResource(Res.string.spotify_continue))
                 }
                 if (busy) {
