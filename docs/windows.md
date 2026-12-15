@@ -144,8 +144,18 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
 
 The Windows app is Yoin's code (Apache-2.0), its Maven libraries (none GPL: `generateOssModules` fails the build on a
 GPL POM, and `OssCatalogTest` checks) and libVLC with LGPL-2.1+ plugins only (YOI-80, 2026-12-15: no GPLv3 code; vlcj,
-GPL-3.0-or-later, was replaced by `LibVlcJna.kt`). The About window's licenses view shows the LGPL's text and VLC's
-COPYING.txt.
+GPL-3.0-or-later, was replaced by `LibVlcJna.kt`). The TLS plugin's Nettle and GMP are used under the LGPL 3.0
+(below).
+
+Where the notices are: `desktopApp/src/main/resources/licenses/libvlc-files.tsv` lists every file taken from the VLC
+zip with its SPDX licenses and the third-party code inside; `fetchVlc` keeps exactly those files (and fails if the
+table names another VLC version), and copies the table, `vlc-tls-NOTICE.txt` and the LGPL 2.1, LGPL 3.0 and GPL 3.0
+texts into `vlc/licenses/`, so the installed folder (`%LOCALAPPDATA%\Yoin\app\resources\vlc\`) carries them next to
+the DLLs and VLC's COPYING.txt. Settings › Open-source licenses (`OssCatalog`) shows two entries under "Inside the libraries":
+**libVLC 3.0.24** (the file table, the LGPL 2.1, COPYING.txt) and **GnuTLS, Nettle and GMP** (the notice with versions,
+licenses and source links, then the LGPL 3.0, the GPL 3.0 and the LGPL 2.1). `OssCatalogTest` fails if a bundled
+library has no row or a row's license has no text; with `-Pyoin.vlcDir` (the Windows CI job) it also checks the real
+folder's DLLs against the table.
 
 libVLC 3.0.24 as bundled: libvlc.dll and libvlccore.dll (LGPL-2.1+) and these plugins. Each declares "GNU Lesser
 General Public License, version 2.1 or later" in the DLL (`vlc_entry_license`), and every VLC source file it is built
@@ -170,7 +180,14 @@ from has the LGPL-2.1+ header (checked against the 3.0.24 tag; `opus_header.c` i
 - Left out because they are GPL-2.0+: faad (AAC goes to avcodec), mad (MP3 goes to mpg123), the mpc demux (Musepack
   goes to avcodec), sid, dolby_surround_decoder, headphone_channel_mixer, mono, t140, misc/logger, stats,
   audioscrobbler, export, vod_rtsp, and all of control/, gui/, lua/, services_discovery/.
-- Open question: the gnutls plugin (needed for https:// servers; VLC 3 on Windows has no other TLS) links Nettle and
-  GMP (VideoLAN's contrib build adds GnuTLS only for a GPL or a GNU v3 build). Nettle and GMP are dual-licensed LGPL-3.0+ / GPL-2.0+ — not GPLv3,
-  but not LGPL-2.1 either. Not verified from the binary: FFmpeg's own licence string (built `--enable-small`, it isn't
+- The gnutls plugin (needed for https:// servers; VLC 3 on Windows has no other TLS) has GnuTLS 3.8.13 and libtasn1
+  4.20.0 (LGPL-2.1+; the GnuTLS version is in the DLL's strings) and Nettle 3.10.2, GMP 6.3.0 and parts of
+  libunistring (GnuTLS `--with-included-unistring`) built in, the versions of VLC 3.0.24's `contrib/src/*/rules.mak`.
+  VideoLAN's contrib build adds GnuTLS only for a GPL or a "GNU v3" build: Nettle, GMP and those libunistring files
+  are dual-licensed LGPL-3.0+ / GPL-2.0+. 51 chose (YOI-80, W1 option A, 2026-12-15) to keep the plugin and use them
+  under the **LGPL 3.0**: Yoin ships the LGPL 3.0's text and the GPL 3.0's (the LGPL 3.0 is additional permissions on
+  it), and points at the corresponding source (VideoLAN's vlc-3.0.24.tar.xz with its contrib recipes, and the
+  GnuTLS, Nettle and GMP release tarballs). The plugin is a separate DLL that libVLC loads, so a user can replace it
+  with their own build. Not done: a copy of those sources hosted by Yoin (the notice links upstream).
+- Not verified from the binary: FFmpeg's own licence string (built `--enable-small`, it isn't
   in the DLL), so the LGPL claim for it rests on the contrib build rules.

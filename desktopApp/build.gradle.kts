@@ -288,9 +288,11 @@ tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(co
 
 // ---- libVLC for Windows --------------------------------------------------------------------------------------
 // The official VLC build for Windows x64 (videolan.org), pinned by version and SHA-256, unpacked into the app's
-// resources as vlc/: libvlc.dll, libvlccore.dll and only the plugins an audio player needs ([FetchVlc.keptPlugins]),
-// with VLC's COPYING.txt. Every file kept is LGPL-2.1-or-later VLC code (see the list's comment and docs/windows.md,
-// Licenses); no GPL plugin is shipped. VlcLibrary finds it there at run time, so users don't need VLC installed.
+// resources as vlc/: libvlc.dll, libvlccore.dll and only the plugins an audio player needs (licenses/libvlc-files.tsv),
+// with VLC's COPYING.txt and, in vlc/licenses/, the table of files kept with their licenses, the TLS notice and the
+// LGPL 2.1, LGPL 3.0 and GPL 3.0 texts. Every file kept is LGPL-2.1-or-later VLC code; the TLS plugin's Nettle and
+// GMP are used under the LGPL 3.0 (see the table, FetchVlc's comment and docs/windows.md, Licenses); no GPL plugin
+// is shipped. VlcLibrary finds it there at run time, so users don't need VLC installed.
 // Windows hosts only; -Pyoin.vlcZip=<file> uses a downloaded zip.
 val vlcVersion = "3.0.24"
 val vlcSha256 = "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
@@ -303,47 +305,38 @@ abstract class FetchVlc : DefaultTask() {
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     /**
-     * The plugins kept (plugins/<folder>/lib<name>_plugin.dll), everything else is left out: playback of the files and
-     * streams Yoin hands libVLC (MP3, AAC / ALAC in MP4, FLAC, Ogg Vorbis / Opus / Speex, WAV / AIFF / AU / CAF, WMA,
-     * Matroska audio, TTA; APE, WavPack and Musepack through FFmpeg's demuxers in avcodec) from files and http(s).
+     * src/main/resources/licenses/libvlc-files.tsv: every file kept from the zip (libvlc.dll, libvlccore.dll and the
+     * plugins, plugins/<folder>/lib<name>_plugin.dll) with its licenses and the third-party code built in. Everything
+     * else is left out. The same table feeds the licenses view (OssCatalog), so a DLL can't ship without its notice.
+     * The plugins cover playback of the files and streams Yoin hands libVLC (MP3, AAC / ALAC in MP4, FLAC, Ogg Vorbis /
+     * Opus / Speex, WAV / AIFF / AU / CAF, WMA, Matroska audio, TTA; APE, WavPack and Musepack through FFmpeg's demuxers
+     * in avcodec) from files and http(s).
      *
-     * Licences (YOI-80, checked for VLC 3.0.24): each of these declares "GNU Lesser General Public License, version
-     * 2.1 or later" in the DLL (vlc_entry_license) and every source file VLC builds it from carries the LGPL-2.1+
-     * header (opus_header.c: BSD, Xiph). Third-party code linked into them: FFmpeg (avcodec; LGPL-2.1+, VLC's contrib
-     * build has no --enable-gpl), mpg123 (LGPL-2.1), libebml / libmatroska (mkv; LGPL-2.1+), FLAC, libogg, libvorbis,
-     * libopus, Speex, SpeexDSP (BSD-3-Clause), zlib; and in gnutls: GnuTLS (LGPL-2.1+), libtasn1 (LGPL-2.1+), Nettle
-     * and GMP (each LGPL-3.0-or-later OR GPL-2.0-or-later) — the TLS that https:// streams need.
+     * Licences (YOI-80, checked for VLC 3.0.24): each plugin declares "GNU Lesser General Public License, version 2.1
+     * or later" in the DLL (vlc_entry_license) and every source file VLC builds it from carries the LGPL-2.1+ header
+     * (opus_header.c: BSD, Xiph). Third-party code linked into them: FFmpeg (avcodec; LGPL-2.1+, VLC's contrib build has
+     * no --enable-gpl), mpg123 (LGPL-2.1), libebml / libmatroska (mkv; LGPL-2.1+), FLAC, libogg, libvorbis, libopus,
+     * Speex, SpeexDSP (BSD-3-Clause), zlib; and in gnutls (the TLS that https:// streams need): GnuTLS 3.8.13 and
+     * libtasn1 (LGPL-2.1+), Nettle 3.10.2, GMP 6.3.0 and parts of libunistring (each LGPL-3.0-or-later OR
+     * GPL-2.0-or-later; Yoin uses them under the LGPL 3.0 and ships its text and the GPL 3.0's, [licenseTexts]).
      * Left out on purpose, GPL-2.0+: faad (libfaad2; AAC goes to avcodec), mad (libmad; MP3 goes to mpg123), mpc
      * demux (Musepack goes to avcodec), sid (libsidplay2), dolby_surround_decoder, headphone_channel_mixer, mono,
      * t140, the misc/ logger / stats / audioscrobbler / export / vod_rtsp and every control/, gui/, lua/ and
      * services_discovery/ plugin.
      */
-    private val keptPlugins = setOf(
-        // Inputs: local files, http:// and https://.
-        "access/filesystem", "access/http", "access/https",
-        // Containers.
-        "demux/aiff", "demux/asf", "demux/au", "demux/caf", "demux/es", "demux/flacsys", "demux/mkv", "demux/mp4",
-        "demux/ogg", "demux/tta", "demux/wav",
-        "packetizer/packetizer_a52", "packetizer/packetizer_copy", "packetizer/packetizer_dts",
-        "packetizer/packetizer_flac", "packetizer/packetizer_mlp", "packetizer/packetizer_mpeg4audio",
-        "packetizer/packetizer_mpegaudio",
-        // Decoders.
-        "codec/adpcm", "codec/araw", "codec/avcodec", "codec/flac", "codec/g711", "codec/lpcm", "codec/mpg123",
-        "codec/opus", "codec/speex", "codec/vorbis",
-        // Audio conversion, mixing (volume) and output (adummy: the self test's silent output).
-        "audio_filter/audio_format", "audio_filter/remap", "audio_filter/scaletempo", "audio_filter/simple_channel_mixer",
-        "audio_filter/speex_resampler", "audio_filter/trivial_channel_mixer", "audio_filter/ugly_resampler",
-        "audio_mixer/float_mixer", "audio_mixer/integer_mixer",
-        "audio_output/adummy", "audio_output/directsound", "audio_output/mmdevice", "audio_output/wasapi",
-        "audio_output/waveout",
-        // Stream buffering, ID3 / APE tags skipped before the audio, gzip, TLS, HTTP credentials, libVLC's log.
-        "stream_filter/cache_block", "stream_filter/cache_read", "stream_filter/inflate", "stream_filter/prefetch",
-        "stream_filter/skiptags", "misc/gnutls", "keystore/memory_keystore", "logger/console_logger",
-    )
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val fileTable: RegularFileProperty
+
+    /** The license texts and notices copied next to the DLLs (vlc/licenses/), so the installed folder carries them. */
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val licenseTexts: ConfigurableFileCollection
 
     @TaskAction
     fun fetch() {
         val v = version.get()
+        val rows = fileTable.get().asFile.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split("\t") }
+        val tableVersion = rows.firstOrNull { it[0] == "vlc" }?.getOrNull(1)
+        check(tableVersion == v) { "${fileTable.get().asFile.name} describes VLC $tableVersion, fetchVlc downloads $v: update the table (and vlc-tls-NOTICE.txt)" }
+        val keptFiles = rows.map { it[0] }.filter { it != "vlc" }.toSet()
+        check(rows.all { it[0] == "vlc" || (it.size >= 2 && it[1].isNotBlank()) }) { "A file in ${fileTable.get().asFile.name} has no license" }
         val zip = localZip.orNull?.let(::JFile) ?: cacheDir.file("vlc-$v-win64.zip").get().asFile.also { f ->
             if (!f.isFile || sha(f) != sha256.get()) {
                 f.parentFile.mkdirs()
@@ -365,13 +358,8 @@ abstract class FetchVlc : DefaultTask() {
                 if (e.isDirectory || !e.name.startsWith(prefix)) continue
                 val rel = e.name.removePrefix(prefix)
                 val keep = when {
-                    rel == "libvlc.dll" || rel == "libvlccore.dll" -> true
                     rel == "COPYING.txt" || rel == "AUTHORS.txt" || rel == "THANKS.txt" -> true
-                    rel.startsWith("plugins/") -> {
-                        val parts = rel.split('/')
-                        val key = if (parts.size == 3) "${parts[1]}/${parts[2].removePrefix("lib").removeSuffix("_plugin.dll")}" else null
-                        if (key != null && key in keptPlugins) found.add(key) else false
-                    }
+                    rel in keptFiles -> found.add(rel)
                     else -> false
                 }
                 if (!keep) continue
@@ -383,7 +371,9 @@ abstract class FetchVlc : DefaultTask() {
         }
         check(JFile(out, "libvlc.dll").isFile) { "libvlc.dll not found in ${zip.name}" }
         // A new VLC version that renamed or dropped a plugin must not ship without it unnoticed.
-        check(found == keptPlugins) { "Plugins missing from ${zip.name}: ${(keptPlugins - found).sorted()}" }
+        check(found == keptFiles) { "Files missing from ${zip.name}: ${(keptFiles - found).sorted()}" }
+        val legal = JFile(out, "licenses").apply { mkdirs() }
+        licenseTexts.files.forEach { it.copyTo(JFile(legal, it.name), overwrite = true) }
         // No plugins cache (plugins.dat, from VLC's vlc-cache-gen): it records each plugin's modification time, and
         // installing the MSI gives the files new ones, so libVLC found it stale, printed an error per plugin (330 lines)
         // and scanned them all anyway (Leon's SurfacePro test, 12-14). Without it libVLC just scans.
@@ -414,6 +404,9 @@ val fetchVlc = tasks.register<FetchVlc>("fetchVlc") {
     localZip.set(providers.gradleProperty("yoin.vlcZip"))
     cacheDir.set(layout.buildDirectory.dir("vlc-download"))
     outputDir.set(appResources.map { it.dir("windows-x64/vlc") })
+    val licenses = layout.projectDirectory.dir("src/main/resources/licenses")
+    fileTable.set(licenses.file("libvlc-files.tsv"))
+    licenseTexts.from(listOf("libvlc-files.tsv", "vlc-tls-NOTICE.txt", "LGPL-2.1.txt", "LGPL-3.0.txt", "GPL-3.0.txt").map { licenses.file(it) })
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(fetchVlc) }
 

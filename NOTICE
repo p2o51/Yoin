@@ -34,7 +34,11 @@ keep them in step with this file and licenses/. The macOS desktop app
 (desktopApp/) lists everything it bundles under About Yoin > Open-source
 licenses: its Maven modules from the build's dependency graph, the Java
 runtime's own legal notices, and the texts in
-desktopApp/src/main/resources/licenses/.
+desktopApp/src/main/resources/licenses/. The Windows build also bundles
+libVLC 3.0.24 (LGPL 2.1 or later) from VideoLAN; its TLS plugin contains
+GnuTLS, Nettle and GMP, of which Nettle and GMP are used under the GNU LGPL
+3.0 (see desktopApp/src/main/resources/licenses/libvlc-files.tsv and
+vlc-tls-NOTICE.txt).
 
 Apple MusicKit for Android is not included in this repository and is not
 covered by this license. See app/libs/README-apple-music.md.

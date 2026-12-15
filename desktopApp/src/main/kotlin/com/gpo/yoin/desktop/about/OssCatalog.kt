@@ -7,9 +7,10 @@ data class OssModule(val group: String, val name: String, val version: String, v
     val coordinates: String get() = "$group:$name:$version"
 }
 
-/** One license or notice text shown in full: a resource in licenses/, or a file of the Java runtime's legal folder. */
-data class OssText(val title: String, val resource: String? = null, val file: File? = null) {
+/** One license or notice text shown in full: a resource in licenses/, a file (the Java runtime's legal folder), or [text] itself. */
+data class OssText(val title: String, val resource: String? = null, val file: File? = null, val text: String? = null) {
     fun read(): String {
+        text?.let { return it }
         resource?.let { r -> return OssCatalog::class.java.getResourceAsStream("/licenses/$r")?.use { it.readBytes().decodeToString() }.orEmpty() }
         file?.let { f -> return runCatching { f.readText() }.getOrDefault("") }
         return ""
@@ -47,6 +48,7 @@ object OssCatalog {
         "Apache-2.0" to "Apache License 2.0",
         "MIT" to "MIT License",
         "LGPL-2.1-or-later" to "GNU LGPL 2.1 or later",
+        "LGPL-3.0-or-later" to "GNU LGPL 3.0 or later",
         "MPL-2.0" to "Mozilla Public License 2.0",
         "OFL-1.1" to "SIL Open Font License 1.1",
         "BSD-3-Clause" to "BSD 3-Clause License",
@@ -57,8 +59,21 @@ object OssCatalog {
     val LICENSE_TEXTS = mapOf(
         "Apache-2.0" to "Apache-2.0.txt",
         "LGPL-2.1-or-later" to "LGPL-2.1.txt",
+        "LGPL-3.0-or-later" to "LGPL-3.0.txt",
         "MPL-2.0" to "MPL-2.0.txt",
     )
+
+    /**
+     * Texts a license needs shipped beside its own: the LGPL 3.0 is a set of additional permissions on the GPL 3.0 and
+     * refers to it throughout, so the GPL 3.0's text goes with it (YOI-80: Nettle and GMP in libVLC's TLS plugin).
+     */
+    val LICENSE_COMPANIONS = mapOf(
+        "LGPL-3.0-or-later" to listOf(OssText("GNU General Public License 3.0 (the LGPL 3.0 is built on it)", "GPL-3.0.txt")),
+    )
+
+    /** The full texts for an SPDX id: its own, then its companions. */
+    fun licenseTexts(id: String): List<OssText> =
+        listOfNotNull(LICENSE_TEXTS[id]?.let { OssText(LICENSE_NAMES[id] ?: id, it) }) + LICENSE_COMPANIONS[id].orEmpty()
 
     private class Group(
         val id: String,
@@ -155,7 +170,7 @@ object OssCatalog {
 
     private fun component(id: String, name: String, copyright: String, url: String, mods: List<OssModule>, lead: List<OssText>, covers: Set<String>): OssComponent {
         val spdx = mods.flatMap { it.licenses }.distinct()
-        val texts = lead + spdx.filter { it !in covers }.mapNotNull { id -> LICENSE_TEXTS[id]?.let { OssText(LICENSE_NAMES[id] ?: id, it) } }
+        val texts = lead + spdx.filter { it !in covers }.flatMap { licenseTexts(it) }
         return OssComponent(id, name, copyright, OssSection.LIBRARIES, spdx.map { LICENSE_NAMES[it] ?: it }, texts, mods.sortedBy { it.coordinates }, url)
     }
 
@@ -185,17 +200,51 @@ object OssCatalog {
         )
     }
 
+    /** One file the Windows app bundles from libVLC (licenses/libvlc-files.tsv): its path in vlc/, SPDX ids, what's built in. */
+    data class LibVlcFile(val path: String, val licenses: List<String>, val inside: String?)
+
+    /** The libVLC version the table describes (its "vlc" line; fetchVlc checks it against the one it downloads). */
+    val libVlcVersion: String get() = libVlcTable().first
+
+    /** Every file fetchVlc keeps from libVLC, with its licenses (licenses/libvlc-files.tsv, which fetchVlc also reads). */
+    val libVlcFiles: List<LibVlcFile> get() = libVlcTable().second
+
+    private fun libVlcTable(): Pair<String, List<LibVlcFile>> {
+        val tsv = OssCatalog::class.java.getResourceAsStream("/licenses/libvlc-files.tsv")?.use { it.readBytes().decodeToString() }.orEmpty()
+        var version = ""
+        val files = mutableListOf<LibVlcFile>()
+        tsv.lines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+            val p = line.split("\t")
+            if (p[0] == "vlc") version = p[1] else files += LibVlcFile(p[0], p[1].split(",").map { it.trim() }, p.getOrNull(2)?.takeIf { it != "-" })
+        }
+        return version to files
+    }
+
+    /**
+     * The native libraries in a libVLC folder that have no row in licenses/libvlc-files.tsv (paths relative to [dir],
+     * with '/'): what must never ship, since the licenses view and the MSI's notices wouldn't name it.
+     */
+    fun libVlcFilesWithoutLicense(dir: File): List<String> {
+        val listed = libVlcFiles.map { it.path }.toSet()
+        return dir.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("dll", "so", "dylib") }
+            .map { it.relativeTo(dir).invariantSeparatorsPath }.filter { it !in listed }.sorted().toList()
+    }
+
     /**
      * libVLC, when the app carries it (the Windows app, in its resources' vlc/ folder): libvlc, libvlccore and only
-     * LGPL-2.1+ plugins (desktopApp/build.gradle.kts `fetchVlc`), with the LGPL's text and VLC's own COPYING.txt.
-     * The TLS plugin (https streams) also links Nettle and GMP, under the LGPL 3.0 or later or the GPL 2.0 or later.
+     * LGPL-2.1+ plugins (desktopApp/build.gradle.kts `fetchVlc`), each file with its license, the LGPL's text and VLC's
+     * own COPYING.txt. The TLS plugin's GnuTLS, Nettle and GMP are a component of their own ([vlcTlsComponent]).
      */
     fun libVlcComponent(dir: File? = com.gpo.yoin.desktop.player.VlcBundle.dir()): OssComponent? {
         dir ?: return null
+        val files = libVlcFiles.joinToString("\n") { f ->
+            "${f.path}\n    ${f.licenses.joinToString(", ") { LICENSE_NAMES[it] ?: it }}" + (f.inside?.let { "\n    with $it" } ?: "")
+        }
         return OssComponent(
-            "libvlc", "libVLC (VLC media player)", "Copyright VideoLAN and the VLC authors", OssSection.INSIDE,
-            listOf(LICENSE_NAMES.getValue("LGPL-2.1-or-later"), "Nettle and GMP (TLS plugin): GNU LGPL 3.0 or later, or GNU GPL 2.0 or later"),
+            "libvlc", "libVLC $libVlcVersion (VLC media player)", "Copyright VideoLAN and the VLC authors", OssSection.INSIDE,
+            listOf(LICENSE_NAMES.getValue("LGPL-2.1-or-later")),
             listOfNotNull(
+                OssText("The libVLC files Yoin bundles", text = "From VideoLAN's VLC $libVlcVersion for Windows x64, unmodified:\n\n$files\n"),
                 OssText(LICENSE_NAMES.getValue("LGPL-2.1-or-later"), "LGPL-2.1.txt"),
                 File(dir, "COPYING.txt").takeIf { it.isFile }?.let { OssText("VLC's license notice (COPYING.txt)", file = it) },
             ),
@@ -203,7 +252,25 @@ object OssCatalog {
         )
     }
 
+    /**
+     * GnuTLS, libtasn1, Nettle, GMP and libunistring, built into libVLC's TLS plugin (https:// streams), when the app
+     * carries libVLC. Nettle and GMP (and parts of libunistring) are "LGPL 3.0 or later, or GPL 2.0 or later"; Yoin uses
+     * them under the LGPL 3.0 (YOI-80, 51: option A), so their notice, the LGPL 3.0 and the GPL 3.0 it builds on are
+     * shown, then the LGPL 2.1 for GnuTLS and libtasn1.
+     */
+    fun vlcTlsComponent(dir: File? = com.gpo.yoin.desktop.player.VlcBundle.dir()): OssComponent? {
+        dir ?: return null
+        return OssComponent(
+            "vlc-tls", "GnuTLS, Nettle and GMP (inside libVLC's TLS plugin)",
+            "Copyright Free Software Foundation, Inc., Niels Möller and the GnuTLS, Nettle and GMP contributors", OssSection.INSIDE,
+            listOf(LICENSE_NAMES.getValue("LGPL-3.0-or-later"), LICENSE_NAMES.getValue("LGPL-2.1-or-later")),
+            listOf(OssText("GnuTLS 3.8.13, libtasn1 4.20.0, Nettle 3.10.2, GMP 6.3.0: versions, licenses, source", "vlc-tls-NOTICE.txt")) +
+                licenseTexts("LGPL-3.0-or-later") + licenseTexts("LGPL-2.1-or-later"),
+            url = "https://www.gnutls.org",
+        )
+    }
+
     /** Everything, in the view's order. */
     fun all(): List<OssComponent> =
-        (listOf(runtimeComponent()) + libraryComponents() + EXTRAS + listOfNotNull(libVlcComponent())).sortedBy { it.section.ordinal }
+        (listOf(runtimeComponent()) + libraryComponents() + EXTRAS + listOfNotNull(libVlcComponent(), vlcTlsComponent())).sortedBy { it.section.ordinal }
 }
