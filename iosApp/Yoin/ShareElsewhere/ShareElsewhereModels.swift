@@ -159,24 +159,16 @@ struct ShareElsewhereState: Sendable, Hashable {
         picks[service] ?? slot(service)?.result.candidates?.first
     }
 
-    /// The service tiles: the friends' apps first; then loaded ones (in panel order), the ones still searching, the
-    /// failed and the empty, so a tile that is still loading never sits in front of one that can be sent.
+    /// The service tiles, one per service, in the panel's fixed order: the listener's friends' apps first (in their
+    /// order), then the rest as `slots` hold them. Only the order decides where a tile sits, never what a service
+    /// answered or when (owner 2026-12-16, YOI-99): a tile fills in where it stands, and one that found nothing, or
+    /// that Yoin can't search, stays put as a quiet tile of its own.
     var cards: [ServiceSlot] {
-        func rank(_ s: ServiceSlot) -> Int {
-            switch s.result {
-            case .found: 0
-            case .loading: 1
-            case .failed: 2
-            default: 3
-            }
-        }
         // A stable sort: the slots already hold the friends' apps in the listener's order.
-        return slots.filter { !$0.result.isSearchOnWeb }.enumerated().sorted { a, b in
+        slots.enumerated().sorted { a, b in
             let fa = friends.contains(a.element.service) ? 0 : 1
             let fb = friends.contains(b.element.service) ? 0 : 1
             if fa != fb { return fa < fb }
-            let ra = rank(a.element), rb = rank(b.element)
-            if ra != rb { return ra < rb }
             return a.offset < b.offset
         }.map(\.element)
     }
@@ -197,10 +189,10 @@ struct ShareElsewhereState: Sendable, Hashable {
         return (url, count)
     }
 
-    /// Services Yoin can't search, offered as "Search on …" rows.
+    /// Services Yoin can't search (their tiles open the service's own search).
     var webOnly: [ServiceSlot] { slots.filter(\.result.isSearchOnWeb) }
 
-    /// Services that answered with nothing: one quiet line at the bottom.
+    /// Services that answered with nothing.
     var empty: [OpenInLink.Service] { slots.filter { $0.result == .empty }.map(\.service) }
 
     /// Every searched service is done and none found anything (and there is no aggregate banner).

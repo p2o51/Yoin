@@ -579,15 +579,21 @@ final class ShareElsewhereTests: XCTestCase {
         XCTAssertEqual(s.state.shown(.qqMusic)?.url, better.url)
     }
 
-    func test_should_putFriendsAppsThenLoadedTilesFirst() async {
+    func test_should_putFriendsAppsFirst_andKeepTheServiceOrderWhateverAnswersFirst() async {
+        let services: [OpenInLink.Service] = [.appleMusic, .qqMusic, .netEaseMusic, .qobuz]
         let searcher = FakeSearcher(searchable: [.appleMusic, .qqMusic, .netEaseMusic])
-        let s = session(spotifySubject, [.appleMusic, .qqMusic, .netEaseMusic, .qobuz], searcher, nil)
+        let s = session(spotifySubject, services, searcher, nil)
         s.start()
         await settle()
+        // Every tile from the start, in the listener's order, and still in it as answers come in (YOI-99).
+        XCTAssertEqual(s.state.cards.map(\.service), services)
         searcher.answer(.netEaseMusic, [c(.netEaseMusic)])
         searcher.fail(.appleMusic, URLError(.notConnectedToInternet))
         await settle()
-        XCTAssertEqual(s.state.cards.map(\.service), [.netEaseMusic, .qqMusic, .appleMusic])
+        XCTAssertEqual(s.state.cards.map(\.service), services)
+        searcher.answer(.qqMusic, [])
+        await settle()
+        XCTAssertEqual(s.state.cards.map(\.service), services)
 
         let friends = ShareElsewhereSession(subject: spotifySubject,
                                             services: ShareElsewhereServices.forSubject(spotifySubject, enabled: Set(OpenInLink.Service.allCases),
