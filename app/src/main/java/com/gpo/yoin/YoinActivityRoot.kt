@@ -59,6 +59,7 @@ import com.gpo.yoin.ui.component.LocalPlaybackWaveState
 import com.gpo.yoin.ui.component.ProvideSeamBarField
 import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
+import com.gpo.yoin.ui.experience.GestureBarTapGuard
 import com.gpo.yoin.ui.experience.LocalMotionCapabilityProvider
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
 import com.gpo.yoin.ui.experience.LocalWindowCovered
@@ -318,6 +319,8 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                     )
                 }
             }
+            // Last, over everything: the gesture handle's strip takes its own touches (YOI-89).
+            GestureBarTapGuard()
         }
     }
 }
