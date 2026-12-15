@@ -23297,6 +23297,54 @@
           }
         }
       }
+    },
+    "Attach lyrics": {
+      "comment": "The open Ask card's @ menu (YOI-94, Android np_ask_attach_lyrics)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加歌词"
+          }
+        }
+      }
+    },
+    "Attach notes": {
+      "comment": "The open Ask card's @ menu (YOI-94, Android np_ask_attach_notes)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加笔记"
+          }
+        }
+      }
+    },
+    "Attach lyrics or notes": {
+      "comment": "The open Ask card's @ button, for VoiceOver (YOI-94, Android np_ask_attach_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附上歌词或笔记"
+          }
+        }
+      }
+    },
+    "Remove %@": {
+      "comment": "An attached item's chip on the open Ask card, for VoiceOver; %@ = Lyrics / Notes (Android np_ask_attached_remove_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除%@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

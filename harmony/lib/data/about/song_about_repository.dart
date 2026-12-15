@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../ai/ai_client.dart';
 import '../ai/ai_service.dart';
+import '../ai/ask_context.dart';
 import '../ai/ai_service_name.dart';
 import '../ai/ai_settings.dart';
 import 'song_about_store.dart';
@@ -255,6 +256,8 @@ class SongAboutRepository {
     required String artist,
     required String album,
     required String question,
+    // What the listener attached with @ (YOI-94); it goes with this question only.
+    AskContext context = AskContext.none,
   }) async {
     final q = question.trim();
     if (q.isEmpty) return const AskError('Question is empty');
@@ -270,6 +273,7 @@ class SongAboutRepository {
         album: album,
         question: q,
         targetLanguage: AiLanguages.normalize(ai.targetLanguage),
+        context: context,
       );
       final now = _clock();
       final existing = await _store.get(
