@@ -64,6 +64,12 @@ struct HomeView: View {
         return demo ? MockLibrary.shared.homeFeed() : nil
     }
 
+    /// Home has something concrete to paint under the cold-start splash (its feed, the connect prompt,
+    /// or its error view — never the loading skeleton).
+    private var isHomeReadyForSplash: Bool {
+        feed != nil || !model.store.isReal || model.store.homePhase == .failed
+    }
+
     private var memories: MemoriesPresentation { model.memories }
 
     /// What the bubble can say: the account's latest memory, its others, its notes.
@@ -167,6 +173,8 @@ struct HomeView: View {
         // back, an account change, Memories closing).
         .onChange(of: MemoryLedgerSource.shared.revision, initial: true) { EchoesSource.shared.reload(model: model) }
         .onAppear {
+            LaunchSplash.shared.onHomeShown()
+            if isHomeReadyForSplash { LaunchSplash.shared.onHomeReady() }
             edit.homesShown += 1
             edit.load(scope: model.store.homeScope)
             // ⌘[ ends edit mode (ShellBackOrder.exitHomeEdit).
@@ -174,6 +182,9 @@ struct HomeView: View {
             if model.store.madeForYou.isEmpty {
                 Task { await loadSpotifyMadeForYou() }
             }
+        }
+        .onChange(of: isHomeReadyForSplash, initial: true) { _, ready in
+            if ready { LaunchSplash.shared.onHomeReady() }
         }
         // One look each time the app opens or comes back; none outlives leaving or a switch.
         .task { spotifyElsewhere.look(model) }

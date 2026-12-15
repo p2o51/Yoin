@@ -32,6 +32,9 @@ class FakeSpotifyServer : AutoCloseable {
     val rateLimitNext = AtomicInteger(0)
     @Volatile var retryAfterSeconds = 1
     @Volatile var revoked = false
+
+    /** The redirect_uri of the last code exchange (it must be the one the authorize request named). */
+    @Volatile var lastTokenRedirect: String? = null
     @Volatile var failContext = false
     @Volatile var failLibrary = false
     val refreshes = AtomicInteger(0)
@@ -264,6 +267,7 @@ class FakeSpotifyServer : AutoCloseable {
     private fun token(ex: HttpExchange, form: Map<String, String>) {
         when (form["grant_type"]) {
             "authorization_code" -> {
+                lastTokenRedirect = form["redirect_uri"]
                 val challenge = codes.remove(form["code"]) ?: return send(ex, 400, """{"error":"invalid_grant","error_description":"Invalid authorization code"}""")
                 if (SpotifyPkce.s256Challenge(form["code_verifier"].orEmpty()) != challenge) {
                     return send(ex, 400, """{"error":"invalid_grant","error_description":"code_verifier was incorrect"}""")

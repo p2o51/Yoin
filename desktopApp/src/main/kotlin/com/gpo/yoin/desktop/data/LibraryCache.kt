@@ -105,7 +105,7 @@ class LibraryCache(private val dir: Path?, private val clock: () -> Long = Syste
         fun defaultDir(): Path {
             System.getProperty("yoin.desktop.cacheDir")?.let { return Paths.get(it) }
             (System.getProperty("yoin.desktop.dataDir") ?: System.getenv("YOIN_DESKTOP_DATADIR"))?.let { return Paths.get(it, "cache") }
-            return Paths.get(System.getProperty("user.home"), "Library", "Caches", "Yoin Desktop")
+            return com.gpo.yoin.desktop.DesktopOs.cacheDir()
         }
     }
 }

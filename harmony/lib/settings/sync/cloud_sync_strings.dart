@@ -114,14 +114,14 @@ class CloudSyncStrings {
   String get deleteCancel => _zh ? '取消' : 'Cancel'; // settings_sync_delete_cancel
   String get freshTitle => _zh ? '以此账号重新开始？' : 'Start fresh as this account?'; // settings_sync_fresh_title
   String freshBody(String name) => _zh
-      ? '“$name”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的 Drive 与其他设备仍保留旧数据。'
+      ? '“$name”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。'
       : '“$name” is now signed in as a different account. Notes and ratings it synced before are removed from this device, and it syncs as the new account from now on. Your Drive and your other devices keep the old ones.'; // settings_sync_fresh_body
   String get freshConfirm => _zh ? '重新开始' : 'Start fresh'; // settings_sync_fresh_confirm
   String get freshCancel => _zh ? '取消' : 'Cancel'; // settings_sync_fresh_cancel
   String removeDeviceTitle(String name) =>
       _zh ? '将 $name 从同步中移除？' : 'Remove $name from sync?'; // settings_sync_remove_device_title
   String get removeDeviceBody => _zh
-      ? '从你的 Google Drive 中删除该设备的副本。若该设备仍在同步，下次同步时会重新上传。'
+      ? '从你的 Google Drive 删除这台设备的副本。如果它还在同步，下次同步时会重新上传。'
       : "Deletes this device's copy from your Google Drive. If it's still syncing, it uploads again the next time it syncs."; // settings_sync_remove_device_body
   String get removeDeviceConfirm => _zh ? '移除' : 'Remove'; // settings_sync_remove_device_confirm
   String get removeDeviceCancel => _zh ? '取消' : 'Cancel'; // settings_sync_remove_device_cancel
@@ -240,13 +240,13 @@ class CloudSyncStrings {
   String removeBody(String where, String what) =>
       _zh ? '将删除此账号在 $where 中的 $what。' : 'This deletes $what of this account from $where.'; // settings_sync_remove_body
   String get removeBodyLocal => _zh
-      ? '此设备上的数据会保留，但该账号将停止同步。'
+      ? '此设备上的数据会保留，但这个账号不再同步。'
       : 'Data on this device stays, but this account stops syncing.'; // settings_sync_remove_body_local
   String removeBodyCloudDevice(String device) => _zh
-      ? '其他仍登录该账号的设备（如 $device）也会停止上传其数据。'
+      ? '其他还登录着这个账号的设备（如 $device）也不再上传它的数据。'
       : 'Other devices still signed in to this account (like $device) also stop uploading its data.'; // settings_sync_remove_body_cloud_device
   String get removeBodyCloud => _zh
-      ? '其他仍登录该账号的设备也会停止上传其数据。'
+      ? '其他还登录着这个账号的设备也不再上传它的数据。'
       : 'Other devices still signed in to this account also stop uploading its data.'; // settings_sync_remove_body_cloud
   String get removeBodyTransferred => _zh
       ? '已转移到其他账号的内容不受影响。'

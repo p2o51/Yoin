@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/ai/ai_service.dart' show AboutFields;
-import '../data/albumabout/yoin_album_about.dart';
 import '../data/ai/ai_service_name.dart';
 import '../data/ai/ai_settings.dart';
 
@@ -45,9 +44,6 @@ class SettingsStrings {
   String get assistCaption => _zh ? '听歌时，帮你一点小忙' : 'A little help while you listen'; // settings_assist_caption
   String get assistGroupListening => _zh ? '听歌时' : 'While you listen'; // settings_assist_group_listening
   String get assistGroupModels => _zh ? '模型与服务' : 'Models and services'; // settings_assist_group_models
-  String get assistLyricsTitle => _zh ? '歌词' : 'Lyrics'; // assist_lyrics_title
-  String get assistAboutTitle => _zh ? '关于与提问' : 'About and Ask'; // assist_about_title
-  String get assistHomeTitle => _zh ? '首页与 Memories' : 'Home and Memories'; // assist_home_title
   String get assistOnlineAiTitle => _zh ? '在线 AI' : 'Online AI'; // assist_ai_service_title
   String get assistAiNoKey => _zh ? '未填写密钥' : 'No API key'; // assist_ai_no_key
 
@@ -55,17 +51,14 @@ class SettingsStrings {
   String get assistSummaryEmpty =>
       _zh ? '歌词翻译、关于、魔法链接等' : 'Translation, About, Magic links and more'; // settings_assist_summary_empty
 
-  /// assist_translation_by: the service by its row name (Custom as such, ai_provider_custom).
-  String assistTranslationBy(AiProvider p) =>
-      YoinAlbumAbout.tightenCjkSpaces(_zh ? '${aiProvider(p)} 翻译' : 'Translation by ${aiProvider(p)}');
-
   /// assist_service_with_tier: "Gemini (Good)".
   String assistServiceWithTier(String service, String tier) => _zh ? '$service（$tier）' : '$service ($tier)';
 
   /// ai_ask_provider, the service as copy names it (a Custom endpoint as "AI").
   String assistAsk(AiProvider p) => aiServiceCopy(_zh ? r'问 %1$s' : r'Ask %1$s', p, zh: _zh);
 
-  // Smart assist's pages. %1$s: the service as copy names it.
+  // What the online AI does: plain rows (no card, no tap) at the top of Smart assist (owner, YOI-90). %1$s: the
+  // service as copy names it (a Custom endpoint as "AI").
   String get assistLyricsTranslationTitle => _zh ? '歌词翻译' : 'Lyrics translation'; // assist_lyrics_translation_title
   String assistLyricsTranslationBody(AiProvider p, String language) => aiServiceCopy(
     _zh
@@ -81,7 +74,7 @@ class SettingsStrings {
       _zh ? '随时询问正在播放的这首歌' : "Ask about the song you're playing"; // assist_about_ask_body
   String get assistMemoriesTitle => _zh ? 'Memories\u00A0标\u2060题' : 'Memories titles'; // assist_memories_title
   String assistMemoriesBody(AiProvider p) => aiServiceCopy(
-    _zh ? r'由 %1$s 为专辑 Memories 拟标题与文案' : r'%1$s writes titles and lines for your album Memories',
+    _zh ? r'%1$s 会给专辑 Memories 写标题和文案' : r'%1$s writes titles and lines for your album Memories',
     p,
     zh: _zh,
   ); // assist_memories_body
@@ -293,7 +286,7 @@ class SettingsStrings {
       : "Names from Apple Music's $regionName storefront"; // settings_apple_names_region_selected
   String get appleNamesPickerTitle => _zh ? '选择商店地区' : 'Choose a region'; // settings_apple_names_picker_title
   String get appleStatusNeedService =>
-      _zh ? '将你的 Apple Music 账号连接至 Yoin。' : 'Connect your Apple Music account to Yoin.'; // settings_apple_status_need_service
+      _zh ? '把你的 Apple Music 账号连接到 Yoin。' : 'Connect your Apple Music account to Yoin.'; // settings_apple_status_need_service
   String get appleStatusAuthorize =>
       _zh ? '请在 Apple Music 中完成授权。' : 'Complete authorization in Apple Music.'; // settings_apple_status_authorize
   String get appleStatusConnected => _zh ? '已连接' : 'Connected'; // settings_apple_status_connected_profiles

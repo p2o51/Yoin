@@ -102,9 +102,9 @@ object CrashLog {
 
     private var originalErr: PrintStream = System.err
 
-    /** `-Dyoin.desktop.logDir` (tests, screenshots), else ~/Library/Logs/Yoin Desktop. */
+    /** `-Dyoin.desktop.logDir` (tests, screenshots), else ~/Library/Logs/Yoin Desktop ([com.gpo.yoin.desktop.DesktopOs.logDir]). */
     fun defaultDir(): Path = (System.getProperty("yoin.desktop.logDir") ?: System.getenv("YOIN_DESKTOP_LOGDIR"))?.let { Paths.get(it) }
-        ?: Paths.get(System.getProperty("user.home"), "Library", "Logs", "Yoin Desktop")
+        ?: com.gpo.yoin.desktop.DesktopOs.logDir()
 
     /** Logs to [dir] from now on: the default uncaught-exception handler, and `System.err` copied into the log. */
     @Synchronized
@@ -113,7 +113,7 @@ object CrashLog {
         log = l
         l.write(
             "INFO", "app",
-            "start: macOS ${System.getProperty("os.version")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.runtime.version")}",
+            "start: ${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.runtime.version")}",
         )
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

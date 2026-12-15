@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop
 
+import com.gpo.yoin.desktop.res.yoin_app_icon
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,7 +65,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.system.exitProcess
 import org.jetbrains.compose.resources.getString
 
-fun main() {
+fun main(args: Array<String>) {
     // YOI-61: the mouse wheel scrolls per notch, at once (Compose desktop otherwise animates each notch for up to
     // 100 ms); a trackpad's precise deltas were already direct. Read by DesktopScrollConfig, before any window.
     System.setProperty("compose.scrolling.smooth.enabled", "false")
@@ -72,8 +73,17 @@ fun main() {
     // `gradle run` too (the packaged app's name comes from its bundle).
     System.setProperty("apple.laf.useScreenMenuBar", "true")
     System.setProperty("apple.awt.application.name", "Yoin")
+    // Windows: Yoin's AppUserModelID before any window, so the media flyout, lock screen and taskbar name it "Yoin"
+    // with its icon (through the MSI's shortcut), not "Yoin.exe" (YOI-80). A no-op elsewhere and under `gradle run`.
+    val appId = WindowsAppIdentity.apply()
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
+    appId?.let { com.gpo.yoin.desktop.app.CrashLog.info("app", "AppUserModelID ${WindowsAppIdentity.APP_ID}: $it") }
+    // Yoin.exe --selftest [--audible]: the Windows player's headless check (VlcSelfTest), then quit. No window, no
+    // app data, so it also runs beside an open Yoin.
+    if (com.gpo.yoin.desktop.player.VlcSelfTest.wanted(args)) {
+        exitProcess(com.gpo.yoin.desktop.player.VlcSelfTest.run(args))
+    }
     // -Dyoin.dev.latency=1: input → first changed frame (YOI-61; development only).
     com.gpo.yoin.desktop.app.LatencyProbe.install()
     // YOI-61 phase 2: hover prefetch holds its reads while the user scrolls; scroll bars follow macOS's style.
@@ -122,7 +132,13 @@ fun main() {
     )
     YoinInput.install()
     val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false }, background = spotifyBackground)
-    val secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore()
+    // The Keychain on the Mac, DPAPI-encrypted files on Windows; elsewhere (Linux, not packaged yet) only for this run.
+    val secrets = when {
+        com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets -> com.gpo.yoin.desktop.data.InMemorySecretStore()
+        DesktopOs.isMac -> KeychainSecretStore()
+        DesktopOs.isWindows -> com.gpo.yoin.desktop.data.DpapiSecretStore(storeFile.parent.resolve("secrets"))
+        else -> com.gpo.yoin.desktop.data.InMemorySecretStore()
+    }
     // Cloud sync with Android (Google Drive appDataFolder); off until the user turns it on in Settings.
     val cloudSync = com.gpo.yoin.desktop.sync.MacCloudSync(
         store = store,
@@ -153,7 +169,8 @@ fun main() {
     appRef = app
     bringToFront = { app.windows.showMain() }
     // yoin://auth/spotify/callback and Google's com.googleusercontent.apps.…:/oauthredirect come back here
-    // (CFBundleURLTypes in the app's Info.plist).
+    // (CFBundleURLTypes in the app's Info.plist). Windows registers no scheme: its sign-ins come back to a loopback
+    // listener instead (auth/LoopbackRedirect.kt).
     runCatching {
         val desktop = java.awt.Desktop.getDesktop()
         if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) desktop.setOpenURIHandler { e -> app.handleOpenUri(e.uri.toString()) }
@@ -180,7 +197,10 @@ private fun followFakeGoogle(url: String, handle: (String) -> Unit) {
             c.instanceFollowRedirects = false
             val location = c.getHeaderField("Location")
             c.disconnect()
-            if (location != null) handle(location)
+            // Off the Mac it redirects to the loopback listener: GET it, as the browser would.
+            if (location != null) {
+                if (com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(location)) com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(location) else handle(location)
+            }
         }.onFailure { System.err.println("yoin.google: fake sign-in page failed: ${it.message}") }
     }.start()
 }
@@ -195,15 +215,21 @@ private fun alreadyRunning() {
     runCatching { javax.swing.JOptionPane.showMessageDialog(null, text, title, javax.swing.JOptionPane.INFORMATION_MESSAGE) }
 }
 
-/** Shows [path] selected in a Finder window (the store notice's Show in Finder) — only from that click. */
+/** Shows [path] selected in a Finder window (the store notice's Show in Finder; Explorer on Windows) — only from that click. */
 private fun revealInFinder(path: java.nio.file.Path) {
-    runCatching { ProcessBuilder("/usr/bin/open", "-R", path.toString()).start() }
+    runCatching {
+        when {
+            DesktopOs.isMac -> ProcessBuilder("/usr/bin/open", "-R", path.toString()).start()
+            DesktopOs.isWindows -> ProcessBuilder("explorer.exe", "/select,", path.toString()).start()
+            else -> java.awt.Desktop.getDesktop().open(path.parent.toFile())
+        }
+    }
 }
 
 /** Spotify's sign-in page in the default browser. */
 private fun openInBrowser(url: String) {
     runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
-        .onFailure { ProcessBuilder("/usr/bin/open", url).start() }
+        .onFailure { if (DesktopOs.isMac) runCatching { ProcessBuilder("/usr/bin/open", url).start() } }
 }
 
 /**
@@ -218,7 +244,7 @@ private fun openServicePage(url: String) {
     }
     val spotify = Regex("^https://open\\.spotify\\.com/(album|artist|playlist|track)/([A-Za-z0-9]+)").find(url)
     Thread {
-        val viaApp = spotify != null && runCatching {
+        val viaApp = spotify != null && DesktopOs.isMac && runCatching {
             ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client", "spotify:${spotify.groupValues[1]}:${spotify.groupValues[2]}")
                 .redirectErrorStream(true).start().waitFor() == 0
         }.getOrDefault(false)
@@ -242,7 +268,9 @@ private fun launchSpotifyApp() {
         }.start()
         return
     }
-    runCatching { ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() }
+    runCatching {
+        if (DesktopOs.isMac) ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() else java.awt.Desktop.getDesktop().browse(java.net.URI("spotify:"))
+    }
 }
 
 /**
@@ -287,7 +315,13 @@ private object YoinInput {
 
 /** macOS's Sound settings (the Devices popover's AirPlay & Bluetooth hand-off) — only from that click. */
 private fun openSoundSettings() {
-    runCatching { ProcessBuilder("/usr/bin/open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start() }
+    runCatching {
+        if (DesktopOs.isMac) {
+            ProcessBuilder("/usr/bin/open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start()
+        } else if (DesktopOs.isWindows) {
+            java.awt.Desktop.getDesktop().browse(java.net.URI("ms-settings:sound"))
+        }
+    }
 }
 
 /** Opens [dir] in Finder (Help › Show Error Log in Finder): the log file selected when there is one. Only from that click. */
@@ -295,13 +329,20 @@ private fun showLogFolder(dir: java.nio.file.Path) {
     runCatching {
         java.nio.file.Files.createDirectories(dir)
         val log = dir.resolve("yoin.log")
-        if (java.nio.file.Files.exists(log)) revealInFinder(log) else ProcessBuilder("/usr/bin/open", dir.toString()).start()
+        if (java.nio.file.Files.exists(log)) revealInFinder(log) else java.awt.Desktop.getDesktop().open(dir.toFile())
     }
 }
 
 /** The window under [e]'s component. */
 private fun windowOf(e: java.awt.event.KeyEvent): java.awt.Window? =
     e.component?.let { javax.swing.SwingUtilities.getWindowAncestor(it) ?: it as? java.awt.Window }
+
+/**
+ * The title bar / taskbar icon off the Mac (Windows showed Java's cup, YOI-75); the Mac's comes from the app bundle.
+ */
+@androidx.compose.runtime.Composable
+private fun windowIcon(): androidx.compose.ui.graphics.painter.Painter? =
+    if (DesktopOs.isMac) null else org.jetbrains.compose.resources.painterResource(com.gpo.yoin.desktop.res.Res.drawable.yoin_app_icon)
 
 /** Compose draws under a transparent title bar (the About and licenses windows, like the main one's top row). */
 private fun java.awt.Window.fullContent() {
@@ -407,7 +448,7 @@ private fun shell(app: YoinApp) = application {
 
             override fun sendEditKey(keyCode: Int, shift: Boolean) {
                 val owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return
-                var mods = java.awt.event.KeyEvent.META_DOWN_MASK
+                var mods = DesktopOs.shortcutMask
                 if (shift) mods = mods or java.awt.event.KeyEvent.SHIFT_DOWN_MASK
                 val now = System.currentTimeMillis()
                 owner.dispatchEvent(java.awt.event.KeyEvent(owner, java.awt.event.KeyEvent.KEY_PRESSED, now, mods, keyCode, java.awt.event.KeyEvent.CHAR_UNDEFINED))
@@ -481,13 +522,20 @@ private fun shell(app: YoinApp) = application {
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("shell.root") }
     Window(
         onCloseRequest = {
-            // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
-            mainShown = false
-            app.store.flush()
+            if (DesktopOs.isMac) {
+                // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
+                mainShown = false
+                app.store.flush()
+            } else {
+                // Windows and Linux have no app menu's Quit or Dock icon to come back from: closing the window quits.
+                app.shutdown()
+                exitApplication()
+            }
         },
         visible = mainShown,
         state = state,
         title = "Yoin",
+        icon = windowIcon(),
     ) {
         // Compose draws under the title bar; the top row is the title bar (TitleBar.kt).
         window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
@@ -498,11 +546,15 @@ private fun shell(app: YoinApp) = application {
         DisposableEffect(Unit) {
             mainWindow = window
             com.gpo.yoin.desktop.app.LatencyProbe.window = window
-            val bar = menuBar.create()
-            window.jMenuBar = bar
+            // Windows' media flyout and media keys (System Media Transport Controls) belong to this window; nothing elsewhere.
+            com.gpo.yoin.desktop.player.SystemMediaControls.attachWindow(window)
+            // Windows: no menu bar under the title bar (51, YOI-75: Windows apps don't have one). Every command is a
+            // shortcut (handled at AWT level, handleShortcut), a control in the window or in Settings (About, licenses,
+            // error log). The Mac keeps its menu bar.
+            val bar = if (DesktopOs.isMac) menuBar.create().also { window.jMenuBar = it } else null
             onDispose {
                 mainWindow = null
-                menuBar.release(bar)
+                bar?.let(menuBar::release)
             }
         }
         // A second launch of Yoin brings this window to the front (SingleInstance).
@@ -544,6 +596,7 @@ private fun shell(app: YoinApp) = application {
             }
         }
         YoinDesktopTheme(seed, mode) {
+            WindowsChromeColors(window)
             CompositionLocalProvider(LocalTitleBar provides bridge) {
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                     YoinShell(app)
@@ -558,19 +611,22 @@ private fun shell(app: YoinApp) = application {
             state = rememberWindowState(size = DpSize(380.dp, 540.dp), position = WindowPosition(Alignment.Center)),
             title = runBlocking { getString(Res.string.app_about_title) },
             resizable = false,
+            icon = windowIcon(),
         ) {
             DisposableEffect(Unit) {
                 window.fullContent()
                 aboutWindow = window
-                val bar = menuBar.create()
-                window.jMenuBar = bar
+                // The Mac's menu bar follows the key window, so each window carries it; on Windows it's the main
+                // window's alone (a menu bar inside the About box looked broken, YOI-75).
+                val bar = if (DesktopOs.isMac) menuBar.create().also { window.jMenuBar = it } else null
                 onDispose {
                     aboutWindow = null
-                    menuBar.release(bar)
+                    bar?.let(menuBar::release)
                 }
             }
             LaunchedEffect(aboutFront) { window.toFront() }
             YoinDesktopTheme(seed, mode) {
+                WindowsChromeColors(window)
                 AboutContent(openLicenses = windows::showLicenses, openUrl = ::openInBrowser)
             }
         }
@@ -580,21 +636,22 @@ private fun shell(app: YoinApp) = application {
             onCloseRequest = { app.licensesOpen = false },
             state = rememberWindowState(size = DpSize(900.dp, 640.dp), position = WindowPosition(Alignment.Center)),
             title = runBlocking { getString(Res.string.licenses_title) },
+            icon = windowIcon(),
         ) {
             DisposableEffect(Unit) {
                 window.fullContent()
                 window.minimumSize = Dimension(640, 420)
                 licensesWindow = window
-                val bar = menuBar.create()
-                window.jMenuBar = bar
+                val bar = if (DesktopOs.isMac) menuBar.create().also { window.jMenuBar = it } else null
                 onDispose {
                     licensesWindow = null
-                    menuBar.release(bar)
+                    bar?.let(menuBar::release)
                 }
             }
             LaunchedEffect(licensesFront) { window.toFront() }
             val components = remember { OssCatalog.all() }
             YoinDesktopTheme(seed, mode) {
+                WindowsChromeColors(window)
                 LicensesContent(components, openUrl = ::openInBrowser, initial = app.licensesInitial)
             }
         }

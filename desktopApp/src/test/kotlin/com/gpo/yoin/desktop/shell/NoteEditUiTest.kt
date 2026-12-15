@@ -227,7 +227,7 @@ class NoteEditUiTest {
             runOnUiThread { app.editingNote = NoteRef(key, "n2") }
             frames(400)
             onNodeWithTag(NoteEditTags.FIELD).performTextInput(" (bridge)")
-            onNodeWithTag(NoteEditTags.FIELD).performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+            onNodeWithTag(NoteEditTags.FIELD).performKeyInput { withKeyDown(if (com.gpo.yoin.desktop.DesktopOs.isMac) Key.MetaLeft else Key.CtrlLeft) { pressKey(Key.Enter) } }
             frames(300)
             assertNull(app.editingNote)
             assertEquals("the hum under the second verse (bridge)", app.note("n2")!!.text)

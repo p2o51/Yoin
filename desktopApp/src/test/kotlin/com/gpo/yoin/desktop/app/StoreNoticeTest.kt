@@ -57,7 +57,7 @@ class StoreNoticeTest {
         until("the notice") { app.toasts.isNotEmpty() }
         val toast = app.toasts.single()
         assertTrue(toast.text.startsWith("Your scores and notes file couldn't be read. Yoin loaded the last backup"), toast.text)
-        assertEquals("Show in Finder", toast.action)
+        assertEquals(if (com.gpo.yoin.desktop.DesktopOs.isMac) "Show in Finder" else "Show in File Explorer", toast.action)
         assertEquals(YoinApp.NOTICE_MS, toast.showMs)
         toast.onAction!!()
         assertTrue(revealed.single().fileName.toString().startsWith("store.json.corrupt-"))

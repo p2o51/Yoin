@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.store_show_file_win
 import com.gpo.yoin.desktop.res.store_read_only
 import com.gpo.yoin.desktop.res.store_reset
 import com.gpo.yoin.desktop.res.store_restored
@@ -1212,7 +1213,7 @@ class YoinApp(
                 )
                 val file = r.corruptCopy
                 if (file != null) {
-                    showSnack(text, action = getString(Res.string.store_show_file), holdMs = NOTICE_MS) { revealFile(file) }
+                    showSnack(text, action = getString(if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.store_show_file else Res.string.store_show_file_win), holdMs = NOTICE_MS) { revealFile(file) }
                 } else {
                     showSnack(text, holdMs = NOTICE_MS)
                 }
