@@ -10,6 +10,7 @@
 #   click     a click on the row's Settings key opens Settings (screenshot checks-settings-click.png)
 #   maximize  a double-click on the empty space maximises; another restores
 #   narrow    at the minimum width the end keys stay clear of the caption buttons (screenshot narrow-*.png)
+#   scroll    the mouse wheel scrolls Settings (screenshots checks-scroll-before/after.png)
 #   covers    Home's covers load (screenshot covers-home.png after a long settle; checked by eye)
 param(
     [string]$Out = "shots",
@@ -35,7 +36,7 @@ public static class YoinIn {
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int w, int h, bool repaint);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
-    public const uint DOWN = 0x0002, UP = 0x0004;
+    public const uint DOWN = 0x0002, UP = 0x0004, WHEEL = 0x0800;
 }
 "@
 [YoinIn]::SetProcessDPIAware() | Out-Null
@@ -166,6 +167,22 @@ try {
         Shot $h "checks-narrow-$w.png"
     }
     $results["narrow"] = $true
+    Quit
+
+    # scroll: the mouse wheel scrolls Settings (Leon, Surface, 0.8.27: neither the wheel nor the scrollbar moved it)
+    $h = Launch "settings" 10
+    $f = Frame $h
+    $cx = [int](($f.Left + $f.Right) / 2); $cy = [int](($f.Top + $f.Bottom) / 2)
+    [YoinIn]::SetCursorPos($cx, $cy) | Out-Null
+    Start-Sleep -Milliseconds 400
+    Shot $h "checks-scroll-before.png"
+    foreach ($i in 1..6) { [YoinIn]::mouse_event([YoinIn]::WHEEL, 0, 0, [uint32]([uint32]::MaxValue - 359), [UIntPtr]::Zero); Start-Sleep -Milliseconds 120 }
+    Start-Sleep -Seconds 1
+    Shot $h "checks-scroll-after.png"
+    $a = (Get-FileHash (Join-Path $Out "checks-scroll-before.png")).Hash
+    $b = (Get-FileHash (Join-Path $Out "checks-scroll-after.png")).Hash
+    $results["scroll"] = ($a -ne $b)
+    Write-Host "scroll: wheel at $cx,$cy changed the page: $($a -ne $b)"
     Quit
 
     # covers: Home after a long settle
