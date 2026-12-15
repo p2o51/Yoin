@@ -43,13 +43,44 @@ so read the file, e.g. `Start-Process -Wait -PassThru "$env:LOCALAPPDATA\Yoin\Yo
 ## Now Playing and media keys
 
 `player/WindowsMediaControls.kt` (YOI-80): Windows' System Media Transport Controls for the main window — the media
-flyout, the lock screen and keyboard media keys show the song (title, artist, album, cover) and send Play, Pause, Next
-and Previous back to the player as `MacPlayerEvent.Remote`, as NowPlaying.swift does on the Mac. No native code of
-Yoin's: WinRT through JNA (`player/WinRt.kt`: `RoGetActivationFactory`, `ISystemMediaTransportControlsInterop`
-`GetForWindow` with the AWT window's HWND, vtable calls; the ButtonPressed handler is a COM object of JNA callbacks).
-The cover is `RandomAccessStreamReference.CreateFromUri(<cover URL>)`: Windows fetches it. Any WinRT failure turns the
-controls off for the run (logged as `smtc` in yoin.log); playback never depends on them. `SystemMediaControlsTest`
-drives the real SMTC on the CI runner. Not done: the flyout's timeline (position / seek bar) and shuffle / repeat.
+flyout, the lock screen and keyboard media keys show the song (title, artist, album, cover) and its progress, and send
+Play, Pause, Next, Previous and seeks back to the player as `MacPlayerEvent.Remote`, as NowPlaying.swift does on the
+Mac. No native code of Yoin's: WinRT through JNA (`player/WinRt.kt`: `RoGetActivationFactory`, `RoActivateInstance`,
+`ISystemMediaTransportControlsInterop` `GetForWindow` with the AWT window's HWND, vtable calls; the ButtonPressed and
+PlaybackPositionChangeRequested handlers are COM objects of JNA callbacks). The cover is
+`RandomAccessStreamReference.CreateFromUri(<cover URL>)`: Windows fetches it.
+
+The timeline (`ISystemMediaTransportControls2.UpdateTimelineProperties`): start 0, end the song's length, the
+position, seekable over the whole song (`WindowsMediaControls.timelineAt`). It is handed over on every song, play /
+pause, length change and seek the player reports, and every 2 s while playing (`TIMELINE_REFRESH_MS`); an unknown
+length shows no bar. Dragging the flyout's bar comes back as `RemoteCommand.SEEK` → `seekTo`.
+
+Any WinRT failure turns the controls off for the run (logged as `smtc` in yoin.log; a failing timeline turns off only
+the timeline); playback never depends on them. `SystemMediaControlsTest` drives the real SMTC on the CI runner and
+reads it back from outside (`scripts/windows/smtc-sessions.ps1`: Windows.Media.Control's session manager, what the
+flyout reads), and `ui-checks.ps1` does the same with the installed app playing. Not done: shuffle / repeat buttons.
+
+### The name and icon in the flyout (AppUserModelID)
+
+Windows names a media session after its process's AppUserModelID; without one it shows the executable ("Yoin.exe").
+Yoin's is **`com.gpo.yoin.Yoin`** (`WindowsAppIdentity.APP_ID`; never change it casually: it ties the app to its
+shortcut, pinned taskbar icons included):
+
+- the packaged app gives it to its process first thing in `main`, before any window
+  (`SetCurrentProcessExplicitAppUserModelID`; not under `gradle run` or in tests, where no shortcut would name it);
+- the MSI's Start menu and desktop shortcuts carry the same id as `System.AppUserModel.ID`, so the shell maps it to
+  the shortcut's name ("Yoin") and icon. jpackage writes the shortcuts in code (no `--resource-dir` template can add a
+  property to them), so `packageMsiAppId` (run after `packageMsi`; `packageReleaseMsiAppId` after
+  `packageReleaseMsi`) runs `scripts/windows/msi-app-id.ps1` on the built MSI: it adds an `MsiShortcutProperty` row
+  per shortcut — what WiX's `<ShortcutProperty>` compiles to — and marks the package as needing Windows Installer
+  5.0. Windows Installer writes the property into `Yoin.lnk` on install (each upgrade reinstalls the shortcuts).
+  `build.gradle.kts`'s `windowsAppId` must equal `APP_ID` (`WindowsAppIdentityTest` checks). Any later MSI signing
+  must come after this step.
+
+Not chosen: registering the id under `HKCU\Software\Classes\AppUserModelId\<id>` (DisplayName / IconUri) at first
+run. That is the notification platform's registration for unpackaged apps; the shell's own name for an id comes from
+the Start menu's apps (the same list `Get-StartApps` prints), which the shortcut feeds, and the app would write to
+the registry outside the installer's knowledge (left behind on uninstall).
 
 ## Signing in (loopback redirect)
 
@@ -85,7 +116,9 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
   The row's empty space is the caption (drag, double-click maximise, Snap); its keys keep their presses
   (`TitleBar.kt` `titleKeys`). No icon or title is drawn. CI checks it with real mouse input
   (`scripts/windows/ui-checks.ps1`: drag, a press-drag on search, a click on Settings, double-click maximise, the
-  narrowest window, covers), next to the light / dark screenshots (`ui-shots.ps1`).
+  narrowest window, covers; then the media session with the real player: the shortcut's AppUserModelID, its name in
+  the Start menu's apps, the session's id and title, its timeline running, a seek through Windows), next to the light
+  / dark screenshots (`ui-shots.ps1`). Without ffmpeg (the runner) the mock server streams a WAV tone it writes itself.
 - **Secrets**: DPAPI-encrypted files in `%APPDATA%\Yoin\secrets` (`DpapiSecretStore`) instead of the Keychain.
 - **Folders**: data in `%APPDATA%\Yoin`, cache and logs in `%LOCALAPPDATA%\Yoin\{Cache,Logs}` (`DesktopOs`).
 
@@ -99,7 +132,7 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
   new ones, and libVLC then logs one "stale plugins cache" error per plugin and scans anyway. yoin.log says how long
   libVLC took to start (`libVLC ready in … ms`).
 - `packageMsi` (Windows): app name Yoin, per-user install (`%LOCALAPPDATA%\Yoin`, no admin prompt), Start menu
-  group and desktop shortcut, `desktopApp/icons/Yoin.ico`, a fixed upgrade UUID, MSI version `0.8.<build number>` so
+  group and desktop shortcut (both with Yoin's AppUserModelID, above), `desktopApp/icons/Yoin.ico`, a fixed upgrade UUID, MSI version `0.8.<build number>` so
   each build upgrades the last (the launcher's app version in `app\Yoin.cfg` is the same number; About says 0.8.0 (build n)). Unsigned: SmartScreen warns on first run.
 - Mac-only tasks (`buildMacPlayer`, `copyMacPlayer`, `patchMacInfoPlist`, `signMacApp`) and `-Xdock:name` run on macOS
   only. The Mac app carries no libVLC (the binding's classes are there, unused).

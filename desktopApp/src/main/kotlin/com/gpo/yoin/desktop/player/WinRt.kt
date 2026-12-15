@@ -25,6 +25,7 @@ internal object WinRt {
     interface Combase : Library {
         fun RoInitialize(initType: Int): Int
         fun RoGetActivationFactory(activatableClassId: Pointer?, iid: Pointer, factory: PointerByReference): Int
+        fun RoActivateInstance(activatableClassId: Pointer?, instance: PointerByReference): Int
         fun WindowsCreateString(sourceString: WString?, length: Int, string: PointerByReference): Int
         fun WindowsDeleteString(string: Pointer?): Int
         fun WindowsGetStringRawBuffer(string: Pointer?, length: com.sun.jna.ptr.IntByReference): Pointer?
@@ -100,6 +101,13 @@ internal object WinRt {
         val out = PointerByReference()
         check(combase.RoGetActivationFactory(h, guid(iid), out), "RoGetActivationFactory($classId)")
         ComPtr(out.value)
+    }
+
+    /** A new instance of runtime class [classId] (its default constructor), as its default interface's IInspectable. */
+    fun activate(classId: String): ComPtr = withString(classId) { h ->
+        val out = PointerByReference()
+        check(combase.RoActivateInstance(h, out), "RoActivateInstance($classId)")
+        ComPtr(out.value ?: throw WinRtException(0, "RoActivateInstance($classId) returned null"))
     }
 
     fun check(hr: Int, what: String) {

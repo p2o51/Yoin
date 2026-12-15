@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
  *
  * MusicKit isn't here: a queue for it fails at once (the songs are skipped with a notice). Now Playing and media keys
  * go to [mediaControls] (System Media Transport Controls on Windows, [WindowsMediaControls]); its Play / Pause / Next /
- * Previous come back as [MacPlayerEvent.Remote], as the Mac's MPRemoteCommandCenter's do.
+ * Previous and seeks come back as [MacPlayerEvent.Remote], as the Mac's MPRemoteCommandCenter's do.
  *
  * Every call returns at once and runs on [thread]; events go to the listener from there.
  */
@@ -72,7 +72,7 @@ class VlcPlayerNative(
 
     init {
         backend.setListener { event -> thread.post { onBackend(event) } }
-        mediaControls.setListener { command -> thread.post { if (!released) emit(MacPlayerEvent.Remote(command, 0)) } }
+        mediaControls.setListener { command, positionMs -> thread.post { if (!released) emit(MacPlayerEvent.Remote(command, positionMs)) } }
     }
 
     override fun setListener(listener: ((MacPlayerEvent) -> Unit)?) {

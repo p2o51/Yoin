@@ -7,49 +7,71 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.IntByReference
+import com.sun.jna.ptr.LongByReference
 import java.util.UUID
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
  * Windows' System Media Transport Controls for the libVLC player (YOI-80): the media flyout (volume keys / Win+A),
- * the lock screen and keyboard media keys show Yoin's song — title, artist, album, cover — and send Play, Pause,
- * Next and Previous back ([SystemMediaControls.setListener] → [MacPlayerEvent.Remote], as MPRemoteCommandCenter does
- * on the Mac).
+ * the lock screen and keyboard media keys show Yoin's song — title, artist, album, cover — and its progress, and send
+ * Play, Pause, Next, Previous and seeks back ([SystemMediaControls.setListener] → [MacPlayerEvent.Remote], as
+ * MPRemoteCommandCenter does on the Mac).
  *
  * From the JVM with no native code of Yoin's: [WinRt] over JNA gets `ISystemMediaTransportControlsInterop` from
  * `RoGetActivationFactory`, asks it for the main window's `SystemMediaTransportControls` (`GetForWindow`, the HWND from
- * AWT), and calls its vtable; the ButtonPressed handler is a small COM object whose vtable is JNA callbacks. The cover
- * is a `RandomAccessStreamReference.CreateFromUri` of the song's cover URL (Windows fetches it).
+ * AWT), and calls its vtable; the ButtonPressed and PlaybackPositionChangeRequested handlers are small COM objects
+ * whose vtables are JNA callbacks ([ComDelegate]). The cover is a `RandomAccessStreamReference.CreateFromUri` of the
+ * song's cover URL (Windows fetches it).
+ *
+ * The timeline (the flyout's progress bar and seeking, ISystemMediaTransportControls2): start 0, end the song's
+ * length, the position, seekable from 0 to the end ([timelineAt]); given on every song, play / pause, length change
+ * and seek the player reports, and every [TIMELINE_REFRESH_MS] while playing (Windows doesn't follow the position
+ * by itself between updates everywhere). A seek in the flyout comes back as [RemoteCommand.SEEK]; the player's seek
+ * then updates the timeline as any seek does.
  *
  * Everything runs on one thread (`yoin-smtc`, in WinRT's multithreaded apartment); calls before the window is
  * attached are kept and applied then. Any failure turns the controls off for the run and is logged once — playback
- * never depends on them. Not done: the timeline (position / seek bar in the flyout) and shuffle / repeat buttons.
+ * never depends on them; a failing timeline turns only the timeline off. Not done: shuffle / repeat buttons.
  */
-class WindowsMediaControls internal constructor() : SystemMediaControls {
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+class WindowsMediaControls internal constructor(
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) : SystemMediaControls {
+    private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "yoin-smtc").apply { isDaemon = true }
     }
 
-    @Volatile private var listener: ((RemoteCommand) -> Unit)? = null
+    @Volatile private var listener: ((RemoteCommand, Long) -> Unit)? = null
 
     // State: on [executor] only.
     private var smtc: ComPtr? = null
     private var updater: ComPtr? = null
     private var music: ComPtr? = null
     private var music2: ComPtr? = null
+    private var smtc2: ComPtr? = null
+    private var timelineProperties: ComPtr? = null
     private var failed = false
+    private var timelineFailed = false
     private var enabled = false
     private var info: NowPlayingInfo? = null
     private var playing = false
     private var shownArtwork: String? = null
 
+    /** The player's last position (at [positionAt], [clock] time) and the song's length, for the timeline. */
+    private var positionMs = 0L
+    private var positionAt = 0L
+    private var durationMs: Long? = null
+
     /** What the system was last given (tests on Windows read it back through [describe]). */
     @Volatile var attached: Boolean = false
         private set
 
-    override fun setListener(listener: ((RemoteCommand) -> Unit)?) {
+    /** The timeline last handed to Windows (null before the first, or with the timeline off). */
+    @Volatile var shownTimeline: Timeline? = null
+        private set
+
+    override fun setListener(listener: ((RemoteCommand, Long) -> Unit)?) {
         this.listener = listener
     }
 
@@ -61,26 +83,39 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
     override fun show(info: NowPlayingInfo) = post {
         this.info = info
         playing = info.playing
+        positionMs = info.positionMs
+        positionAt = clock()
+        durationMs = info.durationMs
         applyDisplay()
         applyStatus()
+        applyTimeline()
         applyEnabled()
     }
 
     override fun update(positionMs: Long, durationMs: Long?, playing: Boolean) = post {
-        if (this.playing == playing) return@post
-        this.playing = playing
-        applyStatus()
+        this.positionMs = positionMs
+        this.positionAt = clock()
+        this.durationMs = durationMs
+        if (this.playing != playing) {
+            this.playing = playing
+            applyStatus()
+        }
+        // Play / pause, a new length or a seek (the player calls only on those): the bar follows at once.
+        applyTimeline()
     }
 
     override fun clear() = post {
         info = null
         playing = false
         shownArtwork = null
+        positionMs = 0
+        durationMs = null
         updater?.let { u ->
             u.call(SLOT_UPDATER_CLEAR_ALL)
             u.call(SLOT_UPDATER_UPDATE)
         }
         applyStatus()
+        applyTimeline()
         applyEnabled()
     }
 
@@ -157,9 +192,9 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
         WinRt.check(s.call(SLOT_PUT_IS_PAUSE_ENABLED, TRUE), "IsPauseEnabled")
         WinRt.check(s.call(SLOT_PUT_IS_NEXT_ENABLED, TRUE), "IsNextEnabled")
         WinRt.check(s.call(SLOT_PUT_IS_PREVIOUS_ENABLED, TRUE), "IsPreviousEnabled")
-        ButtonHandler.owner = this
+        owner = this
         val token = Memory(8)
-        WinRt.check(s.call(SLOT_ADD_BUTTON_PRESSED, ButtonHandler.pointer, token), "add_ButtonPressed")
+        WinRt.check(s.call(SLOT_ADD_BUTTON_PRESSED, buttonHandler.pointer, token), "add_ButtonPressed")
         val u = s.getObject(SLOT_GET_DISPLAY_UPDATER, "DisplayUpdater")
         WinRt.check(u.call(SLOT_UPDATER_PUT_TYPE, MEDIA_PLAYBACK_TYPE_MUSIC), "DisplayUpdater.Type")
         val m = u.getObject(SLOT_UPDATER_GET_MUSIC_PROPERTIES, "MusicProperties")
@@ -169,10 +204,65 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
         music2 = m.queryInterface(IID_MUSIC_DISPLAY_PROPERTIES2)
         attached = true
         CrashLog.info("smtc", "media controls on")
+        openTimeline(s)
         // What arrived before the window did.
         if (info != null) applyDisplay()
         applyStatus()
+        applyTimeline()
         applyEnabled()
+    }
+
+    /** The timeline's half of SMTC (ISystemMediaTransportControls2); without it the rest still works. */
+    private fun openTimeline(s: ComPtr) {
+        try {
+            val s2 = s.queryInterface(IID_SMTC2) ?: throw WinRtException(WinRt.E_NOINTERFACE, "ISystemMediaTransportControls2")
+            val instance = WinRt.activate(CLASS_TIMELINE_PROPERTIES)
+            val props = try {
+                instance.queryInterface(IID_TIMELINE_PROPERTIES) ?: throw WinRtException(WinRt.E_NOINTERFACE, "ISystemMediaTransportControlsTimelineProperties")
+            } finally {
+                instance.release()
+            }
+            val token = Memory(8)
+            WinRt.check(s2.call(SLOT_SMTC2_ADD_POSITION_CHANGE_REQUESTED, positionHandler.pointer, token), "add_PlaybackPositionChangeRequested")
+            smtc2 = s2
+            timelineProperties = props
+            executor.scheduleWithFixedDelay(::refreshTimeline, TIMELINE_REFRESH_MS, TIMELINE_REFRESH_MS, TimeUnit.MILLISECONDS)
+        } catch (t: Throwable) {
+            timelineFailed = true
+            CrashLog.warn("smtc", "timeline off: $t")
+        }
+    }
+
+    /** Every [TIMELINE_REFRESH_MS]: the position moved on while playing. Nothing to do while paused or idle. */
+    private fun refreshTimeline() {
+        if (failed || timelineFailed || !playing || info == null) return
+        try {
+            applyTimeline()
+        } catch (t: Throwable) {
+            // A throw would end the schedule; applyTimeline turns itself off on failure anyway.
+            CrashLog.warn("smtc", "timeline refresh failed: $t")
+        }
+    }
+
+    private fun applyTimeline() {
+        if (timelineFailed) return
+        val s2 = smtc2 ?: return
+        val props = timelineProperties ?: return
+        val timeline = if (info == null) Timeline.NONE else timelineAt(positionMs, durationMs, positionAt, playing, clock())
+        try {
+            WinRt.check(props.call(SLOT_TIMELINE_PUT_START_TIME, ticks(timeline.startMs)), "Timeline.StartTime")
+            WinRt.check(props.call(SLOT_TIMELINE_PUT_END_TIME, ticks(timeline.endMs)), "Timeline.EndTime")
+            WinRt.check(props.call(SLOT_TIMELINE_PUT_MIN_SEEK_TIME, ticks(timeline.minSeekMs)), "Timeline.MinSeekTime")
+            WinRt.check(props.call(SLOT_TIMELINE_PUT_MAX_SEEK_TIME, ticks(timeline.maxSeekMs)), "Timeline.MaxSeekTime")
+            WinRt.check(props.call(SLOT_TIMELINE_PUT_POSITION, ticks(timeline.positionMs)), "Timeline.Position")
+            WinRt.check(s2.call(SLOT_SMTC2_UPDATE_TIMELINE_PROPERTIES, props.pointer), "UpdateTimelineProperties")
+            shownTimeline = timeline
+        } catch (t: Throwable) {
+            // The bar must not cost the title and the buttons: only the timeline goes.
+            timelineFailed = true
+            shownTimeline = null
+            CrashLog.warn("smtc", "timeline off: $t")
+        }
     }
 
     private fun applyEnabled() {
@@ -259,21 +349,28 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
     internal fun onButton(button: Int) {
         val command = commandFor(button) ?: return
         try {
-            listener?.invoke(command)
+            listener?.invoke(command, 0)
         } catch (t: Throwable) {
             CrashLog.warn("smtc", "button $button failed: $t")
         }
     }
 
-    /**
-     * The ButtonPressed handler (`TypedEventHandler<SystemMediaTransportControls, …ButtonPressedEventArgs>`) as a COM
-     * object: a pointer to a vtable of JNA callbacks (QueryInterface, AddRef, Release, Invoke). Static for the run —
-     * reference counts are ignored and nothing is freed — so the callbacks can't be collected while Windows holds it.
-     */
-    private object ButtonHandler {
-        @Volatile var owner: WindowsMediaControls? = null
+    /** A seek from the flyout's bar (the requested position in TimeSpan ticks). */
+    internal fun onSeekRequested(ticks: Long) {
+        try {
+            listener?.invoke(RemoteCommand.SEEK, seekTargetMs(ticks))
+        } catch (t: Throwable) {
+            CrashLog.warn("smtc", "seek failed: $t")
+        }
+    }
 
-        private val delegateIid: UUID = WinRt.parameterizedIid(BUTTON_HANDLER_SIGNATURE)
+    /**
+     * A `TypedEventHandler<SystemMediaTransportControls, [args]>` as a COM object: a pointer to a vtable of JNA
+     * callbacks (QueryInterface, AddRef, Release, Invoke). Static for the run — reference counts are ignored and
+     * nothing is freed — so the callbacks can't be collected while Windows holds it. [onInvoke] gets the event args.
+     */
+    private class ComDelegate(signature: String, private val onInvoke: (args: Pointer) -> Unit) {
+        private val delegateIid: UUID = WinRt.parameterizedIid(signature)
         private val iUnknown = UUID.fromString(IID_IUNKNOWN)
         private val iAgile = UUID.fromString(IID_IAGILEOBJECT)
 
@@ -310,22 +407,19 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
         private val release = object : RefCount {
             override fun invoke(self: Pointer?): Int = 1
         }
-        private val onInvoke = object : Invoke {
+        private val invoke = object : Invoke {
             override fun invoke(self: Pointer?, sender: Pointer?, args: Pointer?): Int {
                 try {
-                    if (args != null) {
-                        val button = IntByReference(-1)
-                        if (ComPtr(args).call(SLOT_ARGS_GET_BUTTON, button) >= 0) owner?.onButton(button.value)
-                    }
+                    if (args != null) onInvoke(args)
                 } catch (t: Throwable) {
-                    CrashLog.warn("smtc", "button event failed: $t")
+                    CrashLog.warn("smtc", "event failed: $t")
                 }
                 return WinRt.S_OK
             }
         }
 
         private val vtable = Memory(4L * Native.POINTER_SIZE).apply {
-            listOf<Callback>(qi, addRef, release, onInvoke).forEachIndexed { i, cb ->
+            listOf<Callback>(qi, addRef, release, invoke).forEachIndexed { i, cb ->
                 setPointer(i.toLong() * Native.POINTER_SIZE, CallbackReference.getFunctionPointer(cb))
             }
         }
@@ -333,9 +427,55 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
         val pointer: Memory = Memory(Native.POINTER_SIZE.toLong()).apply { setPointer(0, vtable) }
     }
 
+    /** Start, end, position and the seekable range of the flyout's bar, in milliseconds. */
+    data class Timeline(val startMs: Long, val endMs: Long, val positionMs: Long, val minSeekMs: Long, val maxSeekMs: Long) {
+        companion object {
+            /** No song, or one of unknown length: no bar. */
+            val NONE = Timeline(0, 0, 0, 0, 0)
+        }
+    }
+
     companion object {
         /** The app's (one per process: SMTC is per window, and Yoin has one main window). */
         val shared: WindowsMediaControls by lazy { WindowsMediaControls() }
+
+        /** How often the position is handed over again while playing (besides every play / pause / seek / song). */
+        const val TIMELINE_REFRESH_MS = 2_000L
+
+        /** Windows.Foundation.TimeSpan counts 100 ns ticks. */
+        const val TICKS_PER_MS = 10_000L
+
+        fun ticks(ms: Long): Long = ms * TICKS_PER_MS
+
+        /** The flyout's requested position (ticks) as the player's seek target: whole ms, never negative. */
+        fun seekTargetMs(ticks: Long): Long = (ticks / TICKS_PER_MS).coerceAtLeast(0)
+
+        /**
+         * The timeline at [nowMs] for a song of [durationMs] that was at [positionMs] at [sampledAtMs]: while playing
+         * the position runs on from there, always within 0…length; the whole song is seekable. Unknown length → no bar.
+         */
+        fun timelineAt(positionMs: Long, durationMs: Long?, sampledAtMs: Long, playing: Boolean, nowMs: Long): Timeline {
+            val end = durationMs?.takeIf { it > 0 } ?: return Timeline.NONE
+            val elapsed = if (playing) (nowMs - sampledAtMs).coerceAtLeast(0) else 0
+            return Timeline(startMs = 0, endMs = end, positionMs = (positionMs + elapsed).coerceIn(0, end), minSeekMs = 0, maxSeekMs = end)
+        }
+
+        /** The controls the static handlers report to (the one last opened). */
+        @Volatile private var owner: WindowsMediaControls? = null
+
+        private val buttonHandler by lazy {
+            ComDelegate(BUTTON_HANDLER_SIGNATURE) { args ->
+                val button = IntByReference(-1)
+                if (ComPtr(args).call(SLOT_ARGS_GET_BUTTON, button) >= 0) owner?.onButton(button.value)
+            }
+        }
+
+        private val positionHandler by lazy {
+            ComDelegate(POSITION_HANDLER_SIGNATURE) { args ->
+                val ticks = LongByReference(-1)
+                if (ComPtr(args).call(SLOT_POSITION_ARGS_GET_REQUESTED_POSITION, ticks) >= 0) owner?.onSeekRequested(ticks.value)
+            }
+        }
 
         /** SystemMediaTransportControlsButton → the player's command; Stop pauses (Yoin has no stop), the rest are ignored. */
         fun commandFor(button: Int): RemoteCommand? = when (button) {
@@ -376,11 +516,15 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
         private const val CLASS_SMTC = "Windows.Media.SystemMediaTransportControls"
         private const val CLASS_URI = "Windows.Foundation.Uri"
         private const val CLASS_STREAM_REFERENCE = "Windows.Storage.Streams.RandomAccessStreamReference"
+        private const val CLASS_TIMELINE_PROPERTIES = "Windows.Media.SystemMediaTransportControlsTimelineProperties"
 
         const val IID_IUNKNOWN = "00000000-0000-0000-c000-000000000046"
         const val IID_IAGILEOBJECT = "94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"
         const val IID_SMTC_INTEROP = "ddb0472d-c911-4a1f-86d9-dc3d71a95f5a"
         const val IID_SMTC = "99fa3ff4-1742-42a6-902e-087d41f965ec"
+        const val IID_SMTC2 = "ea98d2f6-7f3c-4af2-a586-72889808efb1"
+        const val IID_TIMELINE_PROPERTIES = "5125316a-c3a2-475b-8507-93534dc88f15"
+        const val IID_POSITION_CHANGE_REQUESTED_ARGS = "b4493f88-eb28-4961-9c14-335e44f3e125"
         const val IID_BUTTON_PRESSED_ARGS = "b7f47116-a56f-4dc8-9e11-92031f4a87c2"
         const val IID_MUSIC_DISPLAY_PROPERTIES2 = "00368462-97d3-44b9-b00f-008afcefaf18"
         const val IID_URI_FACTORY = "44a9796f-723e-4fdf-a218-033e75b0c084"
@@ -391,6 +535,12 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
             "pinterface({9de1c534-6ae1-11e0-84e1-18a905bcc53f};" +
                 "rc(Windows.Media.SystemMediaTransportControls;{$IID_SMTC});" +
                 "rc(Windows.Media.SystemMediaTransportControlsButtonPressedEventArgs;{$IID_BUTTON_PRESSED_ARGS}))"
+
+        /** TypedEventHandler<SystemMediaTransportControls, PlaybackPositionChangeRequestedEventArgs>. */
+        const val POSITION_HANDLER_SIGNATURE =
+            "pinterface({9de1c534-6ae1-11e0-84e1-18a905bcc53f};" +
+                "rc(Windows.Media.SystemMediaTransportControls;{$IID_SMTC});" +
+                "rc(Windows.Media.PlaybackPositionChangeRequestedEventArgs;{$IID_POSITION_CHANGE_REQUESTED_ARGS}))"
 
         // Vtable slots (IInspectable's first method is 6). ISystemMediaTransportControlsInterop:
         private const val SLOT_INTEROP_GET_FOR_WINDOW = 6
@@ -406,6 +556,17 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
         private const val SLOT_PUT_IS_PREVIOUS_ENABLED = 25
         private const val SLOT_PUT_IS_NEXT_ENABLED = 27
         private const val SLOT_ADD_BUTTON_PRESSED = 32
+
+        // ISystemMediaTransportControls2 (AutoRepeatMode 6–7, ShuffleEnabled 8–9, PlaybackRate 10–11 before these):
+        private const val SLOT_SMTC2_UPDATE_TIMELINE_PROPERTIES = 12
+        private const val SLOT_SMTC2_ADD_POSITION_CHANGE_REQUESTED = 13
+
+        // ISystemMediaTransportControlsTimelineProperties (each a get / put pair; the puts):
+        private const val SLOT_TIMELINE_PUT_START_TIME = 7
+        private const val SLOT_TIMELINE_PUT_END_TIME = 9
+        private const val SLOT_TIMELINE_PUT_MIN_SEEK_TIME = 11
+        private const val SLOT_TIMELINE_PUT_MAX_SEEK_TIME = 13
+        private const val SLOT_TIMELINE_PUT_POSITION = 15
 
         // ISystemMediaTransportControlsDisplayUpdater:
         private const val SLOT_UPDATER_PUT_TYPE = 7
@@ -424,6 +585,7 @@ class WindowsMediaControls internal constructor() : SystemMediaControls {
 
         // ISystemMediaTransportControlsButtonPressedEventArgs, IUriRuntimeClassFactory, IRandomAccessStreamReferenceStatics:
         private const val SLOT_ARGS_GET_BUTTON = 6
+        private const val SLOT_POSITION_ARGS_GET_REQUESTED_POSITION = 6
         private const val SLOT_URI_FACTORY_CREATE_URI = 6
         private const val SLOT_STREAM_REFERENCE_CREATE_FROM_URI = 7
     }
