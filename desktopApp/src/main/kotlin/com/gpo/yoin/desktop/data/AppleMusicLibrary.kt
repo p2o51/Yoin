@@ -182,9 +182,9 @@ class AppleMusicLibrary(
     }
 
     private fun fail(status: Int): Nothing = when (status) {
-        401, 403 -> throw LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, "Apple Music $status")
-        404 -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music 404")
-        else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status")
+        401, 403 -> throw LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, "Apple Music $status", status = status)
+        404 -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music 404", status = status)
+        else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status", status = status)
     }
 
     /**

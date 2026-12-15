@@ -490,6 +490,28 @@ devices that refuse it; `yoin://` reaching this app when another app on the Mac 
 of Yoin registers `yoin` as well — macOS picks one); the browser hand-off from the packaged, signed app. The owner's
 Spotify app must list `yoin://auth/spotify/callback` among its redirect URIs (Android and iOS use the same one).
 
+**Home when one library endpoint fails (YOI-95, 2026-12-15).** On the owner's Mac a Spotify account's Home said
+"Couldn't load this page" while search worked; the log said only `library read failed: LibraryException`. Home's
+Recently Added (`recentlyAdded` → `GET /v1/me/albums`, which also feeds Jump Back In's frequent half and Library's albums)
+was the one read not caught, so one endpoint took the page down. Now:
+- the log line names the failure: `LibraryException.describe` — the reason, the HTTP status and the endpoint's path
+  template (`GET /v1/me/albums`, never a URL with its query or a token), and Spotify's message (`library read failed:` from
+  Library, `Home newest read failed:` etc. from Home);
+- Home reads its four parts (recently played, recently added, frequent, playlists) each on its own; a part that fails
+  leaves its section with one line, "Couldn't load this section just now. · Try again" (Recently Added for its read, Your
+  Playlists for theirs, Recently Played for the history, Jump Back In only when both of its reads failed); the page fails
+  only when every read failed. `HomeSectionFailureUiTest` (the fake answering 403 / 429 on `me/albums` only, PNGs),
+  `SpotifyLibraryTest.should_sayTheStatusAndEndpoint_…`.
+- Which endpoint, and why: Spotify's February 2026 development-mode changes (and the December 2026 "Personal" tier
+  changelog) keep `GET /me/albums`, `/me/tracks`, `/me/playlists`, `/me/following`, `/me/player/recently-played` and
+  `/me/top/{type}`; what went were the batch reads (`GET /albums?ids=`, back in December), `/browse/*`,
+  `/artists/{id}/top-tracks`, `/users/{id}…`, the per-type save / contains calls (Yoin already uses `/me/library`) and
+  `/playlists/{id}/tracks` (Yoin uses `/items`). So `/me/albums` isn't gone; the likely cause is **429**: the first
+  read of a session pages Liked Songs (up to 40 calls), saved albums (up to 20), playlists and followed artists at once
+  plus album pages for Memories, which a Personal-tier app's rate limit refuses; after a 429 the transport holds every
+  call until Retry-After (the three failures 2 s and 9 s apart in the log fit that). A 403 on it would mean the token
+  lacks `user-library-read` (sign in again). The next log line on the owner's Mac will say which.
+
 ## Apple Music queue: "Prepare queue failed with unexpected start item"
 
 `ApplicationMusicPlayer.Queue(for:startingAt:)` + `prepareToPlay()` fails with

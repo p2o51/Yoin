@@ -74,6 +74,8 @@
     <string name="done">完成</string>
     <string name="edit_home">编辑首页</string>
     <string name="edit_home_body">显示、隐藏或调整这个账号首页各区块的顺序，云同步会带到手机上。</string>
+    <string name="home_section_failed">这一部分暂时没能加载。</string>
+    <string name="home_section_retry">重试</string>
     <string name="error_load">这一页没能加载</string>
     <string name="error_sign_in_again">请重新登录后再试</string>
     <string name="error_unavailable">这台 Mac 上暂不可用</string>

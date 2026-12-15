@@ -81,4 +81,20 @@ object HomeFeed {
         val shown = activities.filter { it.item.kind == ItemKind.ALBUM }.mapTo(HashSet()) { it.item.id }
         return recent.filter { it.kind == ItemKind.ALBUM }.distinctBy { it.key }.filterNot { it.id in shown }
     }
+
+    /** The service reads Home is made of (YOI-95): each may fail on its own. */
+    enum class Part { RECENT, NEWEST, FREQUENT, PLAYLISTS }
+
+    /**
+     * The sections that show a "couldn't load" note instead of their content when [failed] reads failed (the rest of Home
+     * shows as usual): Recently Added without its read, Your Playlists without theirs, Recently Played without the
+     * service's history, Jump Back In only when both of its reads (recent and frequent) failed. Activities needs none of
+     * them alone (this Mac's own plays fill it), so it never says so.
+     */
+    fun failedSections(failed: Set<Part>): Set<com.gpo.yoin.shared.home.HomeSection> = buildSet {
+        if (Part.NEWEST in failed) add(com.gpo.yoin.shared.home.HomeSection.RecentlyAdded)
+        if (Part.PLAYLISTS in failed) add(com.gpo.yoin.shared.home.HomeSection.YourPlaylists)
+        if (Part.RECENT in failed) add(com.gpo.yoin.shared.home.HomeSection.RecentlyPlayed)
+        if (Part.RECENT in failed && Part.FREQUENT in failed) add(com.gpo.yoin.shared.home.HomeSection.JumpBackIn)
+    }
 }

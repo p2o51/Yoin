@@ -171,6 +171,8 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyTarget
 import com.gpo.yoin.desktop.res.menu_play
+import com.gpo.yoin.desktop.res.home_section_failed
+import com.gpo.yoin.desktop.res.home_section_retry
 import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
@@ -180,16 +182,37 @@ private data class HomeData(
     val newest: List<LibraryItem>,
     val frequent: List<LibraryItem>,
     val playlists: List<LibraryItem>,
+    /** Reads that failed: their sections say so, the rest of Home shows (YOI-95). */
+    val failed: Set<HomeFeed.Part> = emptySet(),
 )
 
+/**
+ * Home's four service reads, each on its own (YOI-95): one that fails — a Spotify app in development mode refused or
+ * rate-limited on one endpoint — leaves its sections with a note ([HomeFeed.failedSections]) and is logged with its
+ * reason, status and endpoint; Home fails as a page only when every read failed (offline, signed out).
+ */
 private suspend fun loadHome(app: YoinApp): HomeData? {
     val lib = app.library.value ?: return null
     return coroutineScope {
-        val recent = async { runCatching { lib.recentlyPlayed(20) }.getOrDefault(emptyList()) }
-        val newest = async { lib.recentlyAdded(24) }
-        val frequent = async { runCatching { lib.frequent(20) }.getOrDefault(emptyList()) }
-        val playlists = async { runCatching { lib.playlists() }.getOrDefault(emptyList()) }
-        HomeData(recent.await(), newest.await(), frequent.await(), playlists.await())
+        suspend fun part(p: HomeFeed.Part, read: suspend () -> List<LibraryItem>): Result<List<LibraryItem>> = try {
+            Result.success(read())
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            com.gpo.yoin.desktop.app.CrashLog.warn("home", "Home ${p.name.lowercase()} read failed: ${com.gpo.yoin.desktop.data.LibraryException.describe(e)}")
+            Result.failure(e)
+        }
+        val recent = async { part(HomeFeed.Part.RECENT) { lib.recentlyPlayed(20) } }
+        val newest = async { part(HomeFeed.Part.NEWEST) { lib.recentlyAdded(24) } }
+        val frequent = async { part(HomeFeed.Part.FREQUENT) { lib.frequent(20) } }
+        val playlists = async { part(HomeFeed.Part.PLAYLISTS) { lib.playlists() } }
+        val reads = mapOf(HomeFeed.Part.RECENT to recent.await(), HomeFeed.Part.NEWEST to newest.await(), HomeFeed.Part.FREQUENT to frequent.await(), HomeFeed.Part.PLAYLISTS to playlists.await())
+        if (reads.values.all { it.isFailure }) throw reads.getValue(HomeFeed.Part.NEWEST).exceptionOrNull()!!
+        fun of(p: HomeFeed.Part) = reads.getValue(p).getOrDefault(emptyList())
+        HomeData(
+            of(HomeFeed.Part.RECENT), of(HomeFeed.Part.NEWEST), of(HomeFeed.Part.FREQUENT), of(HomeFeed.Part.PLAYLISTS),
+            failed = reads.filterValues { it.isFailure }.keys,
+        )
     }
 }
 
@@ -230,7 +253,7 @@ fun HomePage(app: YoinApp) {
     when (val load = load) {
         Load.Loading -> LoadingState()
         is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> load.value?.let { HomeContent(app, it) } ?: Welcome(app)
+        is Load.Ready -> load.value?.let { HomeContent(app, it, retry) } ?: Welcome(app)
     }
 }
 
@@ -254,8 +277,12 @@ private class HomeSections(
     val playlists: List<LibraryItem>,
     val echoes: HomeEchoes?,
     val newest: List<LibraryItem>,
+    /** Sections whose read failed: shown with a note rather than hidden. */
+    val failed: Set<HomeSection> = emptySet(),
 ) {
-    fun hasContent(s: HomeSection): Boolean = when (s) {
+    fun hasContent(s: HomeSection): Boolean = s in failed || hasOwnContent(s)
+
+    fun hasOwnContent(s: HomeSection): Boolean = when (s) {
         HomeSection.Activities -> activities.isNotEmpty()
         HomeSection.JumpBackIn -> jbi.isNotEmpty()
         HomeSection.RecentlyAdded -> newest.isNotEmpty()
@@ -265,6 +292,20 @@ private class HomeSections(
         HomeSection.MemoryGrid -> true
         // Not drawn on the Mac (HomeLayouts.DRAWN): kept in the layout, shown on the phone.
         HomeSection.OtherProfiles, HomeSection.LyricHighlight, HomeSection.MadeForYou -> false
+    }
+}
+
+/** A section whose read failed (YOI-95): one quiet line and Try again, where its content would be. */
+@Composable
+private fun SectionFailedNote(s: HomeSection, retry: () -> Unit) {
+    Row(Modifier.testTag(HomeTags.failed(s.id)), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(Res.string.home_section_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(Res.string.home_section_retry), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).desktopClickable(onClickLabel = stringResource(Res.string.home_section_retry)) { retry() }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -344,7 +385,7 @@ private fun StoreData.homeKey() = HomeStoreKey(
 )
 
 @Composable
-private fun HomeContent(app: YoinApp, d: HomeData) {
+private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
     SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("home") }
     val storeKey by remember(app) { app.store.data.map { it.homeKey() }.distinctUntilChanged() }
         .collectAsState(app.store.data.value.homeKey())
@@ -387,7 +428,8 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
         app.keptHomeEchoes = echoesKey to fresh
         value = fresh
     }
-    val sections = HomeSections(activities, jbi, recentlyPlayed, playlists, echoes, d.newest)
+    val failedSections = remember(d.failed) { HomeFeed.failedSections(d.failed) }
+    val sections = HomeSections(activities, jbi, recentlyPlayed, playlists, echoes, d.newest, failedSections)
     // The account's layout (the phone's, through cloud sync), as Home shows it at this width: Android's
     // HomeLayout.forTwoColumn, then the sections this Mac draws that have something today, then the rows the pairs make.
     val layout = remember(storeKey.homeLayouts, storeKey.activeAccountId, storeKey.accounts, two) {
@@ -414,6 +456,10 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
         Column(modifier) {
             SectionTitle(title, Modifier.height(40.dp))
             Spacer(Modifier.height(8.dp))
+            if (s in failedSections && !sections.hasOwnContent(s)) {
+                SectionFailedNote(s, retry)
+                return@Column
+            }
             when (s) {
                 HomeSection.Activities -> Activities(app, activities, width)
                 HomeSection.JumpBackIn -> JumpBackIn(app, jbi, width)
@@ -562,6 +608,7 @@ fun CoverWithPlay(
 /** Test tags of Home's (and every cell's) pieces. */
 object HomeTags {
     fun cover(key: String) = "cell.cover.$key"
+    fun failed(sectionId: String) = "home.failed.$sectionId"
 }
 
 @Composable

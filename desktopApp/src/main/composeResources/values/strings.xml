@@ -74,6 +74,8 @@
     <string name="done">Done</string>
     <string name="edit_home">Edit Home</string>
     <string name="edit_home_body">Show, hide and reorder Home's sections for this account. Cloud sync brings them to your phone.</string>
+    <string name="home_section_failed">Couldn't load this section just now.</string>
+    <string name="home_section_retry">Try again</string>
     <string name="error_load">Couldn't load this page</string>
     <string name="error_sign_in_again">Sign in again to load this</string>
     <string name="error_unavailable">Not available on this Mac yet</string>
