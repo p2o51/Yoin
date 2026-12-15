@@ -8,7 +8,7 @@
     <string name="landing_spotify_title">Spotify 需要你申请一个应用 ID。</string>
     <string name="landing_spotify_body">我会一步一步带你弄好。</string>
     <string name="landing_apple_title">Apple Music 需要一个开发者令牌。</string>
-    <string name="landing_apple_body">你需要一个开发者令牌来使用 Apple MusicKit。如果没有，也可以直接使用 Yoin 提供的。</string>
+    <string name="landing_apple_body">使用 Apple MusicKit 需要开发者令牌。没有的话，可以直接用 Yoin 提供的。</string>
     <string name="landing_home_title">首页上放些什么？</string>
     <string name="landing_edge_title">滚动时，内容怎样移入顶栏下方？</string>
     <string name="landing_ready_title">都准备好了。</string>
@@ -56,7 +56,7 @@
     <string name="landing_apple_own_body">需要 Apple 开发者计划会员资格</string>
     <string name="landing_apple_need">需要 Apple Music 订阅</string>
 
-    <string name="landing_home_rows_note">要更改分区显示的行数，之后长按首页即可。</string>
+    <string name="landing_home_rows_note">之后长按首页，可以改每个分区显示几行。</string>
     <string name="landing_home_drag">调整“%1$s”的顺序</string>
 
     <string name="landing_edge_tide_short">内容沉入两道柔和的波浪之下。</string>

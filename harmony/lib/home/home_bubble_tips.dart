@@ -207,7 +207,7 @@ enum HomeBubbleTip {
     // Rebecca 2026-11-29 (home_tip_clear_rating).
     clearRating =>
       zh
-          ? '按住评分条，拖到下方清除图标上松手'
+          ? '按住评分条，拖到下方清除图标上，松手即可清除评分'
           : 'Hold the rating bar and drag onto the clear button below to remove it',
     // Carbon 2026-11-17 (.argon/harmony-tips-1117d).
     coverStamp =>
@@ -338,7 +338,7 @@ enum HomeBubbleTip {
     // home_tip_memories_all_accounts (All Memories holds every account too since 11-17; the demo shows the switch).
     memoriesAllAccounts =>
       zh
-          ? 'Memories 会显示你所有账号的记录，播放或去专辑会先切换到该账号'
+          ? 'Memories 会显示你所有账号的记录，播放或去专辑时会先切到对应的账号'
           : 'Memories includes all your accounts, and switches to that account first when you play or go to the album',
     // Carbon 2026-11-17 (system cast and DLNA; Android: home_tip_spotify_speakers, Spotify only).
     devices =>
