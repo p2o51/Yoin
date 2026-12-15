@@ -64,6 +64,10 @@ import kotlin.math.roundToInt
  * and ticks) and let go to switch to it; let go anywhere else and nothing
  * happens. A short tap still opens the switcher's card — the hold only takes
  * over once the press is long enough, and a drag before then is the page's.
+ *
+ * The one under the finger casts no more shadow than the rest (owner 2026-12-15, D7, as #562 took the
+ * hover and press shadows off the buttons): it swells, its name steps out, and both turn primary, the
+ * name in onPrimary, so it reads in light and dark and over any cover's colours.
  */
 
 /** The other accounts the header avatar offers on a hold, and what letting go on one does. */
@@ -97,8 +101,8 @@ private val FanReach = 200.dp
 private val FanWidth = 260.dp
 
 /**
- * Room round the column for the items' and names' shadows: the popup's window is as big as what it holds, and
- * a shadow past its edge is cut off (the items sit at its end edge), flickering as the lift grows it.
+ * Room round the column for the items' and names' resting shadows: the popup's window is as big as what it
+ * holds, and a shadow past its edge is cut off (the items sit at its end edge), worst on the swollen one.
  */
 private val FanShadowRoom = 12.dp
 
@@ -273,7 +277,7 @@ private fun HomeAccountFanColumn(state: HomeAccountFanState, shown: Float) {
                 horizontalArrangement = Arrangement.End,
             ) {
                 HomeAccountFanLabel(card, lift = lift, hovered = state.hover == i, shown = local, rtl = rtl)
-                HomeAccountFanItem(card, lift = lift, shown = local)
+                HomeAccountFanItem(card, lift = lift, hovered = state.hover == i, shown = local)
             }
         }
     }
@@ -281,8 +285,14 @@ private fun HomeAccountFanColumn(state: HomeAccountFanState, shown: Float) {
 
 @Suppress("ktlint:standard:function-naming") // a Composable
 @Composable
-private fun HomeAccountFanItem(card: ProfileCard, lift: Float, shown: Float) {
+private fun HomeAccountFanItem(card: ProfileCard, lift: Float, hovered: Boolean, shown: Float) {
     val identity = card.provider.serviceIdentity
+    // Under the finger: a primary ring round the avatar, with its name's pill (no lift shadow, D7).
+    val fill by animateColorAsState(
+        if (hovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        YoinMotion.defaultEffectsSpec(),
+        label = "accountFanItemFill",
+    )
     // An account that can't be used now: there, but quieter (letting go on it opens Settings).
     val usable = card.unavailableReason == null
     Box(
@@ -297,16 +307,16 @@ private fun HomeAccountFanItem(card: ProfileCard, lift: Float, shown: Float) {
                 alpha = shown.coerceIn(0f, 1f)
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
-            .shadow(3.dp + 5.dp * lift.coerceIn(0f, 1f), CircleShape)
+            .shadow(3.dp, CircleShape)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(fill),
         contentAlignment = Alignment.Center,
     ) {
         AccountAvatar(
             monogram = monogramOf(card.title, stringResource(identity.nameRes)),
             shapeIndex = card.avatarShape,
             identity = identity,
-            ringColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ringColor = fill,
             photoUrl = card.photoUrl,
             size = FanAvatar,
             modifier = Modifier.graphicsLayer { alpha = if (usable) 1f else 0.5f },
@@ -318,16 +328,22 @@ private fun HomeAccountFanItem(card: ProfileCard, lift: Float, shown: Float) {
 @Suppress("ktlint:standard:function-naming") // a Composable
 @Composable
 private fun HomeAccountFanLabel(card: ProfileCard, lift: Float, hovered: Boolean, shown: Float, rtl: Boolean) {
-    // The pill's colour on the effects spring (the lift is the spatial one).
+    // The pill's colours on the effects spring (the swell is the spatial one). Primary under the finger:
+    // with no lift shadow (D7) the colour alone has to tell it from the rest.
     val fill by animateColorAsState(
-        if (hovered) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        if (hovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         YoinMotion.defaultEffectsSpec(),
         label = "accountFanLabelFill",
+    )
+    val ink by animateColorAsState(
+        if (hovered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        YoinMotion.defaultEffectsSpec(),
+        label = "accountFanLabelInk",
     )
     Text(
         text = card.title,
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = ink,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
@@ -341,7 +357,7 @@ private fun HomeAccountFanLabel(card: ProfileCard, lift: Float, hovered: Boolean
                 val out = 4.dp.toPx() + lift * 6.dp.toPx() + (1f - shown) * 8.dp.toPx()
                 translationX = if (rtl) out else -out
             }
-            .shadow(1.dp + 3.dp * lift.coerceIn(0f, 1f), CircleShape)
+            .shadow(1.dp, CircleShape)
             .clip(CircleShape)
             .background(fill)
             .padding(horizontal = 12.dp, vertical = 6.dp),
