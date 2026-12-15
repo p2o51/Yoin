@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.about
 
 import com.gpo.yoin.desktop.shell.PageScrollbar
+import com.gpo.yoin.desktop.shell.YoinTonalButton
 import com.gpo.yoin.desktop.shell.handCursor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -132,7 +132,7 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
             modifier = Modifier.padding(top = 16.dp),
         )
         Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = openLicenses, modifier = Modifier.handCursor().testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
+        YoinTonalButton(onClick = openLicenses, modifier = Modifier.handCursor().testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { openUrl(YOIN_SITE) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.app_about_website)) }
             TextButton(onClick = { openUrl(YOIN_SOURCE) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.app_about_source)) }

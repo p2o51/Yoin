@@ -854,7 +854,7 @@ class LocalStore(
         /** ~/Library/Application Support/Yoin Desktop/store.json, or -Dyoin.desktop.dataDir for tests and screenshots. */
         fun defaultFile(): Path {
             val dir = (System.getProperty("yoin.desktop.dataDir") ?: System.getenv("YOIN_DESKTOP_DATADIR"))?.let { Paths.get(it) }
-                ?: Paths.get(System.getProperty("user.home"), "Library", "Application Support", "Yoin Desktop")
+                ?: com.gpo.yoin.desktop.DesktopOs.dataDir()
             return dir.resolve("store.json")
         }
     }

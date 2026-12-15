@@ -131,7 +131,7 @@ class LocalStoreDurabilityTest {
             .notes["subsonic:1"].orEmpty().size
         assertEquals(listOf(4, 3, 2), listOf("store.json.bak.1", "store.json.bak.2", "store.json.bak.3").map(::countIn))
         backups.forEach {
-            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve(it))))
+            assertOwnerOnly(dir.resolve(it))
         }
     }
 
@@ -175,6 +175,8 @@ class LocalStoreDurabilityTest {
 
     @Test
     fun should_neverWrite_when_theDamagedFileCantBeSetAside() {
+        // A read-only folder needs POSIX permissions to set up.
+        org.junit.Assume.assumeTrue(posixFileSystem)
         file.writeText("garbage")
         Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("r-x------"))
         try {
@@ -197,7 +199,7 @@ class LocalStoreDurabilityTest {
         AtomicFiles.write(target, "{}".toByteArray())
         AtomicFiles.write(target, "{\"a\":1}".toByteArray())
         assertEquals("{\"a\":1}", target.readText())
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(target)))
+        assertOwnerOnly(target)
         assertEquals(listOf("x.json"), target.parent.listDirectoryEntries().map { it.name }, "no temp file left behind")
     }
 }

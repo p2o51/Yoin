@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.sync
 
+import com.gpo.yoin.desktop.auth.LoopbackRedirect
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.shared.sync.SyncTransportException
 import java.net.URI
@@ -56,7 +57,7 @@ class GoogleAuthTest {
     fun should_signInAndKeepOnlyTheRefreshToken_when_theBrowserComesBack(): Unit = runBlocking {
         val secrets = InMemorySecretStore()
         lateinit var signIn: GoogleSignIn
-        signIn = GoogleSignIn(oauth, browserFor({ signIn }))
+        signIn = GoogleSignIn(oauth, browserFor({ signIn }), loopback = false)
         val r = signIn.signIn(timeoutMs = 10_000)
         assertIs<GoogleSignIn.Result.Success>(r)
         val tokens = GoogleTokens(secrets, oauth)
@@ -71,7 +72,7 @@ class GoogleAuthTest {
     @Test
     fun should_fail_when_theStateDoesNotMatch(): Unit = runBlocking {
         lateinit var signIn: GoogleSignIn
-        signIn = GoogleSignIn(oauth, browserFor({ signIn }) { it.replace(Regex("state=[^&]+"), "state=forged") })
+        signIn = GoogleSignIn(oauth, browserFor({ signIn }) { it.replace(Regex("state=[^&]+"), "state=forged") }, loopback = false)
         val r = signIn.signIn(timeoutMs = 10_000)
         assertIs<GoogleSignIn.Result.Failed>(r)
     }
@@ -80,18 +81,93 @@ class GoogleAuthTest {
     fun should_fail_when_driveAccessIsUnticked(): Unit = runBlocking {
         google.grantDrive = false
         lateinit var signIn: GoogleSignIn
-        signIn = GoogleSignIn(oauth, browserFor({ signIn }))
+        signIn = GoogleSignIn(oauth, browserFor({ signIn }), loopback = false)
         val r = signIn.signIn(timeoutMs = 10_000)
         assertEquals(GoogleSignIn.Result.Failed("Google didn't allow Drive access."), r)
     }
 
     @Test
     fun should_beCancelled_when_theUserCancelsOrDeclines(): Unit = runBlocking {
-        val signIn = GoogleSignIn(oauth) {}
+        val signIn = GoogleSignIn(oauth, {}, loopback = false)
         val pending = async { signIn.signIn(timeoutMs = 10_000) }
         while (!signIn.inProgress) delay(10)
         signIn.handleCallback("${GoogleAuthConfig.REDIRECT_URI}?error=access_denied&state=x")
         assertEquals(GoogleSignIn.Result.Cancelled, pending.await())
+    }
+
+    // ------------------------------------------------------------------ loopback (off the Mac)
+
+    private fun desktopClient() = GoogleOAuthClient(
+        tokenUrl = "${google.base}/token", authorizeBase = "${google.base}/authorize",
+        clientId = "desktop-client.apps.googleusercontent.com", clientSecret = "desktop-secret",
+    ).also {
+        google.clientId = "desktop-client.apps.googleusercontent.com"
+        google.clientSecret = "desktop-secret"
+    }
+
+    /** What the browser does off the Mac: follow Google's page to its 302 and GET the loopback listener. */
+    private val loopbackBrowser: (String) -> Unit = { url ->
+        Thread {
+            val redirect = FakeGoogleServer.follow(url)
+            assertTrue(LoopbackRedirect.isLoopback(redirect), redirect)
+            LoopbackRedirect.deliver(redirect)
+        }.start()
+    }
+
+    @Test
+    fun should_redirectToTheLoopbackListener_when_signingInOffTheMac(): Unit = runBlocking {
+        val oauth = desktopClient()
+        lateinit var signIn: GoogleSignIn
+        val urls = mutableListOf<String>()
+        signIn = GoogleSignIn(oauth, { url -> urls += url; loopbackBrowser(url) }, loopback = true)
+        val r = signIn.signIn(timeoutMs = 10_000)
+        assertIs<GoogleSignIn.Result.Success>(r)
+        val q = URI(urls.single()).rawQuery.split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
+        assertEquals("desktop-client.apps.googleusercontent.com", q["client_id"])
+        assertTrue(Regex("http://127\\.0\\.0\\.1:\\d+/").matches(q["redirect_uri"]!!), q["redirect_uri"])
+        assertEquals("S256", q["code_challenge_method"])
+        assertFalse("client_secret" in q, "the secret never goes to the browser")
+        // The listener is gone once the sign-in is over.
+        val port = URI(q["redirect_uri"]!!).port
+        assertFailsWith<java.io.IOException> { java.net.Socket("127.0.0.1", port).close() }
+        // The refresh goes with the Desktop client's secret too.
+        val tokens = GoogleTokens(InMemorySecretStore(), oauth)
+        tokens.signedIn(r.tokens)
+        tokens.invalidate(tokens.token())
+        tokens.token()
+        assertEquals(1, google.refreshes.get())
+    }
+
+    @Test
+    fun should_fail_when_theLoopbackStateDoesNotMatch(): Unit = runBlocking {
+        val oauth = desktopClient()
+        val signIn = GoogleSignIn(oauth, { url ->
+            Thread { LoopbackRedirect.deliver(FakeGoogleServer.follow(url).replace(Regex("state=[^&]+"), "state=forged")) }.start()
+        }, loopback = true)
+        assertEquals(GoogleSignIn.Result.Failed("Google sign-in didn't match (state). Try again."), signIn.signIn(timeoutMs = 10_000))
+    }
+
+    @Test
+    fun should_beCancelled_when_theBrowserNeverComesBackToTheLoopback(): Unit = runBlocking {
+        val signIn = GoogleSignIn(desktopClient(), {}, loopback = true)
+        assertEquals(GoogleSignIn.Result.Cancelled, signIn.signIn(timeoutMs = 300))
+        assertFalse(signIn.inProgress)
+    }
+
+    @Test
+    fun should_sayItIsNotSetUp_when_noDesktopClientIsInTheBuild(): Unit = runBlocking {
+        var opened = false
+        val signIn = GoogleSignIn(GoogleOAuthClient(clientId = ""), { opened = true }, loopback = true)
+        assertEquals(GoogleSignIn.Result.Failed(GoogleSignIn.NOT_SET_UP), signIn.signIn(timeoutMs = 1_000))
+        assertFalse(opened, "no browser without a client")
+    }
+
+    @Test
+    fun should_keepTheMacsUrlSchemeClient_when_onTheMac() {
+        // The Mac path is unchanged: the iOS-type client and its URL scheme, no secret.
+        if (!com.gpo.yoin.desktop.DesktopOs.isMac) return
+        assertFalse(GoogleAuthConfig.usesLoopback)
+        assertEquals(GoogleAuthConfig.CLIENT_ID, GoogleAuthConfig.defaultClient().clientId)
     }
 
     @Test

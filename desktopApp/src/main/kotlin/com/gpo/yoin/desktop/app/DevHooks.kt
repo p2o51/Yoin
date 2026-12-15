@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.signout_body_win
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.playlist_added_to_more
@@ -266,7 +267,7 @@ object DevHooks {
                 "album" -> album()?.let { app.requestClearAlbumScores(it.head) }
                 "signout" -> app.store.data.value.activeAccount?.let { acc ->
                     app.dialog = ConfirmSpec(
-                        s(Res.string.signout_title, acc.label), s(Res.string.signout_body),
+                        s(Res.string.signout_title, acc.label), s(com.gpo.yoin.desktop.shell.osRes(Res.string.signout_body, Res.string.signout_body_win)),
                         s(Res.string.settings_sign_out), s(Res.string.dialog_cancel),
                         icon = com.gpo.yoin.symbols.YoinSymbols.Logout, objectTitle = acc.label, objectSubtitle = acc.serverUrl,
                     ) { System.err.println("yoin.dev.popup: sign out confirmed (not done in a dev run)") }
@@ -321,7 +322,14 @@ object DevHooks {
                     c.instanceFollowRedirects = false
                     val location = c.getHeaderField("Location")
                     c.disconnect()
-                    if (location != null) app.handleOpenUri(location)
+                    // Off the Mac the fake page redirects to the loopback listener: GET it, as the browser would.
+                    if (location != null) {
+                        if (com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(location)) {
+                            com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(location)
+                        } else {
+                            app.handleOpenUri(location)
+                        }
+                    }
                     return@launch
                 }
                 delay(50)

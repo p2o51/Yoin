@@ -773,7 +773,7 @@ private fun Scrapbook(
                         )
                     } else if (notes.isEmpty() && t.key == selected) {
                         Text(
-                            stringResource(Res.string.scrap_track_empty), style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                            com.gpo.yoin.desktop.shell.platformText(stringResource(Res.string.scrap_track_empty)), style = MaterialTheme.typography.bodySmall, color = colors.muted,
                             modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),
                         )
                     }
