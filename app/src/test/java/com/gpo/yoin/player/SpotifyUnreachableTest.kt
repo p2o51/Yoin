@@ -524,6 +524,8 @@ class SpotifyUnreachableTest {
     /** No hint (asleep or otherwise) while the woken Spotify is given its time. */
     private fun assertStillWaiting() {
         assertTrue(snapshots.drop(cameBackAt).none { it.connectionPhase == ConnectionPhase.Error })
+        assertEquals(ConnectionPhase.Connecting, snapshots.last().connectionPhase)
+        assertEquals(song, snapshots.last().pendingTrack)
     }
 
     /** Where [snapshots] stood when Yoin came back from Spotify. */

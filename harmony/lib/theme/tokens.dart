@@ -544,6 +544,17 @@ abstract final class NowPlayingAboutTokens {
   static const double askFieldGap = 12;
   static const double askLoadingIndicator = 28;
 
+  /// The open card's @ button (YOI-94): its touch target overhangs the mark-high line, and its glyph.
+  static const double askAttachTarget = 40;
+  static const double askAttachGlyph = 22;
+
+  /// An attached item's chip in the open card's top line: gap before it, its padding, the ×.
+  static const double askChipGap = 8;
+  static const double askChipPadStart = 12;
+  static const double askChipPadEnd = 8;
+  static const double askChipClose = 16;
+  static const double askChipCloseGap = 4;
+
   /// The Expanded page's accessory slot while the Ask bar is focused (Android 276 dp).
   static const double askFocusedSlot = 276;
 
@@ -3177,9 +3188,9 @@ abstract final class HomeEditListTokens {
   static const double stripEndPadding = 4;
 }
 
-/// Notes 0.6.4 (Android ui/component/NoteMarkupText.kt, ui/notes/editor/MentionPopup.kt,
+/// Notes 0.6.4 (Android ui/component/NoteMarkupText.kt, ui/notes/editor/MentionPicker.kt,
 /// NoteFormatToolbar.kt, ui/detail/AlbumScrapbookNotes.kt BacklinksSection): drawn mentions,
-/// the long-press peek, the @ popup, the formatting row and 被提及.
+/// the long-press peek, the @ picker, the formatting row and 被提及.
 abstract final class NoteMentionTokens {
   /// The drawn mention's pill, in ems of its own text: lead, cover, gap, tail, height.
   static const double pillPadStartEm = 0.22;
@@ -3224,53 +3235,15 @@ abstract final class NoteEditorTokens {
   /// A heading's size in the editor (Android 1.1.em).
   static const double headingScale = 1.1;
 
-  /// The @ popup: width, distance from the field, the rows' tallest / shortest, its chrome (title row + padding).
-  static const double popupWidth = 312;
-  static const double popupMargin = 8;
-  static const double popupMaxListHeight = 300;
-  static const double popupMinListHeight = 96;
-  static const double popupChrome = 64;
-  static const double popupCorner = 20;
-  static const double popupElevation = 6;
-  static const double popupPadV = 6;
-  static const double popupTitlePadStart = 16;
-  static const double popupTitlePadEnd = 4;
-  static const double popupExpandGlyph = 16;
-  static const double popupExpandGap = 6;
-  static const double popupEnterScale = 0.86;
-  static const double popupEmptyPadH = 16;
-  static const double popupEmptyPadV = 12;
+  /// The @ picker (YOI-94, the Library search as a sheet): the accounts row's inset and gap above,
+  /// an account chip's mark, the "type to search" line's inset.
+  static const double pickerRowPadH = 16;
+  static const double pickerAccountsTop = 8;
+  static const double pickerAccountMark = 20;
+  static const double pickerEmptyPadH = 24;
+  static const double pickerEmptyPadV = 16;
 
-  /// "Search all": the sheet's share of the window, its field's inset and corner, the empty label's
-  /// inset, the bottom room, how long typing settles before it searches, rows per kind.
-  static const double sheetHeightFraction = 0.85;
-  static const double sheetFieldPadH = 20;
-  static const double sheetFieldPadV = 8;
-  static const double sheetFieldCorner = 28;
-  static const double sheetEmptyPad = 24;
-  static const double sheetBottomPad = 24;
-  static const int sheetDebounceMs = 220;
-  static const int sheetRowsPerKind = 12;
-
-  /// A popup row: outer inset, its tint's corner, inner padding, cover, cover → words.
-  static const double rowInsetH = 6;
-  static const double rowCorner = 16;
-  static const double rowPadH = 10;
-  static const double rowPadV = 6;
-  static const double rowArt = 40;
-  static const double rowGap = 12;
-  static const double sectionPadStart = 16;
-  static const double sectionPadTop = 8;
-  static const double sectionPadBottom = 2;
-
-  /// The popup's first query waits this long after the last letter (each letter filters what's known at once).
-  static const int queryDebounceMs = 160;
-
-  /// The service search gives up after this long (the recent plays that match stand).
-  static const int searchTimeoutMs = 6000;
-
-  /// Recent plays offered before anything is typed; covers asked at this size.
-  static const int recentLimit = 40;
+  /// A drawn mention's cover, asked at this size.
   static const int coverSize = 120;
 
   /// The formatting row: each toggle, its glyph, the gap between them; the letters' sizes.

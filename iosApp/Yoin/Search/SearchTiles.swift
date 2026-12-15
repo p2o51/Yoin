@@ -35,6 +35,9 @@ struct SearchTileActions {
     var onArtist: (Int) -> Void
     var onPlaylist: (Int) -> Void
     var onShowAll: (YoinSearchSection) -> Void
+    /// The tiles pick what they show (the note editor's @ picker, YOI-94): a tap is the pick, with no menu,
+    /// secondary click or drag.
+    var picks = false
 }
 
 enum SearchTileMetrics {
@@ -267,7 +270,10 @@ struct SearchTileView: View {
                     if let note { actions.onNote(note, index, tile.key) } else { actions.onSong(index) }
                 })
             // The song's menu on a secondary click, as Home's song cover (JBICell).
-            .onSecondaryClick { PlaylistActions.shared.openMenu(PlaylistEntry(album: album, track: track), context: .library) }
+            .onSecondaryClick {
+                guard !actions.picks else { return }
+                PlaylistActions.shared.openMenu(PlaylistEntry(album: album, track: track), context: .library)
+            }
             .yoinDraggable { YoinDrag.song(PlaylistEntry(album: album, track: track), model: .shared) }
         case .note:
             if let note = tile.note {
@@ -293,7 +299,7 @@ struct SearchTileView: View {
                         }
                 },
                 side: tile.memory.map { hit in AnyView(SearchMemorySide(hit: hit, mark: mark, scheme: scheme, lines: textLines)) },
-                menu: .album(album),
+                menu: actions.picks ? nil : .album(album),
                 onTap: { actions.onAlbum(index, tile.attachment != nil) })
             .yoinDraggable { YoinDrag.album(album, model: .shared) }
         case .memory:
@@ -318,7 +324,8 @@ struct SearchTileView: View {
             SearchTileFrame(
                 width: width, cell: cell, query: query, scheme: scheme, title: a.name, subtitle: nil, centered: true,
                 art: { EntityBackdrop(entity: .artist, palette: a.palette, seed: a.seed, size: $0, stroke: scheme.primary) },
-                side: nil, menu: .artist(name: a.name, id: a.serverId), onTap: { actions.onArtist(index) })
+                side: nil, menu: actions.picks ? nil : .artist(name: a.name, id: a.serverId),
+                onTap: { actions.onArtist(index) })
         case .playlist where results.playlists.indices.contains(index):
             let p = results.playlists[index]
             SearchTileFrame(

@@ -158,6 +158,14 @@ class SpotifyAppRemotePlayerStartTest {
         assertEquals(1, webStarts)
         assertEquals(ConnectionPhase.Error, snapshots.last().connectionPhase)
         assertEquals(song, snapshots.last().pendingTrack)
+
+        val failure = snapshots.last().connectionFailure
+        player.onHostStop()
+        player.onHostStart(context)
+        runCurrent()
+        assertEquals(ConnectionPhase.Error, snapshots.last().connectionPhase)
+        assertEquals(failure, snapshots.last().connectionFailure)
+        assertEquals(1, appRemote.played.size)
     }
 
     @Test
@@ -304,6 +312,33 @@ class SpotifyAppRemotePlayerStartTest {
         appRemote.report(playing("spotify:track:t1", "Burn Me Blue"))
         runCurrent()
         assertEquals(song, snapshots.last().currentTrack)
+    }
+
+    @Test
+    fun should_keepConnecting_when_theHostStopsDuringAStart() = runTest {
+        val player = connectedPlayer()
+        player.playQueue(listOf(song), 0, startContextPlayback = {})
+        runCurrent()
+        player.onHostStop()
+        assertEquals(song, snapshots.last().pendingTrack)
+        assertEquals(ConnectionPhase.Connecting, snapshots.last().connectionPhase)
+    }
+
+    @Test
+    fun should_finishWaitingWithoutReplaying_when_theHostReturnsBeforeConfirmationTimeout() = runTest {
+        val player = connectedPlayer()
+        player.playQueue(listOf(song), 0, startContextPlayback = { webStarts++ })
+        runCurrent()
+        player.onHostStop()
+        player.onHostStart(context)
+        runCurrent()
+        advanceTimeBy(2 * SPOTIFY_START_HEARD_TIMEOUT_MS + 1)
+        runCurrent()
+
+        assertEquals(1, webStarts)
+        assertTrue(appRemote.played.isEmpty())
+        assertEquals(ConnectionPhase.Error, snapshots.last().connectionPhase)
+        assertEquals(song, snapshots.last().pendingTrack)
     }
 
     @Test
