@@ -14,7 +14,7 @@ between four local 3 s FLAC tones:
 | Where | libVLC | Gaps between songs |
 |---|---|---|
 | Mac (arm64), VLC.app's libVLC | 3.0.24 | 220, 246, 150 ms |
-| Windows CI runner, bundled libVLC | 3.0.24 | see the PR's CI run (printed in the test report) |
+| Windows CI runner (windows-latest), bundled libVLC | 3.0.24 | 143, 253, 144 ms |
 
 This is a lower bound. It leaves out the sound card restarting, and Subsonic streams over HTTP add the request time
 and `--network-caching=1500`. Users report about 0.5–1 s ([forum](https://forum.videolan.org/viewtopic.php?p=495745)).
@@ -69,7 +69,8 @@ Tested:
   seek, format change, a failed next song, pause, and the engine adopting the song.
 - `GaplessVlcRealTest`: real libVLC 3.0.24 with a recording output. Two 3 s FLAC tones come out as exactly 132 300
   samples (6.000 s at 22 050 Hz), and the longest near-silent run is 1 sample, which is a zero crossing. It passes on
-  the Mac with VLC.app's libVLC and runs on the Windows CI job with the bundled one.
+  the Mac with VLC.app's libVLC and on the Windows CI job (windows-latest) with the bundled one: the same 132 300
+  samples and 1-sample longest quiet run on both.
 
 Not yet verified: listening on a real Windows PC.
 
