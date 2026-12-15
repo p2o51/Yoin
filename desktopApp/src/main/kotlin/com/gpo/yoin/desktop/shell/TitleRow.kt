@@ -68,7 +68,6 @@ import com.gpo.yoin.desktop.res.greeting_night
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.nav_forward
 import com.gpo.yoin.desktop.res.nav_home
-import com.gpo.yoin.desktop.res.nav_library
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_title
@@ -106,15 +105,8 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Home and Library side by side (YOI-93): whichever has the large room is lit. Library swaps the two rooms'
-            // sizes where you are (⌘B); Home takes the large room back, or goes Home.
-            val expanded = app.libraryExpanded
-            HomeKey(app.nav.current == Route.Home && !expanded) { app.showHome() }
-            RoundKey(
-                if (expanded) YoinSymbols.LibraryFilled else YoinSymbols.Library,
-                stringResource(Res.string.nav_library), app::toggleLibrary, keys = "$CMD B", selected = expanded, size = 44.dp,
-                modifier = Modifier.testTag(TitleTags.LIBRARY), fire = ClickFire.Press,
-            )
+            // One Home key (YOI-93): the Library is the panel beside the page, never a page of its own.
+            HomeKey(app.nav.current == Route.Home && !app.libraryFullScreen) { app.showHome() }
             SearchBox(app, m)
         }
         Row(
@@ -140,12 +132,10 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
 /** Test tags of the top row. */
 object TitleTags {
     const val HOME = "title.home"
-    const val LIBRARY = "title.library"
 }
 
-/** The time of day's greeting (the top row's, and compact Home's while it is shown). */
 @Composable
-fun greeting(): String {
+private fun greeting(): String {
     val h = LocalTime.now().hour
     return stringResource(
         when (h) {

@@ -110,36 +110,32 @@ class NavigatorTest {
     }
 
     @Test
-    fun theExpandedLibraryIsAStateOfThePlaceNotAPlace() {
-        val seen = mutableListOf<Boolean>()
-        val n = Navigator(startLibraryExpanded = true)
-        n.onLibraryExpanded = { seen += it }
-        assertTrue(n.libraryExpanded, "the window opens as it was left")
-        n.setLibraryExpanded(false)
-        n.setLibraryExpanded(true)
+    fun theFullScreenLibraryIsAStateOfThePlaceNotAPlace() {
+        val n = Navigator()
+        n.setLibraryFullScreen(true)
+        n.setLibraryFullScreen(false)
+        n.setLibraryFullScreen(true)
         assertFalse(n.canGoBack, "toggling never fills the history")
         assertTrue(n.libraryChangeAnimates, "a toggle glides")
         val album = Route.Album("a", DesktopSource.SUBSONIC)
         n.go(album)
-        assertFalse(n.libraryExpanded, "a page opened from the expanded Library shows large")
+        assertFalse(n.libraryFullScreen, "a page opened from the full-screen Library shows")
         assertFalse(n.libraryChangeAnimates, "a page change snaps")
         assertTrue(n.back())
-        assertTrue(n.libraryExpanded, "Back: the expanded Library again")
+        assertTrue(n.libraryFullScreen, "Back: the full-screen Library again")
         assertTrue(n.forward())
-        assertFalse(n.libraryExpanded)
-        assertEquals(listOf(false, true, false, true, false), seen)
+        assertFalse(n.libraryFullScreen)
     }
 
     @Test
-    fun openingThePageUnderTheExpandedLibraryShowsIt() {
+    fun openingThePageUnderTheFullScreenLibraryShowsIt() {
         val n = Navigator()
         val album = Route.Album("a", DesktopSource.SUBSONIC)
         n.go(album)
-        n.setLibraryExpanded(true)
+        n.setLibraryFullScreen(true)
         n.go(album)
-        assertFalse(n.libraryExpanded)
+        assertFalse(n.libraryFullScreen)
         assertEquals(album, n.current)
-        assertTrue(n.canGoBack)
         n.back()
         assertEquals(Route.Home, n.current)
         assertFalse(n.canGoBack, "no extra place")

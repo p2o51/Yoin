@@ -137,9 +137,10 @@
     <string name="panel_note">Note</string>
     <string name="queue_empty">Nothing queued</string>
     <string name="queue_title">Queue</string>
-    <string name="nav_library">Library</string>
     <string name="library_collapse">Collapse Library</string>
-    <string name="home_expand">Expand Home</string>
+    <string name="library_full_screen">Full screen</string>
+    <string name="library_exit_full_screen">Exit full screen</string>
+    <string name="library_resize">Resize the library</string>
     <string name="rail_expand">Expand Library</string>
     <string name="retry">Try again</string>
     <string name="sc_esc">Back out one layer</string>
@@ -152,7 +153,7 @@
     <string name="sc_play_pause">Play / pause</string>
     <string name="sc_playback">Playback</string>
     <string name="sc_prev_next">Previous / next</string>
-    <string name="sc_rail">Swap Library and Home</string>
+    <string name="sc_rail">Collapse / expand the library</string>
     <string name="sc_search">Search</string>
     <string name="sc_seek">Back / forward 5 s</string>
     <string name="sc_sheet">This sheet</string>

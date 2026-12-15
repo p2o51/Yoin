@@ -4,12 +4,13 @@ package com.gpo.yoin.desktop.shell
  * The window's layout rules, in dp, as one pure function so they are unit-tested (the prototype's
  * dkGeo for V1 "Tinted rooms", plus the owner's narrow-window rules of 2026-12-03):
  *
- *  - one top row ([TOP_ROW]) on the traffic lights' axis; a bottom bar ([BOTTOM_BAR], a framed room); the two rooms
- *    — Library on the left, the page on the right — then the optional right panel; [GAP] between the tinted rooms;
- *  - collapsed (the default) the Library is its rail ([RAIL_COLLAPSED]) and the page (Home or the one open) the large
- *    room; the Library expanded (YOI-93) is the large room and Home the compact one on the right ([compactHomeWidth]);
- *  - the large room keeps at least [MIN_MAIN]: as the window narrows the panel narrows first, then (Library
- *    expanded) compact Home steps aside, then the panel closes (the owner's choice is kept; it comes back with room);
+ *  - one top row ([TOP_ROW]) on the traffic lights' axis; a bottom bar ([BOTTOM_BAR], a framed room); the Library panel
+ *    on the left, the main page, the optional right panel; [GAP] between the tinted rooms;
+ *  - the Library panel (YOI-93, Spotify's "Your Library") is always there: collapsed it is the rail of covers
+ *    ([RAIL_COLLAPSED]); open it is [LIBRARY_MIN_OPEN]…[maxLibraryWidth] wide, set by dragging the gap beside it
+ *    (below [snapToRail] it snaps back to the rail); the main page takes the rest;
+ *  - the main page keeps at least [MIN_MAIN]: as the window narrows the open Library narrows, then collapses to the
+ *    rail, then the panel narrows, then it closes (the owner's choices are kept; they come back when there's room);
  *  - the search field shrinks with the window, down to a round icon;
  *  - the window never gets smaller than [MIN_WINDOW_W] × [MIN_WINDOW_H].
  */
@@ -43,9 +44,11 @@ object ShellLayout {
     const val BAR_TITLE_MIN = 120f
     const val GAP = 8f
     const val RAIL_COLLAPSED = 76f
-    /** Compact Home beside the expanded Library (YOI-93): 24 % of the window, 280…320. */
-    const val COMPACT_HOME_MIN = 280f
-    const val COMPACT_HOME_MAX = 320f
+    /** The open Library panel's least width (its title row and filter chips fit) and its first width. */
+    const val LIBRARY_MIN_OPEN = 264f
+    const val LIBRARY_DEFAULT = 320f
+    /** The open Library panel's most: this share of the window. */
+    const val LIBRARY_MAX_SHARE = 0.45f
     const val PANEL_WIDE = 360f
     const val PANEL_NARROW = 312f
     const val MIN_MAIN = 560f
@@ -57,19 +60,16 @@ object ShellLayout {
 
     data class Metrics(
         val windowWidth: Float,
-        /** The Library's rail (collapsed). */
-        val railWidth: Float,
-        /** YOI-93: the Library is the large room, Home the compact one beside it. */
-        val libraryExpanded: Boolean,
-        /** Compact Home's room beside the expanded Library; 0 = no room for it (it steps aside). */
-        val compactHomeWidth: Float,
+        /** The Library panel's width: [RAIL_COLLAPSED] (covers only) or its open width. */
+        val libraryWidth: Float,
+        /** The Library panel is open (names, filters, its search), not the rail. */
+        val libraryOpen: Boolean,
+        /** The most the Library panel may be dragged to in this window (the main page keeps [MIN_MAIN]). */
+        val libraryMaxWidth: Float,
         val panelWidth: Float,
         val panelOpen: Boolean,
-        /** The large room: the page (collapsed) or the Library (expanded). */
+        /** The main page beside the Library panel. */
         val mainWidth: Float,
-        /** The page's room beside the rail, and the Library's beside compact Home, whichever state is shown (the swap draws both). */
-        val pageWidth: Float,
-        val libraryWidth: Float,
         val search: Search,
         val searchWidth: Float,
         val showGreeting: Boolean,
@@ -81,23 +81,25 @@ object ShellLayout {
         val barTitleWidth: Float,
     )
 
-    fun compute(windowWidth: Float, libraryExpandedWanted: Boolean, panelOpenWanted: Boolean): Metrics {
+    fun compute(
+        windowWidth: Float,
+        libraryOpenWanted: Boolean,
+        panelOpenWanted: Boolean,
+        libraryWidthWanted: Float = LIBRARY_DEFAULT,
+    ): Metrics {
         val w = windowWidth.coerceAtLeast(MIN_WINDOW_W)
-        // The two rooms' row (Library | page or compact Home) beside the panel.
-        fun rooms(panel: Float) = w - GAP - (if (panel > 0) panel + GAP else 0f) - GAP
-        fun page(panel: Float) = rooms(panel) - RAIL_COLLAPSED - GAP
-        fun library(panel: Float, home: Float) = rooms(panel) - (if (home > 0) home + GAP else 0f)
+        fun main(library: Float, panel: Float) = w - GAP - library - GAP - (if (panel > 0) panel + GAP else 0f) - GAP
 
         var panelW = if (panelOpenWanted) PANEL_WIDE else 0f
-        var home = compactHomeWidth(w)
-        if (libraryExpandedWanted) {
-            if (panelW > 0 && library(panelW, home) < MIN_MAIN) panelW = PANEL_NARROW
-            if (library(panelW, home) < MIN_MAIN) home = 0f
-            if (panelW > 0 && library(panelW, home) < MIN_MAIN) panelW = 0f
-        } else {
-            if (panelW > 0 && page(panelW) < MIN_MAIN) panelW = PANEL_NARROW
-            if (panelW > 0 && page(panelW) < MIN_MAIN) panelW = 0f
+        var library = if (libraryOpenWanted) libraryWidthWanted.coerceIn(LIBRARY_MIN_OPEN, maxLibraryWidth(w)) else RAIL_COLLAPSED
+        // The open Library gives way first: narrower, down to its least, then the rail.
+        if (library > RAIL_COLLAPSED && main(library, panelW) < MIN_MAIN) {
+            library = (library - (MIN_MAIN - main(library, panelW))).coerceAtLeast(LIBRARY_MIN_OPEN)
+            if (main(library, panelW) < MIN_MAIN) library = RAIL_COLLAPSED
         }
+        if (panelW > 0 && main(library, panelW) < MIN_MAIN) panelW = PANEL_NARROW
+        if (panelW > 0 && main(library, panelW) < MIN_MAIN) panelW = 0f
+        val libraryMax = (w - GAP - GAP - (if (panelW > 0) panelW + GAP else 0f) - GAP - MIN_MAIN).coerceAtMost(maxLibraryWidth(w))
 
         val search = when {
             w >= 1180f -> Search.FIELD
@@ -109,30 +111,34 @@ object ShellLayout {
         val volumeSlider = titleRoom(true) >= BAR_TITLE_MIN
         return Metrics(
             windowWidth = w,
-            railWidth = RAIL_COLLAPSED,
-            libraryExpanded = libraryExpandedWanted,
-            compactHomeWidth = home,
+            libraryWidth = library,
+            libraryOpen = library > RAIL_COLLAPSED,
+            libraryMaxWidth = libraryMax.coerceAtLeast(RAIL_COLLAPSED),
             panelWidth = panelW,
             panelOpen = panelW > 0,
-            mainWidth = if (libraryExpandedWanted) library(panelW, home) else page(panelW),
-            pageWidth = page(panelW),
-            libraryWidth = library(panelW, home),
+            mainWidth = main(library, panelW),
             search = search,
             searchWidth = when (search) {
                 Search.FIELD -> 420f
                 Search.COMPACT -> 240f
                 Search.ICON -> 44f
             },
-            // Compact Home carries the greeting while it is shown (YOI-93): one greeting on screen.
-            showGreeting = w >= 1120f && !(libraryExpandedWanted && home > 0),
+            showGreeting = w >= 1120f,
             waveWidth = wave,
             barVolumeSlider = volumeSlider,
             barTitleWidth = titleRoom(volumeSlider).coerceIn(0f, BAR_TITLE_MAX),
         )
     }
 
-    /** Compact Home's width in a window [windowWidth] wide (YOI-93): readable covers and rows at 280…320. */
-    fun compactHomeWidth(windowWidth: Float): Float = (windowWidth * 0.24f).coerceIn(COMPACT_HOME_MIN, COMPACT_HOME_MAX)
+    /** The open Library panel's most in a window [windowWidth] wide. */
+    fun maxLibraryWidth(windowWidth: Float): Float = windowWidth * LIBRARY_MAX_SHARE
+
+    /** A drag of the gap beside the Library to [raw] dp: under [snapToRail] it is the rail, else held within [LIBRARY_MIN_OPEN]…[max]. */
+    fun dragWidth(raw: Float, max: Float): Float =
+        if (raw < snapToRail) RAIL_COLLAPSED else raw.coerceIn(LIBRARY_MIN_OPEN, max.coerceAtLeast(LIBRARY_MIN_OPEN))
+
+    /** Dragged narrower than this, the Library snaps to its rail (half way between the rail and its least open width). */
+    val snapToRail: Float get() = (RAIL_COLLAPSED + LIBRARY_MIN_OPEN) / 2
 
     /** Everything in the bar but the title block and the spacer: [tools] round keys on the right. */
     fun barFixedWidth(wave: Float, slider: Boolean, tools: Int): Float =

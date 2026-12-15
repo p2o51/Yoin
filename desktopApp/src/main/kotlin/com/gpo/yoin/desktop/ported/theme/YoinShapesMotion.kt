@@ -133,8 +133,8 @@ object YoinMotion {
     fun <T> morphSpec(): FiniteAnimationSpec<T> = if (desktop) still(DESKTOP_MORPH) else fastSpatialSpring()
 
     /**
-     * Library ⇄ Home (YOI-93): the one edge between the two rooms glides — critically damped, ≈ 300 ms on the desktop (the
-     * window's largest change of shape, read as one move rather than a jump; nothing bounces), the slow spatial spring on
+     * The Library panel folding / unfolding and going full screen (YOI-93): its edge glides — critically damped, ≈ 300 ms
+     * on the desktop (the window's largest change of shape, read as one move rather than a jump; nothing bounces), the slow spatial spring on
      * the phone profile. Reduce motion: the rooms take their sizes at once and only the contents cross-fade on this spec
      * (the shell reads [reduced]).
      */

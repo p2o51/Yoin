@@ -137,9 +137,10 @@
     <string name="panel_note">笔记</string>
     <string name="queue_empty">队列是空的</string>
     <string name="queue_title">队列</string>
-    <string name="nav_library">资料库</string>
     <string name="library_collapse">收起资料库</string>
-    <string name="home_expand">展开首页</string>
+    <string name="library_full_screen">全屏</string>
+    <string name="library_exit_full_screen">退出全屏</string>
+    <string name="library_resize">调整资料库宽度</string>
     <string name="rail_expand">展开资料库</string>
     <string name="retry">重试</string>
     <string name="sc_esc">退回一层</string>
@@ -152,7 +153,7 @@
     <string name="sc_play_pause">播放 / 暂停</string>
     <string name="sc_playback">播放</string>
     <string name="sc_prev_next">上一首 / 下一首</string>
-    <string name="sc_rail">资料库与首页互换大小</string>
+    <string name="sc_rail">收起 / 展开资料库</string>
     <string name="sc_search">搜索</string>
     <string name="sc_seek">后退 / 前进 5 秒</string>
     <string name="sc_sheet">显示本页</string>

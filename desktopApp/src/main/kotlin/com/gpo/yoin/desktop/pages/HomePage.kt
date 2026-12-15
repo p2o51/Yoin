@@ -213,8 +213,8 @@ fun HomePage(app: YoinApp) {
 }
 
 /**
- * Home's lists, for Home and compact Home (YOI-93). YOI-61 phase 2: Home as last read draws at once (Back, ⌘1, the
- * Library ⇄ Home swap) — with its scroll put back by the shell — and is read again quietly; the new read replaces it
+ * Home's lists. YOI-61 phase 2: Home as last read draws at once (Back, ⌘1, leaving the full-screen Library) — with its
+ * scroll put back by the shell — and is read again quietly; the new read replaces it
  * only if something changed.
  */
 @Composable

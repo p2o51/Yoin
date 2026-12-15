@@ -111,7 +111,7 @@ object LibraryTags {
     const val SORT = "library.sort"
     const val LAYOUT = "library.layout"
     const val GRID = "library.grid"
-    const val COLLAPSE = "library.collapse"
+    const val EXIT_FULL_SCREEN = "library.exitFullScreen"
     fun chip(f: LibraryFilter) = "library.chip.${f.name}"
     fun cell(key: String) = "library.cell.$key"
 }
@@ -180,12 +180,12 @@ private data class LibraryStoreSlice(
 )
 
 /**
- * The one Library (YOI-93): drawn in the window's large room while the Library is expanded, Home compact beside it.
- * [onCollapse] puts a key at the head's end that hands the large room back (⌘B).
+ * The one Library's full screen (YOI-93): the Library panel filling the content area. [onExitFullScreen] puts a key at
+ * the head's end that gives the page back (⌘2).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryPage(app: YoinApp, onCollapse: (() -> Unit)? = null) {
+fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     LibraryBench.pageOpened()
     val view by app.libraryFeed.state.collectAsState()
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
@@ -242,10 +242,10 @@ fun LibraryPage(app: YoinApp, onCollapse: (() -> Unit)? = null) {
             }
             // The status line takes the rest of the row (it may be empty), so the collapse key keeps the row's end.
             Box(Modifier.weight(1f)) { LibraryStatus(view) }
-            if (onCollapse != null) {
+            if (onExitFullScreen != null) {
                 RoundKey(
-                    YoinSymbols.ChevronLeft, stringResource(Res.string.library_collapse), onCollapse,
-                    modifier = Modifier.testTag(LibraryTags.COLLAPSE), keys = "${com.gpo.yoin.desktop.shell.CMD} B", size = 36.dp, iconSize = 20.dp,
+                    YoinSymbols.CloseFullscreen, stringResource(Res.string.library_exit_full_screen), onExitFullScreen,
+                    modifier = Modifier.testTag(LibraryTags.EXIT_FULL_SCREEN), keys = "${com.gpo.yoin.desktop.shell.CMD} 2", size = 36.dp, iconSize = 18.dp,
                     fire = ClickFire.Press,
                 )
             }

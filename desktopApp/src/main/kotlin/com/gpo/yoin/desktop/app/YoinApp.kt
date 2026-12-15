@@ -225,10 +225,7 @@ class YoinApp(
     @Volatile
     var windowVisible: Boolean = true
 
-    /** The history; its first place opens with the Library as the window was left (settings.railExpanded, YOI-93). */
-    val nav = Navigator(startLibraryExpanded = store.data.value.settings.railExpanded).also { n ->
-        n.onLibraryExpanded = { on -> if (store.data.value.settings.railExpanded != on) store.settings { it.copy(railExpanded = on) } }
-    }
+    val nav = Navigator()
 
     /** Inbox entries being looked for in the account in use (Mac 0.8 WP17). */
     val inboxSearchingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
@@ -315,12 +312,20 @@ class YoinApp(
         private set
 
     // Window UI state.
-    /**
-     * YOI-93: the Library is expanded — the large room, the whole Library — and Home is the compact room beside it.
-     * Collapsed (the default): Home (or the page open) large, the Library its rail. A state of the place you're on
-     * ([Navigator.libraryExpanded]), so toggling never fills Back / Forward.
-     */
-    val libraryExpanded: Boolean get() = nav.libraryExpanded
+    /** YOI-93: the Library panel is open (names, filters, its search) rather than the rail of covers. Kept in settings. */
+    var libraryOpen by mutableStateOf(store.data.value.settings.railExpanded)
+        private set
+
+    /** The open Library panel's width (dp) as last dragged. Kept in settings. */
+    var libraryWidth by mutableStateOf(store.data.value.settings.libraryWidth)
+        private set
+
+    /** The width the gap is being dragged to (null: no drag under way); the shell shows it live, [endLibraryDrag] keeps it. */
+    var libraryDragWidth by mutableStateOf<Float?>(null)
+        private set
+
+    /** The Library fills the content area over the current place (its full screen; a state of the place, YOI-93). */
+    val libraryFullScreen: Boolean get() = nav.libraryFullScreen
     var panelOpen by mutableStateOf(store.data.value.settings.panelOpen)
         private set
     var panelTab by mutableStateOf(runCatching { PanelTab.valueOf(store.data.value.settings.panelTab.uppercase()) }.getOrDefault(PanelTab.LYRICS))
@@ -748,15 +753,48 @@ class YoinApp(
 
     // --------------------------------------------------------------- the window
 
-    /** ⌘B, the top row's Library key, View › Expand / Collapse Library: Library and Home swap sizes where you are. */
-    fun toggleLibrary() = nav.setLibraryExpanded(!nav.libraryExpanded)
+    /** ⌘B, the panel's collapse key, the rail's handle, a double-click on the gap: the panel opens or folds to the rail. */
+    fun toggleLibrary() {
+        if (nav.libraryFullScreen) {
+            nav.setLibraryFullScreen(false)
+            return
+        }
+        openLibrary(!libraryOpen)
+    }
 
-    /** ⌘2, View › Library: the Library expanded (the one Library: there is no Library page). */
-    fun showLibrary() = nav.setLibraryExpanded(true)
+    fun openLibrary(open: Boolean) {
+        if (libraryOpen == open) return
+        libraryOpen = open
+        store.settings { it.copy(railExpanded = open) }
+    }
 
-    /** ⌘1, the Home key, View › Home: Home large — on Home, the expanded Library steps back to its rail (no new place). */
+    /** The gap is being dragged: the panel follows [width] (already held to the rail or the open range). */
+    fun dragLibrary(width: Float) {
+        libraryDragWidth = width
+    }
+
+    /** The drag ends: under the snap the panel is the rail (its open width kept for next time), else that width, kept. */
+    fun endLibraryDrag() {
+        val w = libraryDragWidth ?: return
+        libraryDragWidth = null
+        if (w <= com.gpo.yoin.desktop.shell.ShellLayout.RAIL_COLLAPSED) {
+            openLibrary(false)
+        } else {
+            libraryWidth = w
+            libraryOpen = true
+            store.settings { it.copy(railExpanded = true, libraryWidth = w) }
+        }
+    }
+
+    /** The panel's full-screen key (and ⌘2): the Library fills the content area, or gives it back. */
+    fun toggleLibraryFullScreen() = nav.setLibraryFullScreen(!nav.libraryFullScreen)
+
+    /** ⌘2, View › Library: the Library full screen (the one Library: there is no Library page). */
+    fun showLibrary() = nav.setLibraryFullScreen(true)
+
+    /** ⌘1, the Home key, View › Home: Home — on Home under the full-screen Library, the Library steps back (no new place). */
     fun showHome() {
-        if (nav.current == Route.Home) nav.setLibraryExpanded(false) else nav.root(Route.Home)
+        if (nav.current == Route.Home) nav.setLibraryFullScreen(false) else nav.root(Route.Home)
     }
 
     fun togglePanel(tab: PanelTab? = null) {

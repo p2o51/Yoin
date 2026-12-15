@@ -81,7 +81,7 @@ object DevHooks {
         // A scene starts from the default window: the Library collapsed (its rail), panel closed.
         if (route != null) {
             if (app.panelOpen) app.togglePanel()
-            if (app.libraryExpanded) app.toggleLibrary()
+            if (app.libraryOpen) app.openLibrary(false)
         }
         if (marks != null && app.store.data.value.notes.isEmpty()) seedMarks(app)
         CoroutineScope(Dispatchers.Swing).launch {

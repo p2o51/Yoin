@@ -8,60 +8,70 @@ import kotlin.test.assertTrue
 class ShellLayoutTest {
     @Test
     fun wideWindowKeepsEverythingTheOwnerChose() {
-        val m = ShellLayout.compute(1440f, libraryExpandedWanted = true, panelOpenWanted = true)
-        assertTrue(m.libraryExpanded)
-        assertEquals(ShellLayout.COMPACT_HOME_MAX, m.compactHomeWidth, "compact Home beside the expanded Library")
+        val m = ShellLayout.compute(1440f, libraryOpenWanted = true, panelOpenWanted = true, libraryWidthWanted = 400f)
+        assertTrue(m.libraryOpen)
+        assertEquals(400f, m.libraryWidth)
         assertEquals(ShellLayout.PANEL_WIDE, m.panelWidth)
-        assertEquals(m.libraryWidth, m.mainWidth, "the Library is the large room")
         assertTrue(m.mainWidth >= ShellLayout.MIN_MAIN)
         assertEquals(ShellLayout.Search.FIELD, m.search)
-        assertFalse(m.showGreeting, "the greeting moves into compact Home")
-        // The rooms add up: gap, Library, gap, compact Home, gap, panel, gap.
-        assertEquals(1440f, 8f + m.libraryWidth + 8f + m.compactHomeWidth + 8f + m.panelWidth + 8f, 0.01f)
-    }
-
-    @Test
-    fun collapsedIsHomeLargeBesideTheRail() {
-        val m = ShellLayout.compute(1280f, libraryExpandedWanted = false, panelOpenWanted = false)
-        assertFalse(m.libraryExpanded)
-        assertEquals(ShellLayout.RAIL_COLLAPSED, m.railWidth)
-        assertEquals(m.pageWidth, m.mainWidth)
-        assertEquals(1280f, 8f + m.railWidth + 8f + m.mainWidth + 8f, 0.01f)
         assertTrue(m.showGreeting)
+        assertEquals(1440f, 8f + m.libraryWidth + 8f + m.mainWidth + 8f + m.panelWidth + 8f, 0.01f)
     }
 
     @Test
-    fun compactHomeIsReadableAtEveryWidth() {
-        assertEquals(ShellLayout.COMPACT_HOME_MIN, ShellLayout.compute(960f, true, false).compactHomeWidth, "the minimum window keeps it")
-        assertEquals(307.2f, ShellLayout.compute(1280f, true, false).compactHomeWidth, 0.01f)
-        assertEquals(ShellLayout.COMPACT_HOME_MAX, ShellLayout.compute(2560f, true, false).compactHomeWidth)
-        listOf(960f, 1280f, 1440f, 2560f).forEach { w ->
-            val m = ShellLayout.compute(w, true, false)
-            assertTrue(m.libraryWidth >= ShellLayout.MIN_MAIN, "Library ${m.libraryWidth} at $w")
-        }
+    fun theOpenLibraryIsHeldBetweenItsLeastAndItsShareOfTheWindow() {
+        assertEquals(ShellLayout.LIBRARY_MIN_OPEN, ShellLayout.compute(1280f, true, false, 100f).libraryWidth)
+        assertEquals(1280f * ShellLayout.LIBRARY_MAX_SHARE, ShellLayout.compute(1280f, true, false, 2000f).libraryWidth, 0.01f)
+        val rail = ShellLayout.compute(1280f, false, false, 480f)
+        assertFalse(rail.libraryOpen)
+        assertEquals(ShellLayout.RAIL_COLLAPSED, rail.libraryWidth)
+        assertEquals(1280f, 8f + rail.libraryWidth + 8f + rail.mainWidth + 8f, 0.01f)
     }
 
     @Test
-    fun narrowingNarrowsThePanelThenCompactHomeStepsAsideThenThePanelCloses() {
-        val a = ShellLayout.compute(1200f, libraryExpandedWanted = true, panelOpenWanted = true)
-        assertEquals(ShellLayout.PANEL_NARROW, a.panelWidth, "the panel narrows first")
-        assertTrue(a.compactHomeWidth > 0)
-        val b = ShellLayout.compute(1120f, libraryExpandedWanted = true, panelOpenWanted = true)
-        assertEquals(0f, b.compactHomeWidth, "then compact Home steps aside")
-        assertTrue(b.panelOpen, "the owner's panel stays")
-        assertTrue(b.showGreeting, "the greeting is back in the top row")
-        listOf(a, b).forEach { assertTrue(it.mainWidth >= ShellLayout.MIN_MAIN, "main ${it.mainWidth} at ${it.windowWidth}") }
+    fun aDragSnapsToTheRailUnderHalfWay() {
+        val max = ShellLayout.compute(1280f, true, false).libraryMaxWidth
+        assertEquals(ShellLayout.RAIL_COLLAPSED, ShellLayout.dragWidth(ShellLayout.snapToRail - 1f, max))
+        assertEquals(ShellLayout.LIBRARY_MIN_OPEN, ShellLayout.dragWidth(ShellLayout.snapToRail + 1f, max))
+        assertEquals(400f, ShellLayout.dragWidth(400f, max))
+        assertEquals(max, ShellLayout.dragWidth(5000f, max))
     }
 
     @Test
-    fun narrowingCollapsedNarrowsThenClosesThePanel() {
-        val a = ShellLayout.compute(1200f, libraryExpandedWanted = false, panelOpenWanted = true)
+    fun narrowingNarrowsThenFoldsTheLibraryThenNarrowsThenClosesThePanel() {
+        val a = ShellLayout.compute(1280f, libraryOpenWanted = true, panelOpenWanted = true, libraryWidthWanted = 480f)
+        assertTrue(a.libraryOpen)
+        assertTrue(a.libraryWidth < 480f, "the open Library narrows first")
         assertEquals(ShellLayout.PANEL_WIDE, a.panelWidth)
-        val b = ShellLayout.compute(1000f, libraryExpandedWanted = false, panelOpenWanted = true)
-        assertEquals(ShellLayout.PANEL_NARROW, b.panelWidth, "the panel narrows")
-        val c = ShellLayout.compute(960f, libraryExpandedWanted = false, panelOpenWanted = true)
-        assertFalse(c.panelOpen, "and closes when the main page would fall under its minimum")
-        listOf(a, b, c).forEach { assertTrue(it.mainWidth >= ShellLayout.MIN_MAIN, "main ${it.mainWidth} at ${it.windowWidth}") }
+        val b = ShellLayout.compute(1200f, libraryOpenWanted = true, panelOpenWanted = true, libraryWidthWanted = 480f)
+        assertFalse(b.libraryOpen, "then folds to the rail")
+        assertEquals(ShellLayout.PANEL_WIDE, b.panelWidth)
+        val c = ShellLayout.compute(1000f, libraryOpenWanted = true, panelOpenWanted = true)
+        assertEquals(ShellLayout.PANEL_NARROW, c.panelWidth, "then the panel narrows")
+        val d = ShellLayout.compute(960f, libraryOpenWanted = false, panelOpenWanted = true)
+        assertFalse(d.panelOpen, "and closes when the main page would fall under its minimum")
+        listOf(a, b, c, d).forEach { assertTrue(it.mainWidth >= ShellLayout.MIN_MAIN, "main ${it.mainWidth} at ${it.windowWidth}") }
+    }
+
+    @Test
+    fun homeIsOneColumnBesideAWideLibraryAndTwoBesideTheRail() {
+        assertTrue(ShellLayout.homeTwoColumns(ShellLayout.compute(1280f, false, false).mainWidth))
+        assertFalse(ShellLayout.homeTwoColumns(ShellLayout.compute(1280f, true, false, 320f).mainWidth))
+        assertFalse(ShellLayout.homeTwoColumns(ShellLayout.compute(1280f, true, false, 480f).mainWidth))
+    }
+
+    @Test
+    fun theLibraryPanelListsWhatWasPlayedFirstAndFilters() {
+        fun item(id: String, kind: com.gpo.yoin.desktop.data.ItemKind, title: String, sub: String? = null) =
+            com.gpo.yoin.desktop.data.LibraryItem(id, kind, com.gpo.yoin.desktop.player.DesktopSource.SUBSONIC, title, subtitle = sub)
+        val a = item("a", com.gpo.yoin.desktop.data.ItemKind.ALBUM, "Harbor Lights", "Kiri Ono")
+        val b = item("b", com.gpo.yoin.desktop.data.ItemKind.ALBUM, "夜航船", "陈绮贞")
+        val p = item("p", com.gpo.yoin.desktop.data.ItemKind.PLAYLIST, "夜行")
+        val r = item("r", com.gpo.yoin.desktop.data.ItemKind.ARTIST, "Kiri Ono")
+        assertEquals(listOf(b, a, p, r), panelItems(listOf(b), listOf(a, b, p, r), PanelFilter.ALL, ""))
+        assertEquals(listOf(p), panelItems(listOf(b), listOf(a, p, r), PanelFilter.PLAYLISTS, ""))
+        assertEquals(listOf(a, r), panelItems(emptyList(), listOf(a, b, p, r), PanelFilter.ALL, "kiri"), "title or artist")
+        assertEquals(listOf(b, p), panelItems(emptyList(), listOf(a, b, p, r), PanelFilter.ALL, "夜"))
     }
 
     @Test

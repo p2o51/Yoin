@@ -57,9 +57,9 @@ import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 val LocalMainWidth = compositionLocalOf { 800f }
 
 /**
- * The window (prototype V1 "Tinted rooms"): the top row, then the two rooms — Library | the page, or with the Library
- * expanded Library | compact Home ([LibraryHomeRooms], YOI-93) — and the optional right panel as cover-tinted rounded
- * rooms, the bottom bar, and Focus over everything.
+ * The window (prototype V1 "Tinted rooms"): the top row, then the Library panel | the gap | the one main page
+ * ([LibraryAndPage], YOI-93) and the optional right panel as cover-tinted rounded rooms, the bottom bar, and Focus over
+ * everything.
  */
 @Composable
 fun YoinShell(app: YoinApp) {
@@ -71,9 +71,9 @@ fun YoinShell(app: YoinApp) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        val m = ShellLayout.compute(maxWidth.value, app.libraryExpanded, app.panelOpen)
-        // Each place's saved state (YOI-61 phase 2), and the Library's (YOI-93: its scroll and filter survive the swap and
-        // the pages opened from it), held here so a room's content can leave composition and come back as it was.
+        val m = ShellLayout.compute(maxWidth.value, app.libraryOpen, app.panelOpen, app.libraryWidth)
+        // Each place's saved state (YOI-61 phase 2), and the full-screen Library's (YOI-93: its scroll survives full
+        // screen and the pages opened from it), held here so a room's content can leave composition and come back as it was.
         val pages = rememberSaveableStateHolder()
         DisposableEffect(app.nav, pages) {
             app.nav.onForget = { pages.removeState(it) }
@@ -82,8 +82,8 @@ fun YoinShell(app: YoinApp) {
         Column(Modifier.fillMaxSize()) {
             TitleRow(app, m)
             Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ShellLayout.GAP.dp)) {
-                LibraryHomeRooms(app, m, pages, Modifier.weight(1f).fillMaxHeight()) {
-                    CompositionLocalProvider(LocalMainWidth provides m.pageWidth) {
+                LibraryAndPage(app, m, pages, Modifier.weight(1f).fillMaxHeight()) {
+                    run {
                         val current = app.nav.current
                         if (YoinMotion.desktop) {
                             // YOI-61: the new page replaces the old one in the next frame — no cross-fade, no scale,

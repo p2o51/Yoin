@@ -7,8 +7,8 @@ import androidx.compose.runtime.setValue
 import com.gpo.yoin.desktop.player.DesktopSource
 
 /**
- * The one main page the window shows. Library isn't a route (YOI-93): it is the window's other room — the rail beside
- * the page, or, expanded, the large room with Home compact beside it ([Navigator.libraryExpanded]).
+ * The one main page the window shows. Library isn't a route (YOI-93): it is the panel beside the page, which can also
+ * fill the whole content area ([Navigator.libraryFullScreen]).
  */
 sealed interface Route {
     data object Home : Route
@@ -40,14 +40,14 @@ sealed interface Route {
  * starts at the top (a browser's rule). [onForget] hears the keys of places that left the history for good, so their
  * saved state can go.
  */
-class Navigator(start: Route = Route.Home, startLibraryExpanded: Boolean = false) {
-    /** A place in the history: its page, and whether the Library was expanded over it (YOI-93). */
-    private class Entry(val route: Route, val key: Long, libraryExpanded: Boolean = false) {
-        var libraryExpanded by mutableStateOf(libraryExpanded)
+class Navigator(start: Route = Route.Home) {
+    /** A place in the history: its page, and whether the Library filled the content area over it (YOI-93). */
+    private class Entry(val route: Route, val key: Long) {
+        var libraryFullScreen by mutableStateOf(false)
     }
 
     private var nextKey = 0L
-    private var entry by mutableStateOf(Entry(start, nextKey++, startLibraryExpanded))
+    private var entry by mutableStateOf(Entry(start, nextKey++))
     private val backStack = mutableStateListOf<Entry>()
     private val forwardStack = mutableStateListOf<Entry>()
 
@@ -63,42 +63,34 @@ class Navigator(start: Route = Route.Home, startLibraryExpanded: Boolean = false
     val canGoForward: Boolean get() = forwardStack.isNotEmpty()
 
     /**
-     * YOI-93: the Library expanded — the large room — with Home compact beside it, over the current place. A property of
-     * the place, not a place of its own: [setLibraryExpanded] (⌘B, the Library key) changes it where you are, so toggling
-     * never fills the history; every page opened ([go], [replace]) starts collapsed, shown large; Back / Forward bring a
-     * place back as it was left (an album opened from the expanded Library → Back → the expanded Library again).
+     * YOI-93: the Library fills the content area (its full screen) over the current place. A property of the place, not
+     * a place of its own: [setLibraryFullScreen] changes it where you are, so it never fills the history; every page
+     * opened ([go], [replace]) starts without it; Back / Forward bring a place back as it was left (an album opened from
+     * the full-screen Library → Back → the full-screen Library again).
      */
-    val libraryExpanded: Boolean get() = entry.libraryExpanded
+    val libraryFullScreen: Boolean get() = entry.libraryFullScreen
 
-    /** The last change of [libraryExpanded] was a toggle where you are (it glides), not a page change (it snaps, YOI-61). */
+    /** The last change of [libraryFullScreen] was a toggle where you are (it glides), not a page change (it snaps, YOI-61). */
     var libraryChangeAnimates by mutableStateOf(false)
         private set
 
-    /** Told every change of [libraryExpanded] (the window keeps the last one: settings.railExpanded). */
-    var onLibraryExpanded: (Boolean) -> Unit = {}
-
-    fun setLibraryExpanded(on: Boolean) {
-        if (entry.libraryExpanded == on) return
+    fun setLibraryFullScreen(on: Boolean) {
+        if (entry.libraryFullScreen == on) return
         libraryChangeAnimates = true
-        entry.libraryExpanded = on
-        onLibraryExpanded(on)
+        entry.libraryFullScreen = on
     }
 
-    /** [entry] is shown now: tell [onLibraryExpanded] if the Library's state changed with it (no glide: a page change). */
     private fun show(next: Entry) {
-        val was = entry.libraryExpanded
         libraryChangeAnimates = false
         entry = next
-        if (next.libraryExpanded != was) onLibraryExpanded(next.libraryExpanded)
     }
 
     fun go(route: Route) {
         if (route == current) {
-            // The page already under the expanded Library: opening it shows it (collapses the Library), no new place.
-            if (entry.libraryExpanded) {
+            // The page already under the full-screen Library: opening it shows it, no new place.
+            if (entry.libraryFullScreen) {
                 libraryChangeAnimates = false
-                entry.libraryExpanded = false
-                onLibraryExpanded(false)
+                entry.libraryFullScreen = false
             }
             return
         }

@@ -189,7 +189,7 @@ object MacMenus {
                     MenuCommand("view.forward", Res.string.mb_forward, MenuKey(KeyEvent.VK_CLOSE_BRACKET), enabled = app.nav.canGoForward, action = main { app.nav.forward() }),
                     MenuSeparator("view.s2"),
                     MenuCommand(
-                        "view.rail", if (app.libraryExpanded) Res.string.mb_collapse_rail else Res.string.mb_expand_rail, MenuKey(KeyEvent.VK_B),
+                        "view.rail", if (app.libraryOpen) Res.string.mb_collapse_rail else Res.string.mb_expand_rail, MenuKey(KeyEvent.VK_B),
                         action = main { app.toggleLibrary() },
                     ),
                     MenuCommand(
