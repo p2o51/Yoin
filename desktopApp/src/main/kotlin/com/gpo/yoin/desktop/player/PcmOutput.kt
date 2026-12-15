@@ -43,7 +43,8 @@ interface PcmOutput {
  * within that.
  */
 class JavaSoundOutput : PcmOutput {
-    private var line: SourceDataLine? = null
+    /** Volatile: [framesPlayed] and [write] read it without the monitor, which [open] holds while the old line drains. */
+    @Volatile private var line: SourceDataLine? = null
     override var format: PcmFormat? = null
         private set
     private var paused = false
@@ -51,10 +52,11 @@ class JavaSoundOutput : PcmOutput {
     @Synchronized
     override fun open(format: PcmFormat) {
         if (this.format == format && line != null) return
-        line?.let { old ->
-            old.drain()
-            old.close()
-        }
+        // The old line plays out first (the new song's position counts from the new line, 0 meanwhile).
+        val old = line
+        line = null
+        old?.drain()
+        old?.close()
         val af = AudioFormat(format.rate.toFloat(), 16, format.channels, true, ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN)
         val l = AudioSystem.getSourceDataLine(af)
         l.open(af, (format.rate * format.frameBytes * BUFFER_MS / 1000).toInt())
@@ -64,7 +66,7 @@ class JavaSoundOutput : PcmOutput {
     }
 
     override fun write(data: ByteArray, offset: Int, length: Int) {
-        val l = synchronized(this) { line } ?: return
+        val l = line ?: return
         var off = offset
         var left = length
         while (left > 0) {
@@ -76,7 +78,6 @@ class JavaSoundOutput : PcmOutput {
         }
     }
 
-    @Synchronized
     override fun framesPlayed(): Long = line?.longFramePosition ?: 0
 
     @Synchronized
