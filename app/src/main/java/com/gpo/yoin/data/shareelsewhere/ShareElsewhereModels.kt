@@ -164,21 +164,13 @@ data class ShareElsewhereState(
         picks[service] ?: (slots.firstOrNull { it.service == service }?.result as? ServiceResult.Found)?.candidates?.firstOrNull()
 
     /**
-     * The service tiles: the friends' apps first; then loaded ones (in panel order), the ones still searching, the
-     * failed and the empty, so a tile that is still loading never sits in front of one that can be sent.
+     * The service tiles, one per service, in the panel's fixed order: the listener's friends' apps first (in their
+     * order), then the rest as [slots] hold them. Only the order decides where a tile sits, never what a service
+     * answered or when (owner 2026-12-16, YOI-99): a tile fills in where it stands, and one that found nothing, or
+     * that Yoin can't search, stays put as a quiet tile of its own.
      */
     val cards: List<ServiceSlot>
-        get() = slots.filter { it.result !is ServiceResult.SearchOnWeb }.sortedWith(
-            // The friends' apps first (slots already hold them in the listener's order), then by state.
-            compareBy<ServiceSlot> { if (it.service in friends) 0 else 1 }.thenBy {
-                when (it.result) {
-                    is ServiceResult.Found -> 0
-                    ServiceResult.Loading -> 1
-                    is ServiceResult.Failed -> 2
-                    else -> 3
-                }
-            },
-        )
+        get() = slots.sortedBy { if (it.service in friends) 0 else 1 }
 
     /** The listener changed the search: song.link's page names the subject, not the new words, so it steps aside. */
     val queryEdited: Boolean get() = query != subject.defaultQuery
@@ -203,10 +195,10 @@ data class ShareElsewhereState(
             it.result is ServiceResult.Found || it.result == ServiceResult.Loading || it.result is ServiceResult.Failed
         }
 
-    /** Services Yoin can't search, offered as "Search on …" rows. */
+    /** Services Yoin can't search (their tiles open the service's own search). */
     val webOnly: List<ServiceSlot> get() = slots.filter { it.result is ServiceResult.SearchOnWeb }
 
-    /** Services that answered with nothing: one quiet line at the bottom. */
+    /** Services that answered with nothing. */
     val empty: List<YoinMusicLinkService> get() = slots.filter { it.result == ServiceResult.Empty }.map { it.service }
 
     /** Every searched service is done and none found anything (and there is no aggregate card). */

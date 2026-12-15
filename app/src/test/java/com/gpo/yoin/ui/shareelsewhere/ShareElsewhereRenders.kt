@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +53,7 @@ import org.robolectric.annotation.GraphicsMode
  * Review renders of Share elsewhere (not a check: skipped unless YOIN_RENDER_OUT names a folder): the five
  * scenarios (song, album, artist, versions, slow network, nothing found) in the app-tiles layout, as the sheet sits
  * over a page, into `<YOIN_RENDER_OUT>/tiles-<scenario>-<device>-<theme>-<lang>.png`, the re-pick sheet, and entry-motion frames
- * (`tiles-motion-<ms>ms.png`), and keyline overlays (`…-keylines.png`).
+ * (`tiles-motion-<ms>ms.png`), keyline overlays (`…-keylines.png`), and the tiles filling in place (`fill-*.png`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*ShareElsewhereRenders*'`
  */
@@ -142,10 +144,82 @@ abstract class ShareElsewhereRenderBase {
         }
     }
 
-    private fun save(dir: File, name: String) {
+    /**
+     * The tiles filling in (YOI-99), into `fill-*.png`: the panel at three moments (every tile searching; half
+     * answered, out of order; every service answered, Deezer with nothing), on a window tall enough for every tile;
+     * or ([fade]) one tile's answer fading in (`fill-fade-<ms>ms.png`) with the tiles around it held still, and
+     * those frames side by side (`fill-fade-strip.png`, cropped to the tiles).
+     */
+    protected fun fill(heightDp: Int, fade: Boolean) {
+        val dir = requireOut()
+        val fixtures = fixtures(dir)
+        val half = setOf(com.gpo.yoin.shared.openin.YoinMusicLinkService.AppleMusic, com.gpo.yoin.shared.openin.YoinMusicLinkService.Tidal, com.gpo.yoin.shared.openin.YoinMusicLinkService.LineMusic, com.gpo.yoin.shared.openin.YoinMusicLinkService.QQMusic)
+        val fading = com.gpo.yoin.shared.openin.YoinMusicLinkService.NetEaseMusic
+        var state by androidx.compose.runtime.mutableStateOf(fixtures.filling(emptySet(), linkReady = false))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                ProvidePreviewWindow(widthDp = 412, heightDp = heightDp) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalStaggerEnabled provides false) {
+                        SheetFrame(rises = false, fullHeight = true) { bottom ->
+                            ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
+                        }
+                    }
+                }
+            }
+        }
+        settle()
+        if (!fade) save(dir, "fill-1-skeleton")
+        state = fixtures.filling(half, linkReady = true)
+        settle()
+        if (!fade) {
+            save(dir, "fill-2-half")
+            state = fixtures.filling(fixtures.fillingServices.toSet(), linkReady = true, notFound = com.gpo.yoin.shared.openin.YoinMusicLinkService.Deezer)
+            settle()
+            save(dir, "fill-3-done")
+            return
+        }
+        // One more answer: frames through its fade.
+        state = fixtures.filling(half + fading, linkReady = true)
+        val frames = mutableListOf<Bitmap>()
+        var at = 0L
+        for (frame in FADE_FRAMES) {
+            rule.mainClock.advanceTimeBy(frame - at)
+            at = frame
+            Thread.sleep(120)
+            frames += save(dir, "fill-fade-${frame}ms")
+        }
+        saveStrip(dir, frames)
+    }
+
+    /** [frames] side by side, cropped to the tiles' band, each labelled with its time. */
+    private fun saveStrip(dir: File, frames: List<Bitmap>) {
+        val first = frames.first()
+        val top = (first.height * 0.24f).toInt()
+        val bottom = (first.height * 0.78f).toInt()
+        val gap = 24
+        val label = 64
+        val strip = Bitmap.createBitmap(frames.size * (first.width + gap) - gap, bottom - top + label, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(strip)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.BLACK
+            textSize = 40f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        frames.forEachIndexed { i, bitmap ->
+            val x = i * (first.width + gap)
+            canvas.drawText("${FADE_FRAMES[i]} ms", x + 16f, 48f, text)
+            canvas.drawBitmap(bitmap, android.graphics.Rect(0, top, bitmap.width, bottom), android.graphics.Rect(x, label, x + bitmap.width, label + bottom - top), null)
+        }
+        File(dir, "fill-fade-strip.png").outputStream().use { strip.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun save(dir: File, name: String): Bitmap {
         rule.waitForIdle()
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return bitmap
     }
 
     private fun requireOut(): File {
@@ -261,6 +335,7 @@ abstract class ShareElsewhereRenderBase {
     private companion object {
         val StatusBarHeight = 36.dp
         val MOTION_FRAMES = listOf(60L, 140L, 240L, 400L, 700L)
+        val FADE_FRAMES = listOf(0L, 40L, 80L, 120L, 160L, 220L, 300L)
     }
 }
 
@@ -332,4 +407,18 @@ class ShareElsewhereRendersRepick : ShareElsewhereRenderBase() {
 @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
 class ShareElsewhereRendersMotion : ShareElsewhereRenderBase() {
     @Test fun frames() = motion()
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
+class ShareElsewhereRendersFill : ShareElsewhereRenderBase() {
+    @Test fun frames() = fill(heightDp = 915, fade = true)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w412dp-h1400dp-notnight-xxhdpi")
+class ShareElsewhereRendersFillMoments : ShareElsewhereRenderBase() {
+    @Test fun moments() = fill(heightDp = 1400, fade = false)
 }

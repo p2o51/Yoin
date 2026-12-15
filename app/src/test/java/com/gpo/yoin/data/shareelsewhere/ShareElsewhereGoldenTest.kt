@@ -394,6 +394,15 @@ class ShareElsewhereGoldenTest {
                 slot(YoinMusicLinkService.AppleMusic, ServiceResult.Empty),
                 slot(YoinMusicLinkService.QQMusic, failed),
             ) to emptySet(),
+            // The first vector's services, answered the other way round: the same tiles in the same order (YOI-99).
+            listOf(
+                slot(YoinMusicLinkService.AppleMusic, web),
+                slot(YoinMusicLinkService.QQMusic, failed),
+                slot(YoinMusicLinkService.NetEaseMusic, found),
+                slot(YoinMusicLinkService.Deezer, ServiceResult.Empty),
+                slot(YoinMusicLinkService.Tidal, ServiceResult.Loading),
+                slot(YoinMusicLinkService.Qobuz, found),
+            ) to emptySet(),
         )
 
         val PAGES: List<Pair<String, ShareKind>> = listOf(

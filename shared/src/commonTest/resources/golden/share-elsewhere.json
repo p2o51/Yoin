@@ -2502,10 +2502,12 @@
             ],
             "friends": [],
             "cards": [
-                "QQMusic",
                 "AppleMusic",
+                "QQMusic",
+                "NetEaseMusic",
                 "Deezer",
-                "NetEaseMusic"
+                "Tidal",
+                "Qobuz"
             ],
             "webOnly": [
                 "Tidal",
@@ -2545,8 +2547,8 @@
                 "Tidal"
             ],
             "cards": [
-                "QQMusic",
                 "Tidal",
+                "QQMusic",
                 "AppleMusic",
                 "NetEaseMusic",
                 "Deezer"
@@ -2597,7 +2599,8 @@
             "friends": [],
             "cards": [
                 "AppleMusic",
-                "QQMusic"
+                "QQMusic",
+                "Tidal"
             ],
             "webOnly": [
                 "Tidal"
@@ -2622,14 +2625,59 @@
             ],
             "friends": [],
             "cards": [
-                "QQMusic",
-                "AppleMusic"
+                "AppleMusic",
+                "QQMusic"
             ],
             "webOnly": [],
             "empty": [
                 "AppleMusic"
             ],
             "phase": "Done",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "AppleMusic",
+                    "state": "SearchOnWeb"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Failed"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "state": "Found"
+                },
+                {
+                    "service": "Deezer",
+                    "state": "Empty"
+                },
+                {
+                    "service": "Tidal",
+                    "state": "Loading"
+                },
+                {
+                    "service": "Qobuz",
+                    "state": "Found"
+                }
+            ],
+            "friends": [],
+            "cards": [
+                "AppleMusic",
+                "QQMusic",
+                "NetEaseMusic",
+                "Deezer",
+                "Tidal",
+                "Qobuz"
+            ],
+            "webOnly": [
+                "AppleMusic"
+            ],
+            "empty": [
+                "Deezer"
+            ],
+            "phase": "Partial",
             "nothingFound": false
         }
     ],

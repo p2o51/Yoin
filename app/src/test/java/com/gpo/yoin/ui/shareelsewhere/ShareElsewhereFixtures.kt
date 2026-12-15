@@ -45,6 +45,28 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
         Scenario.Nothing -> nothing()
     }
 
+    /**
+     * The everyday song's panel part-way through its searches (YOI-99): the [arrived] services have answered as in
+     * [Scenario.Track] ([notFound] with nothing instead), the rest are still searching, and song.link's page is
+     * read once [linkReady].
+     */
+    fun filling(arrived: Set<YoinMusicLinkService>, linkReady: Boolean, notFound: YoinMusicLinkService? = null): ShareElsewhereState {
+        val done = everyday()
+        return done.copy(
+            slots = done.slots.map { slot ->
+                when {
+                    slot.service !in arrived -> slot.copy(result = ServiceResult.Loading)
+                    slot.service == notFound -> slot.copy(result = ServiceResult.Empty)
+                    else -> slot
+                }
+            },
+            aggregate = if (linkReady) done.aggregate else AggregateState.Loading,
+        )
+    }
+
+    /** The everyday song's services, in the panel's order. */
+    val fillingServices: List<YoinMusicLinkService> get() = everyday().slots.map { it.service }
+
     private fun build(
         subject: ShareSubject,
         aggregate: AggregateState,

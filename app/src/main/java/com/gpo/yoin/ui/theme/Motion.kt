@@ -6,6 +6,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally as composeExpandHorizontally
@@ -565,6 +566,28 @@ object YoinMotion {
         ),
         shrinkTowards = shrinkTowards,
     )
+
+    /**
+     * Content filling in place, its container's size and place fixed (YOI-99: a Share elsewhere tile's result
+     * replacing its skeleton): a short cross-fade on the standard curve. [reduced] (the reduced profile, or the
+     * system's "remove animations"): a plain swap.
+     */
+    fun fillInPlace(reduced: Boolean): androidx.compose.animation.ContentTransform =
+        androidx.compose.animation.ContentTransform(
+            targetContentEnter = if (reduced) EnterTransition.None else composeFadeIn(animationSpec = fillInPlaceSpec()),
+            initialContentExit = if (reduced) ExitTransition.None else composeFadeOut(animationSpec = fillInPlaceSpec()),
+            sizeTransform = null,
+        )
+
+    /** [fillInPlace]'s timing, for what fades beside it (a tile's colour). */
+    fun <T> fillInPlaceSpec(reduced: Boolean = false): FiniteAnimationSpec<T> =
+        if (reduced) snap() else tween(durationMillis = FILL_IN_PLACE_MS, easing = StandardEasing)
+
+    /** ~200–250 ms (owner 2026-12-16); iOS ShareTile.fillDuration and HarmonyOS MotionTokens mirror it. */
+    const val FILL_IN_PLACE_MS = 220
+
+    /** Material's standard easing curve. */
+    private val StandardEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
     // Inert NavDisplay specs — the shell's own NavDisplay holds the single
     // Shell route and never pushes/pops; detail pages are Activities or, on a

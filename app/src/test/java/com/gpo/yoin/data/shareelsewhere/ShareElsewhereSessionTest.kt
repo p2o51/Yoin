@@ -302,14 +302,57 @@ class ShareElsewhereSessionTest {
     }
 
     @Test
-    fun should_putLoadedCardsFirst_when_somePending() = runTest {
+    fun should_keepTheServiceOrder_whateverAnswersFirst() = runTest {
+        val services = listOf(AppleMusic, QQMusic, NetEaseMusic, Qobuz)
         val searcher = FakeSearcher(setOf(AppleMusic, QQMusic, NetEaseMusic))
-        val session = session(spotifySubject, listOf(AppleMusic, QQMusic, NetEaseMusic, Qobuz), searcher, aggregate = null)
+        val session = session(spotifySubject, services, searcher, aggregate = null)
         session.start()
         runCurrent()
+        // Every tile is there from the start, in the listener's order, and stays in it as answers come in.
+        assertEquals(services, session.state.value.cards.map { it.service })
         searcher.answer(NetEaseMusic, listOf(candidate(NetEaseMusic)))
+        runCurrent()
+        assertEquals(services, session.state.value.cards.map { it.service })
         searcher.fail(AppleMusic, IOException("offline"))
         runCurrent()
-        assertEquals(listOf(NetEaseMusic, QQMusic, AppleMusic), session.state.value.cards.map { it.service })
+        assertEquals(services, session.state.value.cards.map { it.service })
+        searcher.answer(QQMusic, emptyList())
+        runCurrent()
+        // Found nothing, or can't be searched: still a tile, still in its place.
+        assertEquals(ServiceResult.Empty, session.state.value.result(QQMusic))
+        assertTrue(session.state.value.result(Qobuz) is ServiceResult.SearchOnWeb)
+        assertEquals(services, session.state.value.cards.map { it.service })
     }
+
+    @Test
+    fun should_orderTilesByServiceOrderAlone_forEveryArrivalOrder() {
+        val services = listOf(AppleMusic, QQMusic, NetEaseMusic, YoinMusicLinkService.Deezer, Tidal)
+        val answers: Map<YoinMusicLinkService, ServiceResult> = mapOf(
+            AppleMusic to ServiceResult.Found(listOf(candidate(AppleMusic))),
+            QQMusic to ServiceResult.Empty,
+            NetEaseMusic to ServiceResult.Failed(ShareFailure.Timeout),
+            YoinMusicLinkService.Deezer to ServiceResult.Found(listOf(candidate(YoinMusicLinkService.Deezer))),
+            Tidal to ServiceResult.SearchOnWeb("https://tidal.com/search?q=x"),
+        )
+        listOf(emptySet(), setOf(NetEaseMusic, Tidal)).forEach { friends ->
+            val expected = services.sortedBy { if (it in friends) 0 else 1 }
+            permutations(services).forEach { arrival ->
+                var state = ShareElsewhereState(
+                    subject = spotifySubject,
+                    query = spotifySubject.defaultQuery,
+                    slots = services.map { ServiceSlot(it, ServiceResult.Loading) },
+                    aggregate = AggregateState.Unavailable,
+                    friends = friends,
+                )
+                assertEquals(expected, state.cards.map { it.service })
+                arrival.forEach { service ->
+                    state = state.copy(slots = state.slots.map { if (it.service == service) it.copy(result = answers.getValue(service)) else it })
+                    assertEquals("after $service in $arrival", expected, state.cards.map { it.service })
+                }
+            }
+        }
+    }
+
+    private fun <T> permutations(items: List<T>): List<List<T>> =
+        if (items.size <= 1) listOf(items) else items.flatMap { head -> permutations(items - head).map { listOf(head) + it } }
 }
