@@ -53,8 +53,13 @@ import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.devices_open_spotify_sub_win
+import com.gpo.yoin.desktop.res.devices_this_mac_win
 import com.gpo.yoin.desktop.res.devices_airplay_section
 import com.gpo.yoin.desktop.res.devices_choose_macos
+import com.gpo.yoin.desktop.res.devices_choose_win
+import com.gpo.yoin.desktop.res.devices_note_win
+import com.gpo.yoin.desktop.res.devices_sound_section_win
 import com.gpo.yoin.desktop.res.devices_current
 import com.gpo.yoin.desktop.res.devices_follows_macos
 import com.gpo.yoin.desktop.res.devices_open_spotify_sub
@@ -145,7 +150,7 @@ private fun DevicesPopover(app: YoinApp, p: Popover.Devices, anchor: Rect, visib
 @Composable
 fun MacDevicesCard(app: YoinApp) {
     val s by app.playback.collectAsState()
-    val thisMac = stringResource(Res.string.devices_this_mac)
+    val thisMac = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win))
     Column(Modifier.fillMaxWidth()) {
         PopoverHeader(stringResource(Res.string.devices_title), stringResource(Res.string.devices_playing_on, s.playingOn ?: thisMac))
         Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 6.dp)) {
@@ -171,7 +176,7 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
     LaunchedEffect(Unit) { player.refreshDevices() }
     val active = player.activeDeviceId
     val current = ui.devices.firstOrNull { it.isActive || (it.id != null && it.id == active) }
-    val thisMac = stringResource(Res.string.devices_this_mac)
+    val thisMac = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win))
     Column(Modifier.fillMaxWidth().testTag(SpotifyTags.DEVICES)) {
         PopoverHeader(
             stringResource(Res.string.devices_title),
@@ -214,7 +219,7 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
             }
             if (ui.loaded && ui.devices.none { it.id == ui.thisMacId && ui.thisMacId != null }) {
                 DeviceRow(
-                    YoinSymbols.Launch, stringResource(Res.string.spotify_open), stringResource(Res.string.devices_open_spotify_sub), current = false, playing = false,
+                    YoinSymbols.Launch, stringResource(Res.string.spotify_open), stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_open_spotify_sub, Res.string.devices_open_spotify_sub_win)), current = false, playing = false,
                     modifier = Modifier.testTag(SpotifyTags.OPEN_SPOTIFY),
                 ) { app.openSpotify() }
             }
@@ -225,13 +230,14 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
 
 @Composable
 private fun HandOff(app: YoinApp) {
-    SectionLabel(stringResource(Res.string.devices_airplay_section))
+    // Windows: its own sound settings, no AirPlay (YOI-80: the Mac's wording showed on Windows).
+    SectionLabel(stringResource(osRes(Res.string.devices_airplay_section, Res.string.devices_sound_section_win)))
     val c = MaterialTheme.colorScheme
     PlainRow(Modifier.testTag(DevicesTags.HANDOFF), onClick = { app.soundSettings() }) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(YoinSymbols.Headphones, null, Modifier.size(20.dp), tint = c.onSurfaceVariant) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(stringResource(Res.string.devices_choose_macos), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
-            Text(stringResource(Res.string.devices_follows_macos), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Text(stringResource(osRes(Res.string.devices_choose_macos, Res.string.devices_choose_win)), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
+            Text(stringResource(osRes(Res.string.devices_follows_macos, Res.string.devices_note_win)), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
         Icon(YoinSymbols.Launch, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
     }
@@ -294,7 +300,7 @@ private fun DeviceRow(icon: ImageVector, title: String, detail: String?, current
 @Composable
 private fun SpotifyDeviceRow(d: SpotifyDevice, isThisMac: Boolean, current: Boolean, playing: Boolean, onClick: () -> Unit) {
     val detail = listOfNotNull(
-        if (isThisMac) stringResource(Res.string.devices_this_mac) else null,
+        if (isThisMac) stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win)) else null,
         if (current) stringResource(Res.string.devices_current) else null,
     ).joinToString(" · ").ifEmpty { d.type.lowercase().replaceFirstChar { it.uppercase() } }
     DeviceRow(

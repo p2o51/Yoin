@@ -116,4 +116,26 @@ class ShellLayoutTest {
             assertTrue(used <= w, "bar fits at $w ($used)")
         }
     }
+
+    @Test
+    fun theTopRowsEndGroupNeverRunsUnderWindowsCaptionButtons() {
+        val caption = 138f // three 46 dp caption buttons
+        for (w in listOf(960f, 1040f, 1180f, 1280f, 1440f, 1920f)) {
+            val m = ShellLayout.compute(w, false, false, titleEndInset = caption)
+            val half = when (m.search) {
+                ShellLayout.Search.FIELD -> (44f + 8f + 420f) / 2
+                ShellLayout.Search.COMPACT -> (44f + 8f + 240f) / 2
+                ShellLayout.Search.ICON -> (44f + 8f + 44f) / 2
+            }
+            val end = ShellLayout.TITLE_END_KEYS + (if (m.showGreeting) ShellLayout.TITLE_GREETING else 0f) + caption
+            assertTrue(w / 2 - half >= end, "end group fits beside the search at $w (${m.search}, greeting ${m.showGreeting})")
+        }
+        // The Mac (no inset) keeps its thresholds.
+        assertEquals(ShellLayout.Search.FIELD, ShellLayout.compute(1180f, false, false).search)
+        assertTrue(ShellLayout.compute(1120f, false, false).showGreeting)
+        // Windows keeps the full search field on a 1280 window, the greeting only once there's room.
+        assertEquals(ShellLayout.Search.FIELD, ShellLayout.compute(1280f, false, false, titleEndInset = caption).search)
+        assertTrue(ShellLayout.compute(1280f, false, false, titleEndInset = caption).showGreeting)
+        assertTrue(!ShellLayout.compute(1180f, false, false, titleEndInset = caption).showGreeting)
+    }
 }

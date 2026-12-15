@@ -120,10 +120,13 @@ void main() {
     final container = await pump(tester, const SmartAssistScreen());
     expect(find.text('While you listen'), findsOneWidget);
     expect(find.text('Models and services'), findsOneWidget);
-    for (final title in ['Lyrics', 'About and Ask', 'Home and Memories', 'Online AI']) {
-      expect(find.text(title), findsOneWidget);
+    expect(find.text('Online AI'), findsOneWidget);
+    // What only hands off to the online AI is a line of text, not a row into a page (owner, YOI-90).
+    for (final title in ['Lyrics', 'About and Ask', 'Home and Memories']) {
+      expect(find.text(title), findsNothing);
     }
-    expect(find.text('No API key'), findsNWidgets(4));
+    expect(find.text('Tap Translate on the lyrics page. Gemini translates into English'), findsOneWidget);
+    expect(find.text('No API key'), findsOneWidget);
     // Magic links & sharing works without a key: the clipboard, then the apps.
     expect(find.text('Magic links & sharing'), findsOneWidget);
     expect(linksSummary(tester), ['Clipboard detection on', 'All 9 apps']);
@@ -134,9 +137,19 @@ void main() {
     await notifier.setGeminiKey('k');
     await notifier.setTier(AiTier.best);
     await tester.pumpAndSettle();
-    expect(find.text('Translation by Gemini'), findsOneWidget);
+    for (final title in ['Lyrics translation', 'Song and album About', 'Memories titles']) {
+      expect(find.text(title), findsOneWidget);
+    }
+    expect(find.text('Gemini writes song and album background'), findsOneWidget);
     expect(find.text('Ask Gemini'), findsOneWidget);
-    expect(find.text('Memories titles'), findsOneWidget);
+    expect(find.text("Ask about the song you're playing"), findsOneWidget);
+    expect(find.text('Gemini writes titles and lines for your album Memories'), findsOneWidget);
+    // No card under them and nothing to tap.
+    for (final key in ['assist-translation', 'assist-about-info', 'assist-ask', 'assist-memories']) {
+      final row = find.byKey(ValueKey(key));
+      expect(find.descendant(of: row, matching: find.byType(InkWell)), findsNothing);
+      expect(find.ancestor(of: row, matching: find.byType(SettingsSegments)), findsNothing);
+    }
     expect(find.text('Gemini (Best)'), findsOneWidget);
 
     // One tier: the service alone.
@@ -153,7 +166,6 @@ void main() {
     await notifier.setCustomModel('my-model');
     await tester.pumpAndSettle();
     expect(find.text('Custom (my-model)'), findsOneWidget);
-    expect(find.text('Translation by Custom'), findsOneWidget);
     expect(find.text('Ask AI'), findsOneWidget);
   });
 
@@ -163,8 +175,7 @@ void main() {
     expect(find.text('听歌时，帮你一点小忙'), findsOneWidget);
     expect(find.text('听歌时'), findsOneWidget);
     expect(find.text('模型与服务'), findsOneWidget);
-    expect(find.text('首页与 Memories'), findsOneWidget);
-    expect(find.text('未填写密钥'), findsNWidgets(4));
+    expect(find.text('未填写密钥'), findsOneWidget);
     expect(find.text('魔法链接与魔法分享'), findsOneWidget);
     expect(linksSummary(tester), ['剪贴板识别已开启', '全部 9 个应用']);
 
@@ -172,7 +183,8 @@ void main() {
     await notifier.setProvider(AiProvider.qwen);
     await notifier.setKey(AiProvider.qwen, 'q');
     await tester.pumpAndSettle();
-    expect(find.text('千问翻译'), findsOneWidget);
+    expect(find.text('歌词翻译'), findsOneWidget);
+    expect(find.text('由千问整理歌曲与专辑背景'), findsOneWidget);
     expect(find.text('问千问'), findsOneWidget);
     expect(find.text('在线 AI'), findsOneWidget);
   });
@@ -204,32 +216,16 @@ void main() {
     await tapText(tester, 'Smart assist');
     expect(find.byType(SmartAssistScreen), findsOneWidget);
 
-    await tapText(tester, 'Lyrics');
-    expect(find.byType(AssistLyricsScreen), findsOneWidget);
-    expect(find.text('Lyrics translation'), findsOneWidget);
-    expect(find.text('Tap Translate on the lyrics page. Gemini translates into English'), findsOneWidget);
-    await tapText(tester, 'Lyrics translation');
-    expect(find.byType(AiSettingsScreen), findsOneWidget);
-    expect(find.text('Online AI'), findsWidgets);
+    // The online AI's lines are text: tapping one opens nothing.
+    await tapText(tester, 'Song and album About');
+    expect(find.byType(SmartAssistScreen), findsOneWidget);
+    expect(find.byType(AiSettingsScreen), findsNothing);
 
+    await tapText(tester, 'Online AI');
+    expect(find.byType(AiSettingsScreen), findsOneWidget);
     await tester.pageBack();
     await settle(tester);
     expect(find.byType(AiSettingsScreen), findsNothing);
-    expect(find.byType(AssistLyricsScreen), findsOneWidget);
-    await tester.pageBack();
-    await settle(tester);
-
-    await tapText(tester, 'About and Ask');
-    expect(find.text('Song and album About'), findsOneWidget);
-    expect(find.text('Gemini writes song and album background'), findsOneWidget);
-    expect(find.text("Ask about the song you're playing"), findsOneWidget);
-    await tester.pageBack();
-    await settle(tester);
-
-    await tapText(tester, 'Home and Memories');
-    expect(find.text('Gemini writes titles and lines for your album Memories'), findsOneWidget);
-    await tester.pageBack();
-    await settle(tester);
 
     await tapText(tester, 'Magic links & sharing');
     expect(find.byType(MusicLinksScreen), findsOneWidget);
@@ -253,12 +249,6 @@ void main() {
         .selected;
     expect(picked(), {0});
 
-    await tapText(tester, 'About and Ask');
-    expect(find.byType(AssistAboutScreen), findsOneWidget);
-    expect(picked(), {0}, reason: 'every page under Smart assist keeps its row the open one');
-
-    await tester.tap(find.byType(DetailBackButton).last);
-    await settle(tester);
     await tapText(tester, 'Magic links & sharing');
     expect(find.byType(MusicLinksScreen), findsOneWidget);
     expect(picked(), {0}, reason: 'Magic links is a Smart assist page');
@@ -266,27 +256,22 @@ void main() {
     await settle(tester);
     expect(find.byType(SmartAssistScreen), findsOneWidget);
 
-    await tapText(tester, 'About and Ask');
-    await tapText(tester, 'Song and album About');
+    await tapText(tester, 'Online AI');
     expect(find.byType(AiSettingsScreen), findsOneWidget);
-    expect(picked(), {0});
+    expect(picked(), {0}, reason: 'every page under Smart assist keeps its row the open one');
 
-    // Back in the pane: to the page Online AI was opened from, then to Smart assist.
-    await tester.tap(find.byType(DetailBackButton).last);
-    await settle(tester);
-    expect(find.byType(AssistAboutScreen), findsOneWidget);
+    // Back in the pane: to Smart assist.
     await tester.tap(find.byType(DetailBackButton).last);
     await settle(tester);
     expect(find.byType(SmartAssistScreen), findsOneWidget);
-    expect(find.byType(AssistAboutScreen), findsNothing);
+    expect(find.byType(AiSettingsScreen), findsNothing);
   });
 
   test('should_returnToThePageItCameFrom_when_onlineAiGoesBack', () {
     expect(const AiPane().parent, const SmartAssistPane());
-    expect(const AiPane(from: AssistLyricsPane()).parent, const AssistLyricsPane());
-    expect(const AssistHomePane().parent, const SmartAssistPane());
+    expect(const AiPane(from: MusicLinksPane()).parent, const MusicLinksPane());
     expect(const SmartAssistPane().parent, isNull);
     expect(const MusicLinksPane().parent, const SmartAssistPane());
-    expect(const AiPane(from: AssistAboutPane()), isNot(const AiPane()));
+    expect(const AiPane(from: MusicLinksPane()), isNot(const AiPane()));
   });
 }

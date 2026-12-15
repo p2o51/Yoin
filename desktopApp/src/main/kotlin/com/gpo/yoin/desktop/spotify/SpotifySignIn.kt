@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.spotify
 
+import com.gpo.yoin.desktop.auth.LoopbackRedirect
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -7,8 +8,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The sign-in round trip (Android `SpotifyOAuthActivity`): open Spotify's authorize page in the browser with a
  * fresh PKCE pair and state, wait for `yoin://auth/spotify/callback` ([handleCallback], from the URL-scheme
- * handler), check the state, swap the code for tokens and read `/me`. One sign-in at a time; a new one cancels
- * the old.
+ * handler) — or, with [loopback] (off the Mac), for [SpotifyAuthConfig.LOOPBACK_REDIRECT_URI] on a [LoopbackRedirect]
+ * — check the state, swap the code for tokens and read `/me`. One sign-in at a time; a new one cancels the old.
  */
 class SpotifySignIn(
     private val http: SpotifyHttp,
@@ -16,6 +17,9 @@ class SpotifySignIn(
     private val authBase: String = SpotifyAuthConfig.authBase(),
     private val apiBase: String = SpotifyAuthConfig.apiBase(),
     private val now: () -> Long = System::currentTimeMillis,
+    private val loopback: Boolean = SpotifyAuthConfig.usesLoopback,
+    /** The loopback listener's port (tests use 0: any free port). */
+    private val loopbackPort: Int = SpotifyAuthConfig.LOOPBACK_PORT,
 ) {
     sealed interface Result {
         data class Success(val tokens: SpotifyTokens, val me: SpotifyMe) : Result
@@ -37,7 +41,7 @@ class SpotifySignIn(
 
     val inProgress: Boolean get() = pending != null
 
-    suspend fun signIn(clientId: String, timeoutMs: Long = 10 * 60_000L): Result {
+    suspend fun signIn(clientId: String, timeoutMs: Long = if (loopback) LoopbackRedirect.SIGN_IN_TIMEOUT_MS else 10 * 60_000L): Result {
         val id = clientId.trim()
         if (id.isEmpty()) return Result.Failed("Add your Spotify Client ID first")
         cancel()
@@ -45,8 +49,19 @@ class SpotifySignIn(
         val p = Pending(SpotifyPkce.state(), pkce.verifier, id)
         pending = p
         val auth = SpotifyAuthService(http, authBase)
+        var listener: LoopbackRedirect? = null
         try {
-            val url = auth.authorizeUrl(id, pkce.challenge, p.state)
+            if (loopback) {
+                listener = try {
+                    LoopbackRedirect.open(loopbackPort, SpotifyAuthConfig.LOOPBACK_PATH, fallbackToAnyPort = true) { q ->
+                        p.callback.complete(SpotifyCallback.fromQuery(q))
+                    }
+                } catch (e: java.io.IOException) {
+                    return Result.Failed("Yoin couldn't wait for Spotify's sign-in page (${e.message}). Try again.")
+                }
+            }
+            val redirectUri = listener?.redirectUri ?: SpotifyAuthConfig.REDIRECT_URI
+            val url = auth.authorizeUrl(id, pkce.challenge, p.state, redirectUri = redirectUri)
             lastAuthorizeUrl = url
             openUrl(url)
             val cb = withTimeoutOrNull(timeoutMs) { p.callback.await() } ?: return Result.Cancelled
@@ -54,7 +69,7 @@ class SpotifySignIn(
                 is SpotifyCallback.Error -> if (cb.error == "access_denied" || cb.error == "cancelled") Result.Cancelled else Result.Failed("Spotify auth error: ${cb.error}")
                 is SpotifyCallback.Code -> {
                     if (cb.state != p.state) return Result.Failed("Spotify state nonce mismatch — possible replay")
-                    val token = auth.exchangeCode(cb.code, p.verifier, id)
+                    val token = auth.exchangeCode(cb.code, p.verifier, id, redirectUri)
                     val refresh = token.refreshToken ?: return Result.Failed("Spotify did not return a refresh token")
                     val tokens = SpotifyTokens(
                         accessToken = token.accessToken,
@@ -74,6 +89,7 @@ class SpotifySignIn(
         } catch (e: Throwable) {
             return Result.Failed(e.message ?: "Spotify auth failed")
         } finally {
+            listener?.close()
             if (pending === p) pending = null
         }
     }

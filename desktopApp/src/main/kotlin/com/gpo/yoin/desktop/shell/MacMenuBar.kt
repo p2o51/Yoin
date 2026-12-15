@@ -67,7 +67,7 @@ class MacMenuBar(private val app: YoinApp) {
                         val item = if (e.checked != null) JCheckBoxMenuItem(text(e.label), e.checked) else JMenuItem(text(e.label))
                         e.key?.let { k ->
                             var mods = 0
-                            if (k.cmd) mods = mods or KeyEvent.META_DOWN_MASK
+                            if (k.cmd) mods = mods or com.gpo.yoin.desktop.DesktopOs.shortcutMask
                             if (k.shift) mods = mods or KeyEvent.SHIFT_DOWN_MASK
                             if (k.alt) mods = mods or KeyEvent.ALT_DOWN_MASK
                             item.accelerator = KeyStroke.getKeyStroke(k.keyCode, mods)

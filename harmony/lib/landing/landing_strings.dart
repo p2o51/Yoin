@@ -27,7 +27,7 @@ class LandingStrings {
   String get appleTitle =>
       _zh ? 'Apple Music 需要一个开发者令牌。' : 'Apple Music needs a developer token.'; // landing_apple_title
   String get appleBody => _zh
-      ? '你需要一个开发者令牌来使用 Apple MusicKit。如果没有，也可以直接使用 Yoin 提供的。'
+      ? '使用 Apple MusicKit 需要开发者令牌。没有的话，可以直接用 Yoin 提供的。'
       : "You need a developer token to use Apple MusicKit. If you don't have one, you can use the one provided by Yoin."; // landing_apple_body
   String get homeTitle => _zh ? '首页上放些什么？' : 'What goes on Home?'; // landing_home_title
   String get readyTitle => _zh ? '都准备好了。' : 'All set.'; // landing_ready_title
@@ -76,7 +76,7 @@ class LandingStrings {
 
   // ── Home ────────────────────────────────────────────────────────────
   String get homeRowsNote => _zh
-      ? '要更改分区显示的行数，之后长按首页即可。'
+      ? '之后长按首页，可以改每个分区显示几行。'
       : 'To change how many rows a section shows, long-press Home later.'; // landing_home_rows_note
   String homeDrag(String section) => _zh ? '调整“$section”的顺序' : 'Reorder $section'; // landing_home_drag
 

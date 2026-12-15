@@ -18,6 +18,24 @@ import kotlinx.serialization.json.Json
 object SpotifyAuthConfig {
     /** Registered in the user's Spotify app; the Mac app claims the `yoin` URL scheme (Info.plist). */
     const val REDIRECT_URI = "yoin://auth/spotify/callback"
+
+    /**
+     * Off the Mac (Windows, YOI-80) no URL scheme brings the browser back, so Spotify redirects to a one-shot listener
+     * on 127.0.0.1 ([com.gpo.yoin.desktop.auth.LoopbackRedirect]). Spotify only redirects to URIs registered in the
+     * Spotify app (developer.spotify.com dashboard, Redirect URIs): add [LOOPBACK_REDIRECT_URI] there next to
+     * [REDIRECT_URI]. Loopback must be the IP literal over http (`localhost` is refused) and the dashboard wants a
+     * port, hence a fixed one; if it's taken, any free port is used (Spotify accepts any loopback port in a PKCE
+     * request whose path matches a registered loopback URI).
+     */
+    const val LOOPBACK_PORT = 43819
+    const val LOOPBACK_PATH = "/callback"
+    const val LOOPBACK_REDIRECT_URI = "http://127.0.0.1:$LOOPBACK_PORT$LOOPBACK_PATH"
+
+    /** The browser comes back through the loopback listener (off the Mac; `-Dyoin.spotify.loopback` on the Mac). */
+    val usesLoopback: Boolean get() = !com.gpo.yoin.desktop.DesktopOs.isMac || setting("yoin.spotify.loopback") != null
+
+    /** The redirect URI the user registers in their Spotify app on this OS (Settings shows it to copy). */
+    val redirectUri: String get() = if (usesLoopback) LOOPBACK_REDIRECT_URI else REDIRECT_URI
     const val DEFAULT_AUTH_BASE = "https://accounts.spotify.com"
     const val DEFAULT_API_BASE = "https://api.spotify.com"
 
@@ -122,7 +140,7 @@ class SpotifyAuthException(val code: Int, message: String, val oauthError: Strin
     val isRefreshTokenRevoked: Boolean get() = oauthError == "invalid_grant"
 }
 
-/** What `yoin://auth/spotify/callback?…` carried. */
+/** What `yoin://auth/spotify/callback?…` (or the loopback redirect's query) carried. */
 sealed interface SpotifyCallback {
     data class Code(val code: String, val state: String) : SpotifyCallback
     data class Error(val error: String, val state: String?) : SpotifyCallback
@@ -136,6 +154,11 @@ sealed interface SpotifyCallback {
                 val (k, v) = it.split('=', limit = 2)
                 URLDecoder.decode(k, Charsets.UTF_8) to URLDecoder.decode(v, Charsets.UTF_8)
             }
+            return fromQuery(q)
+        }
+
+        /** The redirect's decoded query: a code, or Spotify's error. */
+        fun fromQuery(q: Map<String, String>): SpotifyCallback {
             q["error"]?.let { return Error(it, q["state"]) }
             val code = q["code"] ?: return Error("missing_code", q["state"])
             return Code(code, q["state"].orEmpty())
@@ -148,21 +171,27 @@ class SpotifyAuthService(
     private val http: SpotifyHttp,
     private val authBase: String = SpotifyAuthConfig.authBase(),
 ) {
-    fun authorizeUrl(clientId: String, challenge: String, state: String, scopes: List<String> = SpotifyAuthConfig.SCOPES): String =
+    fun authorizeUrl(
+        clientId: String,
+        challenge: String,
+        state: String,
+        scopes: List<String> = SpotifyAuthConfig.SCOPES,
+        redirectUri: String = SpotifyAuthConfig.REDIRECT_URI,
+    ): String =
         "$authBase/authorize?" + listOf(
             "response_type" to "code",
             "client_id" to clientId,
-            "redirect_uri" to SpotifyAuthConfig.REDIRECT_URI,
+            "redirect_uri" to redirectUri,
             "code_challenge_method" to "S256",
             "code_challenge" to challenge,
             "state" to state,
             "scope" to scopes.joinToString(" "),
         ).joinToString("&") { (k, v) -> "$k=${enc(v)}" }
 
-    suspend fun exchangeCode(code: String, verifier: String, clientId: String): TokenResponse = postToken(
+    suspend fun exchangeCode(code: String, verifier: String, clientId: String, redirectUri: String = SpotifyAuthConfig.REDIRECT_URI): TokenResponse = postToken(
         "grant_type" to "authorization_code",
         "code" to code,
-        "redirect_uri" to SpotifyAuthConfig.REDIRECT_URI,
+        "redirect_uri" to redirectUri,
         "client_id" to clientId,
         "code_verifier" to verifier,
     )

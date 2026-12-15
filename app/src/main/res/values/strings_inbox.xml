@@ -69,8 +69,8 @@
     <string name="inbox_full_badge_cd">Inbox is full</string>
     <string name="inbox_full_title">Inbox capacity</string>
     <plurals name="inbox_full_body">
-        <item quantity="one">The free Inbox holds %1$d song. Once it\'s full, the oldest one quietly makes room for each new one.</item>
-        <item quantity="other">The free Inbox holds %1$d songs. Once it\'s full, the oldest one quietly makes room for each new one.</item>
+        <item quantity="one">The free Inbox holds %1$d song. Once it\'s full, each new one replaces the oldest.</item>
+        <item quantity="other">The free Inbox holds %1$d songs. Once it\'s full, each new one replaces the oldest.</item>
     </plurals>
     <string name="inbox_full_price">$1.99 · pay once, keep it</string>
     <string name="inbox_full_unlock">Unlock unlimited Inbox</string>

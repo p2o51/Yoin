@@ -1,7 +1,7 @@
 package com.gpo.yoin.desktop.app
 
+import com.gpo.yoin.desktop.data.assertOwnerOnly
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
@@ -63,7 +63,7 @@ class CrashLogTest {
         secrets.forEach { assertFalse(it in all, "\"$it\" reached the log") }
         assertTrue("try 19" in dir.resolve("yoin.log").readText(), "the newest lines are in yoin.log")
         files.forEach { assertTrue(Files.size(dir.resolve(it)) <= 600 + 200) }
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("yoin.log"))))
+        assertOwnerOnly(dir.resolve("yoin.log"))
     }
 
     @Test

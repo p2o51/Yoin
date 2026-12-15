@@ -173,7 +173,7 @@ AVQueuePlayer's FLAC → MP3 move, end-of-queue, and Now Playing with artwork.
 
 ## Not done / gaps
 
-- Spotify Connect playback (stub reports an error).
+- Spotify Connect playback (`SpotifyConnectPlayer`, Web API remote via `RoutingDesktopPlayer`): unit-tested (`SpotifyConnectPlayerTest`) and exercised against `scripts/mac/mock_spotify_desktop.py`; not yet verified against a real Spotify account (`docs/mac-ui.md`, "Spotify").
 - Media keys / Control Center buttons: handlers are registered and mapped (unit-tested on the JVM
   side), but not pressed for real; whether ApplicationMusicPlayer also registers its own remote
   handlers on macOS is unverified. What Control Center actually displays was not captured

@@ -3,6 +3,8 @@ package com.gpo.yoin.desktop.app
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.mb_report_problem_win
+import com.gpo.yoin.desktop.res.app_about_title
 import com.gpo.yoin.desktop.res.mb_add_to_playlist
 import com.gpo.yoin.desktop.res.mb_back
 import com.gpo.yoin.desktop.res.mb_bring_all_to_front
@@ -263,8 +265,17 @@ object MacMenus {
                     MenuCommand("help.shortcuts", Res.string.mb_shortcuts, action = main { app.overlay = Overlay.Shortcuts }),
                     MenuSeparator("help.s1"),
                     MenuCommand("help.licenses", Res.string.mb_licenses, action = w::showLicenses),
-                    MenuCommand("help.report", Res.string.mb_report_problem, action = w::showLogs),
-                ),
+                    MenuCommand(
+                        "help.report",
+                        if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.mb_report_problem else Res.string.mb_report_problem_win,
+                        action = w::showLogs,
+                    ),
+                ) + if (com.gpo.yoin.desktop.DesktopOs.isMac) {
+                    emptyList()
+                } else {
+                    // The Mac's About is in the app menu; Windows has none, so it closes Help (YOI-75).
+                    listOf(MenuSeparator("help.s2"), MenuCommand("help.about", Res.string.app_about_title, action = w::showAbout))
+                },
             ),
         )
     }

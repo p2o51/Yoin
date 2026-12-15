@@ -14,8 +14,8 @@ import kotlin.test.assertTrue
 
 /** Mac 0.8 WP2: two Yoin processes never run on one data dir (one store.json). */
 class SingleInstanceTest {
-    // Unix socket paths are limited to ~104 bytes: keep the dir short.
-    private val dir: Path = Files.createTempDirectory(Paths.get("/tmp"), "yoin-si")
+    // Unix socket paths are limited to ~104 bytes: keep the dir short (Windows' temp folder is short enough).
+    private val dir: Path = if (com.gpo.yoin.desktop.DesktopOs.isWindows) Files.createTempDirectory("yoin-si") else Files.createTempDirectory(Paths.get("/tmp"), "yoin-si")
     private var child: Process? = null
 
     @AfterTest

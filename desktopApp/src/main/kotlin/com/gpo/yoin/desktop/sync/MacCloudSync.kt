@@ -64,14 +64,17 @@ class MacCloudSync(
     private val syncDir: Path?,
     /** Where the first pull backs up the Drive folder (a dated folder per backup); null = a temp folder. */
     private val backupDir: Path?,
-    oauth: GoogleOAuthClient = GoogleOAuthClient(),
+    oauth: GoogleOAuthClient = GoogleAuthConfig.defaultClient(),
     driveBase: String? = GoogleAuthConfig.driveBase(),
-    private val deviceName: String = "Mac",
+    /** How other devices list this one in Settings › Sync (Windows says Windows, not Mac). */
+    private val deviceName: String = if (com.gpo.yoin.desktop.DesktopOs.isWindows) "Windows PC" else "Mac",
     clock: () -> Long = System::currentTimeMillis,
     private val debounceMs: Long = CloudSyncCore.LOCAL_DEBOUNCE_MS,
+    /** The browser comes back through a loopback listener (off the Mac) rather than the URL scheme. */
+    loopback: Boolean = GoogleAuthConfig.usesLoopback,
 ) {
     val tokens = GoogleTokens(secrets, oauth, clock)
-    val signIn = GoogleSignIn(oauth, openUrl)
+    val signIn = GoogleSignIn(oauth, openUrl, loopback)
     val domain = MacSyncDomain(store)
 
     private val syncStore = InMemorySyncStore().also { s -> load()?.let(s::restore) }
@@ -86,7 +89,7 @@ class MacCloudSync(
                 tokens = provider,
                 apiBase = driveBase?.let { it + "drive/v3/" } ?: DriveAppDataClient.DEFAULT_API_BASE,
                 uploadBase = driveBase?.let { it + "upload/drive/v3/" } ?: DriveAppDataClient.DEFAULT_UPLOAD_BASE,
-                userAgent = "Yoin-macOS/$VERSION_CODE (gzip)",
+                userAgent = "Yoin-${if (com.gpo.yoin.desktop.DesktopOs.isWindows) "Windows" else "macOS"}/$VERSION_CODE (gzip)",
             )
         },
         deviceName = { deviceName },

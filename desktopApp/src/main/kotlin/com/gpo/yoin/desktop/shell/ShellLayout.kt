@@ -81,11 +81,21 @@ object ShellLayout {
         val barTitleWidth: Float,
     )
 
+    /** The top row's end group without the greeting: shortcuts, settings, avatar, their gaps and the end margin. */
+    const val TITLE_END_KEYS = 150f
+    /** The greeting and its margin, at its longest ("Good afternoon"). */
+    const val TITLE_GREETING = 116f
+
+    /**
+     * [titleEndInset]: what the system's caption buttons take at the top row's end (Windows' minimise / maximise /
+     * close, 51 YOI-75); the centred search and the greeting give way so the end group never runs under them.
+     */
     fun compute(
         windowWidth: Float,
         libraryOpenWanted: Boolean,
         panelOpenWanted: Boolean,
         libraryWidthWanted: Float = LIBRARY_DEFAULT,
+        titleEndInset: Float = 0f,
     ): Metrics {
         val w = windowWidth.coerceAtLeast(MIN_WINDOW_W)
         fun main(library: Float, panel: Float) = w - GAP - library - GAP - (if (panel > 0) panel + GAP else 0f) - GAP
@@ -101,10 +111,17 @@ object ShellLayout {
         if (panelW > 0 && main(library, panelW) < MIN_MAIN) panelW = 0f
         val libraryMax = (w - GAP - GAP - (if (panelW > 0) panelW + GAP else 0f) - GAP - MIN_MAIN).coerceAtMost(maxLibraryWidth(w))
 
+        // Room between the centred Home + search group (half [searchHalf] wide) and the window's end.
+        fun endRoom(searchHalf: Float) = w / 2 - searchHalf - titleEndInset
         val search = when {
-            w >= 1180f -> Search.FIELD
-            w >= 1040f -> Search.COMPACT
+            w >= 1180f && endRoom(FIELD_HALF) >= TITLE_END_KEYS -> Search.FIELD
+            w >= 1040f && endRoom(COMPACT_HALF) >= TITLE_END_KEYS -> Search.COMPACT
             else -> Search.ICON
+        }
+        val searchHalf = when (search) {
+            Search.FIELD -> FIELD_HALF
+            Search.COMPACT -> COMPACT_HALF
+            Search.ICON -> ICON_HALF
         }
         val wave = (w * 0.2f).coerceIn(200f, 340f)
         val titleRoom = { slider: Boolean -> w - 2 * BAR_FRAME - barFixedWidth(wave, slider, tools = 4) - 12f }
@@ -123,7 +140,7 @@ object ShellLayout {
                 Search.COMPACT -> 240f
                 Search.ICON -> 44f
             },
-            showGreeting = w >= 1120f,
+            showGreeting = w >= 1120f && endRoom(searchHalf) >= TITLE_END_KEYS + TITLE_GREETING,
             waveWidth = wave,
             barVolumeSlider = volumeSlider,
             barTitleWidth = titleRoom(volumeSlider).coerceIn(0f, BAR_TITLE_MAX),
@@ -139,6 +156,11 @@ object ShellLayout {
 
     /** Dragged narrower than this, the Library snaps to its rail (half way between the rail and its least open width). */
     val snapToRail: Float get() = (RAIL_COLLAPSED + LIBRARY_MIN_OPEN) / 2
+
+    // Home (44) + 8 + the search field, halved.
+    private const val FIELD_HALF = (44f + 8f + 420f) / 2
+    private const val COMPACT_HALF = (44f + 8f + 240f) / 2
+    private const val ICON_HALF = (44f + 8f + 44f) / 2
 
     /** Everything in the bar but the title block and the spacer: [tools] round keys on the right. */
     fun barFixedWidth(wave: Float, slider: Boolean, tools: Int): Float =

@@ -16,16 +16,18 @@ import 'settings_strings.dart';
 
 /*
  * Settings › Smart assist (智慧辅助; Android SmartAssistPage.kt, owner 2026-12-02): what used to be AI features, plus Magic links.
- * The page opens on an illustration (SmartAssistHeader), then the assists as rows, each into its own page:
+ * The page opens on an illustration (SmartAssistHeader), then what the online AI does as plain rows, icon and
+ * words on no card and nothing to tap (lyrics translation, About, Ask, Memories titles), then the rows:
  *
- *   While you listen — Lyrics (translation) · About and Ask (About, Ask) · Home and Memories (Memories titles) ·
- *   Magic links & sharing (clipboard, each app's switch; MusicLinksScreen)
+ *   While you listen — Magic links & sharing (clipboard, each app's switch; MusicLinksScreen)
  *   Models and services — Online AI (the old AI page: service, tier, key, language, Try a song)
  *
- * A feature sits where the user meets it (lyrics page, About, Home), not by which model runs it. HarmonyOS has
- * what Android's online AI service does here; what Android runs on Gemini Nano or Lyra Sing (finding lyrics by
- * the original release name, Sing, suggested questions, the Home greeting, Lyric Cards) and so the On-device
- * models row are not on HarmonyOS.
+ * HarmonyOS has what Android's online AI service does here; what Android runs on Gemini Nano or Lyra Sing (finding
+ * lyrics by the original release name, Sing, suggested questions, the Home greeting, Lyric Cards) and so the
+ * On-device models row are not on HarmonyOS. Android's Lyrics, About and Ask and Home and Memories pages hold those
+ * switches under their online-AI rows; here those pages would hold those rows alone, so they sit on this page
+ * instead of rows into pages with nothing to set (owner, YOI-90: what only hands off to the online AI keeps its icon
+ * but no card, isn't something to tap, and goes to the top).
  */
 
 /// Settings › Features and appearance › Smart assist (Android SmartAssistItem): the service in use (only the
@@ -71,33 +73,38 @@ class SmartAssistScreen extends ConsumerWidget {
       children: [
         const SmartAssistHeader(),
         const SizedBox(height: SettingsMetrics.sectionGap),
-        SettingsGroup(
-          title: strings.assistGroupListening,
+        OnlineAiRows(
           children: [
             SettingsItem(
-              key: const ValueKey('assist-lyrics'),
-              icon: YoinSymbols.lyrics,
-              title: strings.assistLyricsTitle,
-              summary: ai.isReady ? strings.assistTranslationBy(ai.provider) : strings.assistAiNoKey,
-              onTap: () => open(const AssistLyricsPane()),
+              key: const ValueKey('assist-translation'),
+              icon: YoinSymbols.translate,
+              title: strings.assistLyricsTranslationTitle,
+              summary: strings.assistLyricsTranslationBody(ai.provider, ai.targetLanguage),
             ),
             SettingsItem(
-              key: const ValueKey('assist-about'),
+              key: const ValueKey('assist-about-info'),
+              icon: YoinSymbols.article,
+              title: strings.assistAboutInfoTitle,
+              summary: strings.assistAboutInfoBody(ai.provider),
+            ),
+            SettingsItem(
+              key: const ValueKey('assist-ask'),
               icon: YoinSymbols.dialogue,
-              title: strings.assistAboutTitle,
-              summary: ai.isReady ? strings.assistAsk(ai.provider) : strings.assistAiNoKey,
-              onTap: () => open(const AssistAboutPane()),
+              title: strings.assistAsk(ai.provider),
+              summary: strings.assistAboutAskBody,
             ),
             SettingsItem(
-              key: const ValueKey('assist-home'),
-              icon: YoinSymbols.home,
-              title: strings.assistHomeTitle,
-              // Android leads with the Home greeting (Gemini Nano); here the page holds Memories titles alone.
-              summary: ai.isReady ? strings.assistMemoriesTitle : strings.assistAiNoKey,
-              onTap: () => open(const AssistHomePane()),
+              key: const ValueKey('assist-memories'),
+              icon: YoinSymbols.memory,
+              title: strings.assistMemoriesTitle,
+              summary: strings.assistMemoriesBody(ai.provider),
             ),
-            MusicLinksEntryRow(onOpen: () => open(const MusicLinksPane())),
           ],
+        ),
+        const SizedBox(height: SettingsMetrics.sectionGap),
+        SettingsGroup(
+          title: strings.assistGroupListening,
+          children: [MusicLinksEntryRow(onOpen: () => open(const MusicLinksPane()))],
         ),
         const SizedBox(height: SettingsMetrics.sectionGap),
         SettingsGroup(
@@ -129,103 +136,19 @@ String onlineAiSummary(SettingsStrings strings, AiSettings ai) {
   return detail == null || detail.isEmpty ? service : strings.assistServiceWithTier(service, detail);
 }
 
-/// Smart assist › Lyrics: translation by the AI service, into the answer language.
-class AssistLyricsScreen extends ConsumerWidget {
-  const AssistLyricsScreen({super.key, this.inPane = false});
+/// What the online AI does (Android OnlineAiRows; owner, YOI-90): [SettingsItem]s without onTap, so they keep their
+/// icon, title and line but sit on no card, with no ink and nothing to tap.
+class OnlineAiRows extends StatelessWidget {
+  const OnlineAiRows({super.key, required this.children});
 
-  final bool inPane;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final strings = SettingsStrings.of(context);
-    final ai = ref.watch(aiSettingsProvider).value ?? const AiSettings();
-    return SettingsSubPage(
-      title: strings.assistLyricsTitle,
-      inPane: inPane,
-      paneBack: inPane,
-      children: [
-        SettingsSegments(
-          children: [
-            SettingsItem(
-              key: const ValueKey('assist-translation'),
-              icon: YoinSymbols.translate,
-              title: strings.assistLyricsTranslationTitle,
-              summary: strings.assistLyricsTranslationBody(ai.provider, ai.targetLanguage),
-              onTap: () => openSmartAssistPage(context, const AiPane(from: AssistLyricsPane())),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Smart assist › About and Ask: About and Ask, both by the AI service.
-class AssistAboutScreen extends ConsumerWidget {
-  const AssistAboutScreen({super.key, this.inPane = false});
-
-  final bool inPane;
+  final List<SettingsItem> children;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final strings = SettingsStrings.of(context);
-    final ai = ref.watch(aiSettingsProvider).value ?? const AiSettings();
-    return SettingsSubPage(
-      title: strings.assistAboutTitle,
-      inPane: inPane,
-      paneBack: inPane,
-      children: [
-        SettingsSegments(
-          children: [
-            SettingsItem(
-              key: const ValueKey('assist-about-info'),
-              icon: YoinSymbols.article,
-              title: strings.assistAboutInfoTitle,
-              summary: strings.assistAboutInfoBody(ai.provider),
-              onTap: () => openSmartAssistPage(context, const AiPane(from: AssistAboutPane())),
-            ),
-            SettingsItem(
-              key: const ValueKey('assist-ask'),
-              icon: YoinSymbols.dialogue,
-              title: strings.assistAsk(ai.provider),
-              summary: strings.assistAboutAskBody,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Smart assist › Home and Memories: Memories titles by the AI service.
-class AssistHomeScreen extends ConsumerWidget {
-  const AssistHomeScreen({super.key, this.inPane = false});
-
-  final bool inPane;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final strings = SettingsStrings.of(context);
-    final ai = ref.watch(aiSettingsProvider).value ?? const AiSettings();
-    return SettingsSubPage(
-      title: strings.assistHomeTitle,
-      inPane: inPane,
-      paneBack: inPane,
-      children: [
-        SettingsSegments(
-          children: [
-            SettingsItem(
-              key: const ValueKey('assist-memories'),
-              icon: YoinSymbols.memory,
-              title: strings.assistMemoriesTitle,
-              summary: strings.assistMemoriesBody(ai.provider),
-              onTap: () => openSmartAssistPage(context, const AiPane(from: AssistHomePane())),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    key: const ValueKey('assist-online-ai-rows'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: children,
+  );
 }
 
 /// Opens a Smart assist page: in the wide window's right pane (back returns to the page it came from), else
@@ -237,9 +160,6 @@ void openSmartAssistPage(BuildContext context, SettingsPane pane) {
     return;
   }
   final page = switch (pane) {
-    AssistLyricsPane() => const AssistLyricsScreen(),
-    AssistAboutPane() => const AssistAboutScreen(),
-    AssistHomePane() => const AssistHomeScreen(),
     AiPane() => const AiSettingsScreen(),
     MusicLinksPane() => const MusicLinksScreen(),
     _ => const SmartAssistScreen(),
