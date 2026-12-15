@@ -2,7 +2,8 @@ package com.gpo.yoin.data.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.AiProviderStore
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.lyrics.LyricProvider
@@ -36,6 +37,7 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class YoinRepositoryLyricsAlternateNamesTest {
+    private val aiStore = AiProviderStore.InMemory()
 
     private lateinit var database: YoinDatabase
     private val provider = NamedProvider()
@@ -51,7 +53,7 @@ class YoinRepositoryLyricsAlternateNamesTest {
         ).allowMainThreadQueries().build()
         coEvery { metadata.alternateNames(popSound) } returns TrackNames("Pop Sound", "Kim Petras")
         coEvery { geminiConfigDao.getConfig() } returns
-            flowOf(GeminiConfig(apiKey = "", targetLanguage = "Simplified Chinese"))
+            flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = "Simplified Chinese"))
     }
 
     @After
@@ -110,6 +112,7 @@ class YoinRepositoryLyricsAlternateNamesTest {
         every { source.id } returns MediaId.PROVIDER_APPLE_MUSIC
         every { source.metadata() } returns metadata
         return testYoinRepository(
+            aiProviderStore = aiStore,
             activeSource = MutableStateFlow(source),
             activeProfileId = MutableStateFlow("profile"),
             database = database,

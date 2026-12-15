@@ -3,7 +3,6 @@ package com.gpo.yoin.ui.detail
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +50,7 @@ import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity
+import com.gpo.yoin.ui.navigation.keyboard.PlaybackKeysActivity
 
 /**
  * Standalone Activity for a playlist detail page. Unlike the shell-hosted
@@ -59,7 +59,7 @@ import com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity
  * at once through the page's normal back-collapse choreography; its outcome
  * is an app notice (AppNotices), shown by the window it reveals.
  */
-class PlaylistDetailActivity : ComponentActivity() {
+class PlaylistDetailActivity : PlaybackKeysActivity() {
     private val detailLaunchGate = DetailActivityLaunchGate()
 
     override fun onResume() {

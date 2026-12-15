@@ -117,7 +117,7 @@ class SyncSecretSentinelTest {
             )
             dao.upsertHomeLayout(HomeLayoutPreference(id, "{\"sections\":[]}", 1L))
         }
-        db.geminiConfigDao().upsert(GeminiConfig(apiKey = "SENTINEL_GEMINI_KEY", targetLanguage = "Japanese"))
+        db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         db.spotifyConfigDao().upsert(SpotifyConfig(clientId = "public-client-id"))
         dao.insertTranslationIfAbsent(
             LyricsTranslationCache("spotify", "trk", "h", "Japanese", "gemini-3.1-flash-lite", "[\"一\"]", 10L),

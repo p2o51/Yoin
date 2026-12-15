@@ -6,7 +6,6 @@ import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +40,7 @@ import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelInset
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingPanelMotion
 import com.gpo.yoin.ui.settings.SettingsActivity
+import com.gpo.yoin.ui.navigation.keyboard.PlaybackKeysActivity
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.map
  * (The shell opens us with a delayed fade while its bar morphs nav→split;
  * that only styles the OPEN — see DetailBottomBar / launchDetailFromShell.)
  */
-class AlbumDetailActivity : ComponentActivity() {
+class AlbumDetailActivity : PlaybackKeysActivity() {
     private val detailLaunchGate = DetailActivityLaunchGate()
 
     override fun onResume() {

@@ -2,7 +2,8 @@ package com.gpo.yoin.data.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.AiProviderStore
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.LyricsCache
 import com.gpo.yoin.data.local.YoinDatabase
@@ -45,6 +46,7 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 class YoinRepositoryLyricsCacheTest {
+    private val aiStore = AiProviderStore.InMemory()
 
     private lateinit var database: YoinDatabase
     private var now = 1_000L * DAY
@@ -70,7 +72,7 @@ class YoinRepositoryLyricsCacheTest {
         netease.payloads["n1"] = LyricPayload("[00:01.00]picked one\n[00:02.00]picked two")
         coEvery { serverMetadata.getLyrics(any()) } returns Lyrics.Unsynced("server placeholder")
         coEvery { geminiConfigDao.getConfig() } returns
-            flowOf(GeminiConfig(apiKey = "", targetLanguage = "Simplified Chinese"))
+            flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = "Simplified Chinese"))
     }
 
     @After
@@ -347,6 +349,7 @@ class YoinRepositoryLyricsCacheTest {
         every { source.id } returns sourceId
         every { source.metadata() } returns serverMetadata
         return testYoinRepository(
+            aiProviderStore = aiStore,
             activeSource = MutableStateFlow(source),
             activeProfileId = MutableStateFlow("profile"),
             database = database,

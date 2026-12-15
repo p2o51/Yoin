@@ -4,7 +4,6 @@ import com.gpo.yoin.data.memory.mediaId
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +23,7 @@ import com.gpo.yoin.ui.home.AccountSwitcherViewModel
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.memories.MemorySwitchNotice
 import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
+import com.gpo.yoin.ui.navigation.keyboard.PlaybackKeysActivity
 
 /**
  * All Memories (owner 2026-11-08), opened from Home's Memories grid.
@@ -31,7 +31,7 @@ import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
  * Back surface: full-screen destination without shared chrome → native cross-Activity predictive back
  * (Pattern A). No back code here: the top-bar arrow just finishes.
  */
-class MemoryLedgerActivity : ComponentActivity() {
+class MemoryLedgerActivity : PlaybackKeysActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableYoinEdgeToEdge()

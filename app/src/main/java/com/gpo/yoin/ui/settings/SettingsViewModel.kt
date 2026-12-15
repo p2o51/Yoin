@@ -84,9 +84,9 @@ class SettingsViewModel internal constructor(
             .map {
                 it?.copy(
                     targetLanguage = GeminiConfig.normalizeTargetLanguage(it.targetLanguage),
-                ) ?: GeminiConfig(apiKey = "")
+                ) ?: GeminiConfig()
             }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, GeminiConfig(apiKey = ""))
+            .stateIn(viewModelScope, SharingStarted.Eagerly, GeminiConfig())
 
     /**
      * NeoDB 的 instance + token bundle。Instance 走 Room flow；token 走
@@ -128,7 +128,7 @@ class SettingsViewModel internal constructor(
         aiProviderPrefs,
     ) { geminiConfig, neoDb, aiPrefs ->
         MiscSettingsBundle(
-            geminiApiKey = geminiConfig.apiKey,
+            geminiApiKey = aiPrefs.geminiKey,
             geminiTargetLanguage = GeminiConfig.normalizeTargetLanguage(geminiConfig.targetLanguage),
             neoDb = neoDb,
             aiPrefs = aiPrefs,

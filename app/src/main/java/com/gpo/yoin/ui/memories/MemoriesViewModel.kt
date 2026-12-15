@@ -674,7 +674,6 @@ class MemoriesViewModel(
                     // being edited by another session, so it is attached here.
                     coordinator.narrationSource = GeminiMemoryNarrationSource(
                         geminiService = container.geminiService,
-                        geminiConfigDao = container.database.geminiConfigDao(),
                         cacheDao = container.database.memoryCopyCacheDao(),
                         activeProfileId = container.profileManager.activeProfileId,
                         aiProviderStore = container.aiProviderStore,

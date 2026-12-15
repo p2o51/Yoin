@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.repository
 
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.AiProviderStore
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.LyricsCache
 import com.gpo.yoin.data.local.LyricsCacheDao
@@ -38,6 +39,7 @@ import org.junit.Test
  * a manual-only source (Huawei) is used when it is the source but never offered.
  */
 class YoinRepositoryLyricsTranslationTest {
+    private val aiStore = AiProviderStore.InMemory()
 
     private val geminiConfigDao = mockk<GeminiConfigDao>(relaxed = true)
     private val lyricsCacheDao = mockk<LyricsCacheDao>(relaxed = true)
@@ -51,6 +53,7 @@ class YoinRepositoryLyricsTranslationTest {
     private val lrclib = StubProvider(name = "lrclib", nativeTranslation = null)
 
     private val repository = testYoinRepository(
+        aiProviderStore = aiStore,
         repositoryScope = repositoryScope,
         activeProfileId = MutableStateFlow("spotify-profile"),
         geminiService = geminiService,
@@ -224,7 +227,7 @@ class YoinRepositoryLyricsTranslationTest {
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private fun target(language: String) {
-        coEvery { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "", targetLanguage = language))
+        coEvery { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "", targetLanguage = language))
     }
 
     private suspend fun translate(currentProvider: String?, currentSongId: String?): LyricsTranslationResult =

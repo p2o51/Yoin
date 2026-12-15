@@ -95,7 +95,7 @@ class CloudSyncManagerTest {
     fun should_neverUploadSecrets_when_publishing() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice", password = "PASSWORD-SENTINEL")
-        phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "APIKEY-SENTINEL", targetLanguage = "Japanese"))
+        phone.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         phone.addNote(p, "n1", "hello")
         phone.turnOn()
 
@@ -103,7 +103,6 @@ class CloudSyncManagerTest {
         assertTrue("something was uploaded", everything.contains("hello"))
         assertTrue("language syncs", everything.contains("Japanese"))
         assertFalse(everything.contains("PASSWORD-SENTINEL"))
-        assertFalse(everything.contains("APIKEY-SENTINEL"))
     }
 
     @Test
@@ -393,7 +392,7 @@ class CloudSyncManagerTest {
     fun should_syncAskGeminiQuestions_onlyIntoTheSameLanguage() = runTest {
         val phone = device("Pixel 9")
         val fold = device("Fold")
-        phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Japanese"))
+        phone.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         phone.db.syncDomainDao().upsertSongAbout(
             com.gpo.yoin.data.local.SongAboutEntry(
                 titleKey = "song", artistKey = "artist", albumKey = "album",
@@ -402,7 +401,7 @@ class CloudSyncManagerTest {
                 answerText = "答え", createdAt = 1L, updatedAt = 2L,
             ),
         )
-        fold.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "", targetLanguage = "German"))
+        fold.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "German"))
         fold.db.syncDomainDao().upsertSongAbout(
             com.gpo.yoin.data.local.SongAboutEntry(
                 titleKey = "other", artistKey = "artist", albumKey = "album",
@@ -416,7 +415,7 @@ class CloudSyncManagerTest {
         assertTrue("German device doesn't show Japanese answers", fold.db.syncDomainDao().allSongAbout().none { it.kind == "ask" })
 
         // The user switches the fold to Japanese (the app wipes About/Ask on a switch).
-        fold.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "", targetLanguage = "Japanese"))
+        fold.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
         fold.db.songAboutEntryDao().deleteAll()
         fold.sync()
 
@@ -430,8 +429,8 @@ class CloudSyncManagerTest {
     fun should_syncTheListenersOwnEntries_whateverEachDevicesLanguage() = runTest {
         val phone = device("Pixel 9")
         val fold = device("Fold")
-        phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Japanese"))
-        fold.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "", targetLanguage = "German"))
+        phone.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
+        fold.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "German"))
         phone.db.syncDomainDao().upsertSongAbout(
             com.gpo.yoin.data.local.SongAboutEntry(
                 titleKey = "song", artistKey = "artist", albumKey = "album",
@@ -448,7 +447,7 @@ class CloudSyncManagerTest {
         )
 
         // A language switch keeps the listener's entries, and they stay one record in Drive.
-        phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "English"))
+        phone.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "English"))
         phone.db.songAboutEntryDao().deleteGenerated()
         phone.sync()
         fold.sync()

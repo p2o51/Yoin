@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
+import com.gpo.yoin.ui.navigation.keyboard.KeyboardSeek
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +89,13 @@ class NowPlayingViewModel(
 
     private val _detailPage = MutableStateFlow(NowPlayingDetailPage.Lyrics)
     val detailPage: StateFlow<NowPlayingDetailPage> = _detailPage.asStateFlow()
+
+    // The Queue sheet over the player, here rather than in the composition so Ctrl+Alt+U can open
+    // and close it from the shell (QueueSheet; its own button opens it as before).
+    private val _queueSheetOpen = MutableStateFlow(false)
+    val queueSheetOpen: StateFlow<Boolean> = _queueSheetOpen.asStateFlow()
+
+    private val keyboardSeek = KeyboardSeek(SystemClock::uptimeMillis)
 
     // Medium / Wide windows: side panel (false) or the Full state (true —
     // the enlarged phone on Medium, the two columns on Wide), 断点交接 §3.4.
@@ -365,6 +374,15 @@ class NowPlayingViewModel(
         playbackManager.seekTo(clamped)
     }
 
+    /** ← / → from a keyboard: [deltaMs] from the playhead, or from where the last press landed ([KeyboardSeek]). */
+    fun seekByFromKeyboard(deltaMs: Long) {
+        val state = playbackManager.playbackState.value
+        val song = state.currentTrack?.id?.toString() ?: return
+        playbackManager.seekTo(
+            keyboardSeek.target(song, playbackManager.livePositionMs(), state.duration, deltaMs),
+        )
+    }
+
     fun openLyricsSearch() = lyricsController.openLyricsSearch()
 
     fun updateLyricsSearchQuery(query: String) = lyricsController.updateLyricsSearchQuery(query)
@@ -543,6 +561,23 @@ class NowPlayingViewModel(
 
     fun setDetailPage(page: NowPlayingDetailPage) {
         _detailPage.value = page
+    }
+
+    /**
+     * Ctrl+L with the player open (iOS's ⌘L): the lyrics page, as its Lyrics tab opens it; again,
+     * a step back from it (to the resting player, or to Focus if it was opened from there).
+     */
+    fun toggleLyricsPage() {
+        if (_stageMode.value == NowPlayingStageMode.Expanded && _detailPage.value == NowPlayingDetailPage.Lyrics) {
+            stepBackStage()
+        } else {
+            setDetailPage(NowPlayingDetailPage.Lyrics)
+            setStageMode(NowPlayingStageMode.Expanded)
+        }
+    }
+
+    fun setQueueSheetOpen(open: Boolean) {
+        _queueSheetOpen.value = open
     }
 
     /** Emits a one-line confirmation message from the player UI. */

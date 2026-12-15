@@ -3,7 +3,7 @@ package com.gpo.yoin.data.repository
 import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.AlbumAboutEntry
 import com.gpo.yoin.data.local.AlbumAboutEntryDao
-import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.testutil.geminiConfigWithKey
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
@@ -32,6 +32,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YoinRepositoryAlbumAboutTest {
+    private val aiStore = AiProviderStore.InMemory()
+
     private val database = mockk<YoinDatabase>(relaxed = true)
     private val dao = mockk<AlbumAboutEntryDao>(relaxed = true)
     private val geminiService = mockk<GeminiService>(relaxed = true)
@@ -39,6 +41,7 @@ class YoinRepositoryAlbumAboutTest {
     private val repositoryScope = CoroutineScope(SupervisorJob())
 
     private val repository = testYoinRepository(
+        aiProviderStore = aiStore,
         repositoryScope = repositoryScope,
         activeProfileId = MutableStateFlow("p1"),
         database = database,
@@ -69,7 +72,7 @@ class YoinRepositoryAlbumAboutTest {
 
     init {
         every { database.albumAboutEntryDao() } returns dao
-        every { geminiConfigDao.getConfig() } returns flowOf(GeminiConfig(apiKey = "key", targetLanguage = "Simplified Chinese"))
+        every { geminiConfigDao.getConfig() } returns flowOf(geminiConfigWithKey(aiStore, "key", targetLanguage = "Simplified Chinese"))
     }
 
     private fun canonical(key: String, answer: String) = AlbumAboutEntry(
@@ -122,6 +125,7 @@ class YoinRepositoryAlbumAboutTest {
     @Test
     fun should_reportTheMissingKey_when_noAiIsSetUp() = runTest {
         every { geminiConfigDao.getConfig() } returns flowOf(null)
+        aiStore.update { it.copy(geminiKey = "") }
         coEvery { dao.getCanonical(any(), any()) } returns emptyList()
 
         assertEquals(YoinRepository.AboutLoadResult.ApiKeyMissing, repository.ensureAlbumAbout(album))

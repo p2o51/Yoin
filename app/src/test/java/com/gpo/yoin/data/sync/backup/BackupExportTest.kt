@@ -47,7 +47,7 @@ class BackupExportTest {
         phone.memory(p, "al1", "AI copy", "AI Title", at = 2_600)
         phone.link(p, "t1", "al1", at = 2_700)
         phone.played(p, "t2", "Second Song", "al1", "Rain Album", at = 2_800)
-        phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "APIKEY-SENTINEL", targetLanguage = "Japanese"))
+        phone.db.geminiConfigDao().upsert(GeminiConfig(targetLanguage = "Japanese"))
     }
 
     @Test
@@ -94,7 +94,6 @@ class BackupExportTest {
         val everything = BackupTestDevice.entries(zip).values.joinToString("\n")
 
         assertFalse(everything.contains("PW-SENTINEL"))
-        assertFalse(everything.contains("APIKEY-SENTINEL"))
         assertTrue("the language is synced, so it is backed up", everything.contains("Japanese"))
     }
 
