@@ -22,6 +22,26 @@ internal interface LibVlc : Library {
         fun invoke(event: Pointer?, userData: Pointer?)
     }
 
+    /** `void (*libvlc_audio_play_cb)(void *data, const void *samples, unsigned count, int64_t pts)`. */
+    fun interface AudioPlayCallback : Callback {
+        fun invoke(data: Pointer?, samples: Pointer?, count: Int, pts: Long)
+    }
+
+    /** The pause, resume and flush callbacks: `void (*)(void *data, int64_t pts)`. */
+    fun interface AudioTimeCallback : Callback {
+        fun invoke(data: Pointer?, pts: Long)
+    }
+
+    /** The drain and cleanup callbacks: `void (*)(void *data)`. */
+    fun interface AudioDrainCallback : Callback {
+        fun invoke(data: Pointer?)
+    }
+
+    /** `int (*libvlc_audio_setup_cb)(void **data, char *format, unsigned *rate, unsigned *channels)`: 0 to play. */
+    fun interface AudioSetupCallback : Callback {
+        fun invoke(data: Pointer?, format: Pointer?, rate: Pointer?, channels: Pointer?): Int
+    }
+
     fun libvlc_get_version(): String?
     fun libvlc_new(argc: Int, argv: Array<String>): Pointer?
     fun libvlc_release(instance: Pointer)
@@ -41,6 +61,13 @@ internal interface LibVlc : Library {
     fun libvlc_media_player_get_time(player: Pointer): Long
     fun libvlc_media_player_get_length(player: Pointer): Long
     fun libvlc_audio_set_volume(player: Pointer, volume: Int): Int
+
+    // Decoded audio handed to Yoin instead of a sound card (the amem output; the gapless prototype, GaplessVlcBackend).
+    fun libvlc_audio_set_callbacks(
+        player: Pointer, play: AudioPlayCallback, pause: AudioTimeCallback?, resume: AudioTimeCallback?,
+        flush: AudioTimeCallback?, drain: AudioDrainCallback?, opaque: Pointer?,
+    )
+    fun libvlc_audio_set_format_callbacks(player: Pointer, setup: AudioSetupCallback, cleanup: AudioDrainCallback?)
 
     fun libvlc_media_player_event_manager(player: Pointer): Pointer?
     fun libvlc_event_attach(manager: Pointer, type: Int, callback: EventCallback, userData: Pointer?): Int
