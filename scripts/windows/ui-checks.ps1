@@ -10,7 +10,9 @@
 #   click     a click on the row's Settings key opens Settings (screenshot checks-settings-click.png)
 #   maximize  a double-click on the empty space maximises; another restores
 #   narrow    at the minimum width the end keys stay clear of the caption buttons (screenshot narrow-*.png)
-#   scroll    the mouse wheel scrolls Settings (screenshots checks-scroll-before/after.png)
+#   scroll    the mouse wheel scrolls Settings (screenshots checks-scroll*-before/after.png), also with the real
+#             player (scrollReal), at Java UI scale 2 (scroll2x) and both (scrollReal2x)
+#   scrollbar dragging the scrollbar thumb scrolls Settings
 #   covers    Home's covers load (screenshot covers-home.png after a long settle; checked by eye)
 param(
     [string]$Out = "shots",
@@ -81,13 +83,16 @@ function DoubleClick($x, $y) {
     }
     Start-Sleep -Milliseconds 1200
 }
-function Launch($route, $settle) {
+function Launch($route, $settle, [switch]$RealPlayer, [string]$Scale = "") {
     $data = Join-Path ($(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP })) "yoin-checks-$route"
     Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
     $env:YOIN_DESKTOP_DATADIR = $data
     $env:YOIN_DEV_SIGNIN = "$Server|$User|$Password"
     $env:YOIN_DEV_DEMOMARKS = "1"
-    $env:YOIN_FAKEPLAYER = "1"
+    # The real player (libVLC + SMTC) only where a check asks for it: the tester's Surface runs it, CI didn't.
+    if ($RealPlayer) { Remove-Item Env:YOIN_FAKEPLAYER -ErrorAction SilentlyContinue } else { $env:YOIN_FAKEPLAYER = "1" }
+    # Java's UI scale, to stand in for a 200% display (the Surface) on CI's 100% one.
+    if ($Scale) { $env:JAVA_TOOL_OPTIONS = "-Dsun.java2d.uiScale=$Scale" } else { Remove-Item Env:JAVA_TOOL_OPTIONS -ErrorAction SilentlyContinue }
     $env:YOIN_DEV_THEME = "LIGHT"
     $env:YOIN_DEV_ROUTE = $route
     $env:YOIN_WINDOWWIDTH = "$Width"
@@ -169,21 +174,42 @@ try {
     $results["narrow"] = $true
     Quit
 
-    # scroll: the mouse wheel scrolls Settings (Leon, Surface, 0.8.27: neither the wheel nor the scrollbar moved it)
+    # scroll: the mouse wheel scrolls Settings (Leon, Surface at 200%, real player, 0.8.27: neither the wheel nor the
+    # scrollbar moved it; CI at 100% with the silent player did). Each variant changes one thing.
+    function ScrollCheck($name, [switch]$RealPlayer, [string]$Scale = "") {
+        $h = Launch "settings" 10 -RealPlayer:$RealPlayer -Scale $Scale
+        $f = Frame $h
+        $cx = [int](($f.Left + $f.Right) / 2); $cy = [int](($f.Top + $f.Bottom) / 2)
+        [YoinIn]::SetCursorPos($cx, $cy) | Out-Null
+        Start-Sleep -Milliseconds 400
+        Shot $h "checks-$name-before.png"
+        foreach ($i in 1..6) { [YoinIn]::mouse_event([YoinIn]::WHEEL, 0, 0, [uint32]([uint32]::MaxValue - 119), [UIntPtr]::Zero); Start-Sleep -Milliseconds 120 }
+        Start-Sleep -Seconds 1
+        Shot $h "checks-$name-after.png"
+        $a = (Get-FileHash (Join-Path $Out "checks-$name-before.png")).Hash
+        $b = (Get-FileHash (Join-Path $Out "checks-$name-after.png")).Hash
+        $results[$name] = ($a -ne $b)
+        Write-Host "${name}: wheel at $cx,$cy changed the page: $($a -ne $b)"
+        Quit
+    }
+    ScrollCheck "scroll"
+    ScrollCheck "scrollReal" -RealPlayer
+    ScrollCheck "scroll2x" -Scale "2"
+    ScrollCheck "scrollReal2x" -RealPlayer -Scale "2"
+
+    # scrollbar: dragging Settings' scrollbar thumb down scrolls the page
     $h = Launch "settings" 10
     $f = Frame $h
-    $cx = [int](($f.Left + $f.Right) / 2); $cy = [int](($f.Top + $f.Bottom) / 2)
-    [YoinIn]::SetCursorPos($cx, $cy) | Out-Null
-    Start-Sleep -Milliseconds 400
-    Shot $h "checks-scroll-before.png"
-    foreach ($i in 1..6) { [YoinIn]::mouse_event([YoinIn]::WHEEL, 0, 0, [uint32]([uint32]::MaxValue - 359), [UIntPtr]::Zero); Start-Sleep -Milliseconds 120 }
-    Start-Sleep -Seconds 1
-    Shot $h "checks-scroll-after.png"
-    $a = (Get-FileHash (Join-Path $Out "checks-scroll-before.png")).Hash
-    $b = (Get-FileHash (Join-Path $Out "checks-scroll-after.png")).Hash
-    $results["scroll"] = ($a -ne $b)
-    Write-Host "scroll: wheel at $cx,$cy changed the page: $($a -ne $b)"
+    $sx = $f.Right - 17; $sy = $f.Top + 150
+    Shot $h "checks-scrollbar-before.png"
+    DragBy $sx $sy 0 250
+    Shot $h "checks-scrollbar-after.png"
+    $a = (Get-FileHash (Join-Path $Out "checks-scrollbar-before.png")).Hash
+    $b = (Get-FileHash (Join-Path $Out "checks-scrollbar-after.png")).Hash
+    $results["scrollbar"] = ($a -ne $b)
+    Write-Host "scrollbar: drag at $sx,$sy changed the page: $($a -ne $b)"
     Quit
+    Remove-Item Env:JAVA_TOOL_OPTIONS -ErrorAction SilentlyContinue
 
     # covers: Home after a long settle
     $h = Launch "home" 40
