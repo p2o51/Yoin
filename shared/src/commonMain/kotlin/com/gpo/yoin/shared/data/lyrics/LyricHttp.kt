@@ -4,6 +4,7 @@ import com.gpo.yoin.shared.data.subsonic.platformHttpEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -11,6 +12,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Parameters
 import io.ktor.http.Url
 import io.ktor.http.content.TextContent
 import io.ktor.http.isSuccess
@@ -55,6 +57,19 @@ internal suspend fun HttpClient.postJsonText(
     val response = post(url) {
         headers.forEach { (k, v) -> header(k, v) }
         setBody(TextContent(json, JSON_UTF8))
+    }
+    return TextReply(response.status.value, if (response.status.isSuccess()) response.bodyAsText() else "")
+}
+
+/** POSTs [fields] as `application/x-www-form-urlencoded` (UTF-8), like OkHttp's FormBody. */
+internal suspend fun HttpClient.postFormText(
+    url: Url,
+    fields: List<Pair<String, String>>,
+    headers: List<Pair<String, String>> = emptyList(),
+): TextReply {
+    val response = post(url) {
+        headers.forEach { (k, v) -> header(k, v) }
+        setBody(FormDataContent(Parameters.build { fields.forEach { (k, v) -> append(k, v) } }))
     }
     return TextReply(response.status.value, if (response.status.isSuccess()) response.bodyAsText() else "")
 }

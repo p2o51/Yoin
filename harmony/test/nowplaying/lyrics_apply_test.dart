@@ -35,7 +35,7 @@ void main() {
     provider: NetEaseLyricsProvider(
       client: MockClient((request) async {
         netEaseCalls++;
-        final body = request.url.path == '/cloudsearch'
+        final body = request.url.path == '/api/cloudsearch/pc'
             ? {
                 'result': {
                   'songs': [

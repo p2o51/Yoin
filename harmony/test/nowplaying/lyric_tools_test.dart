@@ -104,7 +104,7 @@ NetEaseTranslator _netEaseWithTranslation() => NetEaseTranslator(
     client: MockClient((request) async {
       String stamp(int i) =>
           '[${(i * 4 ~/ 60).toString().padLeft(2, '0')}:${(i * 4 % 60).toString().padLeft(2, '0')}.00]';
-      final body = request.url.path == '/cloudsearch'
+      final body = request.url.path == '/api/cloudsearch/pc'
           ? {
               'result': {
                 'songs': [

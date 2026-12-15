@@ -1,0 +1,22 @@
+{
+ "sgc": false,
+ "sfy": false,
+ "qfy": false,
+ "transUser": {
+  "id": 0,
+  "status": 99,
+  "demand": 1,
+  "userid": 0,
+  "nickname": "placeholder",
+  "uptime": 1483687401355
+ },
+ "lrc": {
+  "version": 40,
+  "lyric": "[00:00.000] 制作人 : Steve Mac\n[00:01.000] 作词 : Ed Sheeran/Johnny McDaid/Kandi Burruss/Kevin Briggs/Steve Mac/Tameka Cottle\n[00:02.000] 作曲 : Ed Sheeran/Johnny McDaid/Kandi Burruss/Kevin Briggs/Steve Mac/Tameka Cottle\n[00:09.480]The club isn't the best place to find a lover\n[00:11.750]So the bar is where I go\n[00:14.590]Me and my friends at the table doing shots\n[00:16.760]Drinking fast and then we talk slow\n[00:19.500]come over and start up a conversation with just me\n[00:21.820]And trust me I'll give it a chance now\n"
+ },
+ "tlyric": {
+  "version": 15,
+  "lyric": "[00:09.480]夜店不是寻找情人的好地方\n[00:11.750]所以我去了酒吧\n[00:14.590]我和我朋友们在桌前干着杯\n[00:16.760]一饮而尽 再缓缓诉起衷肠\n"
+ },
+ "code": 200
+}

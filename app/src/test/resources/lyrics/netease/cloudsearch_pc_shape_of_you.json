@@ -1,0 +1,170 @@
+{
+ "result": {
+  "songs": [
+   {
+    "id": 451703096,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 35114127,
+     "name": "Shape of You"
+    },
+    "dt": 233712
+   },
+   {
+    "id": 1304875455,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 72583168,
+     "name": "÷"
+    },
+    "dt": 233712
+   },
+   {
+    "id": 459720198,
+    "name": "Shape Of You (Galantis Extended Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     },
+     {
+      "id": 851397,
+      "name": "Galantis"
+     }
+    ],
+    "al": {
+     "id": 35150433,
+     "name": "Shape of You (Galantis Remix)"
+    },
+    "dt": 235415
+   },
+   {
+    "id": 458697799,
+    "name": "Shape of You (Galantis Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     },
+     {
+      "id": 851397,
+      "name": "Galantis"
+     }
+    ],
+    "al": {
+     "id": 35150433,
+     "name": "Shape of You (Galantis Remix)"
+    },
+    "dt": 195988
+   },
+   {
+    "id": 1998395142,
+    "name": "Shape Of You (Breaux Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 154906303,
+     "name": "Shape Of You (Breaux Remix)"
+    },
+    "dt": 207673
+   },
+   {
+    "id": 2659782246,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 257862593,
+     "name": "+-=÷× (Tour Collection: Live)"
+    },
+    "dt": 233712
+   },
+   {
+    "id": 2659779522,
+    "name": "Shape of You (Live)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 257862593,
+     "name": "+-=÷× (Tour Collection: Live)"
+    },
+    "dt": 286201
+   },
+   {
+    "id": 465973758,
+    "name": "Shape of You (Latin Remix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     },
+     {
+      "id": 85134,
+      "name": "Zion & Lennox"
+     }
+    ],
+    "al": {
+     "id": 35241794,
+     "name": "Shape of You (Latin Remix)"
+    },
+    "dt": 237664
+   },
+   {
+    "id": 467590256,
+    "name": "Shape of You (Extended Mix)",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 35114127,
+     "name": "Shape of You"
+    },
+    "dt": 235357
+   },
+   {
+    "id": 2630189452,
+    "name": "Shape of You",
+    "ar": [
+     {
+      "id": 33184,
+      "name": "Ed Sheeran"
+     }
+    ],
+    "al": {
+     "id": 248787585,
+     "name": "+-=÷× (TOUR COLLECTION)"
+    },
+    "dt": 233712
+   }
+  ],
+  "songCount": 336
+ },
+ "code": 200
+}

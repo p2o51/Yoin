@@ -347,7 +347,7 @@ class LyricsRegistryTest {
         val web = FakeWeb()
         web.on("/") { status(500) }
         // QQ: every host fails. NetEase: no hit. LRCLIB: answers.
-        web.onExact("/api.spotoolfy.gojyuplus.com/cloudsearch") { ok("""{"result":{"songs":[]},"code":200}""") }
+        web.onExact("/music.163.com/api/cloudsearch/pc") { ok("""{"result":{"songs":[]},"code":200}""") }
         web.onExact("/lrclib.net/api/search") {
             ok("""[{"id":7,"trackName":"Pop Sound","artistName":"Kim Petras","duration":171.0}]""")
         }
@@ -360,7 +360,7 @@ class LyricsRegistryTest {
         assertEquals("7", hit.providerSongId)
         assertEquals("[00:01.00]hi & bye", hit.lrc)
         val hosts = web.seen.map { it.host }.distinct()
-        assertEquals(listOf("c.y.qq.com", "shc.y.qq.com", "u.y.qq.com", "u6.y.qq.com", "api.spotoolfy.gojyuplus.com", "lrclib.net"), hosts)
+        assertEquals(listOf("c.y.qq.com", "shc.y.qq.com", "u.y.qq.com", "u6.y.qq.com", "music.163.com", "lrclib.net"), hosts)
         assertEquals(false, web.seen.any { it.host.contains("dbankcloud") }, "Huawei is manual-search only")
         registry.close()
     }

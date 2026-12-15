@@ -325,7 +325,7 @@ void main() {
       final netEase = NetEaseTranslator(
         provider: NetEaseLyricsProvider(
           client: MockClient((request) async {
-            final body = request.url.path == '/cloudsearch'
+            final body = request.url.path == '/api/cloudsearch/pc'
                 ? {
                     'result': {
                       'songs': [
