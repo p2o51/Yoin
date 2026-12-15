@@ -14,7 +14,7 @@ sealed class SettingsPane {
     StreamQualityPane(:final profileId) ||
     DownloadsPane(:final profileId) ||
     VolumeLevelingPane(:final profileId) => AccountPane(profileId),
-    AssistLyricsPane() || AssistAboutPane() || AssistHomePane() || MusicLinksPane() => const SmartAssistPane(),
+    MusicLinksPane() => const SmartAssistPane(),
     AiPane(:final from) => from ?? const SmartAssistPane(),
     AiTiersPane() || AiTryPane() => const AiPane(),
     ScrollEdgePane() || ScreenCornersPane() => const AppearancePane(),
@@ -157,33 +157,6 @@ final class SmartAssistPane extends SettingsPane {
   bool operator ==(Object other) => other is SmartAssistPane;
   @override
   int get hashCode => 20;
-}
-
-/// Smart assist › Lyrics (AssistLyricsPageBody).
-final class AssistLyricsPane extends SettingsPane {
-  const AssistLyricsPane();
-  @override
-  bool operator ==(Object other) => other is AssistLyricsPane;
-  @override
-  int get hashCode => 21;
-}
-
-/// Smart assist › About and Ask (AssistAboutPageBody).
-final class AssistAboutPane extends SettingsPane {
-  const AssistAboutPane();
-  @override
-  bool operator ==(Object other) => other is AssistAboutPane;
-  @override
-  int get hashCode => 22;
-}
-
-/// Smart assist › Home and Memories (AssistHomePageBody).
-final class AssistHomePane extends SettingsPane {
-  const AssistHomePane();
-  @override
-  bool operator ==(Object other) => other is AssistHomePane;
-  @override
-  int get hashCode => 23;
 }
 
 /// Smart assist › Online AI (the service, its tier and key, Custom, the answer language), opened from Smart
