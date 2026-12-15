@@ -244,6 +244,7 @@ class SystemMediaControlsTest {
             assertEquals(WindowsMediaControls.Timeline(0, 180_000, 1_000, 0, 180_000), controls.shownTimeline)
             // A hardware media key goes to the current SMTC session; not asserted (the runner's session may route it
             // elsewhere), only reported.
+            pressed.clear()
             val user32 = com.sun.jna.Native.load("user32", Keys::class.java)
             val vkPlayPause: Byte = 0xB3.toByte()
             user32.keybd_event(vkPlayPause, 0, 0, null)
