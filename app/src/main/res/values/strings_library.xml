@@ -42,6 +42,12 @@
     <string name="library_favorites_section_artists">Artists</string>
     <string name="library_favorites_section_albums">Albums</string>
     <string name="library_favorites_section_songs">Songs</string>
+    <!-- YOI-92: the parts of a view's split chip in the tab row (part 0 is always All). -->
+    <string name="library_part_all">All</string>
+    <string name="library_part_songs">Songs</string>
+    <string name="library_part_albums">Albums</string>
+    <string name="library_part_playlists">Playlists</string>
+    <string name="library_part_artists">Artists</string>
     <string name="library_search_section_artists">Artists</string>
     <string name="library_search_section_albums">Albums</string>
     <string name="library_search_section_songs">Songs</string>
