@@ -132,7 +132,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only HTTPS and Apple's own crypto: no export compliance paperwork per build.
         ITSAppUsesNonExemptEncryption: false
-        UILaunchScreen: {}
+        # Static launch screen matching Android's splash (SplashBackground + centred SplashMark);
+        # LaunchSplashOverlay draws the exact same first frame and flies the mark into Home's header (YOI-74).
+        UILaunchStoryboardName: LaunchScreen
         # One window, on iPad and on a Mac: every scene would share AppModel.shared, so a second window
         # only mirrored the first (docs/ipad.md).
         UIApplicationSceneManifest:
