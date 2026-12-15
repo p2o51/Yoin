@@ -27,6 +27,7 @@ import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.ui.inbox.InboxInspection
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxRenders
@@ -43,27 +44,26 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * YOI-92's review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder): Library's Inbox, All,
- * Playlists, Albums, Songs and Favorites as they are today and under each one-row prototype ([LibraryTabOption]), on
- * a phone (393dp) and a tablet in portrait (800dp), light and dark, in 中文, into
- * `<YOIN_RENDER_OUT>/yoi92-<frame>-<theme>-<option>-<view>.png`; and the switch Playlists → Albums a few frames at a
- * time (`yoi92-motion-*`).
+ * Review renders of Library's tab row (YOI-92; not a check: skipped unless YOIN_RENDER_OUT names a folder): the
+ * Inbox, All, Playlists, Albums (and Albums narrowed to Singles & EPs), Songs and Favorites, the chip on growing into
+ * its split pill, on a phone (393dp) and a tablet in portrait (800dp), light and dark, in 中文, into
+ * `<YOIN_RENDER_OUT>/library-tabs-<frame>-<theme>-<view>.png`; and Playlists → Albums a few frames at a time
+ * (`library-tabs-motion-*`).
  *
- * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LibraryTabPrototypeRenders'`
+ * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LibraryTabRowRenders'`
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class LibraryTabPrototypeRenders {
+class LibraryTabRowRenders {
 
     @get:Rule
     val rule = createComposeRule()
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    private enum class View { Inbox, All, Playlists, Albums, Songs, Favorites }
+    private enum class View { Inbox, All, Playlists, Albums, AlbumsSingles, Songs, Favorites }
 
     private var view by mutableStateOf(View.All)
-    private var option by mutableStateOf(LibraryTabOption.Current)
 
     /** A motion run keeps one page across the switch, so the row animates instead of starting over. */
     private var motion = false
@@ -83,28 +83,24 @@ class LibraryTabPrototypeRenders {
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
     @Test fun phoneMotionLight() = renderMotion("phone", "light", 393, 852)
 
-    /** Playlists → Albums, a few frames each: the old sub-views fold away, the new ones unfold after 专辑. */
+    /** Playlists → Albums, a few frames: Playlists' pill folds back to a chip, Albums' grows. */
     private fun renderMotion(frame: String, theme: String, width: Int, height: Int) {
         val dir = out
         assumeTrue("YOIN_RENDER_OUT not set", dir != null)
         dir!!.mkdirs()
         motion = true
         setUp(width, height)
-        for (shownOption in listOf(LibraryTabOption.InlineExpand, LibraryTabOption.SplitChip)) {
-            rule.mainClock.autoAdvance = true
-            option = shownOption
-            view = View.Playlists
-            settle()
-            rule.mainClock.autoAdvance = false
-            view = View.Albums
-            var elapsed = 0L
-            for (at in MotionFramesMs) {
-                rule.mainClock.advanceTimeBy(at - elapsed)
-                elapsed = at
-                capture(dir, "yoi92-motion-$frame-$theme-${shownOption.name.lowercase()}-${at.toString().padStart(3, '0')}ms")
-            }
-            rule.mainClock.autoAdvance = true
+        view = View.Playlists
+        settle()
+        rule.mainClock.autoAdvance = false
+        view = View.Albums
+        var elapsed = 0L
+        for (at in MotionFramesMs) {
+            rule.mainClock.advanceTimeBy(at - elapsed)
+            elapsed = at
+            capture(dir, "library-tabs-motion-$frame-$theme-${at.toString().padStart(3, '0')}ms")
         }
+        rule.mainClock.autoAdvance = true
     }
 
     private fun render(frame: String, theme: String, width: Int, height: Int) {
@@ -112,13 +108,10 @@ class LibraryTabPrototypeRenders {
         assumeTrue("YOIN_RENDER_OUT not set", dir != null)
         dir!!.mkdirs()
         setUp(width, height)
-        for (shownOption in LibraryTabOption.entries) {
-            for (shownView in View.entries) {
-                option = shownOption
-                view = shownView
-                settle()
-                capture(dir, "yoi92-$frame-$theme-${shownOption.name.lowercase()}-${shownView.name.lowercase()}")
-            }
+        for (shownView in View.entries) {
+            view = shownView
+            settle()
+            capture(dir, "library-tabs-$frame-$theme-${shownView.name.lowercase()}")
         }
     }
 
@@ -132,7 +125,7 @@ class LibraryTabPrototypeRenders {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = width, heightDp = height) {
-                    key(option, if (motion) Unit else view) { Page(data, cover) }
+                    key(if (motion) Unit else view) { Page(data, cover) }
                 }
             }
         }
@@ -144,16 +137,21 @@ class LibraryTabPrototypeRenders {
         val tab = when (view) {
             View.Inbox, View.All -> LibraryTab.All
             View.Playlists -> LibraryTab.Playlists
-            View.Albums -> LibraryTab.Albums
+            View.Albums, View.AlbumsSingles -> LibraryTab.Albums
             View.Songs -> LibraryTab.Songs
             View.Favorites -> LibraryTab.Favorites
         }
-        val kindFilter = remember { mutableStateOf(ReleaseKindFilter.All) }
-        val inboxState = remember { InboxUiState(InboxRenders.rows(cover), loaded = true) }
-        CompositionLocalProvider(
-            LocalLibraryLevelPrototype provides option.prototype(),
-            LocalLibraryKindFilter provides kindFilter,
-        ) {
+        val kindFilter = remember {
+            mutableStateOf(if (view == View.AlbumsSingles) ReleaseKindFilter.SinglesAndEps else ReleaseKindFilter.All)
+        }
+        // The Inbox's entries, a shared playlist among them: its pill offers each kind it holds.
+        val inboxState = remember {
+            val rows = InboxRenders.rows(cover)
+            InboxUiState(rows.take(3) + rows[3].copy(kind = InboxKind.Playlist, title = "City Pop Essentials", artist = "Spotify") + rows.drop(4), loaded = true)
+        }
+        var inboxKind by remember { mutableStateOf<InboxKind?>(null) }
+        val inboxKinds = inboxKindsOffered(inboxState.rows.map { it.kind })
+        CompositionLocalProvider(LocalLibraryKindFilter provides kindFilter) {
             LibraryContent(
                 uiState = LibraryUiState.Content(
                     selectedTab = tab,
@@ -186,7 +184,13 @@ class LibraryTabPrototypeRenders {
                 coverArtUrlBuilder = null,
                 libraryLayout = LibraryLayout.Grid,
                 inbox = LibraryInboxSlot(
-                    chip = LibraryInboxChip(selected = inboxOn, full = false, onSelectedChange = {}, onFullClick = {}),
+                    chip = LibraryInboxChip(
+                        selected = inboxOn,
+                        full = false,
+                        onSelectedChange = {},
+                        onFullClick = {},
+                        parts = inboxTabParts(inboxKinds, inboxKind) { inboxKind = it },
+                    ),
                 ) { modifier ->
                     InboxPane(
                         state = inboxState,
@@ -198,6 +202,7 @@ class LibraryTabPrototypeRenders {
                         now = InboxRenders.NOW,
                         gridState = remember { LazyStaggeredGridState() },
                         swipeStates = rememberInboxSwipeStates(),
+                        kindFilter = inboxKind,
                     )
                 },
             )
