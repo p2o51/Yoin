@@ -1263,7 +1263,20 @@ private fun ReviewClipping(
             mentionColor = colors.onReview,
         )
         // Timestamp quietly at the foot.
-        if (writtenAt != null) {
+        if (LocalAlbumShareEntry.current == AlbumShareEntry.Inline) {
+            // YOI-94 placement A (review renders only): the share glyph at the foot's end.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                if (writtenAt != null) {
+                    Text(
+                        text = writtenAt,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onReview.copy(alpha = 0.6f),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                AlbumShareGlyph(stringResource(R.string.album_share_review), colors.onReview)
+            }
+        } else if (writtenAt != null) {
             Text(
                 text = writtenAt,
                 style = MaterialTheme.typography.labelMedium,

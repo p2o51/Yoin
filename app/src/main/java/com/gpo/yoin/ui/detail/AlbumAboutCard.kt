@@ -251,6 +251,11 @@ private fun AboutParagraphCard(
                     color = colors.onAbout.copy(alpha = 0.8f),
                 )
             }
+            if (LocalAlbumShareEntry.current == AlbumShareEntry.Inline && text != null) {
+                // YOI-94 placement A (review renders only): the share glyph at the header's end.
+                Spacer(Modifier.weight(1f))
+                AlbumShareGlyph(stringResource(R.string.album_share_about), colors.onAbout)
+            }
         }
         val paragraphStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 1.55.em)
         val readAllStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)

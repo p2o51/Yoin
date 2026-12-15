@@ -149,6 +149,11 @@ internal fun AlbumAboutSheetBody(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.aboutMark,
                 )
+                if (LocalAlbumShareEntry.current == AlbumShareEntry.Hold && about.text != null) {
+                    // YOI-94 placement C (review renders only): Share where the whole About is read.
+                    Spacer(Modifier.weight(1f))
+                    AlbumAboutSheetShareButton()
+                }
             }
             Text(
                 text = albumName,
