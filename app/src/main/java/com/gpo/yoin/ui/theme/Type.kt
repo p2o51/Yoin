@@ -28,10 +28,49 @@ val GoogleSansFlexRounded = FontFamily(
 )
 
 /** One rounded cut: the token's wght as both the font weight and the axis, plus its ROND. */
-private fun roundedFont(axes: YoinTokens.Typography.Axes) = yoinFont(
+private fun roundedFont(axes: YoinTokens.Typography.Axes, opticalSize: Float? = null) = yoinFont(
     R.font.google_sans_flex_variable,
     FontWeight(axes.weight),
-    mapOf("wght" to axes.weight.toFloat(), "ROND" to axes.round.toFloat()),
+    buildMap {
+        put("wght", axes.weight.toFloat())
+        put("ROND", axes.round.toFloat())
+        opticalSize?.let { put("opsz", it) }
+    },
+)
+
+/**
+ * The optical size large titles (24sp and up) are cut at. The four static files are the variable font's
+ * text master (opsz 18): at display sizes its spacing reads loose. opsz 72 is the display master — tighter
+ * Latin fitting (≈3–5 % narrower at the same size), finer joins. Letter-spacing is unchanged; the CJK
+ * fallback ([yoinFont]) has no opsz axis and draws exactly as before.
+ */
+private const val DisplayOpticalSize = 72f
+
+/** Text this size (sp) and larger is a display title and takes the display optical size. */
+const val DisplayTypeMinSp = 24f
+
+/**
+ * Google Sans Flex at the display optical size ([DisplayOpticalSize]): the M3 display / headline roles.
+ * Same four weights as [GoogleSansFlex], instanced from the variable font, so a role copied to SemiBold
+ * or Bold stays in the display cut.
+ */
+val GoogleSansFlexDisplay = FontFamily(
+    displayFont(FontWeight.Normal),
+    displayFont(FontWeight.Medium),
+    displayFont(FontWeight.SemiBold),
+    displayFont(FontWeight.Bold),
+)
+
+private fun displayFont(weight: FontWeight) = yoinFont(
+    R.font.google_sans_flex_variable,
+    weight,
+    mapOf("wght" to weight.weight.toFloat(), "opsz" to DisplayOpticalSize),
+)
+
+/** [GoogleSansFlexRounded] at the display optical size: Home's greeting title, the share cards' big lyric. */
+val GoogleSansFlexRoundedDisplay = FontFamily(
+    roundedFont(YoinTokens.Typography.roundedMedium, DisplayOpticalSize),
+    roundedFont(YoinTokens.Typography.roundedSemiBold, DisplayOpticalSize),
 )
 
 /**
@@ -62,30 +101,33 @@ private val defaultTypography = Typography()
  * except a hair (+0.1sp) on the two smallest label styles where tiny Latin
  * text benefits from a touch of air. Deliberate per-moment exceptions (the
  * Now Playing time's play-state tracking pulse) stay local to their screens.
+ *
+ * Display and headline roles (24sp and up) use [GoogleSansFlexDisplay], the display optical size;
+ * title and smaller keep the static text cut.
  */
 val YoinTypography = Typography(
     displayLarge = defaultTypography.displayLarge.copy(
-        fontFamily = GoogleSansFlex,
+        fontFamily = GoogleSansFlexDisplay,
         letterSpacing = 0.sp,
     ),
     displayMedium = defaultTypography.displayMedium.copy(
-        fontFamily = GoogleSansFlex,
+        fontFamily = GoogleSansFlexDisplay,
         letterSpacing = 0.sp,
     ),
     displaySmall = defaultTypography.displaySmall.copy(
-        fontFamily = GoogleSansFlex,
+        fontFamily = GoogleSansFlexDisplay,
         letterSpacing = 0.sp,
     ),
     headlineLarge = defaultTypography.headlineLarge.copy(
-        fontFamily = GoogleSansFlex,
+        fontFamily = GoogleSansFlexDisplay,
         letterSpacing = 0.sp,
     ),
     headlineMedium = defaultTypography.headlineMedium.copy(
-        fontFamily = GoogleSansFlex,
+        fontFamily = GoogleSansFlexDisplay,
         letterSpacing = 0.sp,
     ),
     headlineSmall = defaultTypography.headlineSmall.copy(
-        fontFamily = GoogleSansFlex,
+        fontFamily = GoogleSansFlexDisplay,
         letterSpacing = 0.sp,
     ),
     titleLarge = defaultTypography.titleLarge.copy(
