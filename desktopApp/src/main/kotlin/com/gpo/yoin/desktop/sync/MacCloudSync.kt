@@ -270,6 +270,9 @@ class MacCloudSync(
         AlbumTitleSyncAdapter(domain),
         MemoryCopySyncAdapter(domain),
         MemoryTitleSyncAdapter(domain),
+        // Album links (the album page's Link to… and hint), both ways; the phone's song About, kept to show and share.
+        com.gpo.yoin.shared.sync.adapters.AlbumLinkSyncAdapter(domain),
+        MacSongAboutSyncAdapter(store, domain),
     )
 
     /** The kinds this Mac has an adapter for (what Settings › Cloud sync › What syncs describes, [MacSyncKinds]). */
@@ -337,9 +340,9 @@ object MacSyncKinds {
     val bothWays: Set<String> = setOf(
         SyncKinds.SONG_NOTE, SyncKinds.ALBUM_NOTE,
         SyncKinds.TRACK_RATING, SyncKinds.ALBUM_RATING, SyncKinds.ALBUM_REVIEW,
-        SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT,
+        SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT, SyncKinds.ALBUM_LINK,
         // Of the settings, the Spotify Client ID only (MacSettingsSyncAdapter).
         SyncKinds.SETTING, SyncKinds.ACCOUNT,
     )
-    val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE)
+    val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE, SyncKinds.SONG_ABOUT)
 }
