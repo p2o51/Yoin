@@ -102,6 +102,7 @@ class ShareElsewhereGoldenTest {
                         put("friends", friends.map { it.name }.sorted().strings())
                         put("unsearchable", unsearchable.map { it.name }.sorted().strings())
                         put("cards", state.cards.map { it.service.name }.strings())
+                        put("rows", state.rows.map { it.service.name }.strings())
                         put("webOnly", state.webOnly.map { it.service.name }.strings())
                         put("empty", state.empty.map { it.name }.strings())
                         put("phase", state.phase.name)
@@ -384,7 +385,7 @@ class ShareElsewhereGoldenTest {
             // A friend's app Yoin can't search still goes last (YOI-99, "用不了就放到最底下").
             Triple(
                 listOf(
-                    slot(YoinMusicLinkService.Tidal, found),
+                    slot(YoinMusicLinkService.Tidal, web),
                     slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
                     slot(YoinMusicLinkService.AppleMusic, found),
                     slot(YoinMusicLinkService.NetEaseMusic, found),
@@ -431,14 +432,15 @@ class ShareElsewhereGoldenTest {
                 emptySet(),
                 setOf(YoinMusicLinkService.Tidal, YoinMusicLinkService.Qobuz),
             ),
-            // The first frame: nothing answered, the services Yoin can't search already at the bottom, in their order.
+            // The first frame as the session opens it: nothing answered (Loading), the services Yoin can't search already
+            // "去平台里搜" rows at the bottom, in their order.
             Triple(
                 listOf(
-                    slot(YoinMusicLinkService.Qobuz, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.Qobuz, web),
                     slot(YoinMusicLinkService.AppleMusic, ServiceResult.Loading),
-                    slot(YoinMusicLinkService.LineMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.LineMusic, web),
                     slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
-                    slot(YoinMusicLinkService.AmazonMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.AmazonMusic, web),
                 ),
                 setOf(YoinMusicLinkService.Qobuz),
                 setOf(YoinMusicLinkService.Qobuz, YoinMusicLinkService.LineMusic, YoinMusicLinkService.AmazonMusic),

@@ -21,8 +21,10 @@ import kotlinx.coroutines.withTimeout
  * from the subject's own link when it has one, else from the first search result that is the same recording
  * on Spotify or Apple Music (a server's song), never for an artist.
  *
- * Services Yoin can't search take song.link's link for them when it lists one (read through
- * [ShareElsewhereSearcher.describe]) and otherwise offer their own search page.
+ * Services Yoin can't search ([ShareElsewhereState.unsearchable], fixed when the panel opens) are never searched:
+ * from the first frame they offer their own search page, as rows under the tiles ("用不了就放到最底下，而且改成那种
+ * 长条的", owner 2026-12-16, YOI-99). song.link's page in the banner still opens in them. A searchable service that
+ * found nothing takes song.link's link for it when song.link lists one (read through [ShareElsewhereSearcher.describe]).
  */
 class ShareElsewhereSession(
     private val subject: ShareSubject,
@@ -36,14 +38,21 @@ class ShareElsewhereSession(
     private val aggregateTimeoutMs: Long = AGGREGATE_TIMEOUT_MS,
     friends: Set<YoinMusicLinkService> = emptySet(),
 ) {
+    /** The services Yoin can't search, as the panel opened: their rows never search and never move. */
+    private val unsearchable: Set<YoinMusicLinkService> =
+        services.filterTo(mutableSetOf()) { !searcher.canSearch(it, subject.kind) }
+
+    /** The services searched, in order. */
+    private val searched: List<YoinMusicLinkService> = services.filter { it !in unsearchable }
+
     private val _state = MutableStateFlow(
         ShareElsewhereState(
             subject = subject,
             query = subject.defaultQuery,
-            slots = services.map { ServiceSlot(it, ServiceResult.Loading) },
+            slots = services.map { ServiceSlot(it, initialResult(it, subject.defaultQuery)) },
             aggregate = if (aggregateEligible()) AggregateState.Loading else AggregateState.Unavailable,
             friends = friends,
-            unsearchable = services.filterTo(mutableSetOf()) { !searcher.canSearch(it, subject.kind) },
+            unsearchable = unsearchable,
         ),
     )
     val state: StateFlow<ShareElsewhereState> = _state.asStateFlow()
@@ -72,12 +81,12 @@ class ShareElsewhereSession(
         } else {
             aggregateLinks.complete(null)
         }
-        services.forEach { launchService(it, subject.defaultQuery) }
+        searched.forEach { launchService(it, subject.defaultQuery) }
     }
 
     /** Search [service] again after it failed (with the words it was last searched for). */
     fun retry(service: YoinMusicLinkService) {
-        if (service !in services) return
+        if (service !in searched) return
         val query = _state.value.queryFor(service)
         setSlot(service, ServiceResult.Loading)
         launchService(service, query)
@@ -89,7 +98,7 @@ class ShareElsewhereSession(
      */
     fun searchService(service: YoinMusicLinkService, query: String) {
         val trimmed = query.trim()
-        if (service !in services || trimmed.isEmpty()) return
+        if (service !in searched || trimmed.isEmpty()) return
         _state.update { current ->
             current.copy(
                 serviceQueries = current.serviceQueries + (service to trimmed),
@@ -117,16 +126,20 @@ class ShareElsewhereSession(
                 query = trimmed,
                 serviceQueries = emptyMap(),
                 picks = emptyMap(),
-                slots = current.slots.map { it.copy(result = ServiceResult.Loading) },
+                slots = current.slots.map { it.copy(result = initialResult(it.service, trimmed)) },
             )
         }
-        services.forEach { launchService(it, trimmed) }
+        searched.forEach { launchService(it, trimmed) }
     }
 
     fun close() {
         jobs.values.forEach(Job::cancel)
         aggregateJob?.cancel()
     }
+
+    /** What [service]'s slot holds before any answer: its own search page if Yoin can't search it, else Loading. */
+    private fun initialResult(service: YoinMusicLinkService, query: String): ServiceResult =
+        if (service in unsearchable) ServiceResult.SearchOnWeb(webUrl(service, query)) else ServiceResult.Loading
 
     private fun aggregateEligible(): Boolean =
         aggregate != null && subject.kind != ShareKind.Artist &&
@@ -170,11 +183,8 @@ class ShareElsewhereSession(
 
     private suspend fun runService(service: YoinMusicLinkService, query: String): ServiceResult {
         val aboutSubject = query == subject.defaultQuery
-        if (!searcher.canSearch(service, subject.kind)) {
-            if (!aboutSubject) return ServiceResult.SearchOnWeb(webUrl(service, query))
-            val linked = linkedCandidate(service)
-            return if (linked != null) ServiceResult.Found(listOf(linked)) else ServiceResult.SearchOnWeb(webUrl(service, query))
-        }
+        // The searcher lost its way in (Spotify's account switched while the panel was open): its own search page.
+        if (!searcher.canSearch(service, subject.kind)) return ServiceResult.SearchOnWeb(webUrl(service, query))
         val found = try {
             withTimeout(serviceTimeoutMs) { searcher.search(service, subject, query) }
         } catch (cancelled: CancellationException) {

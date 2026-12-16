@@ -62,6 +62,7 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
             friends = friends.toSet(),
             slots = order.map { service -> done.slots.first { it.service == service } }.map { slot ->
                 when {
+                    slot.service in done.unsearchable -> slot // A "去平台里搜" row from the first frame.
                     slot.service !in arrived -> slot.copy(result = ServiceResult.Loading)
                     slot.service == notFound -> slot.copy(result = ServiceResult.Empty)
                     else -> slot
@@ -85,7 +86,9 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
             subject = subject,
             query = query,
             slots = services.map { service ->
-                val result = results[service] ?: ServiceResult.SearchOnWeb(ShareElsewhereServices.webSearchUrl(service, query, "jp"))
+                // The services Yoin can't search are never searched: their own search page, as the session gives them.
+                val web = ServiceResult.SearchOnWeb(ShareElsewhereServices.webSearchUrl(service, query, "jp"))
+                val result = if (service in NoSearch) web else results[service] ?: web
                 ServiceSlot(
                     service,
                     if (result is ServiceResult.Found) ServiceResult.Found(ShareElsewhereMatcher.rank(subject, result.candidates)) else result,

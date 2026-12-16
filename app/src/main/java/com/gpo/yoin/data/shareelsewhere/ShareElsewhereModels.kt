@@ -157,8 +157,9 @@ data class ShareElsewhereState(
     /** The listener's friends' apps: their tiles come first among the services Yoin can search. */
     val friends: Set<YoinMusicLinkService> = emptySet(),
     /**
-     * Services Yoin can't search ([ShareElsewhereSearcher.canSearch] false when the panel opened): their tiles sit
-     * after every searchable one from the first frame, filled by song.link's link or offering their own search.
+     * Services Yoin can't search ([ShareElsewhereSearcher.canSearch] false when the panel opened): never searched,
+     * they are full-width "去平台里搜" rows under every tile from the first frame, each opening the service's own
+     * search ([rows]).
      */
     val unsearchable: Set<YoinMusicLinkService> = emptySet(),
 ) {
@@ -169,23 +170,31 @@ data class ShareElsewhereState(
         picks[service] ?: (slots.firstOrNull { it.service == service }?.result as? ServiceResult.Found)?.candidates?.firstOrNull()
 
     /**
-     * The service tiles, one per service, in the panel's fixed order: the services Yoin can search first, the
-     * listener's friends' apps leading (in their order), then the rest as [slots] hold them; after them every
-     * [unsearchable] service, in the same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order
-     * decides where a tile sits, never what a service answered or when (YOI-99): a tile fills in where it stands,
-     * and one that found nothing stays put as a quiet tile of its own.
+     * Every service in the panel's fixed order: the services Yoin can search first, the listener's friends' apps
+     * leading (in their order), then the rest as [slots] hold them; after them every [unsearchable] service, in
+     * the same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order decides where a service
+     * sits, never what it answered or when (YOI-99): a tile fills in where it stands, and one that found nothing
+     * stays put as a quiet tile of its own. [tiles] and [rows] split it.
      */
     val cards: List<ServiceSlot>
         get() = slots.sortedWith(compareBy({ it.service in unsearchable }, { it.service !in friends }))
+
+    /** The grid's tiles: the services Yoin searches, in [cards] order. */
+    val tiles: List<ServiceSlot> get() = cards.filter { it.service !in unsearchable }
+
+    /** The "去平台里搜" rows under the grid: the [unsearchable] services, in [cards] order. */
+    val rows: List<ServiceSlot> get() = cards.filter { it.service in unsearchable }
 
     /** The listener changed the search: song.link's page names the subject, not the new words, so it steps aside. */
     val queryEdited: Boolean get() = query != subject.defaultQuery
 
     val phase: SharePhase
         get() {
+            // The rows are never searched: Loading is every searched service still out.
+            val searched = slots.filter { it.service !in unsearchable }
             val pending = slots.count { it.result == ServiceResult.Loading }
             return when {
-                slots.isNotEmpty() && pending == slots.size -> SharePhase.Loading
+                searched.isNotEmpty() && searched.all { it.result == ServiceResult.Loading } -> SharePhase.Loading
                 pending > 0 || aggregate == AggregateState.Loading -> SharePhase.Partial
                 else -> SharePhase.Done
             }

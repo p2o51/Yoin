@@ -90,7 +90,9 @@ import com.gpo.yoin.ui.tips.demoTarget
  * Steady while it fills (owner 2026-12-16, YOI-99): every tile is there from the first frame, in its place and at
  * its final size, its skeleton holding the room of the tallest match ([TileSizer]). An answer cross-fades into
  * the tile in place ([YoinMotion.fillInPlace]; a plain swap with reduced motion); nothing moves, nothing grows, no
- * tile overtakes another. A service with nothing, or one Yoin can't search, keeps its tile, quietly.
+ * tile overtakes another. A service with nothing keeps its tile, quietly. The services Yoin can't search are not
+ * tiles: full-width "去平台里搜" rows under the grid ([WebSearchRows]), there from the first frame, and never moving
+ * ("用不了就放到最底下，而且改成那种长条的", owner 2026-12-16).
  */
 
 /** Draws each tile's keylines (inset, the mark's centre line, the cover's edge) in the review renders. */
@@ -126,7 +128,7 @@ internal fun ShareTilesLayout(
             ) {
                 AggregateBanner(state.aggregateCard, actions, reduced, Modifier.staggerIn(bannerOrder).padding(bottom = 4.dp))
             }
-            state.cards.chunked(columns).forEach { row ->
+            state.tiles.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
                     row.forEach { slot ->
                         key(slot.service) {
@@ -143,8 +145,11 @@ internal fun ShareTilesLayout(
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            // Under the grid, already final: nothing above them changes height, so they never move.
+            if (state.rows.isNotEmpty()) WebSearchRows(state.rows, actions, Modifier.staggerIn(order++))
+            // What can only come at the end goes last, under everything that was already there.
             if (state.nothingFound) NothingFound(state, actions)
-            if (state.phase == SharePhase.Done && state.cards.any { it.result is ServiceResult.Found }) HoldHint()
+            if (state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found }) HoldHint()
         }
     }
 }

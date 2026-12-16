@@ -35,8 +35,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The tiles hold still while they fill (YOI-99): from the first frame every service has its tile, in the panel's
- * order and at its final size; answers arriving in any order (a match, nothing, a failure, song.link's page) and
- * mid-fade never move or resize a tile.
+ * order and at its final size, and every service Yoin can't search its full-width row under the tiles; answers
+ * arriving in any order (a match, nothing, a failure, song.link's page) and mid-fade never move or resize either.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight")
@@ -48,8 +48,9 @@ class ShareTilesStillTest {
 
     @Test
     fun should_keepEveryTileInPlaceAndSize_whileAnswersArrive() {
-        val services = fixtures.fillingServices
         var state by mutableStateOf(fixtures.filling(emptySet(), linkReady = false))
+        val tiles = state.tiles.map { it.service }
+        val rows = state.rows.map { it.service }
         val targets = DemoTargets()
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -65,42 +66,51 @@ class ShareTilesStillTest {
         }
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
-        val start = services.associateWith { tile(targets, it) }
+        val start = tiles.associateWith { box(targets, "shareTile", it) } + rows.associateWith { box(targets, "shareRow", it) }
 
-        // Two columns, row by row, in the panel's order.
-        services.chunked(2).forEach { row ->
+        // Two columns of tiles, row by row, in the panel's order.
+        tiles.chunked(2).forEach { row ->
             assertEquals(start.getValue(row.first()).first.y, start.getValue(row.last()).first.y, 0.0001f)
         }
-        services.zipWithNext().forEach { (a, b) ->
+        tiles.zipWithNext().forEach { (a, b) ->
             val (ta, tb) = start.getValue(a).first to start.getValue(b).first
             assertTrue("$b should follow $a", tb.y > ta.y || (tb.y == ta.y && tb.x > ta.x))
         }
+        // The services Yoin can't search: full-width rows under every tile, one under another (YOI-99).
+        assertEquals(listOf(Tidal, AmazonMusic, Qobuz, LineMusic), rows)
+        val lowestTile = tiles.maxOf { start.getValue(it).second.y }
+        rows.forEach { service ->
+            val (topLeft, bottomRight) = start.getValue(service)
+            assertTrue("$service's row is under the tiles", topLeft.y >= lowestTile)
+            assertTrue("$service's row spans the grid", bottomRight.x - topLeft.x > 0.8f)
+        }
+        rows.zipWithNext().forEach { (a, b) -> assertTrue("$b under $a", start.getValue(b).first.y > start.getValue(a).first.y) }
 
         // Out of order, as a slow network answers: one at a time, checked mid-fade and once settled.
-        val arrival = listOf(Tidal, LineMusic, NetEaseMusic, AppleMusic, Deezer, Qobuz, AmazonMusic, QQMusic)
+        val arrival = listOf(NetEaseMusic, AppleMusic, Deezer, QQMusic)
         val arrived = mutableSetOf<YoinMusicLinkService>()
         arrival.forEachIndexed { i, service ->
             arrived += service
             state = fixtures.filling(arrived.toSet(), linkReady = i >= 2, notFound = Deezer)
             rule.mainClock.advanceTimeBy(YoinMotion.FILL_IN_PLACE_MS / 2L)
             rule.waitForIdle()
-            assertStill(services, start, targets, "mid-fade after $service")
+            assertStill(start, rows, targets, "mid-fade after $service")
             rule.mainClock.advanceTimeBy(1_000)
             rule.waitForIdle()
-            assertStill(services, start, targets, "after $service")
+            assertStill(start, rows, targets, "after $service")
         }
-        assertEquals(services.toSet(), arrived)
+        assertEquals(tiles.toSet(), arrived)
     }
 
     private fun assertStill(
-        services: List<YoinMusicLinkService>,
         start: Map<YoinMusicLinkService, Pair<Offset, Offset>>,
+        rows: List<YoinMusicLinkService>,
         targets: DemoTargets,
         moment: String,
     ) {
-        services.forEach { service ->
-            val (topLeft, bottomRight) = tile(targets, service)
-            val (wasTopLeft, wasBottomRight) = start.getValue(service)
+        start.forEach { (service, was) ->
+            val (topLeft, bottomRight) = box(targets, if (service in rows) "shareRow" else "shareTile", service)
+            val (wasTopLeft, wasBottomRight) = was
             assertEquals("$service top, $moment", wasTopLeft.y, topLeft.y, 0.0001f)
             assertEquals("$service left, $moment", wasTopLeft.x, topLeft.x, 0.0001f)
             assertEquals("$service bottom, $moment", wasBottomRight.y, bottomRight.y, 0.0001f)
@@ -108,12 +118,12 @@ class ShareTilesStillTest {
         }
     }
 
-    /** A tile's corners, as fractions of the window. */
-    private fun tile(targets: DemoTargets, service: YoinMusicLinkService): Pair<Offset, Offset> {
-        val key = "shareTile-${service.name}"
+    /** A tile's or row's corners ([prefix]: "shareTile", "shareRow"), as fractions of the window. */
+    private fun box(targets: DemoTargets, prefix: String, service: YoinMusicLinkService): Pair<Offset, Offset> {
+        val key = "$prefix-${service.name}"
         val topLeft = targets.fraction(key, 0f, 0f, 0f, 0f)
         val bottomRight = targets.fraction(key, 1f, 1f, 0f, 0f)
-        assertNotNull("$service has a tile", topLeft)
+        assertNotNull("$service has a $prefix", topLeft)
         return topLeft!! to bottomRight!!
     }
 }

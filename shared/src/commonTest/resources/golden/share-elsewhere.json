@@ -2513,6 +2513,10 @@
                 "Tidal",
                 "Qobuz"
             ],
+            "rows": [
+                "Tidal",
+                "Qobuz"
+            ],
             "webOnly": [
                 "Tidal",
                 "Qobuz"
@@ -2527,7 +2531,7 @@
             "slots": [
                 {
                     "service": "Tidal",
-                    "state": "Found"
+                    "state": "SearchOnWeb"
                 },
                 {
                     "service": "QQMusic",
@@ -2560,7 +2564,12 @@
                 "Deezer",
                 "Tidal"
             ],
-            "webOnly": [],
+            "rows": [
+                "Tidal"
+            ],
+            "webOnly": [
+                "Tidal"
+            ],
             "empty": [],
             "phase": "Partial",
             "nothingFound": false
@@ -2582,6 +2591,7 @@
                 "AppleMusic",
                 "QQMusic"
             ],
+            "rows": [],
             "webOnly": [],
             "empty": [],
             "phase": "Loading",
@@ -2611,6 +2621,9 @@
                 "QQMusic",
                 "Tidal"
             ],
+            "rows": [
+                "Tidal"
+            ],
             "webOnly": [
                 "Tidal"
             ],
@@ -2638,6 +2651,7 @@
                 "AppleMusic",
                 "QQMusic"
             ],
+            "rows": [],
             "webOnly": [],
             "empty": [
                 "AppleMusic"
@@ -2685,6 +2699,10 @@
                 "Tidal",
                 "Qobuz"
             ],
+            "rows": [
+                "Tidal",
+                "Qobuz"
+            ],
             "webOnly": [
                 "AppleMusic"
             ],
@@ -2698,7 +2716,7 @@
             "slots": [
                 {
                     "service": "Qobuz",
-                    "state": "Loading"
+                    "state": "SearchOnWeb"
                 },
                 {
                     "service": "AppleMusic",
@@ -2706,7 +2724,7 @@
                 },
                 {
                     "service": "LineMusic",
-                    "state": "Loading"
+                    "state": "SearchOnWeb"
                 },
                 {
                     "service": "QQMusic",
@@ -2714,7 +2732,7 @@
                 },
                 {
                     "service": "AmazonMusic",
-                    "state": "Loading"
+                    "state": "SearchOnWeb"
                 }
             ],
             "friends": [
@@ -2732,7 +2750,16 @@
                 "LineMusic",
                 "AmazonMusic"
             ],
-            "webOnly": [],
+            "rows": [
+                "Qobuz",
+                "LineMusic",
+                "AmazonMusic"
+            ],
+            "webOnly": [
+                "Qobuz",
+                "LineMusic",
+                "AmazonMusic"
+            ],
             "empty": [],
             "phase": "Loading",
             "nothingFound": false

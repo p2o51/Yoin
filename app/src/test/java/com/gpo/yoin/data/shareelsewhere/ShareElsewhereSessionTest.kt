@@ -90,15 +90,20 @@ class ShareElsewhereSessionTest {
         val session = session(spotifySubject, listOf(AppleMusic, QQMusic, Tidal, Qobuz), searcher, aggregate)
 
         assertEquals(SharePhase.Loading, session.state.value.phase)
+        // Yoin can't search TIDAL or Qobuz: their own search pages from the first frame (rows under the tiles).
+        assertTrue(session.state.value.result(Tidal) is ServiceResult.SearchOnWeb)
+        assertTrue(session.state.value.result(Qobuz) is ServiceResult.SearchOnWeb)
         session.start()
         runCurrent()
 
-        // song.link answered at once: TIDAL takes its link (read for its own cover), Qobuz offers its search.
+        // song.link answered at once: its page is the banner's; TIDAL's row stays as it was, its link never read.
         assertEquals(AggregateState.Ready("https://song.link/s/3dPt", 1), session.state.value.aggregate)
-        assertTrue(session.state.value.result(Tidal) is ServiceResult.Found)
-        assertTrue(session.state.value.result(Qobuz) is ServiceResult.SearchOnWeb)
+        assertTrue(session.state.value.result(Tidal) is ServiceResult.SearchOnWeb)
+        assertTrue(searcher.described.isEmpty())
+        assertEquals(listOf(AppleMusic, QQMusic), searcher.calls.map { it.first })
         assertEquals(ServiceResult.Loading, session.state.value.result(AppleMusic))
-        assertEquals(SharePhase.Partial, session.state.value.phase)
+        // No searched service has answered yet: the rows don't count.
+        assertEquals(SharePhase.Loading, session.state.value.phase)
 
         searcher.answer(AppleMusic, listOf(candidate(AppleMusic, isrc = "JPP301900716")))
         runCurrent()
@@ -111,7 +116,8 @@ class ShareElsewhereSessionTest {
         assertEquals(ServiceResult.Empty, session.state.value.result(QQMusic))
         assertEquals(SharePhase.Done, session.state.value.phase)
         assertEquals(listOf(QQMusic), session.state.value.empty)
-        assertEquals(listOf(Qobuz), session.state.value.webOnly.map { it.service })
+        assertEquals(listOf(Tidal, Qobuz), session.state.value.webOnly.map { it.service })
+        assertEquals(listOf(Tidal, Qobuz), session.state.value.rows.map { it.service })
     }
 
     @Test
@@ -215,7 +221,8 @@ class ShareElsewhereSessionTest {
         runCurrent()
         assertEquals(listOf("https://music.apple.com/jp/song/1"), aggregate.asked)
         assertTrue(session.state.value.aggregate is AggregateState.Ready)
-        assertTrue(session.state.value.result(Tidal) is ServiceResult.Found)
+        // TIDAL is a "去平台里搜" row: song.link's page carries it, its own link isn't read.
+        assertTrue(session.state.value.result(Tidal) is ServiceResult.SearchOnWeb)
     }
 
     @Test
@@ -334,19 +341,24 @@ class ShareElsewhereSessionTest {
         val session = session(spotifySubject, services, searcher, FakeAggregate { link.await() }, friends = setOf(Tidal, QQMusic))
         val expected = listOf(QQMusic, AppleMusic, NetEaseMusic, Tidal, Qobuz)
 
-        // Before anything is searched: Yoin can't search TIDAL or Qobuz, so they already sit at the bottom.
-        assertEquals(setOf(Tidal, Qobuz), session.state.value.unsearchable)
-        assertEquals(expected, session.state.value.cards.map { it.service })
-        assertTrue(session.state.value.slots.all { it.result == ServiceResult.Loading })
+        // Before anything is searched: Yoin can't search TIDAL or Qobuz, so they are already rows at the bottom,
+        // each already offering its own search; the searchable tiles wait for their answers.
+        val first = session.state.value
+        assertEquals(setOf(Tidal, Qobuz), first.unsearchable)
+        assertEquals(expected, first.cards.map { it.service })
+        assertEquals(listOf(QQMusic, AppleMusic, NetEaseMusic), first.tiles.map { it.service })
+        assertEquals(listOf(Tidal, Qobuz), first.rows.map { it.service })
+        assertTrue(first.rows.all { it.result is ServiceResult.SearchOnWeb })
+        assertTrue(first.tiles.all { it.result == ServiceResult.Loading })
+        assertEquals(SharePhase.Loading, first.phase)
         session.start()
         runCurrent()
-        assertEquals(expected, session.state.value.cards.map { it.service })
+        assertEquals(first.rows, session.state.value.rows)
 
-        // song.link pairs TIDAL (a filled tile) and not Qobuz (去平台里搜): neither moves.
+        // song.link lists TIDAL: the rows don't change at all.
         link.complete(AggregateLinks("https://song.link/s/3dPt", mapOf("tidal" to "https://listen.tidal.com/track/1")))
         runCurrent()
-        assertTrue(session.state.value.result(Tidal) is ServiceResult.Found)
-        assertTrue(session.state.value.result(Qobuz) is ServiceResult.SearchOnWeb)
+        assertEquals(first.rows, session.state.value.rows)
         assertEquals(expected, session.state.value.cards.map { it.service })
 
         searcher.answer(NetEaseMusic, listOf(candidate(NetEaseMusic)))
@@ -357,12 +369,14 @@ class ShareElsewhereSessionTest {
         runCurrent()
         assertEquals(SharePhase.Done, session.state.value.phase)
         assertEquals(expected, session.state.value.cards.map { it.service })
+        assertEquals(first.rows, session.state.value.rows)
 
-        // A new search: every searchable tile reloads, the unsearchable ones offer their own search at once; still in place.
-        session.search("夜に駆ける")
+        // A new search: every searchable tile reloads, the rows search the new words at once; still in place.
+        session.search("Into The Night")
+        assertTrue((session.state.value.result(Tidal) as ServiceResult.SearchOnWeb).url.contains("Into%20The%20Night"))
         runCurrent()
-        assertTrue(session.state.value.result(Tidal) is ServiceResult.SearchOnWeb)
         assertEquals(expected, session.state.value.cards.map { it.service })
+        assertFalse(searcher.calls.any { it.first == Tidal || it.first == Qobuz })
     }
 
     @Test
