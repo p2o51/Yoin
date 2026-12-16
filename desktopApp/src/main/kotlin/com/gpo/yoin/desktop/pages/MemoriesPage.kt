@@ -102,6 +102,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlex
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
@@ -309,7 +310,7 @@ private fun MemoriesTopBar(app: YoinApp, memory: MacMemory?, deck: List<String>,
         Column(Modifier.weight(1f)) {
             Text(
                 stringResource(Res.string.mem_topbar_memories), color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
             )
             val heard = memory?.lastHeardAt
             AnimatedVisibility(heard != null) {
@@ -876,7 +877,7 @@ private fun DiaryEntryHead(date: String, label: String, ink: Color) {
 @Composable
 private fun FootStat(value: String, caption: String) {
     Column {
-        Text(value, style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+        Text(value, style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
         Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

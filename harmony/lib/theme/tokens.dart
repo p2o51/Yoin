@@ -1519,6 +1519,14 @@ abstract final class TypeTokens {
   /// The variable font's opsz range; opsz follows the type size inside it.
   static const double opticalSizeMin = 6;
   static const double opticalSizeMax = 144;
+
+  /// D2 (owner, option C): titles this size and larger (the display / headline roles, the big rounded
+  /// titles) are cut at [displayOpticalSize]; smaller text is unchanged.
+  static const double displayMinSize = 24;
+
+  /// The display master's optical size: tighter Latin fitting (about 3–5 % narrower), finer joins. CJK falls
+  /// back to other fonts and draws as before.
+  static const double displayOpticalSize = 72;
 }
 
 /// A spring: damping ratio and stiffness (s⁻², Compose units, mass 1).
@@ -3048,8 +3056,18 @@ abstract final class NeoDbTokens {
   static const double waysOutGap = 8;
   static const double waysOutTop = 8;
   static const double waysOutBottom = 12;
-  static const double openNeoDbHeight = 52;
-  static const double otherWayOutHeight = 40;
+
+  /// NeoDB's pill, as tall as the split button beside it.
+  static const double openNeoDbHeight = 40;
+
+  /// The other places' split button (RYM, AOTY, Discogs, AllMusic, Wikipedia): the old row's height, and
+  /// the Yoin press squeeze (YoinButtonDefaults.PressedScale).
+  static const double elsewhereSplitHeight = 40;
+
+  /// Between the site's pill and the ▾ circle, and the pill's side padding (51's sketch).
+  static const double elsewhereSplitGap = 4;
+  static const double elsewhereSplitLeadingPadding = 20;
+  static const double elsewhereSplitPressedScale = 0.97;
 
   // ---- the rate sheet's line ----
   /// Between the review field and the line (the sheet's column spacing).

@@ -42,6 +42,7 @@ import com.gpo.yoin.ui.component.MetaFlow
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsGroup
 import com.gpo.yoin.ui.settings.SettingsItem
@@ -153,7 +154,7 @@ private fun LocationOption(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             com.gpo.yoin.ui.settings.SettingsRowIcon(icon)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // The badge sits by the name, as on the account and device rows.
                 TitleWithPill(title = title, pill = pill)
                 if (meta.isNotEmpty()) MetaLine(groups = meta, style = MaterialTheme.typography.bodyMedium)
@@ -205,7 +206,7 @@ private fun NumberedRow(number: Int, title: String, summary: String) {
                 Text(number.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
             }
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -347,6 +348,7 @@ private fun ExportedContent(state: BackupUiState.Exported) {
                         stat(items, R.plurals.settings_sync_unit_items),
                     ),
                     style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.seamFade(),
                 )
             },
         )
@@ -410,7 +412,7 @@ private fun TreeRow(name: String, note: String?, depth: Int, folder: Boolean = f
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).seamFade()) {
             Text(name, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurface)
             if (note != null) {
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -596,6 +598,7 @@ private fun ImportAccountRow(plan: ImportAccountPlan, choice: ImportTarget, onCh
                                 ImportTarget.CloudOnly -> stringResource(R.string.settings_sync_import_keep_cloud)
                                 ImportTarget.Skip -> stringResource(R.string.settings_sync_import_skip)
                             },
+                            modifier = Modifier.seamFade(),
                         )
                     }
                 }
@@ -605,7 +608,7 @@ private fun ImportAccountRow(plan: ImportAccountPlan, choice: ImportTarget, onCh
                     stringResource(R.string.settings_sync_import_purged_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = SettingsRowTextInset, end = 16.dp, bottom = 16.dp),
+                    modifier = Modifier.padding(start = SettingsRowTextInset, end = 16.dp, bottom = 16.dp).seamFade(),
                 )
             }
         }

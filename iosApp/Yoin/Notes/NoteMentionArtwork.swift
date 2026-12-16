@@ -49,6 +49,23 @@ final class NoteMentionArtwork {
         return nil
     }
 
+    /// Another account's backlink clipping cover when its plays didn't record one (e.g. an unplayed synced album,
+    /// YOI-100): asks that account's service once and caches the answer so the card redraws when it lands.
+    func elsewhereBacklink(_ link: NoteBacklink, owner: NoteMentionOwner) -> CoverPalette? {
+        guard AppModel.shared.store.isReal else { return nil }
+        let key = "backlink|\(owner.profileId)|\(link.source.sortKey)"
+        if let answer = answers[key] {
+            return answer.map { CoverPalette(a: .gray, b: .gray, c: .gray, cover: $0) }
+        }
+        guard asked.insert(key).inserted else { return nil }
+        let source = link.source
+        Task { [weak self] in
+            let found = await OtherAccountCovers.load(source: source, owner: owner)
+            self?.answers[key] = .some(found)
+        }
+        return nil
+    }
+
     private func here(_ mention: YoinNoteMention, id: String, store: LibraryStore) -> CoverRef? {
         let provider = store.provider
         let key = "\(provider)|\(store.historyScope)|\(mention.link)"

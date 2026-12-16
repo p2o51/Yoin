@@ -102,6 +102,21 @@ class MacDesktopPlayer(
     /** Songs in a row that couldn't be played. */
     private var failures = 0
 
+    /** The current song was loaded again after MusicKit dropped its request ([superseded]); until the next one. */
+    private var supersededReloaded = false
+
+    /**
+     * The entry (id) the last skip inside the loaded segment asked the engine for, until the engine reports it
+     * (YOI-138); null when settled. Until then the engine's state for any other item is from before the skip (a tick
+     * already on its way, an older request MusicKit is still finishing) and is dropped: it would move the queue index
+     * back, and next / previous clicked meanwhile would step from the wrong song. The user's last click wins.
+     */
+    private var skipTarget: Long? = null
+    private var skipAt = 0L
+
+    /** The skip was asked for again once ([SKIP_SETTLE_MS] passed with the engine elsewhere). */
+    private var skipRetried = false
+
     /**
      * Where an engine's failures are written: stderr, which the app copies into its log (CrashLog, redacted), so a
      * "Can't play" toast always leaves the reason behind. The native engines' own stderr doesn't reach that log.
@@ -137,6 +152,7 @@ class MacDesktopPlayer(
 
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
         failures = 0
+        supersededReloaded = false
         if (queue.isEmpty()) {
             cancelRetry()
             stopEngine()
@@ -403,8 +419,15 @@ class MacDesktopPlayer(
     override fun skipToIndex(index: Int) = locked {
         val s = _state.value
         if (index !in s.queue.indices) return@locked
+        supersededReloaded = false
         val seg = segment
         if (seg != null && !finished && !s.reconnecting && index in seg.start until seg.end) {
+            if (skipTarget != null) {
+                log("[MacPlayer] ${seg.engine} skip to $index before the last one settled (now at ${s.index})")
+            }
+            skipTarget = pq.entries[index].id
+            skipAt = clock()
+            skipRetried = false
             native.skipTo(seg.engine, index - seg.base)
             watchIndex = -1
             setState {
@@ -426,6 +449,7 @@ class MacDesktopPlayer(
         val track = queue[index]
         generation++
         finished = false
+        skipTarget = null
         failedAhead.clear()
         watchIndex = -1
         val seg = segmentAround(queue, index, single = mode.repeatOne)
@@ -463,6 +487,7 @@ class MacDesktopPlayer(
     private fun stopEngine() {
         segment?.let { native.stop(it.engine) }
         segment = null
+        skipTarget = null
         generation++
     }
 
@@ -483,6 +508,7 @@ class MacDesktopPlayer(
                 val queue = _state.value.queue
                 val index = if (event.index >= 0) seg.base + event.index else _state.value.index
                 if (index !in queue.indices || index !in seg.start until seg.end) return@locked
+                if (beforeSkip(seg, index)) return@locked
                 // A song that failed while it was preloading, now reached: deal with it as the current one.
                 failedAhead.remove(pq.entries.getOrNull(index)?.id)?.let { message ->
                     setState { it.copy(index = index) }
@@ -496,6 +522,7 @@ class MacDesktopPlayer(
                 }
                 if (event.playing && event.positionMs >= PLAYED_MS && index == _state.value.index) {
                     failures = 0
+                    supersededReloaded = false
                     if (_state.value.reconnecting && event.positionMs > _state.value.positionMs) {
                         retryAttempt = 0
                         setState { it.copy(reconnecting = false) }
@@ -515,6 +542,11 @@ class MacDesktopPlayer(
             }
             is MacPlayerEvent.Ended -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
+                if (skipTarget != null && clock() - skipAt < SKIP_SETTLE_MS) {
+                    // The song before the skip ran out as the skip went in: the skip decides where to go.
+                    log("[MacPlayer] ${event.engine} ended while a skip to ${_state.value.index} was settling: ignored")
+                    return@locked
+                }
                 val size = _state.value.queue.size
                 val before = _state.value.index
                 fun again(index: Int) {
@@ -557,6 +589,10 @@ class MacDesktopPlayer(
                     return@locked
                 }
                 val failed = if (event.index >= 0) seg.base + event.index else _state.value.index
+                if (event.superseded) {
+                    superseded(failed, event.message)
+                    return@locked
+                }
                 if (failed != _state.value.index) {
                     // A song ahead failed while it was preloading: dealt with when it's reached.
                     log("[MacPlayer] ${event.engine} error ahead at ${failed} (${who(_state.value.queue.getOrNull(failed))}): ${event.message}")
@@ -610,6 +646,64 @@ class MacDesktopPlayer(
         log("$what — skipped to $next")
         _notices.tryEmit(PlayerNotice.Skipped(track, restricted, unavailableIn))
         load(next, 0, autoplay = true)
+    }
+
+    /**
+     * MusicKit dropped the request for song [index] because another queue request replaced it (next / previous
+     * clicked fast: "Queue was interrupted by another queue"). The song is fine, so nothing is skipped and nothing is
+     * said: the user's latest request wins. A request for another song than the current one is just stale. If it was
+     * the current song's, nothing may be playing now: it loads once more; dropped again, the player waits paused.
+     */
+    private fun superseded(index: Int, message: String) {
+        val s = _state.value
+        val what = "[MacPlayer] ${segment?.engine} request for $index (${who(s.queue.getOrNull(index))}) superseded: $message"
+        when {
+            index != s.index || s.reconnecting -> log("$what — ignored (now at ${s.index})")
+            supersededReloaded -> {
+                log("$what — again: paused")
+                setState { it.copy(isPlaying = false, positionSampledAtMs = clock()) }
+                syncNowPlaying()
+            }
+            else -> {
+                log("$what — loading it again")
+                supersededReloaded = true
+                load(index, s.positionMs, autoplay = s.isPlaying)
+            }
+        }
+    }
+
+    /**
+     * Whether a state the engine sent for queue item [index] comes from before the last skip ([skipTarget]) and is to
+     * be dropped. The skip settles when the engine reports its target. An engine still elsewhere after
+     * [SKIP_SETTLE_MS] is asked once more for the target; still elsewhere after that, the player follows the engine
+     * (what it plays is what the user hears).
+     */
+    private fun beforeSkip(seg: Segment, index: Int): Boolean {
+        val target = skipTarget ?: return false
+        val at = pq.entries.indexOfFirst { it.id == target }
+        if (at == index || at !in seg.start until seg.end) {
+            // Reached (or the target left the loaded run through a queue edit: the engine's word goes).
+            skipTarget = null
+            return false
+        }
+        if (clock() - skipAt < SKIP_SETTLE_MS) return true
+        val queue = _state.value.queue
+        if (!skipRetried) {
+            log(
+                "[MacPlayer] ${seg.engine} still at $index (${who(queue.getOrNull(index))}) " +
+                    "after a skip to $at (${who(queue.getOrNull(at))}): asking again"
+            )
+            skipRetried = true
+            skipAt = clock()
+            native.skipTo(seg.engine, at - seg.base)
+            return true
+        }
+        log(
+            "[MacPlayer] ${seg.engine} stayed at $index (${who(queue.getOrNull(index))}) " +
+                "after a skip to $at, asked twice: following it"
+        )
+        skipTarget = null
+        return false
     }
 
     /** A track for a log line: its source, id and title (never its stream URL, which carries credentials). */
@@ -764,6 +858,12 @@ class MacDesktopPlayer(
 
         /** A song counts as playing (the run of failures ends, a reconnect is over) once it is this far in. */
         const val PLAYED_MS = 1_000L
+
+        /**
+         * How long after a skip the engine may still report the item before it (YOI-138: MusicKit takes a moment to
+         * prepare the song, and a newer click may interrupt an older request it is finishing) before it is asked again.
+         */
+        const val SKIP_SETTLE_MS = 3_000L
 
         /** "Playing" without moving for this long is a stall (a dead connection), not buffering. */
         const val STALL_MS = 15_000L

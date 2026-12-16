@@ -56,14 +56,15 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * YOI-95, Home's cover cards in the real composables, light and dark, with PNGs into -Dyoin.shots:
  *  1. a card's text is never cut by the card's rounded hover shape (the owner's "aiai, homs" for "Haiai, homs" and
  *     "LLIT" for "ILLIT": the cell was clipped to a 12 dp rounded rectangle, which ate the first letter of the last line);
- *  2. no round play key on the cover: hovering the cover morphs its backdrop into the rounded Triangle (the rail's and
- *     Android's playing-song shape), a click on the cover plays, a click on the words opens.
+ *  2. the cover is no play target (owner 2026-12-16: "当然是都是打开详情，快速播放的只有左侧 library 双击"): no play key,
+ *     no Triangle under the pointer (that morph is the rail's), and a click on the cover opens, as the words do.
  */
 @OptIn(ExperimentalTestApi::class)
 class HomeCardsUiTest {
@@ -200,7 +201,7 @@ class HomeCardsUiTest {
     }
 
     @Test
-    fun hoverMorphsTheCoverAndItsClickPlays() {
+    fun theCoverOpensLikeTheWordsAndNeverPlays() {
         for (dark in listOf(false, true)) {
             val mode = if (dark) "dark" else "light"
             val app = app(only = listOf(HomeSection.JumpBackIn))
@@ -211,35 +212,33 @@ class HomeCardsUiTest {
                 repeat(20) { frames(50); Thread.sleep(30) }
                 val cover = onNodeWithTag(HomeTags.cover("subsonic:album:al-0000"), useUnmergedTree = true)
                 val box = cover.fetchSemanticsNode().boundsInRoot
-                // Top-start of the backdrop: inside the Bun at rest, outside the Triangle once hovered.
+                // Top-start of the backdrop: inside the Bun at rest, and still once hovered (no Triangle off the rail).
                 fun corner() = image().getRGB((box.left + box.width * 0.16f).toInt(), (box.top + box.height * 0.14f).toInt())
                 val rest = corner()
                 val page = image().getRGB((box.left - 4 * SCALE).toInt(), (box.top + box.height * 0.14f).toInt())
                 assertTrue(dist(rest, page) > 30, "at rest the Bun fills the corner")
                 cover.performMouseInput { moveTo(center) }
-                frames(80)
-                shot("home-cover-hover-mid-$mode")
                 frames(600)
                 shot("home-cover-hover-$mode")
-                // The cell's hover layer reaches 6 dp past the cell: what's behind the Triangle, beside the cover.
+                // The cell's hover layer reaches 6 dp past the cell: what's beside the cover once hovered.
                 val layer = image().getRGB((box.left - 3 * SCALE).toInt(), (box.top + box.height * 0.14f).toInt())
-                assertTrue(dist(corner(), layer) < 24, "hovered, the shape is the Triangle ($mode)")
-                // No play key anywhere: the cover is the key.
+                assertTrue(dist(corner(), rest) < dist(corner(), layer), "hovered, the Bun stays: no Triangle ($mode)")
                 assertTrue(
                     runCatching { onNodeWithTag("cell.play.subsonic:album:al-0000", useUnmergedTree = true).fetchSemanticsNode() }.isFailure,
                     "no play key",
                 )
+                // A click on the cover opens the album; nothing plays.
                 cover.performMouseInput { press(); release() }
-                until("the album plays") { app.player.state.value.current?.id == "al-0000-1" }
-                assertEquals(Route.Home, app.nav.current, "a click on the cover plays, it doesn't open")
-                // The pointer gone (onto another card), the Bun comes back.
-                onNodeWithText("ILLIT", useUnmergedTree = true).performMouseInput { moveTo(center) }
-                frames(600)
-                assertTrue(dist(corner(), rest) < 30, "the Bun again")
-                // The words open the album.
+                frames(300)
+                assertEquals(Route.Album("al-0000", DesktopSource.SUBSONIC), app.nav.current, "a click on the cover opens ($mode)")
+                assertNull(app.player.state.value.current, "a click on the cover plays nothing ($mode)")
+                // The words open it too.
+                app.nav.root(Route.Home)
+                frames(300)
                 onNodeWithText("QUIZ", useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
                 frames(300)
                 assertEquals(Route.Album("al-0000", DesktopSource.SUBSONIC), app.nav.current)
+                assertNull(app.player.state.value.current, "nor does a click on the words ($mode)")
             }
         }
     }

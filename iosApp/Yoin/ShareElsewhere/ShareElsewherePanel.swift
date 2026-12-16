@@ -314,7 +314,8 @@ private struct ServiceTile: View {
                 }
                 nameLine
                 Spacer(minLength: 12)
-                sizer.overlay(alignment: .bottomLeading) {
+                ZStack(alignment: .bottomLeading) {
+                    sizer
                     ZStack(alignment: .bottomLeading) {
                         lower(face).id(face).transition(.opacity)
                     }

@@ -106,6 +106,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.edit_home
@@ -172,15 +173,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyTarget
-import com.gpo.yoin.desktop.res.menu_play
 import com.gpo.yoin.desktop.res.home_section_failed
 import com.gpo.yoin.desktop.res.home_section_retry
-import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 
@@ -289,7 +287,7 @@ internal fun rememberHomeData(app: YoinApp): Pair<Load<HomeData?>, () -> Unit> {
 @Composable
 private fun Welcome(app: YoinApp) {
     Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
         Text(
             stringResource(Res.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
@@ -550,9 +548,8 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
 
 /**
  * A click opens — on the press, never held back for a double-click (YOI-61) — and a right-click opens the menu: every
- * Home, Library, Artist and Search cell. A click on the cover plays ([CoverWithPlay], YOI-95: the cover itself, its
- * shape turning into the triangle under the pointer, instead of 2026-12-07's round hover key). [source]: the cell's
- * hover and press.
+ * Home, Library, Artist and Search cell, the cover included ([CellCover]: owner 2026-12-16, a cover is never a play
+ * target outside the left Library, whose double-click plays). [source]: the cell's hover and press.
  */
 @Composable
 fun Modifier.itemGestures(
@@ -613,40 +610,14 @@ private val CellShape = RoundedCornerShape(12.dp)
 val CellOutset = 6.dp
 
 /**
- * A cell's cover that plays (YOI-95, owner 2026-12-15: no round play key over the cover — "就用那个变成三角形的设计"): for
- * an album or playlist on its Yoin backdrop, pointing at the cover morphs the shape behind it into the rounded Triangle
- * (the rail's hover, Android's press and playing-song shape, [BackdropArtwork] with an interaction source) and a click
- * on the cover plays it (on release); a click anywhere else on the cell (its words) opens it, as before. Return / Space
- * on the focused cover plays too, and VoiceOver reads it as "Play <title>". Songs (their row plays), artists (a plain
- * circle) and covers without a backdrop ([morphs] false: Library's grid, Recently Added's thumbnails) don't play from
- * the cover: the cell opens, Play is in the right-click menu.
- *
- * [cover] gets the interaction source to morph by (null when the cover doesn't play).
+ * A cell's cover. It plays nothing (owner 2026-12-16: "当然是都是打开详情，快速播放的只有左侧 library 双击"): a click
+ * anywhere on the cell, the cover too, opens it ([itemGestures]); Play is in the right-click menu, and a double-click
+ * in the left Library (rail or panel) is the one quick play. So the cover keeps its shape under the pointer: the
+ * triangle morph stays the rail's. YOI-95's click-the-cover-to-play is gone.
  */
 @Composable
-fun CoverWithPlay(
-    app: YoinApp,
-    item: LibraryItem,
-    modifier: Modifier = Modifier,
-    morphs: Boolean = true,
-    cover: @Composable (MutableInteractionSource?) -> Unit,
-) {
-    val plays = morphs && (item.kind == ItemKind.ALBUM || item.kind == ItemKind.PLAYLIST)
-    if (!plays) {
-        Box(modifier.testTag(HomeTags.cover(item.key))) { cover(null) }
-        return
-    }
-    val scope = rememberCoroutineScope()
-    val source = remember { MutableInteractionSource() }
-    val label = stringResource(Res.string.menu_play)
-    Box(
-        modifier.testTag(HomeTags.cover(item.key))
-            // The shape is the feedback: no state layer over the cover.
-            .desktopClickable(fire = ClickFire.Release, onClickLabel = label, interactionSource = source, indication = null) {
-                scope.launch { app.playItem(item) }
-            }
-            .semantics { contentDescription = "$label ${item.title}" },
-    ) { cover(source) }
+fun CellCover(item: LibraryItem, modifier: Modifier = Modifier, cover: @Composable () -> Unit) {
+    Box(modifier.testTag(HomeTags.cover(item.key))) { cover() }
 }
 
 /** Test tags of Home's (and every cell's) pieces. */
@@ -734,7 +705,7 @@ private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, it) { m -> BackdropArtwork(it.coverUrl, it.kind, size = 92.dp, interactionSource = m) }
+        CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 92.dp) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -756,7 +727,7 @@ private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, it) { m -> BackdropArtwork(it.coverUrl, it.kind, size = 84.dp, interactionSource = m) }
+        CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 84.dp) }
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -774,7 +745,7 @@ private fun ActivitySmall(app: YoinApp, a: Activity, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.fillMaxSize().clip(YoinContainerShapes.Card).background(tintedCard(it.coverUrl)).itemGestures(app, it, hover).padding(12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            CoverWithPlay(app, it) { m -> BackdropArtwork(it.coverUrl, it.kind, size = 48.dp, interactionSource = m) }
+            CellCover(it) { BackdropArtwork(it.coverUrl, it.kind, size = 48.dp) }
             Column(Modifier.padding(start = 8.dp)) {
                 Text(kindLabel(it.kind), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
                 timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -816,8 +787,8 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float, units:
                     val hover = remember { MutableInteractionSource() }
                     Row(Modifier.width(wd).itemGestures(app, c.item, hover)) {
                         Column(Modifier.width(cell.dp)) {
-                            CoverWithPlay(app, c.item) { m ->
-                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null, interactionSource = m)
+                            CellCover(c.item) {
+                                BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
                             }
                             Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             Text(c.item.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -891,7 +862,7 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float, 
                     row.forEach { a ->
                         val hover = remember { MutableInteractionSource() }
                         Row(Modifier.width(190.dp).itemGestures(app, a, hover, shape = RoundedCornerShape(10.dp), outset = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CoverWithPlay(app, a, morphs = false) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
+                            CellCover(a) { CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp) }
                             Column(Modifier.padding(start = 10.dp)) {
                                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -914,7 +885,7 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
     ShelfRows(items, { it.key }, modifier, size, rows) { a ->
         val hover = remember { MutableInteractionSource() }
         Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
-            CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size, interactionSource = m) }
+            CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size) }
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             Text(
                 when {
@@ -954,8 +925,8 @@ private fun <T> ShelfRows(items: List<T>, key: (T) -> Any, modifier: Modifier, s
 
 /**
  * On Your Other Accounts (Android's row): albums another account here played lately, each with its account's name.
- * They are that account's: a click asks before switching to it (Android's one notice: what's playing stops), then
- * plays the album there.
+ * They are that account's: a click asks before switching to it, then opens the album there (owner 2026-12-16: a card
+ * opens, it never plays; Android plays it after the notice).
  */
 @Composable
 private fun OtherAccountsShelf(app: YoinApp, picks: List<OtherAccountPick>, size: Dp = 88.dp, rows: Int = 1) {
@@ -963,7 +934,7 @@ private fun OtherAccountsShelf(app: YoinApp, picks: List<OtherAccountPick>, size
         val a = p.item
         Column(
             Modifier.width(size + 8.dp).testTag(HomeTags.other(p.account.id, a.id))
-                .desktopClickable(onClickLabel = a.title) { app.launch { askToPlayOnOtherAccount(app, p) } },
+                .desktopClickable(onClickLabel = a.title) { app.launch { askToOpenOnOtherAccount(app, p) } },
         ) {
             BackdropArtwork(a.coverUrl, a.kind, size = size)
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -972,8 +943,8 @@ private fun OtherAccountsShelf(app: YoinApp, picks: List<OtherAccountPick>, size
     }
 }
 
-/** Android's notice before playing another account's album: switch to it (what's playing stops), then play. */
-internal suspend fun askToPlayOnOtherAccount(app: YoinApp, p: OtherAccountPick) {
+/** The notice before opening another account's album (Android's, which plays it): switch to it, then open the album. */
+internal suspend fun askToOpenOnOtherAccount(app: YoinApp, p: OtherAccountPick) {
     app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
         title = getString(Res.string.home_other_switch_title, p.account.label),
         body = getString(Res.string.home_other_switch_body, p.item.title),
@@ -985,7 +956,7 @@ internal suspend fun askToPlayOnOtherAccount(app: YoinApp, p: OtherAccountPick) 
         objectCover = p.item.coverUrl,
         onConfirm = {
             app.switchAccount(p.account.id)
-            app.launch { app.playItem(p.item) }
+            app.open(p.item)
         },
     )
 }
@@ -1061,7 +1032,7 @@ private fun AllMemoriesCard(app: YoinApp, entries: List<com.gpo.yoin.shared.memo
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             val n = if (writings > 0) writings else entries.size
-            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
             Text(
                 if (writings > 0) pluralStringResource(Res.plurals.memory_ledger_writings_label, n) else pluralStringResource(Res.plurals.memory_ledger_scores_label, n),

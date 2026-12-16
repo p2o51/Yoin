@@ -73,8 +73,10 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.LocalSoftwareBitmaps
 import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
+import com.gpo.yoin.ui.theme.DisplayTypeMinSp
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -383,8 +385,9 @@ private fun ShareNoteText(note: NoteSharePick, style: TextStyle, color: Color, m
     )
 }
 
+/** The rounded SemiBold lyric voice; 24sp and up (the Poster lead, About's title, the album cards' titles) at the display optical size. */
 internal fun lyricHeroStyle(size: Float, lineHeight: Float = 1.3f) = TextStyle(
-    fontFamily = GoogleSansFlexRounded,
+    fontFamily = if (size >= DisplayTypeMinSp) GoogleSansFlexRoundedDisplay else GoogleSansFlexRounded,
     fontWeight = FontWeight.SemiBold,
     fontSize = size.sp,
     lineHeight = lineHeight.em,

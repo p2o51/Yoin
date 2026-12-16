@@ -86,6 +86,7 @@ import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.home.edit.homeEditShelfClip
+import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlinx.coroutines.CoroutineDispatcher
@@ -932,7 +933,10 @@ internal fun LyricBackdropCard(
                     Text(
                         text = phrased,
                         // The song's own words, so the app's sans, not the serif (owner 2026-11-08).
+                        // Auto-sized 15–28sp, mostly under 24sp: one family must serve every step, so the
+                        // static text cut (the display optical size is for 24sp+ titles only).
                         style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = GoogleSansFlex,
                             fontWeight = FontWeight.Medium,
                             lineHeight = LyricBackdropTokens.LineHeightEm.em,
                             lineBreak = LineBreak.Heading,

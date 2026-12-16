@@ -50,6 +50,7 @@ import com.gpo.yoin.desktop.ported.component.FocusBackdrop
 import com.gpo.yoin.desktop.ported.component.LyricsList
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.googleSansFlex
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.focus_leave
@@ -123,7 +124,11 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                         lines = lyrics.lines,
                         currentIndex = line,
                         onSeek = { app.player.seekTo(it) },
-                        lineStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium),
+                        // Lyrics, not a title: the static text cut at every size (D2's display cut is for titles), so a line
+                        // keeps its width when it becomes current in the rounded cut.
+                        lineStyle = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = googleSansFlex(), fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium,
+                        ),
                         // The current line level with the cover's middle (the cover block, title under it, is
                         // centred in the window), as Android / iPad Focus (YOI-43: it sat near the bottom).
                         modifier = Modifier.weight(1f).fillMaxHeight().padding(end = margin.dp),

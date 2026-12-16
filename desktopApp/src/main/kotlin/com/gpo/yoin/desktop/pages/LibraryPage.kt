@@ -75,6 +75,7 @@ import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.*
 import com.gpo.yoin.desktop.app.Anchors
@@ -226,7 +227,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     LibraryTip(app)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
             if (filter != LibraryFilter.INBOX) {
                 Row(
@@ -548,7 +549,7 @@ fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.
 private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover)) {
-        CoverWithPlay(app, a, morphs = false) {
+        CellCover(a) {
             CoverImage(
                 a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
                 if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
@@ -581,7 +582,7 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
         modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = 56.dp, interactionSource = m) }
+        CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {

@@ -161,7 +161,8 @@ extension MarqueeText {
     /// tracking and line box): where a name used to end in "…" (YOI-71).
     static func card(_ text: String, role: YoinTokens.TypographyStyle, weight: Font.Weight? = nil, color: Color,
                      paused: Bool = false) -> some View {
-        card(text, font: .gsf(role.size.cg, weight ?? Font.Weight(gsf: role.weight)), color: color, paused: paused)
+        card(text, font: .gsf(role.size.cg, weight ?? Font.Weight(gsf: role.weight), display: YoinFont.isDisplayRole(role)),
+             color: color, paused: paused)
             .tracking(role.letterSpacing.cg)
             .frame(minHeight: role.lineHeight.cg)
     }

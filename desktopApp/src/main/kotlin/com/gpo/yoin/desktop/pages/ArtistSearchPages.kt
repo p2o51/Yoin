@@ -70,6 +70,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_play
@@ -151,7 +152,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                     Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         a.artist.title, color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.latencyMark("page.content", a.artist.key),
                     )
                     // While the artist is read the count isn't known yet: the line keeps its place, empty.
@@ -265,7 +266,7 @@ fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modif
         items.forEach { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
-                CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size.dp, interactionSource = m) }
+                CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -560,7 +561,7 @@ private fun SearchAll(
                         .itemGestures(app, b, hover).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverWithPlay(app, b) { m -> BackdropArtwork(b.coverUrl, b.kind, size = 108.dp, interactionSource = m) }
+                    CellCover(b) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(

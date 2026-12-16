@@ -122,7 +122,8 @@
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
     <string name="mouse_hold_heart">Hold the heart: add to a playlist</string>
-    <string name="mouse_cover">Click a cover: play it · the words: open it</string>
+    <string name="mouse_cover">Click a cover: open it</string>
+    <string name="mouse_rail_double">Play from the Library on the left</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
     <string name="mouse_right">Track and record menu</string>
@@ -741,8 +742,8 @@
     <string name="home_lyric_highlight">Lyric Cards</string>
     <string name="home_made_for_you">Made For You</string>
     <string name="home_other_switch_title">Switch to %1$s?</string>
-    <string name="home_other_switch_body">To play %1$s, Yoin switches to that account first. What's playing now stops.</string>
-    <string name="home_other_switch_confirm">Switch and play</string>
+    <string name="home_other_switch_body">To open %1$s, Yoin switches to that account first.</string>
+    <string name="home_other_switch_confirm">Switch and open</string>
     <string name="home_section_activities_supporting">Your recent plays and visits</string>
     <string name="home_section_jump_back_in_supporting">Albums, songs and playlists</string>
     <string name="home_section_recently_added_supporting">Added to your library this month</string>

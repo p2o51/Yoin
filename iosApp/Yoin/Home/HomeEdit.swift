@@ -1160,13 +1160,13 @@ struct EditTitleSwap: View {
     var body: some View {
         let p = min(max(edit.progress, 0), 1)
         Text("Home")
-            .font(YoinFont.rounded(28, relativeTo: .largeTitle))
+            .font(YoinFont.rounded(28, relativeTo: .largeTitle, display: true))
             .foregroundStyle(scheme.onSurface)
             .opacity(Double(1 - smoothstep(0.2, 0.6, p)))
             .overlay(alignment: .leading) {
                 if p > 0.3 {
                     Text("Edit Home")
-                        .font(YoinFont.rounded(28, relativeTo: .largeTitle))
+                        .font(YoinFont.rounded(28, relativeTo: .largeTitle, display: true))
                         .foregroundStyle(scheme.onSurface)
                         .fixedSize()
                         .opacity(Double(smoothstep(0.4, 0.8, p)))

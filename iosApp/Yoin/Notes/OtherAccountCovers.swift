@@ -50,34 +50,60 @@ enum OtherAccountCovers {
         return palette(coverKey: playedKey(mention, plays: plays), owner: owner)?.cover
     }
 
+    enum ItemKind { case album, track, artist }
+
     /// Asks [owner]'s own service for [mention]'s cover (once per mention: the caller keeps the answer).
     static func load(_ mention: YoinNoteMention, owner: NoteMentionOwner) async -> CoverRef? {
+        let kind: ItemKind
+        switch mention.kind {
+        case .album: kind = .album
+        case .track: kind = .track
+        case .artist: kind = .artist
+        default: return nil
+        }
+        return await load(kind: kind, id: mention.id, owner: owner)
+    }
+
+    /// Asks [owner]'s own service for a backlink source's cover (unplayed synced albums or songs, YOI-100).
+    static func load(source: BacklinkSource, owner: NoteMentionOwner) async -> CoverRef? {
+        switch source {
+        case .albumNote(_, let albumId, _, _), .review(let albumId, _, _):
+            return await load(kind: .album, id: albumId, owner: owner)
+        case .songNote(_, let trackId, _, _, _, let albumId, _):
+            if let albumId, !albumId.isEmpty {
+                return await load(kind: .album, id: albumId, owner: owner)
+            }
+            return await load(kind: .track, id: trackId, owner: owner)
+        }
+    }
+
+    static func load(kind: ItemKind, id: String, owner: NoteMentionOwner) async -> CoverRef? {
         let model = AppModel.shared
-        let id = mention.id
         switch owner.provider {
         case MediaRef.companion.PROVIDER_SUBSONIC:
             guard let client = subsonicClient(owner.profileId) else { return nil }
-            let coverId: String? = switch mention.kind {
-            case .album: (try? await client.getAlbum(id: id))?.coverArtId
-            case .track: (try? await client.getSong(id: id))?.coverArtId
-            default: nil
+            let coverId: String?
+            switch kind {
+            case .album: coverId = (try? await client.getAlbum(id: id))?.coverArtId
+            case .track: coverId = (try? await client.getSong(id: id))?.coverArtId
+            case .artist:
+                let artist = try? await client.getArtist(id: id)
+                coverId = artist?.coverArtId ?? artist?.albums.first?.coverArtId
             }
             guard let coverId else { return nil }
             return SubsonicMapping(client: client).palette(coverId: coverId).cover
         case SpotifyMapping.provider:
             guard let source = model.spotifySource(forProfile: owner.profileId) else { return nil }
-            switch mention.kind {
+            switch kind {
             case .album: return (try? await source.album(id))?.palette.cover
             case .track: return (try? await source.track(id))?.album.palette.cover
             case .artist: return (try? await source.artist(id))?.palette.cover
-            default: return nil
             }
         case AppleMusicMapping.provider:
-            switch mention.kind {
+            switch kind {
             case .album: return (try? await model.store.appleMusic.album(id))?.palette.cover
             case .track: return await model.store.appleMusic.catalogEntry(id)?.album.palette.cover
             case .artist: return (try? await model.store.appleMusic.artist(id))?.palette.cover
-            default: return nil
             }
         default:
             return nil

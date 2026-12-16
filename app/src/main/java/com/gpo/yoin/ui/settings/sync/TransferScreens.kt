@@ -62,6 +62,8 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsGroup
 import com.gpo.yoin.ui.settings.SettingsItem
@@ -290,7 +292,7 @@ private fun StepBar(state: TransferUiState, step: TransferStep) {
         add(R.string.settings_xfer_step_copy)
     }
     Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().seamDissolve()) {
             repeat(count) { i ->
                 val color by animateColorAsState(
                     if (i <= index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -304,6 +306,7 @@ private fun StepBar(state: TransferUiState, step: TransferStep) {
             stringResource(R.string.settings_xfer_step, index + 1, count, stringResource(names[index.coerceIn(0, names.lastIndex)])),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.seamFade(),
         )
     }
 }
@@ -411,7 +414,7 @@ private fun AccountPick(account: TransferAccountUi, selected: Boolean, onClick: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AccountGlyph(account.account.provider)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 TitleWithPill(
                     title = account.account.displayName,
                     pill = when {
@@ -480,7 +483,12 @@ private fun serviceNameOf(provider: String?): String =
 
 @Composable
 private fun ServiceLine(provider: String, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // The glyph breaks up with the line; its words lift out of the dots and fade.
+    Row(
+        modifier = Modifier.seamDissolve(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         AccountGlyph(provider)
         Text(
             text,
@@ -488,6 +496,7 @@ private fun ServiceLine(provider: String, text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.seamFade(),
         )
     }
 }
@@ -609,7 +618,7 @@ private fun CountRow(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
         icon = icon,
         title = title,
         summary = summary,
-        trailing = { MetaLine(groups = listOf(stat(count, unit)), style = MaterialTheme.typography.bodyLarge) },
+        trailing = { MetaLine(groups = listOf(stat(count, unit)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.seamFade()) },
     )
 }
 
@@ -643,6 +652,7 @@ private fun PairSide(account: TransferAccountUi, modifier: Modifier) {
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.seamFade(),
         )
         val service = serviceNameOf(account.account.provider)
         // No "Apple Music / Apple Music": the service only when the name doesn't already say it.
@@ -658,6 +668,7 @@ private fun PairSide(account: TransferAccountUi, modifier: Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.seamFade(),
             )
         }
     }
@@ -669,10 +680,10 @@ private fun SkipBanner(previous: Int, remaining: Int) {
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().seamDissolve(),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(16.dp).seamFade(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -706,12 +717,18 @@ private fun ReviewStep(state: TransferUiState, actions: TransferActions) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp).seamDissolve(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AccountGlyph(target.account.provider)
-            Text(target.account.displayName, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                target.account.displayName,
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.seamFade(MaterialTheme.typography.headlineSmall.fontSize),
+            )
         }
         Text(
             if (state.directSongs > 0 && source.account.provider == target.account.provider) {
@@ -721,9 +738,9 @@ private fun ReviewStep(state: TransferUiState, actions: TransferActions) {
             },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp).seamFade(),
         )
-        SummaryBar(summary, modifier = Modifier.padding(horizontal = 8.dp))
+        SummaryBar(summary, modifier = Modifier.padding(horizontal = 8.dp).seamDissolve())
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -747,10 +764,11 @@ private fun ReviewStep(state: TransferUiState, actions: TransferActions) {
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .seamDissolve()
                         .semantics { role = Role.Tab }
                         .handPointer(),
                     elevation = null,
-                ) { Text("${label.first} ${label.second}", maxLines = 1, overflow = TextOverflow.Ellipsis) } // i18n-allow: sample data or a symbol around data
+                ) { Text("${label.first} ${label.second}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.seamFade()) } // i18n-allow: sample data or a symbol around data
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -803,7 +821,7 @@ private fun TransferReviewRow(
     Surface(
         shape = settingsSegmentShape(shapeIndex, shapeCount),
         color = com.gpo.yoin.ui.settings.settingsSurfaces().row,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().seamDissolve(),
     ) {
         Column {
             Row(
@@ -817,7 +835,7 @@ private fun TransferReviewRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 ReviewMark(status = row.status, checked = row.checked, enabled = row.checkable, onToggle = { onCheck(!row.checked) })
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).seamFade()) {
                     SongLines(title = title, artist = artist, dimmed = notFound)
                     if (uncertain) {
                         Text(
@@ -831,7 +849,12 @@ private fun TransferReviewRow(
                 }
                 when (row.status) {
                     ReviewStatus.Matched, ReviewStatus.Picked -> (row.choice?.durationSec ?: match.sourceTrack?.durationSec)?.let { seconds ->
-                        Text(formatTrackDuration(seconds), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            formatTrackDuration(seconds),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.seamFade(),
+                        )
                     }
                     ReviewStatus.Uncertain -> StatusPill(
                         text = stringResource(R.string.playlist_restore_to_check),

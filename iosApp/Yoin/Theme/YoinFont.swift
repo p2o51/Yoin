@@ -501,11 +501,33 @@ enum YoinFont {
         return font
     }
 
-    /// Android `GoogleSansFlexRounded`: ROND 100 at Medium (500) or SemiBold (600) (YoinTokens.Typography).
-    static func rounded(_ size: CGFloat, semibold: Bool = false, relativeTo style: UIFont.TextStyle = .body,
+    /// D2 (owner, option C): titles at `DISPLAY_MIN_SIZE` (24 pt) and up take the display optical size.
+    static func isDisplaySize(_ size: CGFloat) -> Bool {
+        size >= Tokens.type.DISPLAY_MIN_SIZE.cg
+    }
+
+    /// Whether a type role is a display / headline role (24 pt and up): those are cut at the display optical size.
+    static func isDisplayRole(_ role: YoinTokens.TypographyStyle) -> Bool {
+        isDisplaySize(role.size.cg)
+    }
+
+    /// Android `GoogleSansFlexDisplay` (Type.kt): Google Sans Flex at [weight] instanced from the variable font at
+    /// the display optical size (opsz 72) instead of the static files' text master. Latin sets ≈3–5 % narrower;
+    /// the CJK cascade has no opsz axis and draws as before. For titles 24 pt and up (`Font.gsf(display:)`).
+    static func display(size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body,
                         script: YoinCJKScript = .appDefault) -> Font {
+        font(size: size,
+             Axes(weight: numericWeight(for: weight), opticalSize: Tokens.type.DISPLAY_OPTICAL_SIZE.cg),
+             relativeTo: uiTextStyle(for: style), script: script)
+    }
+
+    /// Android `GoogleSansFlexRounded`: ROND 100 at Medium (500) or SemiBold (600) (YoinTokens.Typography).
+    /// [display]: a title (Android `GoogleSansFlexRoundedDisplay`), at the display optical size from 24 pt up.
+    static func rounded(_ size: CGFloat, semibold: Bool = false, relativeTo style: UIFont.TextStyle = .body,
+                        script: YoinCJKScript = .appDefault, display: Bool = false) -> Font {
         let t = semibold ? Tokens.type.roundedSemiBold : Tokens.type.roundedMedium
-        return font(size: size, Axes(weight: CGFloat(t.weight), width: t.width.cg, round: t.round.cg),
+        let opsz: CGFloat? = display && isDisplaySize(size) ? Tokens.type.DISPLAY_OPTICAL_SIZE.cg : nil
+        return font(size: size, Axes(weight: CGFloat(t.weight), width: t.width.cg, round: t.round.cg, opticalSize: opsz),
                     relativeTo: style, script: script)
     }
 

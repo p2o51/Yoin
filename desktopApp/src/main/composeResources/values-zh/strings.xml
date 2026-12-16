@@ -122,7 +122,8 @@
     <string name="menu_write_note">写笔记</string>
     <string name="mouse_double">从这里播放</string>
     <string name="mouse_hold_heart">按住爱心：添加到播放列表</string>
-    <string name="mouse_cover">单击封面：播放 · 单击文字：打开</string>
+    <string name="mouse_cover">单击封面：打开</string>
+    <string name="mouse_rail_double">在左侧资料库里播放</string>
     <string name="mouse_hover">悬停提示快捷键</string>
     <string name="mouse_move">唤出专注模式的控件</string>
     <string name="mouse_right">歌曲和唱片菜单</string>
@@ -722,8 +723,8 @@
     <string name="home_lyric_highlight">歌词卡片</string>
     <string name="home_made_for_you">为你推荐</string>
     <string name="home_other_switch_title">切换到「%1$s」？</string>
-    <string name="home_other_switch_body">播放「%1$s」要先切换到这个账号，正在播放的内容会停下。</string>
-    <string name="home_other_switch_confirm">切换并播放</string>
+    <string name="home_other_switch_body">打开「%1$s」要先切换到这个账号。</string>
+    <string name="home_other_switch_confirm">切换并打开</string>
     <string name="home_section_activities_supporting">近期播放与访问记录</string>
     <string name="home_section_jump_back_in_supporting">专辑、歌曲与播放列表</string>
     <string name="home_section_recently_added_supporting">本月添加至资料库</string>
