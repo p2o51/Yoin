@@ -102,6 +102,9 @@ class MacDesktopPlayer(
     /** Songs in a row that couldn't be played. */
     private var failures = 0
 
+    /** The current song was loaded again after MusicKit dropped its request ([superseded]); until the next one. */
+    private var supersededReloaded = false
+
     /**
      * Where an engine's failures are written: stderr, which the app copies into its log (CrashLog, redacted), so a
      * "Can't play" toast always leaves the reason behind. The native engines' own stderr doesn't reach that log.
@@ -137,6 +140,7 @@ class MacDesktopPlayer(
 
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
         failures = 0
+        supersededReloaded = false
         if (queue.isEmpty()) {
             cancelRetry()
             stopEngine()
@@ -403,6 +407,7 @@ class MacDesktopPlayer(
     override fun skipToIndex(index: Int) = locked {
         val s = _state.value
         if (index !in s.queue.indices) return@locked
+        supersededReloaded = false
         val seg = segment
         if (seg != null && !finished && !s.reconnecting && index in seg.start until seg.end) {
             native.skipTo(seg.engine, index - seg.base)
@@ -496,6 +501,7 @@ class MacDesktopPlayer(
                 }
                 if (event.playing && event.positionMs >= PLAYED_MS && index == _state.value.index) {
                     failures = 0
+                    supersededReloaded = false
                     if (_state.value.reconnecting && event.positionMs > _state.value.positionMs) {
                         retryAttempt = 0
                         setState { it.copy(reconnecting = false) }
@@ -557,6 +563,10 @@ class MacDesktopPlayer(
                     return@locked
                 }
                 val failed = if (event.index >= 0) seg.base + event.index else _state.value.index
+                if (event.superseded) {
+                    superseded(failed, event.message)
+                    return@locked
+                }
                 if (failed != _state.value.index) {
                     // A song ahead failed while it was preloading: dealt with when it's reached.
                     log("[MacPlayer] ${event.engine} error ahead at ${failed} (${who(_state.value.queue.getOrNull(failed))}): ${event.message}")
@@ -610,6 +620,30 @@ class MacDesktopPlayer(
         log("$what — skipped to $next")
         _notices.tryEmit(PlayerNotice.Skipped(track, restricted, unavailableIn))
         load(next, 0, autoplay = true)
+    }
+
+    /**
+     * MusicKit dropped the request for song [index] because another queue request replaced it (next / previous
+     * clicked fast: "Queue was interrupted by another queue"). The song is fine, so nothing is skipped and nothing is
+     * said: the user's latest request wins. A request for another song than the current one is just stale. If it was
+     * the current song's, nothing may be playing now: it loads once more; dropped again, the player waits paused.
+     */
+    private fun superseded(index: Int, message: String) {
+        val s = _state.value
+        val what = "[MacPlayer] ${segment?.engine} request for $index (${who(s.queue.getOrNull(index))}) superseded: $message"
+        when {
+            index != s.index || s.reconnecting -> log("$what — ignored (now at ${s.index})")
+            supersededReloaded -> {
+                log("$what — again: paused")
+                setState { it.copy(isPlaying = false, positionSampledAtMs = clock()) }
+                syncNowPlaying()
+            }
+            else -> {
+                log("$what — loading it again")
+                supersededReloaded = true
+                load(index, s.positionMs, autoplay = s.isPlaying)
+            }
+        }
     }
 
     /** A track for a log line: its source, id and title (never its stream URL, which carries credentials). */

@@ -230,6 +230,72 @@ class MacPlayerRobustnessTest {
         assertEquals(2, s.index)
     }
 
+    // ------------------------------------------------------------------ requests MusicKit dropped for newer ones
+
+    private fun mkError(index: Int, message: String) =
+        native.emit(MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), index, message))
+
+    private fun interrupted(step: String) =
+        "${MacPlayerEvent.SUPERSEDED_PREFIX}$step: NSError: Error Domain=MPMusicPlayerControllerErrorDomain Code=2 " +
+            "\"Queue was interrupted by another queue\" [song 6823102258, storefront jp]"
+
+    @Test
+    fun aRequestMusicKitDroppedForANewerOneIsNotASongThatCantPlay() {
+        // YOI-138: next and previous clicked fast; MusicKit failed the older request ("Queue was interrupted by another
+        // queue", MPMusicPlayerControllerErrorDomain 2) for song 0 while the player was already on song 1.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        player.next()
+        mkError(0, interrupted("prepareToPlay"))
+        player.previous()
+        val queues = native.queues.size
+        native.emit(MacPlayerEvent.State(MacEngine.MUSIC_KIT, gen(), true, 0, 0, null, "a"))
+        assertEquals(0, s.index, "the latest click wins: no skip")
+        assertTrue(s.isPlaying)
+        assertNull(s.error)
+        assertEquals(queues, native.queues.size, "nothing loads again")
+        assertTrue(notices.isEmpty(), notices.toString())
+        assertTrue(lines.none { "can't play" in it }, lines.toString())
+    }
+
+    @Test
+    fun theLatestRequestDroppedLoadsItsSongAgainOnce() {
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        player.next()
+        val queues = native.queues.size
+        mkError(1, interrupted("next"))
+        assertEquals(queues + 1, native.queues.size, "song 1 asked for again")
+        assertEquals(1, native.lastQueue.start)
+        assertTrue(native.lastQueue.autoplay)
+        assertEquals(1, s.index)
+        assertTrue(s.isPlaying)
+        // Dropped again: not retried forever, and still no skip or notice.
+        mkError(1, interrupted("prepareToPlay"))
+        assertEquals(queues + 1, native.queues.size)
+        assertEquals(1, s.index)
+        assertFalse(s.isPlaying)
+        assertTrue(notices.isEmpty(), notices.toString())
+        // A song that really can't play still says why.
+        mkError(1, "unavailable(jp): Apple Music song b isn't in the jp catalog (404, no equivalent)")
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(am("b"), unavailableIn = "jp")), notices)
+        assertEquals(2, s.index)
+    }
+
+    @Test
+    fun aNewClickMayRetryADroppedRequestAgain() {
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        player.next()
+        mkError(1, interrupted("next"))
+        mkError(1, interrupted("next"))
+        player.next()
+        val queues = native.queues.size
+        mkError(2, interrupted("skip"))
+        assertEquals(queues + 1, native.queues.size, "the user's new request gets its own retry")
+        assertEquals(2, native.lastQueue.start)
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
     @Test
     fun skippedAheadAndStaleFailuresAreLoggedWithoutStreamUrls() {
         val lines = mutableListOf<String>()

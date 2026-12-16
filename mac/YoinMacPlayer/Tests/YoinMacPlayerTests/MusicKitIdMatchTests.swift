@@ -90,3 +90,27 @@ final class CatalogUnavailableTests: XCTestCase {
         XCTAssertFalse(MusicKitEngine.isNotFound(CancellationError()))
     }
 }
+
+/// MusicKit failing a request because a newer queue request replaced it (next / previous clicked fast, YOI-138) is told
+/// apart from a song that can't play, so the JVM neither skips nor says "Can't play".
+final class QueueInterruptedTests: XCTestCase {
+    private let interrupted = NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 2, userInfo: [
+        NSDebugDescriptionErrorKey: "Queue was interrupted by another queue",
+    ])
+
+    func testInterruptedByAnotherQueueIsSuperseded() {
+        XCTAssertTrue(isQueueInterrupted(interrupted))
+        XCTAssertTrue(isQueueInterrupted(NSError(domain: "MPErrorDomain", code: 1, userInfo: [NSUnderlyingErrorKey: interrupted])))
+        XCTAssertEqual(musicKitErrorPrefix(interrupted), supersededPrefix)
+    }
+
+    func testRealFailuresAreNot() {
+        let startItem = NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 6, userInfo: [
+            NSLocalizedDescriptionKey: "Prepare queue failed with unexpected start item",
+        ])
+        XCTAssertFalse(isQueueInterrupted(startItem))
+        XCTAssertEqual(musicKitErrorPrefix(startItem), "")
+        XCTAssertFalse(isQueueInterrupted(NSError(domain: "OtherDomain", code: 2)))
+        XCTAssertEqual(musicKitErrorPrefix(NSError(domain: "ICErrorDomain", code: 3082)), restrictedPrefix)
+    }
+}
