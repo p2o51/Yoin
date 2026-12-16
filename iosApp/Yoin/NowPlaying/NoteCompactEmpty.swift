@@ -61,7 +61,7 @@ private struct NoteCompactMentionedHint: View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 8) {
                 Group {
-                    if let palette = ScrapBacklinkCard.palette(first.source) {
+                    if let palette = ScrapBacklinkCard.palette(first) {
                         CoverArt(palette: palette, cornerRadius: 0)
                     } else {
                         scheme.surfaceContainerHighest.overlay {
