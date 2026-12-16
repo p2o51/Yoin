@@ -854,7 +854,42 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   can serve. Synced with the phone (`translation_language`, an explicit choice only; the default isn't published).
 - Tests: `LyricTranslationTest` (outcomes, Android's Chinese-text rule, the toggle, the switch offer),
   `LyricsLinksUiTest` (panel / Focus PNGs, Settings).
-- **Not done** (rest of WP11): lyrics search / apply sheet, select and copy lines.
+- The rest of WP11 (lyric tools: find / apply, select and copy) is in "Lyric tools" below.
+
+## Lyric tools (desktop lyrics parity, 2026-12-16)
+
+Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idiom (`shell/LyricsTools.kt`,
+`shell/LyricsPopovers.kt`, `shell/LyricsCard.kt`, `app/DesktopLyrics.kt`, `app/LyricsSelection.kt`):
+
+- **Tool pill** (replaces the lone Translate key): Find lyrics · Translate (⌘T) · Back to current line (only after the
+  list was scrolled by hand; synced lyrics) · Select ✓. At the foot of the panel's Lyrics tab (the header has no room at
+  312–360) and before Focus's leave key (stays while lines are picked).
+- **Picking lines**: ✓ then click; or ⇧-click, ⌘-click (Ctrl on Windows) or a drag across lines from rest. A plain
+  click outside select mode still seeks. Cap 15 (Android `MaxSelectedLyricLines`): the count reads "N / 15", red when a
+  step is refused. The pill turns into the pick bar: Done (Esc) · count · Copy (⌘C, also Edit › Copy) · Lyrics card ·
+  Edit lyrics. Copy text is Android's: a blank line where the pick skips part of the song, the translation under its
+  line while shown, then "— Title / Artist"; select mode ends; toast "Copied N lines".
+- **Right-click a line**: Play from here (synced) · Copy line / Copy picked lines · Share as image… (that line, or the
+  pick it is in, as the lyrics card) · Select · Translate · Find lyrics… · Edit lyrics….
+- **Find lyrics** (popover, 380): the title + artist query, one section per provider (QQ Music, NetEase, Huawei Music,
+  LRCLIB; searching / no results / couldn't search per section), the one in use marked "In use", ↑↓ ↵, Paste lyrics….
+  Apply fetches the result (`LyricsRegistry.fetchSelected`), keeps it as your pick for the song (LocalStore
+  `lyricsPicks`, newest 400; it wins over the server's and the providers' lyrics from then on — Android's user-chosen
+  cache that never expires), toast "Lyrics applied from X". Not synced (Android doesn't sync it either).
+- **Edit lyrics** (popover, 440): the current lyrics as LRC; ⌘↵ applies them as a "manual" pick. The empty state offers
+  Find lyrics and Paste lyrics.
+- **Lyrics card** (Android's share sheet, lyrics tab, Classic): a popover drawn with the share toolkit
+  (`com.gpo.yoin.desktop.share`: `ShareCardFrame(…, ShareRole.Lyrics)`, `ShareHead` / `ShareFoot`) — the Lyrics tones
+  and Card / Story like the song and album images (the style row is the share popover's `ShareStyleRow`) — with Copy
+  image and Save image… through `ShareCardExport` (Card 1440 wide, Story 1080 × 1920; `YoinShareCards.fileName`).
+- **YOI-48**: the next two songs' lyrics are fetched once the queue holds still for 2 s; a song that starts while its
+  fetch runs joins it. (The title card before the first line is not ported: the bar and panel show the title.)
+- **YOI-70**: dragging the progress bar shows the lyrics at the drag point live (panel and Focus). No slide-up cancel:
+  the desktop bar seeks on press (YOI-61).
+- **Menus**: View › Find Lyrics…, Select Lyrics, Edit Lyrics… (no chords). The ? sheet lists ⌘C and ⇧ click · drag.
+- Not ported: Sing (Android only), the card's other layouts / tones / Story format.
+- Tests: `DesktopLyricsTest` (pick rules, copy text, apply kept and preferred, manual, prefetch, follow),
+  `LyricToolsUiTest` (pill, select / copy / drag / menu, Find lyrics, Edit, card export, empty state, Focus; PNGs).
 
 ## Links and playlist editing (Mac 0.8 WP12, 2026-12-05)
 
@@ -1349,6 +1384,37 @@ Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar
 | Back to Home (scrolled / all Back, `auto,nav`) | 39.1 / 41.1 ms | **25.7 / 33.0 ms** (1.52× / 1.25×) |
 | ⌘] Forward to album (`auto,nav`) | 26.3 ms | **19.1 ms** (1.38×) |
 | Open hovered card (`auto,nav`) | 32.2 ms | **25.5 ms** (1.26×) |
+
+## Downloads and the audio cache (parity with Android, 2026-12-16)
+
+Android's offline downloads and playback cache (`data/offline/`, `player/OfflineFirstDataSource.kt`) on Mac and Windows,
+Navidrome / Subsonic only (`offline/`).
+
+- **Download**: a song, an album or a playlist. Right-click › Download (track, album and playlist menus; Cancel / Remove /
+  Retry download by state; a song already kept by an album or playlist has no row, as on Android), and the Download key
+  beside ⋯ on the album / playlist page: a ring fills round it while the songs come down (a click cancels), a tick once
+  they're here (a click removes them). Downloaded songs carry a small tick in the list.
+- **Library › Downloaded** (a chip for Navidrome / Subsonic accounts): what the account downloaded, newest first, with
+  progress or size. Click opens the page, double-click or ▶ plays from disk (offline too), right-click Play / Open /
+  Remove download.
+- **Settings › Downloads and storage**: Download quality (Original / 320 / 192 / 128, 320 by default as Android), what the
+  downloads take and where (Show in Finder / File Explorer), Remove all downloads (asks first); the audio cache's use,
+  its size (250 MB – 5 GB, 500 MB by default as Android) and Clear cache.
+- **Keys and files**: a song is kept under its server + user + id (Android's `OfflineKeys`: no token, so any streaming
+  quality finds it and two accounts never share one); another account's downloads wait for it. Downloads are in
+  `<data dir>/Downloads` with `offline.json` (no credential: the URL is signed by the account as each download starts);
+  on Windows in `%LOCALAPPDATA%\Yoin\Downloads`, not the roaming `%APPDATA%`, and a roaming `Downloads` folder from an
+  earlier build is moved there once (if a file can't move, the old folder stays in use until it can). The cache is in
+  `<cache dir>/audio`. A quit mid-song downloads that song again next launch.
+- **Playback**: `MacDesktopPlayer.itemFor` asks `LocalAudio` first, so AVFoundation (Mac) and libVLC (Windows) open the
+  `file:` URI: a download at the quality it was kept, else a cached copy of the very stream it would ask for. ReplayGain
+  is sent under the file's URI too. The Mac downloads what AVFoundation can't open (Ogg, Opus…) as an MP3 transcode.
+- **Differs from Android**: the cache can't tee the engine's stream (AVFoundation and libVLC keep their bytes), so a
+  song that plays 10 s from the network is fetched once more into the cache. No mobile-data switch, no notification;
+  album pages don't open offline (the page cache is in memory), Library › Downloaded plays them instead.
+- Tests: `DesktopDownloadsTest` (keys, signing, the Mac's transcode, removing, accounts, failures, a relaunch, the cache's
+  size, the player opening the file with its gain; against a `stream` double), `DownloadsUiTest` (the key's ring and
+  tick, the menu, Library › Downloaded, Settings and Remove all; PNGs light / dark).
 
 ## Not done yet
 

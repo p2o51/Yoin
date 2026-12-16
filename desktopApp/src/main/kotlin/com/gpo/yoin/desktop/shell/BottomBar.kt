@@ -354,9 +354,11 @@ private fun TransportProgressRow(app: YoinApp, isPlaying: Boolean, dur: Long, wa
     WaveProgressBar(
         progress = if (dur > 0) pos.toFloat() / dur else 0f,
         durationMs = dur,
-        onSeek = { f -> app.player.seekTo((f * dur).toLong()) },
+        onSeek = { f -> app.lyricTools.follow(); app.player.seekTo((f * dur).toLong()) },
         isPlaying = isPlaying,
         height = 20.dp,
+        // YOI-70: the lyrics show the line at the drag while the bar is dragged.
+        onPreview = { f -> app.lyricTools.previewMs = f?.let { (it * dur).toLong() } },
         // VoiceOver: the song's position as a slider ("1:02 of 4:22"); setting it seeks.
         modifier = Modifier.width(waveWidth).sliderSemantics(
             positionLabel, if (dur > 0) pos.toFloat() / dur else 0f,

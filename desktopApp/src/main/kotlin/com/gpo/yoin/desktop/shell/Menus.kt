@@ -78,6 +78,8 @@ class MenuLabels(
     val removeFromLibrary: String = "Remove from library",
     val addToInbox: String = "Add to Inbox",
     val share: String = "Share…",
+    /** Download / Remove download (Navidrome / Subsonic; `offline/DownloadUi.kt`). */
+    val download: com.gpo.yoin.desktop.offline.DownloadLabels = com.gpo.yoin.desktop.offline.DownloadLabels(),
 )
 
 /** Provided once by [YoinShell] so cards, rows and bars never re-resolve 26 Compose string resources per cell. */
@@ -101,6 +103,7 @@ internal fun readMenuLabels() = MenuLabels(
     saveToLibrary = stringResource(Res.string.menu_save_to_library), removeFromLibrary = stringResource(Res.string.menu_remove_from_library),
     addToInbox = stringResource(Res.string.menu_add_to_inbox),
     share = stringResource(Res.string.share_menu),
+    download = com.gpo.yoin.desktop.offline.readDownloadLabels(),
 )
 
 /** The same labels outside composition (dev hooks). */
@@ -117,6 +120,7 @@ suspend fun menuLabelsNow(): MenuLabels {
         saveToLibrary = g(Res.string.menu_save_to_library), removeFromLibrary = g(Res.string.menu_remove_from_library),
         addToInbox = g(Res.string.menu_add_to_inbox),
         share = g(Res.string.share_menu),
+        download = com.gpo.yoin.desktop.offline.downloadLabelsNow(),
     )
 }
 
@@ -174,6 +178,7 @@ fun trackMenu(
                 },
                 heartAction,
                 if (app.canAddToInbox()) MenuAction(YoinSymbols.WatchLater, l.addToInbox) { app.inboxAddSong(item) } else null,
+                com.gpo.yoin.desktop.offline.downloadAction(app, l.download, item),
             ),
             listOfNotNull(
                 onViewScrapbook?.let { MenuAction(YoinSymbols.Note, l.viewScrapbook, onClick = it) },
@@ -272,6 +277,7 @@ fun itemMenu(
                 },
                 // 加入收件箱 (Android YOI-63): an album or an artist into the Inbox.
                 if (item.kind != ItemKind.PLAYLIST && app.canAddToInbox()) MenuAction(YoinSymbols.WatchLater, l.addToInbox) { app.inboxAddItem(item) } else null,
+                com.gpo.yoin.desktop.offline.downloadAction(app, l.download, item),
             ),
             listOfNotNull(
                 item.artistId?.takeIf { item.kind != ItemKind.ARTIST }?.let { id ->

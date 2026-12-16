@@ -205,10 +205,11 @@ fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
 
 /**
  * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
- * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘, , Esc, ?, and Delete in the queue;
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘C (picked lyric lines), ⌘, , Esc, ?, and
+ * Delete in the queue;
  * the menu bar's ⌘W ⌘M ⌘0 ⌘↑ ⌘↓ too (every key equivalent of [com.gpo.yoin.desktop.app.MacMenus] is taken here).
  * Space and the arrows type while a field has focus. The open surface (menu → popover → dialog → overlay, topmost
- * first) takes its keys before any of these; Esc then leaves Focus, then goes back.
+ * first) takes its keys before any of these; Esc then ends picking lyric lines, leaves Focus, then goes back.
  * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
  */
 fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
@@ -235,6 +236,8 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
             // ⌘T: the lyrics' Translate (fetch, then show / hide).
             VK.VK_T -> if (current != null) done { app.translateLyrics() } else false
+            // ⌘C: the picked lyric lines (Android's Copy in the selection bar); otherwise the focused text keeps it.
+            VK.VK_C -> if (!app.typing && app.lyricTools.selecting && app.lyricTools.selected.isNotEmpty()) done { app.lyricTools.copy() } else false
             // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).
             VK.VK_D -> when {
                 current == null -> false
@@ -258,6 +261,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             app.dialog != null -> done { app.dialog = null }
             app.overlay != null -> done { app.overlay = null }
             app.tip != null -> done { app.dismissTip() }
+            app.lyricTools.selecting -> done { app.lyricTools.exitSelect() }
             app.focusMode -> done { app.focusMode = false }
             app.typing -> false
             app.nav.canGoBack -> done { app.nav.back() }

@@ -31,6 +31,12 @@ object DesktopOs {
         else -> Paths.get(env("XDG_DATA_HOME") ?: Paths.get(home, ".local", "share").toString(), "Yoin")
     }
 
+    /**
+     * Big data that stays on this computer (downloads): the [dataDir] on the Mac and Linux, %LOCALAPPDATA%\Yoin on
+     * Windows, where %APPDATA% is the roaming profile a domain may copy between machines.
+     */
+    fun localDataDir(): Path = if (isWindows) Paths.get(localAppData(), "Yoin") else dataDir()
+
     /** Caches: ~/Library/Caches/Yoin Desktop, %LOCALAPPDATA%\Yoin\Cache, ~/.cache/Yoin. */
     fun cacheDir(): Path = when {
         isMac -> Paths.get(home, "Library", "Caches", "Yoin Desktop")

@@ -133,6 +133,9 @@ import com.gpo.yoin.desktop.res.sc_sheet
 import com.gpo.yoin.desktop.res.sc_window
 import com.gpo.yoin.desktop.res.sc_volume
 import com.gpo.yoin.desktop.res.sc_translate
+import com.gpo.yoin.desktop.res.sc_copy_lyrics
+import com.gpo.yoin.desktop.res.sc_pick_lyrics
+import com.gpo.yoin.desktop.res.sc_pick_lyrics_keys
 import com.gpo.yoin.desktop.res.kc_space
 import com.gpo.yoin.desktop.res.kc_click
 import com.gpo.yoin.desktop.res.kc_double_click
@@ -250,7 +253,7 @@ private fun ShortcutsSheet(app: YoinApp) {
         Res.string.sc_playback to listOf(
             Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD ← →"),
             Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "$CMD ⇧ D"), Shortcut(Res.string.sc_note, "$CMD N"),
-            Shortcut(Res.string.sc_translate, "$CMD T"),
+            Shortcut(Res.string.sc_translate, "$CMD T"), Shortcut(Res.string.sc_copy_lyrics, "$CMD C"),
             Shortcut(Res.string.sc_volume, "$CMD ↑ ↓"),
         ),
         Res.string.sc_window to listOf(
@@ -262,7 +265,7 @@ private fun ShortcutsSheet(app: YoinApp) {
         Res.string.sc_mouse to listOf(
             Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_cover, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(Res.string.kc_right_click)),
             Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(Res.string.kc_hold_heart)), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
-            Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)),
+            Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)), Shortcut(Res.string.sc_pick_lyrics, stringResource(Res.string.sc_pick_lyrics_keys)),
         ),
     )
     var filter by remember { mutableStateOf("") }
