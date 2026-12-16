@@ -89,6 +89,8 @@ import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
 import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_favorites
+import com.gpo.yoin.desktop.res.filter_downloaded
+import com.gpo.yoin.desktop.offline.downloadAccount
 import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.filter_songs
 import com.gpo.yoin.desktop.res.library_empty
@@ -104,7 +106,16 @@ import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
 
-enum class LibraryFilter { INBOX, ALL, PLAYLISTS, ARTISTS, ALBUMS, SONGS, FAVORITES }
+enum class LibraryFilter {
+    INBOX, ALL, PLAYLISTS, ARTISTS, ALBUMS, SONGS, FAVORITES,
+
+    /** What the account downloaded (`offline/DownloadUi.kt`): only where it can download. */
+    DOWNLOADED,
+    ;
+
+    /** The view lists the library (search, sort, layout): not the Inbox or Downloaded, which have their own. */
+    val listsLibrary: Boolean get() = this != INBOX && this != DOWNLOADED
+}
 
 /** Test tags of the Library page. */
 object LibraryTags {
@@ -134,7 +145,7 @@ fun libraryCells(
         LibraryFilter.ARTISTS -> c.artists
         LibraryFilter.ALBUMS -> c.albums
         LibraryFilter.FAVORITES -> c.favorites.artists + c.favorites.albums
-        LibraryFilter.SONGS, LibraryFilter.INBOX -> emptyList()
+        LibraryFilter.SONGS, LibraryFilter.INBOX, LibraryFilter.DOWNLOADED -> emptyList()
     }
     val q = query.trim()
     val shown = if (q.isEmpty()) base else base.filter { it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
@@ -151,6 +162,7 @@ private fun filterLabel(f: LibraryFilter) = stringResource(
         LibraryFilter.ALBUMS -> Res.string.filter_albums
         LibraryFilter.SONGS -> Res.string.filter_songs
         LibraryFilter.FAVORITES -> Res.string.filter_favorites
+        LibraryFilter.DOWNLOADED -> Res.string.filter_downloaded
     },
 )
 
@@ -192,6 +204,9 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     val savedFilter = remember { app.store.data.value.settings.libraryFilter }
     var filter by remember { mutableStateOf(runCatching { LibraryFilter.valueOf(savedFilter) }.getOrDefault(LibraryFilter.ALL)) }
     var query by remember { mutableStateOf("") }
+    // Downloaded is there for an account that downloads (Navidrome / Subsonic); another account goes back to All.
+    val canDownload = app.downloadAccount() != null
+    LaunchedEffect(canDownload) { if (!canDownload && filter == LibraryFilter.DOWNLOADED) filter = LibraryFilter.ALL }
     // YOI-61 phase 4: narrow store subscription so volume / panel / unrelated edits don't recompose Library;
     // only collect libraryOpens/plays when Recents sort actually reads them.
     val slice by remember(app, filter) {
@@ -222,7 +237,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
-            if (filter != LibraryFilter.INBOX) {
+            if (filter.listsLibrary) {
                 Row(
                     Modifier.width(260.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -252,7 +267,8 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
         }
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.popAnchor(app, Anchors.LIBRARY_CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                LibraryFilter.entries.forEach { f ->
+                // Downloaded only where the account can download.
+                LibraryFilter.entries.filter { it != LibraryFilter.DOWNLOADED || canDownload }.forEach { f ->
                     Box(Modifier.testTag(LibraryTags.chip(f))) {
                         Chip(filterLabel(f), filter == f) {
                             filter = f
@@ -262,7 +278,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (filter != LibraryFilter.INBOX) {
+            if (filter.listsLibrary) {
                 // Android's sort row: the order (a menu of the view's options, the current one checked), then the layout switch.
                 if (offered.size >= 2 && sort != null) {
                     val labels = LibrarySort.entries.associateWith { librarySortLabel(it) }
@@ -300,6 +316,10 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
         }
         if (filter == LibraryFilter.INBOX) {
             InboxPane(app)
+            return@Column
+        }
+        if (filter == LibraryFilter.DOWNLOADED) {
+            com.gpo.yoin.desktop.offline.DownloadsPane(app)
             return@Column
         }
         val c = view.contents

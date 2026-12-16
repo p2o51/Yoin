@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Downloads: menus, the album / playlist key, toasts (Android strings_offline.xml) -->
+    <string name="offline_download">Download</string>
+    <string name="offline_remove">Remove download</string>
+    <string name="offline_cancel">Cancel download</string>
+    <string name="offline_retry">Retry download</string>
+    <string name="offline_downloading">Downloading %1$d of %2$d</string>
+    <string name="offline_downloaded">Downloaded</string>
+    <string name="offline_failed">Some songs couldn't download</string>
+    <string name="offline_queued">Downloading %1$d songs</string>
+    <string name="offline_queued_song">Downloading %1$s</string>
+    <string name="offline_removed">Download removed</string>
+    <string name="offline_nothing">There's nothing here to download</string>
+    <string name="offline_key_downloading">Downloading %1$d of %2$d. Click to cancel.</string>
+
+    <!-- Library › Downloaded -->
+    <string name="filter_downloaded">Downloaded</string>
+    <string name="downloads_empty_title">Nothing downloaded yet</string>
+    <string name="downloads_empty_body">Right-click an album, playlist or song and choose Download. Downloaded music plays without a connection.</string>
+    <string name="downloads_on_computer">%1$s on this computer</string>
+    <string name="downloads_kind_song">Song</string>
+    <string name="downloads_waiting">Waiting to download</string>
+    <string name="downloads_play">Play</string>
+    <string name="downloads_open">Open</string>
+
+    <!-- Settings › Downloads and storage -->
+    <string name="settings_storage">Downloads and storage</string>
+    <string name="settings_download_quality">Download quality</string>
+    <string name="settings_download_quality_note">Applies to what you download next. Songs already downloaded keep their quality. Only Navidrome and Subsonic songs can be downloaded.</string>
+    <string name="settings_downloads">Downloads</string>
+    <string name="settings_downloads_none">Nothing downloaded yet</string>
+    <string name="settings_downloads_where">Kept in %1$s</string>
+    <string name="settings_downloads_remove_all">Remove all downloads</string>
+    <string name="settings_downloads_remove_all_title">Remove all downloads?</string>
+    <string name="settings_downloads_remove_all_body">The songs downloaded for every account on this computer will be deleted. You can download them again.</string>
+    <string name="settings_downloads_remove_all_confirm">Remove</string>
+    <string name="settings_downloads_removed_all">All downloads removed</string>
+    <string name="settings_cache">Audio cache</string>
+    <string name="settings_cache_note">Songs you play are kept here, so they start sooner and use less data next time. When it's full, the songs you played longest ago go first.</string>
+    <string name="settings_cache_used">%1$s of %2$s used</string>
+    <string name="settings_cache_size">Cache size</string>
+    <string name="settings_cache_clear">Clear cache</string>
+    <string name="settings_cache_cleared">Cache cleared</string>
+    <string name="size_mb">%1$s MB</string>
+    <string name="size_gb">%1$s GB</string>
+</resources>

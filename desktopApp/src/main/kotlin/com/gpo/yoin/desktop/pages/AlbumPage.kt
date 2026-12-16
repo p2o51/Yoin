@@ -430,6 +430,9 @@ private fun Header(
             RoundKey(YoinSymbols.Note, stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open), onToggleScrap, selected = scrapOpen)
             Spacer(Modifier.width(8.dp))
         }
+        // Download (Navidrome / Subsonic): the songs kept on this computer, a ring while they come down.
+        com.gpo.yoin.desktop.offline.DownloadKey(app, head, c.tracks, pending)
+        Spacer(Modifier.width(8.dp))
         // ⋯ (Android's detail ▾ / overflow): the album / playlist menu under the key — Copy link, Open in …, and a
         // playlist of the user's own Rename… / Delete playlist….
         run {
@@ -561,6 +564,7 @@ private fun TrackList(
                         if (store.notes[t.key].orEmpty().isNotEmpty()) {
                             Icon(YoinSymbols.Note, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
+                        com.gpo.yoin.desktop.offline.DownloadedMark(app, t)
                     }
                     if (!isAlbum || t.track.artist != c.head.subtitle) {
                         Text(t.track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

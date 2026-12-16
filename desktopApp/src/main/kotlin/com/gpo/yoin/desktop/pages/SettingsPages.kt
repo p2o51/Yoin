@@ -251,6 +251,9 @@ fun SettingsPage(app: YoinApp) {
             VolumeLevelingSetting(app, store.settings.volumeLeveling)
 
             Spacer(Modifier.height(16.dp))
+            com.gpo.yoin.desktop.offline.StorageSettings(app)
+
+            Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_lyrics))
             TranslationLanguageSetting(app, app.translationLanguage)
 
