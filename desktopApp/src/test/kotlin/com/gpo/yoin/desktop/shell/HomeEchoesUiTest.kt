@@ -372,7 +372,7 @@ class HomeEchoesUiTest {
                 click(card)
                 until("the switch notice") { app.dialog != null }
                 assertEquals("Switch to Spotify · kiri?", app.dialog!!.title)
-                assertEquals("Switch and play", app.dialog!!.confirm)
+                assertEquals("Switch and open", app.dialog!!.confirm)
                 app.dialog = null
                 assertEquals("nav", app.store.data.value.activeAccountId, "nothing switches without the confirm")
                 // Edit Home: Recently Played two rows; Your Playlists beside the section before it, then full width again.

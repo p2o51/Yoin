@@ -2,6 +2,7 @@ package com.gpo.yoin.data.integration.neodb
 
 import android.util.Log
 import com.gpo.yoin.data.local.NeoDBConfigDao
+import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzPace
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -30,6 +31,7 @@ class NeoDbVoicesService internal constructor(
     private val tokenStore: NeoDbTokenStore,
     private val client: OkHttpClient,
     private val json: Json,
+    private val musicBrainzPace: MusicBrainzPace = MusicBrainzPace.Shared,
 ) {
     private data class Access(val instance: String, val token: String?)
 
@@ -110,11 +112,13 @@ class NeoDbVoicesService internal constructor(
 
     private suspend fun musicBrainzScore(url: String): NeoDbReferenceScore? {
         val (kind, mbid) = NeoDbVoicesParsing.musicBrainzId(url) ?: return null
+        // At MusicBrainz's pace: the page's links elsewhere ask it at the same time.
         val group = if (kind == "release") {
-            getJson("https://musicbrainz.org/ws/2/release/$mbid?inc=release-groups+ratings&fmt=json")["release-group"]
-                ?.jsonObject
+            musicBrainzPace.take {
+                getJson("https://musicbrainz.org/ws/2/release/$mbid?inc=release-groups+ratings&fmt=json")
+            }["release-group"]?.jsonObject
         } else {
-            getJson("https://musicbrainz.org/ws/2/release-group/$mbid?inc=ratings&fmt=json")
+            musicBrainzPace.take { getJson("https://musicbrainz.org/ws/2/release-group/$mbid?inc=ratings&fmt=json") }
         }
         val rating = group?.get("rating")?.jsonObject ?: return null
         val value = rating["value"]?.let { runCatching { it.jsonPrimitive.doubleOrNull }.getOrNull() } ?: return null

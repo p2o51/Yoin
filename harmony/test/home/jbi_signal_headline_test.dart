@@ -6,7 +6,8 @@ import 'package:yoin/home/home_strings.dart';
 import 'package:yoin/home/jump_back_in.dart';
 
 /// Android (HomeViewModel.notedTrackCard / formatMemoryScore +
-/// HomeWidgetGrid.shownRating) heads an unrated note card with N/A (暂无):
+/// HomeWidgetGrid.shownRating) heads an unrated note card with N/A, in
+/// every language (YOI-101):
 /// the rating text is never null there, only marked unavailable.
 void main() {
   const zh = HomeStrings.forLanguage(chinese: true);
@@ -24,7 +25,7 @@ void main() {
 
   test('should_readNotAvailable_when_theNotedSongHasNoRating', () {
     final card = noteWidgetCard(note());
-    expect(jbiSignalHeadline(card.signal!, zh), '暂无');
+    expect(jbiSignalHeadline(card.signal!, zh), 'N/A');
     expect(jbiSignalHeadline(card.signal!, en), 'N/A');
   });
 

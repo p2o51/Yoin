@@ -21,6 +21,7 @@ import com.gpo.yoin.data.inbox.asInboxWrite
 import com.gpo.yoin.data.inbox.inboxLibraryRoute
 import com.gpo.yoin.data.highlight.GeminiNanoLyricModel
 import com.gpo.yoin.data.highlight.LyricHighlightProcessor
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinksResolver
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesService
 import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
@@ -105,6 +106,9 @@ internal class FeatureGraph(
             json = network.neoDbJson,
         )
     }
+
+    /** The "别人怎么说" page's links elsewhere; one per app, so what it found is kept between visits. */
+    val elsewhereLinksResolver: ElsewhereLinksResolver by lazy { ElsewhereLinksResolver() }
 
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill by lazy {
         LibraryAlbumDateBackfill(storage.database.libraryAlbumDateDao())

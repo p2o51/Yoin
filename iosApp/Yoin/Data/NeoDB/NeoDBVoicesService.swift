@@ -120,6 +120,8 @@ struct NeoDBVoicesService: NeoDBVoicesReading {
 
     private func musicBrainzScore(_ url: String?) async throws -> NeoDBReferenceScore? {
         guard let url, let (kind, mbid) = NeoDBVoicesParsing.musicBrainzId(url) else { return nil }
+        // At MusicBrainz's pace: the page's links elsewhere ask it at the same time.
+        try await MusicBrainzPace.shared.turn()
         let group: [String: Any]?
         if kind == "release" {
             group = try await getJSON("https://musicbrainz.org/ws/2/release/\(mbid)?inc=release-groups+ratings&fmt=json")["release-group"] as? [String: Any]

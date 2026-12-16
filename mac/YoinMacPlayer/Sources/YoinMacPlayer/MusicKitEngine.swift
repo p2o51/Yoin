@@ -49,6 +49,10 @@ final class MusicKitEngine {
     private var cut = false
     /// Repeat one as MusicKit's own repeat mode (the JVM's segment is then the one song).
     private var repeatOne = false
+    /// Counts the requests that set MusicKit's queue or move in it (a load, a skip). Clicked fast, a newer one makes
+    /// MusicKit fail the one before ("Queue was interrupted by another queue"): an older request's failure is then
+    /// dropped (the song is fine; the newer request decides), and it never sets the queue again over the newer one.
+    private var request: Int64 = 0
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {}
@@ -67,13 +71,19 @@ final class MusicKitEngine {
         queuedSongs = []
         queuedIndices = []
         loadTask?.cancel()
+        let req = newRequest()
         guard active else { player.stop(); return }
         loadTask = Task { @MainActor [weak self] in
-            await self?.load(start: start, positionMs: positionMs, autoplay: autoplay, gen: gen)
+            await self?.load(start: start, positionMs: positionMs, autoplay: autoplay, gen: gen, req: req)
         }
     }
 
-    private func load(start: Int, positionMs: Int64, autoplay: Bool, gen: Int64) async {
+    private func newRequest() -> Int64 {
+        request += 1
+        return request
+    }
+
+    private func load(start: Int, positionMs: Int64, autoplay: Bool, gen: Int64, req: Int64) async {
         var step = "resolve"
         do {
             try await resolve(ids)
@@ -101,7 +111,7 @@ final class MusicKitEngine {
                 }
             }
             step = "prepareToPlay"
-            try await prepareQueue(songs, indices, startAt: k)
+            try await prepareQueue(songs, indices, startAt: k, req: req)
             guard gen == generation else { return }
             if positionMs > 0 { player.playbackTime = Double(positionMs) / 1000 }
             if endAfterPending { endAfterPending = false; endAfterCurrentNow() }
@@ -114,12 +124,12 @@ final class MusicKitEngine {
             tick(force: true)
         } catch {
             guard gen == generation, !(error is CancellationError) else { return }
+            guard req == request else { say("mk: \(step) for item \(start) superseded (\(describe(error)))"); return }
             let sf = await storefront()
             guard gen == generation else { return }
             emit(.error, [
                 "\(Engine.musicKit.rawValue)", "\(gen)", "\(start)",
-                (isContentRestricted(error) ? restrictedPrefix : "")
-                    + "\(step): \(describe(error)) [song \(describeItem(start)), storefront \(sf)]",
+                musicKitErrorPrefix(error) + "\(step): \(describe(error)) [song \(describeItem(start)), storefront \(sf)]",
             ])
         }
     }
@@ -130,7 +140,9 @@ final class MusicKitEngine {
     /// start item against the entries it built and doesn't find it. Then the whole list is queued without a
     /// start item and the current entry is moved to it; if MusicKit dropped entries, the queue starts at the
     /// start item (the songs before it left out; going back to one reloads from there, see skip(to:)).
-    private func prepareQueue(_ songs: [Song], _ indices: [Int], startAt k: Int) async throws {
+    /// Once a newer request [req] came (MusicKit then fails this one: "Queue was interrupted by another queue"), it
+    /// gives up instead of setting the queue again over the newer one.
+    private func prepareQueue(_ songs: [Song], _ indices: [Int], startAt k: Int, req: Int64) async throws {
         queuedSongs = songs
         queuedIndices = indices
         player.queue = ApplicationMusicPlayer.Queue(for: songs, startingAt: songs[k])
@@ -139,7 +151,7 @@ final class MusicKitEngine {
             if ProcessInfo.processInfo.environment["YOIN_MK_NO_START_ITEM"] != nil { throw MusicKitStartItemTest() }
             try await player.prepareToPlay()
         } catch {
-            if error is CancellationError { throw error }
+            if error is CancellationError || isQueueInterrupted(error) || req != request { throw error }
             say("mk: prepare with a start item failed (\(describe(error))); queueing all, then moving to the start item")
             player.queue = ApplicationMusicPlayer.Queue(for: songs)
             try await player.prepareToPlay()
@@ -149,6 +161,7 @@ final class MusicKitEngine {
                     player.queue.currentEntry = entries[entries.index(entries.startIndex, offsetBy: k)]
                 } else {
                     // MusicKit dropped entries: fall back to starting the queue at the start item.
+                    guard req == request else { throw CancellationError() }
                     queuedSongs = Array(songs[k...])
                     queuedIndices = Array(indices[k...])
                     player.queue = ApplicationMusicPlayer.Queue(for: queuedSongs)
@@ -333,11 +346,12 @@ final class MusicKitEngine {
             // Left out of MusicKit's queue (see prepareQueue): load the segment again from there.
             guard index >= 0, index < ids.count else { return }
             let gen = generation
+            let req = newRequest()
             userPaused = false
             endedEmitted = false
             loadTask?.cancel()
             loadTask = Task { @MainActor [weak self] in
-                await self?.load(start: index, positionMs: 0, autoplay: true, gen: gen)
+                await self?.load(start: index, positionMs: 0, autoplay: true, gen: gen, req: req)
             }
             return
         }
@@ -346,8 +360,11 @@ final class MusicKitEngine {
         startingUntil = Date().addingTimeInterval(3)
         let cur = currentIndex()
         if let ck = queuedIndices.firstIndex(of: cur), k == ck + 1 {
+            let req = newRequest()
             Task { @MainActor in
-                do { try await player.skipToNextEntry(); try await player.play() } catch { report(error, "next") }
+                do { try await player.skipToNextEntry(); try await player.play() } catch { report(error, "next", req: req) }
+                // The load this skip interrupted may not have started the ticker.
+                if active { ticker.start() }
                 tick(force: true)
             }
         } else {
@@ -385,15 +402,19 @@ final class MusicKitEngine {
 
     private func restart(at song: Song) {
         let gen = generation
+        let req = newRequest()
         startingUntil = Date().addingTimeInterval(3)
         // Kept as the load: queue edits wait for it.
         loadTask = Task { @MainActor in
             do {
                 let k = queuedSongs.firstIndex(where: { $0.id == song.id }) ?? 0
-                try await prepareQueue(queuedSongs, queuedIndices, startAt: k)
+                try await prepareQueue(queuedSongs, queuedIndices, startAt: k, req: req)
                 guard gen == generation else { return }
                 try await player.play()
-            } catch { report(error, "skip") }
+            } catch where !(error is CancellationError) {
+                report(error, "skip", req: req)
+            } catch {}
+            if active { ticker.start() }
             tick(force: true)
         }
     }
@@ -616,11 +637,17 @@ final class MusicKitEngine {
         emit(.cut, ["\(Engine.musicKit.rawValue)", "\(generation)"])
     }
 
-    private func report(_ error: Error, _ step: String) {
+    /// Sends a failure of [step] to the JVM, unless a newer request than [req] came since (MusicKit failed this one for
+    /// it: the newer one decides; see [request]).
+    private func report(_ error: Error, _ step: String, req: Int64? = nil) {
+        if let req, req != request {
+            say("mk: \(step) superseded (\(describe(error)))")
+            return
+        }
         let index = currentIndex()
         emit(.error, [
             "\(Engine.musicKit.rawValue)", "\(generation)", "\(index)",
-            (isContentRestricted(error) ? restrictedPrefix : "") + "\(step): \(describe(error)) [song \(describeItem(index))]",
+            musicKitErrorPrefix(error) + "\(step): \(describe(error)) [song \(describeItem(index))]",
         ])
     }
 

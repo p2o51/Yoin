@@ -52,8 +52,10 @@ class FriendsAppsTest {
             friends = setOf(QQMusic),
         )
         assertEquals(listOf(QQMusic, AppleMusic, NetEaseMusic), state.cards.map { it.service })
-        // Without friends: found first.
-        assertEquals(listOf(AppleMusic, QQMusic, NetEaseMusic), state.copy(friends = emptySet()).cards.map { it.service })
+        // Without friends: the panel's order, whatever each one found.
+        assertEquals(listOf(QQMusic, AppleMusic, NetEaseMusic), state.copy(friends = emptySet()).cards.map { it.service })
+        val reordered = state.copy(slots = listOf(state.slots[1], state.slots[2], state.slots[0]))
+        assertEquals(listOf(QQMusic, AppleMusic, NetEaseMusic), reordered.cards.map { it.service })
     }
 
     @Test

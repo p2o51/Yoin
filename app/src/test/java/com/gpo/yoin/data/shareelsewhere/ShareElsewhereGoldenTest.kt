@@ -87,19 +87,22 @@ class ShareElsewhereGoldenTest {
             }
         })
         put("cards", buildJsonArray {
-            CARDS.forEach { (slots, friends) ->
+            CARDS.forEach { (slots, friends, unsearchable) ->
                 val state = ShareElsewhereState(
                     subject = SUBJECTS.first(),
                     query = SUBJECTS.first().defaultQuery,
                     slots = slots,
                     aggregate = AggregateState.Unavailable,
                     friends = friends,
+                    unsearchable = unsearchable,
                 )
                 add(
                     buildJsonObject {
                         put("slots", JsonArray(slots.map { buildJsonObject { put("service", it.service.name); put("state", stateName(it.result)) } }))
                         put("friends", friends.map { it.name }.sorted().strings())
+                        put("unsearchable", unsearchable.map { it.name }.sorted().strings())
                         put("cards", state.cards.map { it.service.name }.strings())
+                        put("rows", state.rows.map { it.service.name }.strings())
                         put("webOnly", state.webOnly.map { it.service.name }.strings())
                         put("empty", state.empty.map { it.name }.strings())
                         put("phase", state.phase.name)
@@ -365,35 +368,83 @@ class ShareElsewhereGoldenTest {
         private val web = ServiceResult.SearchOnWeb("https://example/search")
         private val failed = ServiceResult.Failed(ShareFailure.Network)
 
-        val CARDS: List<Pair<List<ServiceSlot>, Set<YoinMusicLinkService>>> = listOf(
-            listOf(
-                slot(YoinMusicLinkService.AppleMusic, ServiceResult.Loading),
-                slot(YoinMusicLinkService.QQMusic, found),
-                slot(YoinMusicLinkService.NetEaseMusic, ServiceResult.Empty),
-                slot(YoinMusicLinkService.Deezer, failed),
-                slot(YoinMusicLinkService.Tidal, web),
-                slot(YoinMusicLinkService.Qobuz, web),
-            ) to emptySet(),
-            listOf(
-                slot(YoinMusicLinkService.Tidal, ServiceResult.Empty),
-                slot(YoinMusicLinkService.AppleMusic, found),
-                slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
-                slot(YoinMusicLinkService.NetEaseMusic, found),
-                slot(YoinMusicLinkService.Deezer, failed),
-            ) to setOf(YoinMusicLinkService.Tidal, YoinMusicLinkService.QQMusic),
-            listOf(
-                slot(YoinMusicLinkService.AppleMusic, ServiceResult.Loading),
-                slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
-            ) to emptySet(),
-            listOf(
-                slot(YoinMusicLinkService.AppleMusic, ServiceResult.Empty),
-                slot(YoinMusicLinkService.QQMusic, ServiceResult.Empty),
-                slot(YoinMusicLinkService.Tidal, web),
-            ) to emptySet(),
-            listOf(
-                slot(YoinMusicLinkService.AppleMusic, ServiceResult.Empty),
-                slot(YoinMusicLinkService.QQMusic, failed),
-            ) to emptySet(),
+        /** Each vector: the slots, the listener's friends' apps, and the services Yoin can't search. */
+        val CARDS: List<Triple<List<ServiceSlot>, Set<YoinMusicLinkService>, Set<YoinMusicLinkService>>> = listOf(
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.AppleMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.QQMusic, found),
+                    slot(YoinMusicLinkService.NetEaseMusic, ServiceResult.Empty),
+                    slot(YoinMusicLinkService.Deezer, failed),
+                    slot(YoinMusicLinkService.Tidal, web),
+                    slot(YoinMusicLinkService.Qobuz, web),
+                ),
+                emptySet(),
+                setOf(YoinMusicLinkService.Tidal, YoinMusicLinkService.Qobuz),
+            ),
+            // A friend's app Yoin can't search still goes last (YOI-99, "用不了就放到最底下").
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.Tidal, web),
+                    slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.AppleMusic, found),
+                    slot(YoinMusicLinkService.NetEaseMusic, found),
+                    slot(YoinMusicLinkService.Deezer, failed),
+                ),
+                setOf(YoinMusicLinkService.Tidal, YoinMusicLinkService.QQMusic),
+                setOf(YoinMusicLinkService.Tidal),
+            ),
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.AppleMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
+                ),
+                emptySet(),
+                emptySet(),
+            ),
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.AppleMusic, ServiceResult.Empty),
+                    slot(YoinMusicLinkService.QQMusic, ServiceResult.Empty),
+                    slot(YoinMusicLinkService.Tidal, web),
+                ),
+                emptySet(),
+                setOf(YoinMusicLinkService.Tidal),
+            ),
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.AppleMusic, ServiceResult.Empty),
+                    slot(YoinMusicLinkService.QQMusic, failed),
+                ),
+                emptySet(),
+                emptySet(),
+            ),
+            // The first vector's services, answered the other way round: the same tiles in the same order (YOI-99).
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.AppleMusic, web),
+                    slot(YoinMusicLinkService.QQMusic, failed),
+                    slot(YoinMusicLinkService.NetEaseMusic, found),
+                    slot(YoinMusicLinkService.Deezer, ServiceResult.Empty),
+                    slot(YoinMusicLinkService.Tidal, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.Qobuz, found),
+                ),
+                emptySet(),
+                setOf(YoinMusicLinkService.Tidal, YoinMusicLinkService.Qobuz),
+            ),
+            // The first frame as the session opens it: nothing answered (Loading), the services Yoin can't search already
+            // "去平台里搜" rows at the bottom, in their order.
+            Triple(
+                listOf(
+                    slot(YoinMusicLinkService.Qobuz, web),
+                    slot(YoinMusicLinkService.AppleMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.LineMusic, web),
+                    slot(YoinMusicLinkService.QQMusic, ServiceResult.Loading),
+                    slot(YoinMusicLinkService.AmazonMusic, web),
+                ),
+                setOf(YoinMusicLinkService.Qobuz),
+                setOf(YoinMusicLinkService.Qobuz, YoinMusicLinkService.LineMusic, YoinMusicLinkService.AmazonMusic),
+            ),
         )
 
         val PAGES: List<Pair<String, ShareKind>> = listOf(

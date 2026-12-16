@@ -929,7 +929,8 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   read again after ten minutes); Spotify's are phone-only (App Remote; the public Web API answers 404 for Spotify-made
   playlists since 2024-11-27), so a Spotify account's Home has no such row. On Your Other Accounts shows the albums the
   other accounts here played in the last 90 days (most played first, six an account, twelve in all, in turn), with the
-  account's name; a click asks before switching (Android's notice), then plays it there. Lyric Cards (Gemini Nano)
+  account's name; a click asks before switching (Android's notice), then opens it there (Android plays it; a card on the
+  Mac only opens, owner 2026-12-16). Lyric Cards (Gemini Nano)
   aren't drawn on the Mac (their place and switch still sync; Edit Home says "Shows on your phone"). Each row's size
   (Android's S–XL as rows) is drawn for Activities, Jump Back In, Recently Added and the shelves; 回响 and the Memories
   deck keep theirs.
@@ -960,7 +961,7 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   out) with "N months away" / "N notes" on the band; **Hidden**. Tiles carry their label on the shape's band by
   `:shared` `YoinReleaseMarks.coverBand`. Clicks as Android: a writing opens its album's scrapbook (a song's note with
   the song in view: `Route.Album(…, focusTrackId, scrapbook = true)`), an anniversary or listened day the album, a
-  Rediscover song plays, an album opens; another account's writing opens All Memories (since WP16, as the phone). Double-click plays the album, right-click is its menu.
+  Rediscover song plays, an album opens; another account's writing opens All Memories (since WP16, as the phone). Right-click is the album's menu; no double-click to play.
 - **Recently Played** (`HomeFeed.recentlyPlayed`, Android `spliceRecentlyPlayed`): the service's recently played
   albums (Subsonic `getAlbumList2 type=recent`, Spotify's recently played tracks' albums, Apple Music `recent/played`),
   once each, without the albums Activities shows as album cards; a cover shelf.
@@ -1215,15 +1216,15 @@ phone's Home, never a list; the Library's head has **Full screen**, **Collapse**
 
 The Mac app responds where and when you click, as AppKit and Spotify do. Owner's decisions (2026-12-07): the desktop
 is exempt from "animation is mandatory" — only short fades (≤ 150 ms) stay, for cover swaps; the rail's hover morph
-stays, without the bounce; cards open on a click and play from Spotify's hover key (no double-click to play; since YOI-95 from a click on the
-cover itself, whose shape turns into the triangle under the pointer); the
+stays, without the bounce; cards open on a click (no double-click to play; YOI-95's click on the cover to play is gone
+since 2026-12-16: a cover opens, and the one quick play is a double-click in the left Library); the
 heart likes on a click and Add to playlist moves to its right-click menu (no hold); a click outside a popover only
 closes it; menu rows keep the arrow cursor, keys and cards the hand.
 
 | Piece | Where | Rule |
 |---|---|---|
 | Clicks | `shell/DesktopClickable.kt` (`Modifier.desktopClickable`) | acts on the **press** for selection and navigation (rail, cards, rows, chips, Back / Forward / Home / Settings, the Queue and Devices keys) and on the **release** for commits (play / pause, next / previous, dialog buttons); a double-click is told by macOS's click count (`MouseEvent.getClickCount`, the user's own speed), so the first click is never held back (Compose's `combinedClickable` waited 300 ms on every one). Hand cursor, Tab focus + the 2 dp ring, Return / Space, Button role and VoiceOver's click built in; the secondary button is left to `contextMenu`. Track rows: press selects, the second click plays; the rail: press opens, the second click plays; song rows (Library, Artist, Search) and Inbox rows: press plays / opens; lyric note lines: press seeks, the second click edits |
-| Cards | `pages/HomePage.kt` (`itemGestures`, `CoverWithPlay`) | Home, Library, Artist and Search cells open on the press. No double-click. **Since YOI-95** (owner 2026-12-15: the round play key over the cover was ugly — use the triangle) there is no play key: an album or playlist cover on its Yoin backdrop morphs into the rounded Triangle while the pointer is on it (the rail's hover morph, Android's press / playing-song shape) and a click on the cover plays it (on release); a click on the card's words opens it. Return / Space on the focused cover play, VoiceOver reads "Play ‹title›"; the ? sheet says "Click a cover: play it · the words: open it". Covers without a backdrop (Library's grid, Recently Added's thumbnails) and artists keep click = open; Play is in their right-click menu. The hover layer is the card's 12 dp rounded shape grown 6 dp around it (`ShapedStateLayer`) and the card is not clipped to it, so no letter is shaved off (it was: "LLIT" for ILLIT) |
+| Cards | `pages/HomePage.kt` (`itemGestures`, `CellCover`) | Home, Library, Artist and Search cells open on the press, the cover as much as the words. No double-click, no play key. **Since 2026-12-16** (owner: "当然是都是打开详情，快速播放的只有左侧 library 双击") a cover is never a play target outside the left Library: YOI-95's click-the-cover-to-play and its Triangle under the pointer are gone (the Triangle stays the rail's hover). Play is in the right-click menu; the one quick play is a double-click on a rail / Library panel entry. The ? sheet says "Click a cover: open it" and "Play from the Library on the left" (double-click). On Your Other Accounts' cards ask before switching, then open the album there (Android plays it). The hover layer is the card's 12 dp rounded shape grown 6 dp around it (`ShapedStateLayer`) and the card is not clipped to it, so no letter is shaved off (it was: "LLIT" for ILLIT) |
 | State layer | `theme/DesktopFeel.kt` (`DesktopStateLayer`, the theme's `LocalIndication`) | the content colour at 8 % on hover and 12 % while pressed, drawn the frame after the event, no fade, draw-only; no ripple anywhere (`LocalRippleConfiguration` null) |
 | Motion | `ported/theme/YoinShapesMotion.kt` (`MotionProfile.DESKTOP`), `DesktopMotionScheme` for Material | every spring critically damped: movement ≈ 66 ms, fades ≈ 86 ms, cover cross-fades ≈ 133 ms, hover / press colours none; nothing scales or slides in; no press or hover scales (heart squish, bar cover 1.04, rail artist lift); the rail's morph ≈ 110 ms; the lyrics' auto-scroll keeps a calm glide; the Library panel's fold / unfold and full screen ≈ 300 ms (YOI-93). `-Pyoin.dev.motion=phone` brings the expressive springs back for A/B. Android is untouched |
 | Pages | `shell/YoinShell.kt` | the new page replaces the old one in the next frame (no cross-fade, no scale) |

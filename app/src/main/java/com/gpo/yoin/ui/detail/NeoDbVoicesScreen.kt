@@ -2,8 +2,6 @@ package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.YoinButtonDefaults
-import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -17,12 +15,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -35,7 +33,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -46,9 +43,12 @@ import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonShapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,13 +63,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,13 +80,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
+import com.gpo.yoin.data.integration.neodb.ElsewhereLinksParsing
+import com.gpo.yoin.data.integration.neodb.ElsewhereSite
+import com.gpo.yoin.data.integration.neodb.ElsewhereTargets
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbReferenceScore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesParsing
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.symbols.rememberExpandSymbolPainter
+import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
+import com.gpo.yoin.ui.component.pressSqueeze
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.yoinPageContentWidth
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -105,6 +114,8 @@ internal fun NeoDbVoicesRoute(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val elsewhere by viewModel.elsewhere.collectAsStateWithLifecycle()
+    val leadSite by viewModel.leadSite.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The page wears the album's colours, like the album page.
     MaterialTheme(colorScheme = rememberCoverColorScheme(coverArtUrl) ?: MaterialTheme.colorScheme) {
@@ -117,6 +128,9 @@ internal fun NeoDbVoicesRoute(
             onLoadMore = viewModel::loadMore,
             onOpenUrl = { url -> context.openExternal(url) },
             modifier = modifier,
+            elsewhere = elsewhere,
+            leadSite = leadSite,
+            onChooseSite = viewModel::chooseSite,
         )
     }
 }
@@ -124,7 +138,10 @@ internal fun NeoDbVoicesRoute(
 /**
  * Top to bottom: the score spread (five columns, NeoDB's moons), a small line with the average and how many
  * rated, other catalogues' scores, then what people wrote (long words across the width, short ones two by two),
- * and at the bottom the ways out: NeoDB, Douban, RYM, AOTY. Nothing here compares anyone with the user.
+ * and at the bottom the ways out: NeoDB, then one split button for the other places (owner, 2026-12-16): its main
+ * part opens [leadSite], its ▾ lists RYM, AOTY, Discogs, AllMusic and Wikipedia, and a site picked there is opened
+ * and leads from then on ([onChooseSite]). Each opens the album's page there when [elsewhere] found it, else a
+ * search. Nothing of what those places say comes into the page, and nothing here compares anyone with the user.
  */
 @Composable
 internal fun NeoDbVoicesScreen(
@@ -136,8 +153,21 @@ internal fun NeoDbVoicesScreen(
     onLoadMore: () -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    elsewhere: ElsewhereLinks = ElsewhereLinks.None,
+    leadSite: ElsewhereSite = ElsewhereSite.Default,
+    onChooseSite: (ElsewhereSite) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
+    val wikiLanguage = ElsewhereLinksParsing.wikiLanguage(LocalConfiguration.current.locales[0])
+    val content = uiState as? NeoDbVoicesUiState.Content
+    // The searches stand in until the pages are found: the button's words stay the same, only where it leads.
+    val targets = ElsewhereLinksParsing.targets(
+        elsewhere,
+        content?.album?.discogsUrl,
+        albumName,
+        artistName,
+        wikiLanguage,
+    )
     val statusTop = WindowInsets.topBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
@@ -188,13 +218,12 @@ internal fun NeoDbVoicesScreen(
                 )
             }
         }
-        val content = uiState as? NeoDbVoicesUiState.Content
         WaysOut(
             neoDbUrl = content?.album?.itemUrl,
-            doubanUrl = content?.album?.doubanUrl,
-            rymUrl = NeoDbVoicesParsing.rymSearchUrl(albumName, artistName),
-            aotyUrl = NeoDbVoicesParsing.aotySearchUrl(albumName, artistName),
+            leadSite = leadSite,
+            targets = targets,
             onOpenUrl = onOpenUrl,
+            onChooseSite = onChooseSite,
             modifier = Modifier
                 .yoinPageContentWidth()
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp + navBottom),
@@ -320,12 +349,12 @@ private fun VoicesContent(
             )
         }
         item(key = "tail", span = StaggeredGridItemSpan.FullLine) {
-            Box(
+            Column(
                 modifier = Modifier
                     .animateItem(itemFade, itemPlacement, itemFade)
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when {
                     state.loadingMore -> YoinLoadingIndicator(size = 32.dp)
@@ -590,84 +619,154 @@ private fun Grade(rating: Int, color: Color, size: Dp) {
 }
 
 /**
- * NeoDB filled (the one final action), the other catalogues tonal beside each other. NeoDB's and Douban's links
- * come with the item, after the page is up: their buttons open on a spring and the rest gives way with them.
+ * One row, centred: NeoDB filled (the one final action), then the other places as a tonal split button, each as
+ * wide as its words (owner, 2026-12-16: two full-width bars stacked were too heavy). NeoDB's link comes with the
+ * item, after the page is up: its button opens sideways on a spring and the row re-centres with it. Without an
+ * item (loading, not found, NeoDB unreachable) the split button sits alone in the middle.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WaysOut(
     neoDbUrl: String?,
-    doubanUrl: String?,
-    rymUrl: String,
-    aotyUrl: String,
+    leadSite: ElsewhereSite,
+    targets: ElsewhereTargets,
     onOpenUrl: (String) -> Unit,
+    onChooseSite: (ElsewhereSite) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
-    Column(modifier = modifier.fillMaxWidth()) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         AnimatedVisibility(
             visible = neoDbUrl != null,
-            enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
-            exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
+            enter = YoinMotion.expandHorizontally(YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                YoinMotion.fadeIn(YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkHorizontally(YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                YoinMotion.fadeOut(YoinMotionRole.Standard),
+            // On a narrow window or at large text NeoDB's words give way before the split button does.
+            modifier = Modifier.weight(1f, fill = false),
         ) {
             YoinButton(
                 onClick = {
                     haptics.performClick()
                     neoDbUrl?.let(onOpenUrl)
                 },
-                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                // The gap to the row below is the button's own, so it opens and closes with it.
-                modifier = Modifier.padding(bottom = WaysOutGap).fillMaxWidth().height(52.dp).handPointer(),
-            ) { Text(stringResource(R.string.neodb_voices_open_neodb)) }
-        }
-        Row {
-            // Douban's share of the row, 0 to 1: its button and its gap grow from nothing, so the two beside it
-            // slide over to thirds instead of jumping there.
-            val doubanShare by animateFloatAsState(
-                targetValue = if (doubanUrl != null) 1f else 0f,
-                animationSpec = YoinMotion.spatialSpring(),
-                label = "waysOutDoubanShare",
-            )
-            val doubanAlpha by animateFloatAsState(
-                targetValue = if (doubanUrl != null) 1f else 0f,
-                animationSpec = YoinMotion.effectsSpring(),
-                label = "waysOutDoubanAlpha",
-            )
-            if (doubanShare > MIN_ROW_SHARE) {
-                OtherWayOut(
-                    label = stringResource(R.string.neodb_voices_douban),
-                    onClick = { doubanUrl?.let(onOpenUrl) },
-                    modifier = Modifier.weight(doubanShare).graphicsLayer { alpha = doubanAlpha },
+                contentPadding = WaysOutPadding,
+                // The gap to the split button is this one's own, so it opens and closes with it.
+                modifier = Modifier.padding(end = WaysOutGap).height(WaysOutHeight).handPointer(),
+            ) {
+                Text(
+                    stringResource(R.string.neodb_voices_open_neodb),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(WaysOutGap * doubanShare))
             }
-            OtherWayOut(
-                label = stringResource(R.string.neodb_voices_rym),
-                onClick = { onOpenUrl(rymUrl) },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(WaysOutGap))
-            OtherWayOut(
-                label = stringResource(R.string.neodb_voices_aoty),
-                onClick = { onOpenUrl(aotyUrl) },
-                modifier = Modifier.weight(1f),
-            )
         }
+        ElsewhereSplitButton(
+            lead = leadSite,
+            targets = targets,
+            onOpenUrl = onOpenUrl,
+            onChooseSite = onChooseSite,
+        )
     }
 }
 
+/**
+ * M3 Expressive's split button, tonal, as wide as its words, drawn as 51's sketch (2026-12-16): the main part a
+ * pill that opens [lead] and reads only its name, then a round ^ of the same height that lists every site, [lead]
+ * ticked (the menu opens upwards from the page's foot, so the chevron points there until it is open). A site
+ * picked there is opened and leads from then on.
+ *
+ * The two halves sit in a plain Row rather than SplitButtonLayout, like [com.gpo.yoin.ui.component.PlaySplitButton]
+ * (a custom measure policy under the detail pages' shared-element lookahead hangs). No shadow; a press squeezes
+ * each half a little on top of its corner morph (YoinButtons.kt).
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun OtherWayOut(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ElsewhereSplitButton(
+    lead: ElsewhereSite,
+    targets: ElsewhereTargets,
+    onOpenUrl: (String) -> Unit,
+    onChooseSite: (ElsewhereSite) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val haptics = rememberYoinHaptics()
-    YoinFilledTonalButton(
-        onClick = {
-            haptics.performClick()
-            onClick()
-        },
-        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-        modifier = modifier.handPointer(),
-    ) { Text(label, maxLines = 1) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val colors = ButtonDefaults.filledTonalButtonColors()
+    val leadInteraction = remember { MutableInteractionSource() }
+    val menuInteraction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(SplitGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SplitButtonDefaults.LeadingButton(
+            onClick = {
+                haptics.performClick()
+                onOpenUrl(targets.url(lead))
+            },
+            colors = colors,
+            elevation = null,
+            interactionSource = leadInteraction,
+            shapes = SplitButtonShapes(shape = CircleShape, pressedShape = PressedPill, checkedShape = null),
+            contentPadding = WaysOutPadding,
+            modifier = Modifier
+                .height(WaysOutHeight)
+                .handPointer()
+                .pressSqueeze(leadInteraction),
+        ) {
+            Text(lead.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box {
+            SplitButtonDefaults.TrailingButton(
+                checked = menuOpen,
+                onCheckedChange = {
+                    haptics.performContextClick()
+                    menuOpen = it
+                },
+                colors = colors,
+                elevation = null,
+                interactionSource = menuInteraction,
+                shapes = SplitButtonShapes(shape = CircleShape, pressedShape = CircleShape, checkedShape = CircleShape),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .size(WaysOutHeight)
+                    .handPointer()
+                    .pressSqueeze(menuInteraction),
+            ) {
+                Icon(
+                    painter = rememberExpandSymbolPainter(!menuOpen),
+                    contentDescription = stringResource(R.string.neodb_voices_more_sites),
+                    modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize),
+                )
+            }
+            YoinDropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                shadowElevation = 0.dp,
+            ) {
+                ElsewhereSite.entries.forEach { site ->
+                    YoinDropdownMenuItem(
+                        text = site.label,
+                        onClick = {
+                            menuOpen = false
+                            haptics.performClick()
+                            onChooseSite(site)
+                            onOpenUrl(targets.url(site))
+                        },
+                        trailingIcon = if (site == lead) {
+                            { Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp)) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.semantics { selected = site == lead },
+                    )
+                }
+            }
+        }
+    }
 }
 
 private fun Context.openExternal(url: String) {
@@ -690,5 +789,14 @@ private val SpreadBarMax = 92.dp
 private val SpreadBarShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
 private val WaysOutGap = 8.dp
 
-/** Below this share of the row a button isn't laid out at all (a row weight must be above zero). */
-private const val MIN_ROW_SHARE = 0.001f
+/** Both ways out are M3's small buttons, one height. */
+private val WaysOutHeight = 40.dp
+
+/** The split button's two parts: a pill and a circle, a little apart. */
+private val SplitGap = 4.dp
+
+/** A pill's corners while pressed, as YoinButtonDefaults.shapes. */
+private val PressedPill = RoundedCornerShape(12.dp)
+
+/** Room either side of a way out's words. */
+private val WaysOutPadding = PaddingValues(horizontal = 20.dp)
