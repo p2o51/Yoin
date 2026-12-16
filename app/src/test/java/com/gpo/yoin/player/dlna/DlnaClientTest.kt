@@ -31,7 +31,7 @@ class DlnaClientTest {
     @Test
     fun should_sendSoapActionAndPreserveAuthenticatedUri_when_loadingDirectStream() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(DlnaProtocolTest.response("SetAVTransportURI")))
+            server.enqueue(MockResponse().setBody(soapResponse("SetAVTransportURI")))
             val device = device(server)
             DlnaClient().setUri(
                 device,
@@ -64,7 +64,7 @@ class DlnaClientTest {
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse().setBody(
-                    DlnaProtocolTest.response(
+                    soapResponse(
                         "GetTransportInfo",
                         "<CurrentTransportState>PLAYING</CurrentTransportState><CurrentTransportStatus>" +
                             "OK</CurrentTransportStatus>"
@@ -73,7 +73,7 @@ class DlnaClientTest {
             )
             server.enqueue(
                 MockResponse().setBody(
-                    DlnaProtocolTest.response(
+                    soapResponse(
                         "GetPositionInfo",
                         "<RelTime>00:01:02</RelTime><TrackDuration>00:03:20</TrackDuration><TrackURI>" +
                             "http://192.0.2.1/track</TrackURI>"
@@ -152,4 +152,9 @@ class DlnaClientTest {
         override suspend fun volume(device: DlnaDevice): Int = 20
         override suspend fun setVolume(device: DlnaDevice, volume: Int) = Unit
     }
+
+    private fun soapResponse(action: String, values: String = ""): String =
+        """<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>""" +
+            """<u:${action}Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">""" +
+            """$values</u:${action}Response></s:Body></s:Envelope>"""
 }

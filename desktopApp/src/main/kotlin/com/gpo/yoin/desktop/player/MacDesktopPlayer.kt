@@ -101,6 +101,13 @@ class MacDesktopPlayer(
     private val _notices = MutableSharedFlow<PlayerNotice>(extraBufferCapacity = 16)
     override val notices: Flow<PlayerNotice> = _notices.asSharedFlow()
 
+    @Volatile
+    private var remoteHandler: ((RemoteCommand, Long) -> Boolean)? = null
+
+    override fun interceptRemoteCommands(handler: ((command: RemoteCommand, positionMs: Long) -> Boolean)?) {
+        remoteHandler = handler
+    }
+
     /** Songs in a row that couldn't be played. */
     private var failures = 0
 
@@ -511,7 +518,7 @@ class MacDesktopPlayer(
     private fun onEvent(event: MacPlayerEvent) = locked {
         if (released) return@locked
         when (event) {
-            is MacPlayerEvent.Remote -> when (event.command) {
+            is MacPlayerEvent.Remote -> if (remoteHandler?.invoke(event.command, event.positionMs) != true) when (event.command) {
                 RemoteCommand.PLAY -> resume()
                 RemoteCommand.PAUSE -> pause()
                 RemoteCommand.TOGGLE -> togglePlayPause()

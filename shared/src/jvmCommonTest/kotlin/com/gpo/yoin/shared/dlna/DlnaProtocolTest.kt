@@ -1,11 +1,11 @@
-package com.gpo.yoin.player.dlna
+package com.gpo.yoin.shared.dlna
 
 import java.net.URI
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class DlnaProtocolTest {
     private val location = URI("http://192.0.2.4:1400/xml/device.xml")

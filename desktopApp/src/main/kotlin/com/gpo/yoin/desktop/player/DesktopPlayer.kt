@@ -177,6 +177,13 @@ interface DesktopPlayer {
     /** Downloads and the audio cache: songs kept on this computer play from their file (from the next song that loads). */
     fun setLocalAudio(local: LocalAudio?) {}
 
+    /**
+     * Media keys, Now Playing and the Windows media flyout reach this player first; [handler] sees each command before
+     * it does and takes it by returning true (a DLNA speaker plays: the keys drive it, never this computer's audio).
+     * Players without system controls ignore it.
+     */
+    fun interceptRemoteCommands(handler: ((command: RemoteCommand, positionMs: Long) -> Boolean)?) {}
+
     /** What the player says by itself (a song skipped after an error, a stream reconnecting). */
     val notices: kotlinx.coroutines.flow.Flow<PlayerNotice> get() = kotlinx.coroutines.flow.emptyFlow()
 

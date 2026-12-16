@@ -59,6 +59,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.dlna_error_playback
 import com.gpo.yoin.desktop.res.store_show_file_win
 import com.gpo.yoin.desktop.res.store_read_only
 import com.gpo.yoin.desktop.res.store_reset
@@ -251,6 +252,32 @@ class YoinApp(
 
     /** Spotify Connect, when the player routes to it ([RoutingDesktopPlayer]); null in tests that use a plain player. */
     val spotifyPlayer: SpotifyConnectPlayer? get() = (player as? RoutingDesktopPlayer)?.spotify
+
+    /** DLNA output for Navidrome / Subsonic songs ([RoutingDesktopPlayer.cast]); null without one (tests, a plain player). */
+    val dlna: com.gpo.yoin.desktop.dlna.DlnaCast? get() = (player as? RoutingDesktopPlayer)?.cast
+
+    /** The account in use when the renderer was chosen ([connectActiveAccount] stops it when that changes). */
+    private var castAccountId: String? = null
+
+    /** A DLNA renderer plays now. */
+    val onDlna: Boolean get() = (player as? RoutingDesktopPlayer)?.onDlna == true
+
+    /**
+     * Play on: [device] takes the queue, the song and its place from this computer (or the renderer in use), as
+     * Android's Devices sheet does; a failure leaves the music where it was and says why in the popover.
+     */
+    fun castTo(device: com.gpo.yoin.shared.dlna.DlnaDevice) {
+        val routing = player as? RoutingDesktopPlayer ?: return
+        val cast = routing.cast ?: return
+        scope.launch { cast.transferTo(device, routing.local) }
+    }
+
+    /** Play on › this Mac / this PC while a renderer plays: it stops (confirmed) and the queue carries on here. */
+    fun playOnThisComputer() {
+        val routing = player as? RoutingDesktopPlayer ?: return
+        val cast = routing.cast ?: return
+        scope.launch { cast.transferFrom(routing.local) }
+    }
 
     /** The Spotify sign-in under way, if any. */
     val spotifySignIn = SpotifySignIn(spotifyHttp, openUrl, spotifyAuthBase, spotifyApiBase)
@@ -524,6 +551,12 @@ class YoinApp(
         connectActiveAccount()
         wireDownloads()
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
+        // A renderer that stops answering while the popover is closed: a toast says so (the popover says it inline).
+        dlna?.error?.onEach { e ->
+            if (e == com.gpo.yoin.desktop.dlna.DlnaError.Playback && onDlna && popover !is Popover.Devices) {
+                showSnack(getString(Res.string.dlna_error_playback))
+            }
+        }?.launchIn(scope)
         player.notices.onEach(::playerNotice).launchIn(scope)
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
         // Each new current track: a recent play, its lyrics, and pre-warming the next track's cover & palette seed.
@@ -680,9 +713,9 @@ class YoinApp(
     /** The bar's volume slider; [persist] once the drag ends. */
     fun setVolume(volume: Float, persist: Boolean = true) {
         player.setVolume(volume)
-        // A Spotify device keeps its own volume; the saved one is this Mac's player's.
-        val onSpotify = (player as? RoutingDesktopPlayer)?.onSpotify == true
-        if (persist && !onSpotify) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
+        // A Spotify device or a DLNA speaker keeps its own volume; the saved one is this Mac's player's.
+        val remote = (player as? RoutingDesktopPlayer)?.let { it.onSpotify || it.onDlna } == true
+        if (persist && !remote) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
     }
 
     /** Playback › Volume Up / Down (⌘↑ ⌘↓): a step of [delta], kept like the slider's. */
@@ -1686,6 +1719,9 @@ class YoinApp(
     }
 
     private fun connectActiveAccount() {
+        // Another account: the renderer stops (Android stops DLNA on a profile change); the new account plays here.
+        dlna?.takeIf { it.isCasting && store.data.value.activeAccountId != castAccountId }?.let { cast -> scope.launch { cast.stop() } }
+        castAccountId = store.data.value.activeAccountId
         _library.value?.close()
         connected = null
         marks.clearOnAccountSwitch()
@@ -1780,6 +1816,10 @@ class YoinApp(
     fun shutdown() {
         store.flush()
         downloads.close()
+        // Quitting while a speaker plays stops it (best effort, a few seconds at most): nothing plays on without Yoin.
+        dlna?.takeIf { it.isCasting }?.let { cast ->
+            runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000) { cast.stop() } } }
+        }
         player.release()
     }
 }
