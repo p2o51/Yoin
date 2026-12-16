@@ -32,6 +32,8 @@ import com.gpo.yoin.desktop.data.PlayRecord
 import com.gpo.yoin.desktop.data.SubsonicSecret
 import com.gpo.yoin.desktop.data.TrackSnapshot
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
+import com.gpo.yoin.desktop.pages.InboxTags
+import com.gpo.yoin.desktop.pages.LibraryFilter
 import com.gpo.yoin.desktop.pages.LibraryTags
 import com.gpo.yoin.desktop.pages.PageTags
 import com.gpo.yoin.desktop.player.DesktopSource
@@ -293,6 +295,13 @@ class LibraryPanelUiTest {
             // Exit full screen gives Home back.
             click(LibraryTags.EXIT_FULL_SCREEN)
             until("Home") { exists(ShellTags.PAGE) && exists(LibraryPanelTags.PANEL) && !exists(LibraryTags.EXIT_FULL_SCREEN) }
+
+            // The panel's first chip is the Inbox, as on the phone: the Library full screen on it.
+            click(LibraryPanelTags.INBOX)
+            until("the Inbox, full screen") { exists(LibraryTags.EXIT_FULL_SCREEN) && exists(InboxTags.FIELD) }
+            assertEquals(LibraryFilter.INBOX.name, app.store.data.value.settings.libraryFilter)
+            click(LibraryTags.EXIT_FULL_SCREEN)
+            until("Home again") { exists(ShellTags.PAGE) && exists(LibraryPanelTags.PANEL) }
         }
     }
 

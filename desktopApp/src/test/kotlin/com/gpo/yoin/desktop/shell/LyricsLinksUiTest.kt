@@ -176,10 +176,16 @@ class LyricsLinksUiTest {
         for (dark in listOf(false, true)) {
             val store = LocalStore(null)
             val app = YoinApp(store, InMemorySecretStore(), NoAppleMusicTokens, FakeDesktopPlayer(), lyricsProviders = Providers(Lyrics(true, lines), translated))
+            // Settings › Backup and migration's one-time tip, seen: it would ring that section while this scrolls past.
+            store.settings { it.copy(backupTipShown = true) }
             val mode = if (dark) "dark" else "light"
             run(app, dark, content = { SettingsPage(app) }) { test ->
                 val chip = test.onNodeWithTag(SettingsTags.language(TranslationLanguages.TRADITIONAL_CHINESE))
+                // Below the fold: scrolling there needs the clock running.
+                test.test.mainClock.autoAdvance = true
                 chip.performScrollTo()
+                test.test.waitForIdle()
+                test.test.mainClock.autoAdvance = false
                 test.frames(400)
                 chip.performMouseInput { click(center) }
                 test.frames(500)

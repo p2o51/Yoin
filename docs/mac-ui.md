@@ -100,6 +100,34 @@ skip:<i>,seek:<sec>,mode:<PlayMode>,open,hover:<i>,wait:<ms>` (queue edits throu
 each step prints the queue to stderr; with the real player, `YOIN_AV_DEBUG=1` makes AVQueuePlayer print its own
 queue — song ids only — after each edit).
 
+### Run a test copy beside the installed app
+
+A branch's app can run while the installed `/Applications/Yoin.app` is open, without touching its data or sign-ins:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew --no-configuration-cache :desktopApp:run \
+  -Pyoin.desktop.dataDir=/tmp/yoin-test-copy/data -Pyoin.desktop.logDir=/tmp/yoin-test-copy/logs
+```
+
+- `yoin.desktop.dataDir` (or `YOIN_DESKTOP_DATADIR`) moves everything kept on disk: `store.json`, the single-instance
+  lock and socket (so it is a second instance, not a hand-off to the open app), the library cache, downloads, Inbox
+  audio and pictures, the sync copy and Drive backups. A fresh folder starts with no accounts and cloud sync off.
+- **Sign-ins**: with any data folder but the usual one the copy keeps its secrets under a Keychain service of its own
+  (`com.gpo.yoin.desktop.dev-<hash of the folder>`, `KeychainSecretStore.serviceFor`; Windows' DPAPI files already live in
+  the data folder), so signing in or out there never reads, overwrites or deletes the installed app's (Google's fixed
+  `google-drive-sync` included); the same folder finds its own again next run. To keep nothing at all, add
+  `-Pyoin.dev.signin=<url>|<user>|<password>` (a mock server) — any dev sign-in keeps every secret in memory.
+- `yoin.desktop.logDir`: otherwise both apps append to `~/Library/Logs/Yoin Desktop/yoin.log`.
+- **Sign-in callbacks**: custom URL schemes (`yoin://`, Google's reversed client id) are registered only by the packaged
+  app, so macOS hands them to the installed Yoin, never to `gradle run`. Spotify and Google sign in through the loopback
+  redirect by default on the Mac (YOI-95; Google needs the build's desktop client id in `local.properties`); don't pass
+  `-Pyoin.spotify.urlScheme` / `-Pyoin.google.urlScheme`, or use `yoin.dev.signin` / the fake servers above.
+- **Media keys and Now Playing** go to whichever app played last; `-Pyoin.fakePlayer=1` keeps the copy out of them. Apple
+  Music under `gradle run` needs `-Pyoin.musickitToken=worker` (the bundle isn't signed as `com.gpo.yoin.mac`).
+- Cloud sync in the copy, if turned on with the real Google account, writes to the same Drive as the installed app (as a
+  device of its own); use the fake Google (below) unless that is the test.
+
 ## Layout
 
 | Piece | File | Notes |
@@ -386,14 +414,14 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | Song scores (`track_rating`) | `local_ratings`, per account, last writer wins, a clear is a value | the same rows (`LocalStore.localRatings`); a score from another device lands `needsSync = false` (not pushed to the server again, as Android) |
 | Song notes (`song_note`) | per account, id kept, LWW with a live edit beating a concurrent delete, deletes as tombstones | the same; Mac notes now carry their account, title, artist, `updatedAt` (`Note`); notes from before get their service's account once (`StoreData.migrated`) |
 | Album notes (`album_note`) | the scrapbook's notes, same rules | the same (album scrapbook stickies; playlist scrapbooks stay on the Mac) |
-| `setting` | translation language, Spotify Client ID, scroll edge | only the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here); the others are skipped and carried |
+| `setting` | translation language, Spotify Client ID, scroll edge | the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here) and `translation_language` (Settings › Lyrics › Translate lyrics into: Android's adapter rules, an explicit choice only, one of the eight languages, 2026-12-16); the scroll edge is skipped and carried |
 | `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
 | album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
 | Home layout (`home_layout`) | per account, the layout document as an opaque `sectionsJson`, LWW, Restore default deletes the row | **the same** (`HomeLayoutSyncAdapter` over `StoreData.homeLayouts`): the phone's document kept byte for byte, the Mac's edits written by Android's codec and persist rule; sections the Mac doesn't draw keep their place and switch |
 | Album scores and reviews (`album_rating`, `album_review`) | one `album_ratings` row per account + album, two kinds over it (each writes only its own field), LWW for the score, the review KEEP_BOTH_TEXT (concurrent edits keep both texts); a cleared score (0) or review (null) is a value, never a delete | **the same** (Mac 0.8 WP14: `StoreData.albumRatings`, :shared `AlbumRatingSyncAdapter` / `AlbumReviewSyncAdapter` over `MacSyncDomain`); written on the album page's Rate and comment, shown on the page, the scrapbook, Home's Jump Back In marks, 回响 / Echoes and Rediscover |
 | Memory titles (`album_title`) | `album_memory_titles`, per account, LWW, a restore of Yoin's title deletes the row (a tombstone) | **the same** (Mac 0.8 WP16: `StoreData.albumMemoryTitles`, :shared `AlbumTitleSyncAdapter` over `MacSyncDomain`); written in Memories' title editor, shown on the card, the diary, Home's deck and All Memories |
 | Memory copy and AI titles (`memory_copy`, `memory_title`) | `memory_copy_cache`, per account, two kinds over one row (the Gemini narration + its key; the AI title), LWW, never deleted | **kept and shown, never written** (Mac 0.8 WP16: `StoreData.memoryCopies`, :shared `MemoryCopySyncAdapter` / `MemoryTitleSyncAdapter`): the AI title stands under your own; the narration speaks in the diary when its key is today's brief, as on Android; the Mac relays the phone's versions unchanged |
-| translations, song About, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| translations, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -417,8 +445,13 @@ turned on with, so a cycle never writes into another Google account's Drive.
 **When it syncs** (Android's triggers): the window coming forward (≤ once a minute), 8 s after a score / note /
 account / Spotify Client ID change, the window losing focus with changes waiting, **Sync now**. **Turn off on this
 device** keeps everything (this Mac's data, its sync copy, the Drive, the Google sign-in: turning on again needs no
-browser); **Sign out** also forgets the Google sign-in. Not on the Mac: "Delete cloud data", removing another device,
-"Remove from cloud", backup export / import, Memories transfer, switching to iCloud (the JVM app has no CloudKit).
+browser); **Sign out** also forgets the Google sign-in. **Managing the cloud** (Android's, 2026-12-16), each confirmed in
+the window's confirm dialog first: an account's **Remove from cloud…** (its synced data leaves Drive on every device, a
+purge marker; it stops syncing; this computer keeps its data), another device's **Remove from sync…** (its copy goes; it
+uploads again if it still syncs; this device can't be removed) and **Delete cloud data…** (every device's files, backed up
+on this computer first; sync turns off everywhere; local data stays) — :shared `CloudSyncCore`'s calls. Backup export /
+import and Memories transfer are in Settings › Backup and migration ("Backup and migration" below); a cloud-only account's
+row has **Transfer Memories**. Not on the Mac: switching to iCloud (the JVM app has no CloudKit).
 
 **First sync on a Mac** (as iOS): read-only — every peer file is read and mapped into the Mac's store, and the whole
 appDataFolder is backed up to `~/Library/Application Support/Yoin Desktop/sync-backups/<date>/` before anything is
@@ -847,10 +880,45 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
 - **Settings › Lyrics › Translate lyrics into**: Android's eight languages (`GeminiConfig.SUPPORTED_TARGET_LANGUAGES`).
   Default: the app language's (zh → Simplified / Traditional Chinese, else English). **Deviation**: Android defaults to
   English for everyone and sends non-Chinese targets to AI; the Mac has no AI, so for zh the default is the language it
-  can serve. Not synced yet (the phone's `translation_language` setting is still carried, not applied).
+  can serve. Synced with the phone (`translation_language`, an explicit choice only; the default isn't published).
 - Tests: `LyricTranslationTest` (outcomes, Android's Chinese-text rule, the toggle, the switch offer),
   `LyricsLinksUiTest` (panel / Focus PNGs, Settings).
-- **Not done** (rest of WP11): lyrics search / apply sheet, select and copy lines.
+- The rest of WP11 (lyric tools: find / apply, select and copy) is in "Lyric tools" below.
+
+## Lyric tools (desktop lyrics parity, 2026-12-16)
+
+Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idiom (`shell/LyricsTools.kt`,
+`shell/LyricsPopovers.kt`, `shell/LyricsCard.kt`, `app/DesktopLyrics.kt`, `app/LyricsSelection.kt`):
+
+- **Tool pill** (replaces the lone Translate key): Find lyrics · Translate (⌘T) · Back to current line (only after the
+  list was scrolled by hand; synced lyrics) · Select ✓. At the foot of the panel's Lyrics tab (the header has no room at
+  312–360) and before Focus's leave key (stays while lines are picked).
+- **Picking lines**: ✓ then click; or ⇧-click, ⌘-click (Ctrl on Windows) or a drag across lines from rest. A plain
+  click outside select mode still seeks. Cap 15 (Android `MaxSelectedLyricLines`): the count reads "N / 15", red when a
+  step is refused. The pill turns into the pick bar: Done (Esc) · count · Copy (⌘C, also Edit › Copy) · Lyrics card ·
+  Edit lyrics. Copy text is Android's: a blank line where the pick skips part of the song, the translation under its
+  line while shown, then "— Title / Artist"; select mode ends; toast "Copied N lines".
+- **Right-click a line**: Play from here (synced) · Copy line / Copy picked lines · Share as image… (that line, or the
+  pick it is in, as the lyrics card) · Select · Translate · Find lyrics… · Edit lyrics….
+- **Find lyrics** (popover, 380): the title + artist query, one section per provider (QQ Music, NetEase, Huawei Music,
+  LRCLIB; searching / no results / couldn't search per section), the one in use marked "In use", ↑↓ ↵, Paste lyrics….
+  Apply fetches the result (`LyricsRegistry.fetchSelected`), keeps it as your pick for the song (LocalStore
+  `lyricsPicks`, newest 400; it wins over the server's and the providers' lyrics from then on — Android's user-chosen
+  cache that never expires), toast "Lyrics applied from X". Not synced (Android doesn't sync it either).
+- **Edit lyrics** (popover, 440): the current lyrics as LRC; ⌘↵ applies them as a "manual" pick. The empty state offers
+  Find lyrics and Paste lyrics.
+- **Lyrics card** (Android's share sheet, lyrics tab, Classic): a popover drawn with the share toolkit
+  (`com.gpo.yoin.desktop.share`: `ShareCardFrame(…, ShareRole.Lyrics)`, `ShareHead` / `ShareFoot`) — the Lyrics tones
+  and Card / Story like the song and album images (the style row is the share popover's `ShareStyleRow`) — with Copy
+  image and Save image… through `ShareCardExport` (Card 1440 wide, Story 1080 × 1920; `YoinShareCards.fileName`).
+- **YOI-48**: the next two songs' lyrics are fetched once the queue holds still for 2 s; a song that starts while its
+  fetch runs joins it. (The title card before the first line is not ported: the bar and panel show the title.)
+- **YOI-70**: dragging the progress bar shows the lyrics at the drag point live (panel and Focus). No slide-up cancel:
+  the desktop bar seeks on press (YOI-61).
+- **Menus**: View › Find Lyrics…, Select Lyrics, Edit Lyrics… (no chords). The ? sheet lists ⌘C and ⇧ click · drag.
+- Not ported: Sing (Android only), the card's other layouts / tones / Story format.
+- Tests: `DesktopLyricsTest` (pick rules, copy text, apply kept and preferred, manual, prefetch, follow),
+  `LyricToolsUiTest` (pill, select / copy / drag / menu, Find lyrics, Edit, card export, empty state, Focus; PNGs).
 
 ## Links and playlist editing (Mac 0.8 WP12, 2026-12-05)
 
@@ -1153,25 +1221,88 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   ago", and Add to Library where the account in use has the entry (Android's route: a song → Subsonic star / Spotify Liked
   Songs / Apple Music library; an album → Spotify Your Library / Subsonic star / Apple Music every song), "In Library" after,
   or a search again when not found; hover shows Archive (Android's swipe right): the free Inbox lets it go, Undo brings it back,
-  and the first archive shows Android's note. A click opens the album or plays the song; right-click has Add to Library and
-  Archive. An entry not yet looked for in the account in use is searched there once (Android `matchMissing`).
+  and the first archive shows Android's note. A click opens the entry in place (the scrapbook below; it never plays: #620),
+  right-click has Play, Go to album / artist, Add to Library and Archive. An entry not yet looked for in the account in use is searched there once (Android `matchMissing`).
 - **Mac tip**: Library's one-time tip (the album page's rich tip, under the filter row with a ring on it): "One Library, three
   ways in" — Inbox / Sort / List / grid. **Its words were written here, in Android's tip style, not by Argon: they need the
   owner's review** (AGENTS.md "Tips Follow Every Feature").
 - **Choice chips** (also in this round): Settings' Streaming quality, Volume leveling, Translate into, Appearance and Library's
   filters are Android's FilterChip — unselected outlined (outlineVariant, no fill), selected secondaryContainer with a leading
   check — so the choice reads in the dark scheme too (it was two close fills).
+- **Inbox phase 2** (2026-12-16; Android `OpenInInbox`, `MusicLinkResolver`, `NavidromeShares`, `InboxAudioFiles`; code
+  `data/InboxSources.kt`): the field also takes a **pasted music link** (Spotify, Apple Music, TIDAL, Qobuz, QQ Music,
+  NetEase, Amazon, LINE MUSIC, Deezer — :shared `YoinMusicLinkParser`; short links followed by hand, HTTPS only; read
+  without signing in: Apple's iTunes lookup, Deezer's and NetEase's public APIs, else the page through :shared's readers;
+  kept by its link when unreadable), a **Navidrome public share** (one song / an album / a playlist, each song with its own
+  stream: plays at once in any account, never scrobbled; a share of your own server, a sign-in page and an expired share
+  say so) and **text split into a song list** (:shared `YoinTextSongListParser`: a card to name it, pick songs, swap title
+  and artist one by one or all; kept as a playlist "From text" whose songs are looked for in the account in use on Play).
+  **Paste link** reads the clipboard; **Add an audio file…** copies a file into Yoin's folder (title, artist, album,
+  length and cover from its tags, as Android's MediaMetadataRetriever reads them — here jaudiotagger, LGPL-2.1, the
+  unmodified jar; no tags → the file's name is the title; the copy and its cover are swept 30 s after the entry leaves). Song, album and artist menus have **Add to
+  Inbox** ("Added in Yoin"). A row's chevron shows **In your accounts**: the entry looked for in every account (another
+  account's library opened for the search and closed after; Apple Music only on a Mac), Found / Not found / In Library,
+  and Add to Library in that account. The **unlimited Inbox** (no cap, Archived with its search and Back to Inbox) is what a
+  debug build of the phone switches to; here `-Pyoin.dev.inboxUnlimited=1`. Released builds keep the free Inbox of ten.
+- **The Inbox as a scrapbook** (YOI-97 on desktop, 2026-12-16; Android `InboxScrapbook.kt`, `data/inbox/image/`; code
+  `pages/InboxScrapbook.kt`, `pages/InboxPane.kt`, `data/InboxImages.kt`, `app/InboxActions.kt`): the field and its keys sit
+  in a dashed **drop area** ("Drop anything in here" / 什么都可以丢进来) with **Paste** (the clipboard's picture, files copied
+  in Finder / Explorer, else its link, share or song list), **Pick pictures**, **Add an audio file…** and the count; the whole
+  pane takes a **drag-and-drop** (pictures and audio files, a picture from an app, a link from the browser; the outline goes
+  solid, "Let go to keep it"). The phone's 听歌识曲 isn't there (no recognizer on desktop). The list is grouped by **day**
+  (Today / Yesterday / "Dec 14", with the count); pieces lean ±1.65°, tuck up to 10 dp under the one above, two in three are
+  taped, in lanes ≥ 210 dp (the shortest lane first, as a staggered grid). Songs, albums, playlists and links are
+  **stickers** (the cover on its shape, a label with the title, byline, mark line and the one key); a hovered piece
+  straightens and shows Archive (the phone's pulls). A click **opens the piece in place**, spanning the day (scrolled into
+  view when it lands low): the full row with Archive, the one key, Play (a found song) or Go to album / artist (the cover
+  goes there too, #620), Fold, and In your accounts. **Pictures** (screenshots and photos, `KIND_IMAGE`, origin `picked` /
+  `pasted`): copied into `inbox-images/` beside the store (40 MB in at most, kept no wider than 1600 and no larger than 16 MP,
+  else re-encoded with Skia; PNG / JPEG / WebP / GIF / BMP as they are; HEIC / HEIF / TIFF / AVIF through ImageIO on a Mac
+  (`yoin_image_to_jpeg`), refused off the Mac with "This kind of picture can't be opened here"), ten at a time, one entry
+  per picture (its SHA-256), counted against the free ten, swept 30 s after no entry keeps them. A picture **pasted from the
+  clipboard** is a screenshot; a picked or dropped file keeps Android's rule (its name, or a tall PNG). They sit as prints
+  (a photo as a Polaroid), the songs found on them stuck on the corner (two, then +N), the caption "Screenshot · Just now"
+  and Reading the words / Looking for songs / "1 song found" / Check these / "Search for its songs".
+  **Words read on the Mac** (`app/InboxPictureReading.kt`, Swift `TextReading.swift`, `mac/MacPictures.kt`): Vision's accurate
+  recognizer on this Mac (no generation, nothing uploaded; "Words are read on this Mac and never uploaded"), run once per
+  script as Android runs ML Kit's Chinese / Japanese / Korean recognizers and merged by Android's own `OcrMerge`; then
+  Android's rules, verdicts and word tiles, **moved to `:shared`** (`com.gpo.yoin.shared.inbox.image`: `RuleSongExtractor`,
+  `ImageNoise`, `OcrMerge`, `ImageSongJudge`, `WordTiles`; Android now calls them there with its own `TrackMatcher`, so its
+  behaviour is unchanged): ≤ 5 names, each looked up in every account (the one in use first) — **found** sticks on the
+  picture, **to check** and **not found** wait on the opened picture. No language model names them on the desktop (desktop
+  0.8 has no AI), so the rules alone, as on a phone without one. **Opened**: the picture large; **Songs in it** (Play where
+  found in the account in use, Save to library — Subsonic star, Spotify Liked Songs, Apple Music library — then a tick, ✕
+  Not this one with Undo, kept as torn off so a new look-up doesn't stick it back); **Check these** (That's it, ✕); **Not
+  found** (Search for it, into the search); **Pick words** (选词: the words read as tiles cut by macOS's ICU tokenizer
+  `CFStringTokenizer` — Android's `BreakIterator` — click to pick, Shift-click for every word in between (the phone's
+  slide), One by one, Select all / Clear, Copy, the joined words editable, Search; while it is open its field is the
+  search's field, with Search Google and Open in Library search under it, so there is one field as on the phone); the
+  search of the account in use's songs with **That's it**, **Search Google** and **Open in Library search**; ⋯ has Open picture file, Copy text, Read
+  again, Clear what was read, Look again and Archive. **Windows** has no text reader (no hook wired yet: `PictureTextReader`
+  is where `Windows.Media.Ocr` would go), so there a picture's songs are found by the search, as before. **Not on
+  desktop**: names by Gemini Nano / the AI service (no AI in 0.8), Google Lens (left out), the faint underlines on the
+  picture, 改's version-tagged picker (search and That's it instead).
+- **Artist page** (2026-12-16): explicit / clean twins once (:shared `ExplicitTwins`: the edition rated here, else played
+  more here, else the explicit one) and **Latest** on the newest release. **Spotify albums**: Save to library / Remove
+  from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.
 - **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); the fast scroller (`pages/LibraryFastScroller.kt`, sections
   in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
   (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
-  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, share sheet, clipboard links,
-  per-account match panel or unlimited Inbox / archived section (the Mac finds entries in the account in use only); the
-  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); a Spotify library album is
-  marked Explicit when any of its songs is (its list carries the album's songs, not an album flag).
+  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, song recognition, share
+  sheet or Google Lens, and no AI names for a picture's songs (pictures come by drop, paste or picker; their words are read
+  on a Mac only); a text list's songs aren't matched one by one with Replace (they are looked for on Play); the artist page has no
+  "Show all"; a Spotify library album is marked Explicit when any of its songs is (its list carries the album's songs, not
+  an album flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
   the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
-  PNGs light / dark).
+  PNGs light / dark), `InboxScrapbookTest` (days, leans, lanes, the opened piece's place, pictures kept / made smaller /
+  refused / deduped / counted / swept, HEIC refused or converted, a pasted picture a screenshot, old stores read),
+  `InboxScrapbookUiTest` (off the Mac: a pasted screenshot, a dropped photo and a refused text file, the opened picture
+  searched, two stuck, one saved, one torn off and back with Undo, a song opened without playing; on a Mac with a fake
+  Vision: found / to check / not found, That's it, Search for it, 选词, Clear and Read again; PNGs light / dark),
+  `KeychainServiceTest` (a test copy's own Keychain service), `:shared` `ImageSongJudgeTest` (the moved rules, verdicts and
+  tiles).
 
 ## Library panel: always there, resizable, full screen (YOI-93, 2026-12-15)
 
@@ -1183,7 +1314,9 @@ phone's Home, never a list; the Library's head has **Full screen**, **Collapse**
 - **Panel** (`shell/LibraryShell.kt` `LibraryAndPage`, `shell/LibraryRail.kt`): collapsed it is the rail of covers
   (76 dp, the handle at its foot opens it); open it is 264 dp … 45 % of the window: "资料库 / Library", then
   **Search** (a field under the title that filters the panel by title or artist — not the global search; Esc or the
-  key again clears it), **Full screen** (⌘2) and **Collapse** (⌘B); the chips All / Playlists / Albums / Artists; then
+  key again clears it), **Full screen** (⌘2) and **Collapse** (⌘B); the chips Inbox / All / Playlists / Albums /
+  Artists (Inbox first, as on the phone; it opens the Library full screen on the Inbox, since the scrapbook needs the
+  room — the panel itself stays a list); then
   the whole library as rows (cover on its shape, title, artist or kind; from 400 dp the kind at the row's end), what
   was played lately first (the rail's shelf), then playlists, albums, artists from the Library cache. Click opens,
   double-click plays, right-click has the item menu, the open / playing record is marked on the edge.
@@ -1209,7 +1342,8 @@ phone's Home, never a list; the Library's head has **Full screen**, **Collapse**
 - Tests: `ShellLayoutTest` (widths, the snap, the narrowing order, Home's columns, the panel's items and filters),
   `NavigatorTest` (full screen as a state of the place), `MacMenusTest`, `LibraryPanelUiTest` (the real shell: drag
   the gap and keep the width, snap to the rail, double-click unfolds gliding, Collapse; Search filters the panel; Full
-  screen, an album from it and Back; Reduce motion; the minimum window; PNGs `yoi93b-*`: rail, 320, 480, full screen,
+  screen, an album from it and Back; the Inbox chip opens the Inbox full screen; Reduce motion; the minimum window;
+  PNGs `yoi93b-*`: rail, 320, 480, full screen,
   search, dark, three frames of a drag, Chinese).
 
 ## Desktop feel: instant clicks, no phone motion (YOI-61 phase 1, 2026-12-07)
@@ -1327,6 +1461,89 @@ Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar
 | Back to Home (scrolled / all Back, `auto,nav`) | 39.1 / 41.1 ms | **25.7 / 33.0 ms** (1.52× / 1.25×) |
 | ⌘] Forward to album (`auto,nav`) | 26.3 ms | **19.1 ms** (1.38×) |
 | Open hovered card (`auto,nav`) | 32.2 ms | **25.5 ms** (1.26×) |
+
+## Downloads and the audio cache (parity with Android, 2026-12-16)
+
+Android's offline downloads and playback cache (`data/offline/`, `player/OfflineFirstDataSource.kt`) on Mac and Windows,
+Navidrome / Subsonic only (`offline/`).
+
+- **Download**: a song, an album or a playlist. Right-click › Download (track, album and playlist menus; Cancel / Remove /
+  Retry download by state; a song already kept by an album or playlist has no row, as on Android), and the Download key
+  beside ⋯ on the album / playlist page: a ring fills round it while the songs come down (a click cancels), a tick once
+  they're here (a click removes them). Downloaded songs carry a small tick in the list.
+- **Library › Downloaded** (a chip for Navidrome / Subsonic accounts): what the account downloaded, newest first, with
+  progress or size. Click opens the page, double-click or ▶ plays from disk (offline too), right-click Play / Open /
+  Remove download.
+- **Settings › Downloads and storage**: Download quality (Original / 320 / 192 / 128, 320 by default as Android), what the
+  downloads take and where (Show in Finder / File Explorer), Remove all downloads (asks first); the audio cache's use,
+  its size (250 MB – 5 GB, 500 MB by default as Android) and Clear cache.
+- **Keys and files**: a song is kept under its server + user + id (Android's `OfflineKeys`: no token, so any streaming
+  quality finds it and two accounts never share one); another account's downloads wait for it. Downloads are in
+  `<data dir>/Downloads` with `offline.json` (no credential: the URL is signed by the account as each download starts);
+  on Windows in `%LOCALAPPDATA%\Yoin\Downloads`, not the roaming `%APPDATA%`, and a roaming `Downloads` folder from an
+  earlier build is moved there once (if a file can't move, the old folder stays in use until it can). The cache is in
+  `<cache dir>/audio`. A quit mid-song downloads that song again next launch.
+- **Playback**: `MacDesktopPlayer.itemFor` asks `LocalAudio` first, so AVFoundation (Mac) and libVLC (Windows) open the
+  `file:` URI: a download at the quality it was kept, else a cached copy of the very stream it would ask for. ReplayGain
+  is sent under the file's URI too. The Mac downloads what AVFoundation can't open (Ogg, Opus…) as an MP3 transcode.
+- **Differs from Android**: the cache can't tee the engine's stream (AVFoundation and libVLC keep their bytes), so a
+  song that plays 10 s from the network is fetched once more into the cache. No mobile-data switch, no notification;
+  album pages don't open offline (the page cache is in memory), Library › Downloaded plays them instead.
+- Tests: `DesktopDownloadsTest` (keys, signing, the Mac's transcode, removing, accounts, failures, a relaunch, the cache's
+  size, the player opening the file with its gain; against a `stream` double), `DownloadsUiTest` (the key's ring and
+  tick, the menu, Library › Downloaded, Settings and Remove all; PNGs light / dark).
+
+## Backup and migration (parity with Android, 2026-12-16)
+
+Settings › **Backup and migration**, right after Cloud sync (Android Cloud sync's 备份与迁移 group; shown with sync on
+or off), with Android's row symbols (Download, Folder, Forward; a chevron):
+**Download all data** (sync off: "Download this computer's data"), **Import from backup**, **Transfer Memories**. Each
+opens a sheet like Cloud sync's (`portability/PortabilitySheets.kt`). The rules and the file format are `:shared`
+`portability/` unchanged (`BackupExport`, `BackupParser`, `SnapshotAssembler`, `ImportPlanner` + `BackupMerger`,
+`memories/`), run over the Mac's own sync adapters (`macSyncAdapters`), not iOS's `YoinBackup` facade (which hardcodes
+the shared adapters). `portability/DesktopPortability.kt` is the Mac's port: the export, reading and planning an import,
+the transfer sources, plans and runs.
+
+- **Download all data**: the system Save dialog (AWT `FileDialog`, Downloads, `yoin-backup-YYYY-MM-DD.zip`), then the
+  zip written next to it and moved into place whole (`exportTo`). Entries as Android writes them (`manifest.json`,
+  `data/snapshot.json`, `readable/…`). The manifest's location is Google Drive with Cloud sync on, this device without.
+  With sync on, accounts only in the cloud are in it too. The sheet shows the file's name, its size, the account and
+  item counts, and what is inside, as Android's export page does. There is no Show in Finder button yet.
+- **Import from backup**: the Open dialog (`.zip`), then the review: when the backup was made, where (device and
+  location), that its checksum matched, and each account's counts and where it goes (Android's choices: into the
+  account here, another account of the same kind, or Skip). **Merge and import** runs `BackupMerger` with global data,
+  then syncs if sync is on. Damaged, foreign or newer files get Android's messages (`BackupReadException`).
+- **Transfer Memories**: Android's five steps (source → target → summary → match → review → copy → done). The steps
+  drop to four when nothing needs matching (same server, other user: ids carry over). Sources are this computer's
+  accounts plus, with sync on, accounts only in the cloud. A cloud-only row in Cloud sync opens the flow with that
+  source preset. Matching searches the target's library (`LibraryMemoryCatalog`) with the shared `TrackMatcher`, as
+  iOS's `TransferMatching` does. Sure matches are checked, unsure ones ("To check") offer up to 3 candidates, missing
+  ones stay in the source. Albums follow their matched songs, else an album search. The ledger means a rerun only
+  copies what is new. Done offers **Remove original account card** (Settings' Sign out) for a local source, and
+  **Remove original cloud data** for a cloud one.
+- **Tip**: Android's CloudExportTransfer tip, once, anchored on the section (`backupTipShown`). It shows the first time
+  the section is wholly on screen, not on Home as on Android.
+- **Differs from Android**:
+  - No ISRC lookups. Matching is by title, artist and length only, so a song Android matches by ISRC may land in "To
+    check" here.
+  - The Mac has no `track_album_links` table. Links a backup or transfer brings are kept in store.json
+    (`trackAlbumLinks`, additive, never synced), and the rest come from the Mac's plays.
+  - Without Cloud sync, the transfer ledger lives in store.json (`transferLedger`). With sync on, it is also written to
+    the replica's sync_meta, as Android does.
+  - A busy sheet (writing, reading, matching, copying) can't be closed with Esc or the close key. Esc elsewhere goes
+    back a step.
+  - The target step's "Add account" is only a hint to sign in from Settings.
+  - No NeoDB note in the summary.
+  - No iCloud location.
+- **Tests**:
+  - `DesktopBackupCompatTest` checks byte compatibility against `shared/src/commonTest/resources/golden`. The Mac's
+    export entries equal `backup-export.json`'s and `backup-export-ios.zip`'s. Imports of `backup-import.json`'s cases
+    give the golden counts and rows. Round trip and damaged files are covered too.
+  - `TransferFlowTest` covers direct, matched, the ledger across a restart, an unreachable target, and a cloud-only
+    source over a fake Google Drive.
+  - `PortabilityUiTest` writes light / dark PNGs to `-Pyoin.shots`.
+- **Owner review**: the tip's words (Mac wording in Android's tip style) and the sheet copy that differs from the phone
+  (the match method line without ISRC).
 
 ## Not done yet
 

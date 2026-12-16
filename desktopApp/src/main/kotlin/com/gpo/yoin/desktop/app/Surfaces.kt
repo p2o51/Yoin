@@ -31,8 +31,18 @@ object Anchors {
     const val LIBRARY_SORT = "library.sort"
     const val LIBRARY_CHIPS = "library.chips"
 
+    /** Settings' Backup and migration rows (their one-time tip rings them). */
+    const val SETTINGS_BACKUP = "settings.backup"
+
+    /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
+    const val INBOX_PICTURE_MORE = "inbox.picture.more"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
+
+    /** The lyric tools' Find lyrics key: in the right panel, and in Focus (Find / Edit lyrics and the card hang there). */
+    const val LYRICS_TOOLS_PANEL = "lyrics.tools.panel"
+    const val LYRICS_TOOLS_FOCUS = "lyrics.tools.focus"
 }
 
 /**
@@ -64,6 +74,18 @@ sealed interface Popover {
      * Rate and comment (Android's album rate sheet): your score on the lying rating bar and your review. [average] /
      * [ratedCount] / [trackCount] are the album's song scores, for the emblem while the album has no score of its own.
      */
+    /**
+     * Find lyrics (Android's lyrics search sheet): a query (the song's title and artist to start), each provider's results,
+     * click one to apply it to [item] — kept for that song. Paste lyrics… opens [EditLyrics].
+     */
+    data class FindLyrics(val item: TrackItem, override val anchor: String = Anchors.LYRICS_TOOLS_PANEL) : Popover
+
+    /** Edit lyrics (Android's LRC editor): [item]'s lyrics as text, pasted or fixed by hand, applied and kept for it. */
+    data class EditLyrics(val item: TrackItem, override val anchor: String = Anchors.LYRICS_TOOLS_PANEL) : Popover
+
+    /** A lyrics card of the picked lines (Android's share sheet, lyrics tab): a preview, Copy image and Save image…. */
+    data class LyricsCard(val card: LyricsCardContent, override val anchor: String = Anchors.LYRICS_TOOLS_PANEL) : Popover
+
     data class RateAlbum(
         val album: com.gpo.yoin.desktop.data.LibraryItem,
         val average: Float? = null,
@@ -153,3 +175,16 @@ data class KeyPress(val key: PopKey, val char: Char? = null)
 fun interface KeyLayer {
     fun onKey(k: KeyPress): Boolean
 }
+
+/**
+ * What a lyrics card shows, frozen when it opens (Android `LyricsShareSnapshot`): the picked lines with their translations
+ * (when they showed), where the pick skips part of the song, and the song.
+ */
+data class LyricsCardContent(
+    val lines: List<String>,
+    val translations: List<String?>,
+    val passageStarts: Set<Int>,
+    val title: String,
+    val artist: String,
+    val coverUrl: String?,
+)

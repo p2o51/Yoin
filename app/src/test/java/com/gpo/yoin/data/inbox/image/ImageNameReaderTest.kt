@@ -4,6 +4,9 @@ import com.gpo.yoin.data.highlight.LyricHighlightModel
 import com.gpo.yoin.data.highlight.NanoAnswer
 import com.gpo.yoin.data.highlight.NanoStatus
 import com.gpo.yoin.data.highlight.NanoTypedAnswer
+import com.gpo.yoin.shared.inbox.image.CandidateRule
+import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.OcrText
 import kotlin.reflect.KClass
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest

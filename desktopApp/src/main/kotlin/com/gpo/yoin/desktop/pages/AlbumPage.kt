@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
 import com.gpo.yoin.desktop.app.latencyLive
+import com.gpo.yoin.desktop.app.refreshAlbumSaved
 import com.gpo.yoin.desktop.app.latencyTarget
 import com.gpo.yoin.desktop.res.bar_library_add
 import androidx.compose.animation.AnimatedVisibility
@@ -349,6 +350,8 @@ private fun Header(
     val minutes = if (pending) (head.durationSec ?: 0) / 60L else c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
     val songCount = if (pending) head.songCount else c.tracks.size
     val playScope = androidx.compose.runtime.rememberCoroutineScope()
+    // A Spotify album's saved state, for the ⋯ / cover menu's Save to library / Remove from library (Android's detail menu).
+    LaunchedEffect(head.key) { app.refreshAlbumSaved(head) }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
@@ -431,6 +434,9 @@ private fun Header(
             RoundKey(YoinSymbols.Note, stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open), onToggleScrap, selected = scrapOpen)
             Spacer(Modifier.width(8.dp))
         }
+        // Download (Navidrome / Subsonic): the songs kept on this computer, a ring while they come down.
+        com.gpo.yoin.desktop.offline.DownloadKey(app, head, c.tracks, pending)
+        Spacer(Modifier.width(8.dp))
         // ⋯ (Android's detail ▾ / overflow): the album / playlist menu under the key — Copy link, Open in …, and a
         // playlist of the user's own Rename… / Delete playlist….
         run {
@@ -562,6 +568,7 @@ private fun TrackList(
                         if (store.notes[t.key].orEmpty().isNotEmpty()) {
                             Icon(YoinSymbols.Note, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
+                        com.gpo.yoin.desktop.offline.DownloadedMark(app, t)
                     }
                     if (!isAlbum || t.track.artist != c.head.subtitle) {
                         Text(t.track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

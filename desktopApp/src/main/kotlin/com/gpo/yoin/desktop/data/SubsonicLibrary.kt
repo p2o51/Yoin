@@ -28,6 +28,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
         addedAt = a.created, playedAt = a.played, playCount = a.playCount, releaseType = a.releaseType,
         starred = a.starred, releaseDate = a.releaseDate,
         explicit = a.contentRating == com.gpo.yoin.shared.release.ContentRating.Explicit,
+        clean = a.contentRating == com.gpo.yoin.shared.release.ContentRating.Clean,
     )
 
     fun artist(a: ArtistInfo) = LibraryItem(

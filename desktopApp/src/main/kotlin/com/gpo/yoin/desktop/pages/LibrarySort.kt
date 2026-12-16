@@ -45,7 +45,7 @@ object LibrarySorting {
         LibraryFilter.ALBUMS -> listOfNotNull(LibrarySort.Recents, LibrarySort.RecentlyAdded.takeIf { albumsDated }, LibrarySort.Alphabetical, LibrarySort.Creator)
         LibraryFilter.PLAYLISTS -> listOfNotNull(LibrarySort.Recents, LibrarySort.RecentlyAdded.takeIf { playlistsDated }, LibrarySort.Alphabetical, LibrarySort.Creator)
         LibraryFilter.ARTISTS -> listOf(LibrarySort.Recents, LibrarySort.Alphabetical)
-        LibraryFilter.SONGS, LibraryFilter.FAVORITES, LibraryFilter.INBOX -> emptyList()
+        LibraryFilter.SONGS, LibraryFilter.FAVORITES, LibraryFilter.INBOX, LibraryFilter.DOWNLOADED -> emptyList()
     }
 
     /** The stored choice when still offered, else the first offered (Android `LibrarySortPipeline`). */

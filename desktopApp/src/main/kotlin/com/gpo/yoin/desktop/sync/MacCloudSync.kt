@@ -119,9 +119,10 @@ class MacCloudSync(
     fun start() {
         if (started) return
         started = true
-        // Scores, notes, Home layouts, album scores / reviews, accounts and the Spotify Client ID changing on this Mac:
+        // Scores, notes, Home layouts, album scores / reviews, accounts, the Spotify Client ID and the translation
+        // language changing on this Mac:
         // capture and upload 8 s later.
-        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts, d.homeLayouts, d.albumRatings, d.albumMemoryTitles) }
+        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.settings.translationLanguage, d.accounts, d.homeLayouts, d.albumRatings, d.albumMemoryTitles) }
             .distinctUntilChanged().drop(1)
             .onEach { localChanged() }
             .launchIn(scope)
@@ -190,10 +191,74 @@ class MacCloudSync(
 
     suspend fun uploadAgain() = action { core.uploadAgain() }
 
+    // ------------------------------------------------------------------ cloud data (Android's 云端数据 / 管理)
+
+    /**
+     * Delete cloud data (Android `deleteCloudData`): every device's Yoin files in Drive go, after the whole folder is
+     * backed up here; every device turns sync off. Data on this Mac stays. True when done.
+     */
+    suspend fun deleteCloudData(): Boolean = outcome { core.deleteCloudData() }
+
+    /**
+     * Remove from cloud (Android `removeAccountFromCloud`): one music account's synced data leaves Drive on every device
+     * (a purge marker), and it stops syncing; its data on this Mac stays. True when done.
+     */
+    suspend fun removeAccountFromCloud(syncProfileId: String): Boolean = outcome { core.removeAccountFromCloud(syncProfileId) }
+
+    /**
+     * Remove from sync (Android `removeDevice`): another device's copy in Drive goes; it uploads again if it still syncs.
+     * This device can't be removed this way. True when the call ran.
+     */
+    suspend fun removeDevice(deviceId: String): Boolean {
+        if (state.value.devices.any { it.deviceId == deviceId && it.isThisDevice }) return false
+        return outcome { core.removeDevice(deviceId); null }
+    }
+
+    /** Runs a core call that answers null on success or a message; the message goes to the sheet. */
+    private suspend fun outcome(body: suspend () -> String?): Boolean {
+        var ok = false
+        action {
+            val failure = body()
+            if (failure != null) _message.value = failure else ok = true
+        }
+        return ok
+    }
+
     /** [localProfileId]'s active sync binding id (Android `AccountKeys`: what a mention's `acc` names), or null. */
     suspend fun activeBindingId(localProfileId: String): String? = runCatching {
         syncStore.bindingFor(localProfileId)?.takeIf { it.state == com.gpo.yoin.shared.sync.SyncBindingEntity.STATE_ACTIVE }?.syncProfileId
     }.getOrNull()
+
+    // ------------------------------------------------------------------ backups and Memories transfers
+
+    /** How this computer names itself in Drive and in a backup's source ("Mac", "Windows PC"). */
+    val thisDeviceName: String get() = deviceName
+
+    /**
+     * [block] with this computer's sync replica under the sync lock (Android `CloudSyncManager.withReplica`, iOS
+     * `withBackup`): no cycle runs meanwhile, and the store file then the sync file are written once it is done. Its
+     * store is null when Cloud sync never ran here (nothing synced, sync off) unless [createIfMissing] (a transfer's
+     * ledger lives in it).
+     */
+    internal suspend fun <T> withReplica(createIfMissing: Boolean = false, block: suspend (Replica) -> T): T {
+        val deviceId = core.beginExclusive()
+        try {
+            val used = state.value.enabled || syncStore.allRecords().isNotEmpty()
+            return block(Replica(syncStore.takeIf { used || createIfMissing }, deviceId, deviceName, state.value.enabled))
+        } finally {
+            // Writes the store file, then the sync file (the core's persist).
+            core.endExclusive()
+        }
+    }
+
+    /** The replica a backup or transfer reads and merges into (null: never used), this device's id and name, sync on or off. */
+    internal class Replica(val store: SyncStore?, val deviceId: String, val deviceName: String, val enabled: Boolean)
+
+    /** A backup import or Memories transfer wrote data: publish it now when sync is on (Android `onLocalDataImported`). */
+    fun localDataImported() {
+        if (!state.value.enabled) return
+        scope.launch { quietly { core.syncNow() } }
+    }
 
     /** `com.googleusercontent.apps.…:/oauthredirect` came back from the browser. True when it was Google's. */
     fun handleCallback(uri: String): Boolean = signIn.handleCallback(uri)
@@ -249,31 +314,7 @@ class MacCloudSync(
     // ------------------------------------------------------------------ adapters and files
 
     /** The kinds the Mac keeps (see [MacSyncDomain]); the rest is carried. */
-    private fun adapters(syncDb: SyncStore): List<SyncAdapter> = listOf(
-        SongNoteSyncAdapter(domain),
-        AlbumNoteSyncAdapter(domain),
-        TrackRatingSyncAdapter(domain),
-        MacSettingsSyncAdapter(
-            SettingsSyncAdapter(domain) { key ->
-                syncDb.getLocalState(SyncKinds.SETTING, SyncFormat.GLOBAL_SCOPE, key)?.localHash != null
-            },
-        ),
-        AccountDescriptorSyncAdapter(syncDb) { domain.profiles() },
-        // The phone's album About, kept to show (read only) on the scrapbook.
-        MacAlbumAboutSyncAdapter(store, domain),
-        // Each account's Home sections, order and switches (Edit Home), both ways.
-        HomeLayoutSyncAdapter(domain),
-        // Your album scores and reviews (the album page's Rate and comment), both ways: two kinds over one row.
-        AlbumRatingSyncAdapter(domain),
-        AlbumReviewSyncAdapter(domain),
-        // Memories (Mac 0.8 WP16): your album titles both ways; the phone's AI mood line and title, kept to show.
-        AlbumTitleSyncAdapter(domain),
-        MemoryCopySyncAdapter(domain),
-        MemoryTitleSyncAdapter(domain),
-        // Album links (the album page's Link to… and hint), both ways; the phone's song About, kept to show and share.
-        com.gpo.yoin.shared.sync.adapters.AlbumLinkSyncAdapter(domain),
-        MacSongAboutSyncAdapter(store, domain),
-    )
+    private fun adapters(syncDb: SyncStore): List<SyncAdapter> = macSyncAdapters(store, domain, syncDb)
 
     /** The kinds this Mac has an adapter for (what Settings › Cloud sync › What syncs describes, [MacSyncKinds]). */
     fun adapterKinds(): List<String> = adapters(InMemorySyncStore()).map { it.kind }
@@ -309,6 +350,38 @@ class MacCloudSync(
 }
 
 /**
+ * The kinds the Mac keeps (see [MacSyncDomain]) as cloud sync's adapters over [store]; every other kind is carried. Cloud
+ * sync and backups / Memories transfers ([com.gpo.yoin.desktop.portability.DesktopPortability]) use the same list, so a
+ * backup holds and an import writes exactly what sync would.
+ */
+internal fun macSyncAdapters(store: LocalStore, domain: MacSyncDomain, syncDb: SyncStore): List<SyncAdapter> = listOf(
+    SongNoteSyncAdapter(domain),
+    AlbumNoteSyncAdapter(domain),
+    TrackRatingSyncAdapter(domain),
+    MacSettingsSyncAdapter(
+        SettingsSyncAdapter(domain) { key ->
+            syncDb.getLocalState(SyncKinds.SETTING, SyncFormat.GLOBAL_SCOPE, key)?.localHash != null
+        },
+    ),
+    AccountDescriptorSyncAdapter(syncDb) { domain.profiles() },
+    // The phone's album About, kept to show (read only) on the scrapbook.
+    MacAlbumAboutSyncAdapter(store, domain),
+    // Each account's Home sections, order and switches (Edit Home), both ways.
+    HomeLayoutSyncAdapter(domain),
+    // Your album scores and reviews (the album page's Rate and comment), both ways: two kinds over one row.
+    AlbumRatingSyncAdapter(domain),
+    AlbumReviewSyncAdapter(domain),
+    // Memories (Mac 0.8 WP16): your album titles both ways; the phone's AI mood line and title, kept to show.
+    AlbumTitleSyncAdapter(domain),
+    MemoryCopySyncAdapter(domain),
+    MemoryTitleSyncAdapter(domain),
+    // Album links (the album page's Link to… and hint), both ways; the phone's song About, kept to show and share.
+    com.gpo.yoin.shared.sync.adapters.AlbumLinkSyncAdapter(domain),
+    MacSongAboutSyncAdapter(store, domain),
+)
+
+
+/**
  * `<dir>/<yyyyMMdd-HHmmss-SSS>/`: every appDataFolder file's raw bytes under its Drive name (id appended when names
  * repeat) plus manifest.json — iOS's BackupFolder, written before this Mac first writes to Drive.
  */
@@ -341,7 +414,7 @@ object MacSyncKinds {
         SyncKinds.SONG_NOTE, SyncKinds.ALBUM_NOTE,
         SyncKinds.TRACK_RATING, SyncKinds.ALBUM_RATING, SyncKinds.ALBUM_REVIEW,
         SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT, SyncKinds.ALBUM_LINK,
-        // Of the settings, the Spotify Client ID only (MacSettingsSyncAdapter).
+        // Of the settings, the Spotify Client ID and the translation language (MacSettingsSyncAdapter).
         SyncKinds.SETTING, SyncKinds.ACCOUNT,
     )
     val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE, SyncKinds.SONG_ABOUT)

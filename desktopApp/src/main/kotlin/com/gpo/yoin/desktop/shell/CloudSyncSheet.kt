@@ -137,7 +137,25 @@ import com.gpo.yoin.desktop.res.sync_what_memory_titles
 import com.gpo.yoin.desktop.res.sync_what_home
 import com.gpo.yoin.desktop.res.sync_what_shown
 import com.gpo.yoin.desktop.res.sync_what_shown_body
+import com.gpo.yoin.desktop.res.sync_what_language
+import com.gpo.yoin.desktop.res.sync_remove_from_cloud
+import com.gpo.yoin.desktop.res.sync_remove_title
+import com.gpo.yoin.desktop.res.sync_remove_body
+import com.gpo.yoin.desktop.res.sync_remove_confirm
+import com.gpo.yoin.desktop.res.sync_removed
+import com.gpo.yoin.desktop.res.sync_remove_device
+import com.gpo.yoin.desktop.res.sync_remove_device_title
+import com.gpo.yoin.desktop.res.sync_remove_device_body
+import com.gpo.yoin.desktop.res.sync_device_removed
+import com.gpo.yoin.desktop.res.sync_delete_title
+import com.gpo.yoin.desktop.res.sync_delete_summary
+import com.gpo.yoin.desktop.res.sync_delete_dialog_title
+import com.gpo.yoin.desktop.res.sync_delete_dialog_body
+import com.gpo.yoin.desktop.res.sync_delete_confirm
+import com.gpo.yoin.desktop.res.sync_deleted
 import com.gpo.yoin.desktop.sync.MacCloudSync
+import com.gpo.yoin.desktop.portability.startTransfer
+import com.gpo.yoin.desktop.res.port_xfer_from_cloud_key
 import com.gpo.yoin.shared.sync.CloudSyncPhase
 import com.gpo.yoin.shared.sync.CloudSyncState
 import com.gpo.yoin.shared.sync.SyncAccountRow
@@ -173,6 +191,10 @@ object CloudSyncTags {
     fun startSyncing(id: String) = "sync-start-$id"
     fun device(id: String) = "sync-device-$id"
     fun startFresh(id: String) = "sync-fresh-$id"
+    fun removeAccount(id: String) = "sync-remove-account-$id"
+    fun removeDevice(id: String) = "sync-remove-device-$id"
+    fun transfer(id: String) = "sync-transfer-$id"
+    const val DELETE_CLOUD = "sync-delete-cloud"
 }
 
 /**
@@ -337,7 +359,15 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
         Group(Res.string.sync_section_cloud_only) {
             state.cloudOnlyAccounts.forEach { c ->
                 val detail = listOfNotNull(c.hint, c.fromDeviceName?.let { stringResource(Res.string.sync_from_device, it) }).joinToString(" · ")
-                TwoLine(YoinSymbols.Cloud, c.displayName, detail.ifEmpty { null })
+                TwoLine(YoinSymbols.Cloud, c.displayName, detail.ifEmpty { null }) {
+                    // Android's cloud-only account › 转移 Memories: copy its Memories into an account here.
+                    TextButton(
+                        onClick = { app.startTransfer(c.syncProfileId) },
+                        enabled = !working,
+                        modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.transfer(c.syncProfileId)),
+                    ) { Text(stringResource(Res.string.port_xfer_from_cloud_key)) }
+                    RemoveFromCloudKey(app, sync, c.syncProfileId, c.displayName, working)
+                }
             }
         }
     }
@@ -349,6 +379,8 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
                     if (d.isThisDevice) YoinSymbols.Computer else YoinSymbols.Devices, d.name,
                     if (d.isThisDevice) stringResource(Res.string.sync_this_device) + " · " + last else last,
                     Modifier.testTag(CloudSyncTags.device(d.deviceId)),
+                    // Another device's copy can be removed (Android 从同步中移除); this one's can't.
+                    trailing = if (d.isThisDevice) null else ({ RemoveDeviceKey(app, sync, d.deviceId, d.name, working) }),
                 )
             }
         }
@@ -366,6 +398,7 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
             Text(stringResource(Res.string.sync_status_off))
         }
     }
+    DeleteCloudDataRow(app, sync, working)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -424,6 +457,11 @@ private fun AccountRow(app: YoinApp, row: SyncAccountRow, working: Boolean, sync
                     TextButton(onClick = { scope.launch { sync.resumeAccount(row.localProfileId) } }, enabled = !working, modifier = Modifier.handCursor(!working)) { Text(stringResource(Res.string.sync_resume)) }
                 else -> Unit
             }
+            // An account in the cloud can be taken out of it (Android's account menu › 从云端移除…).
+            val cloudId = row.syncProfileId
+            if (cloudId != null && status != SyncAccountStatus.RemovedFromCloud && status !is SyncAccountStatus.NotSynced) {
+                RemoveFromCloudKey(app, sync, cloudId, row.displayName, working, Modifier.testTag(CloudSyncTags.removeAccount(row.localProfileId)))
+            }
         }
     }
 }
@@ -442,6 +480,7 @@ private fun WhatSyncs() {
         Line(YoinSymbols.Star, stringResource(Res.string.sync_what_ratings))
         Line(YoinSymbols.Memory, stringResource(Res.string.sync_what_memory_titles))
         Line(YoinSymbols.Home, stringResource(Res.string.sync_what_home))
+        Line(YoinSymbols.Translate, stringResource(Res.string.sync_what_language))
         Line(YoinSymbols.Info, stringResource(Res.string.sync_what_client_id))
         Line(YoinSymbols.Person, stringResource(Res.string.sync_what_accounts))
         Text(stringResource(Res.string.sync_what_shown), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
@@ -472,13 +511,93 @@ private fun Line(icon: ImageVector, text: String) {
 }
 
 @Composable
-private fun TwoLine(icon: ImageVector, title: String, detail: String?, modifier: Modifier = Modifier) {
+private fun TwoLine(icon: ImageVector, title: String, detail: String?, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.padding(start = 12.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        trailing?.invoke()
+    }
+}
+
+/**
+ * Remove from cloud… (Android `CloudDataViewModel.removeAccount`, its confirm): one account's synced data leaves Drive on
+ * every device; it stops syncing; this device keeps its data. Confirmed first: it is undone only by syncing again.
+ */
+@Composable
+private fun RemoveFromCloudKey(app: YoinApp, sync: MacCloudSync, syncProfileId: String, name: String, working: Boolean, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val title = stringResource(Res.string.sync_remove_title, name)
+    val body = stringResource(Res.string.sync_remove_body)
+    val confirm = stringResource(Res.string.sync_remove_confirm)
+    val cancel = stringResource(Res.string.sync_cancel)
+    val done = stringResource(Res.string.sync_removed, name)
+    TextButton(
+        onClick = {
+            app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
+                title = title, body = body, confirm = confirm, cancel = cancel, icon = YoinSymbols.Delete, objectTitle = name,
+                onConfirm = { scope.launch { if (sync.removeAccountFromCloud(syncProfileId)) app.showSnack(done) } },
+            )
+        },
+        enabled = !working,
+        modifier = modifier.handCursor(!working),
+    ) { Text(stringResource(Res.string.sync_remove_from_cloud), color = MaterialTheme.colorScheme.error) }
+}
+
+/** Remove from sync… on another device (Android 从同步中移除, its confirm): its copy in Drive goes; it uploads again if alive. */
+@Composable
+private fun RemoveDeviceKey(app: YoinApp, sync: MacCloudSync, deviceId: String, name: String, working: Boolean) {
+    val scope = rememberCoroutineScope()
+    val title = stringResource(Res.string.sync_remove_device_title, name)
+    val body = stringResource(Res.string.sync_remove_device_body)
+    val confirm = stringResource(Res.string.sync_remove_confirm)
+    val cancel = stringResource(Res.string.sync_cancel)
+    val done = stringResource(Res.string.sync_device_removed, name)
+    TextButton(
+        onClick = {
+            app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
+                title = title, body = body, confirm = confirm, cancel = cancel, icon = YoinSymbols.Delete, objectTitle = name,
+                onConfirm = { scope.launch { if (sync.removeDevice(deviceId)) app.showSnack(done) } },
+            )
+        },
+        enabled = !working,
+        modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.removeDevice(deviceId)),
+    ) { Text(stringResource(Res.string.sync_remove_device), color = MaterialTheme.colorScheme.error) }
+}
+
+/**
+ * Delete cloud data… (Android's 管理 › 删除云端数据…, its confirm): Yoin's files in Drive go for every device, which all turn
+ * sync off; the folder is backed up on this computer first; data on this device stays.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun DeleteCloudDataRow(app: YoinApp, sync: MacCloudSync, working: Boolean) {
+    val scope = rememberCoroutineScope()
+    val title = stringResource(Res.string.sync_delete_dialog_title)
+    val body = stringResource(Res.string.sync_delete_dialog_body)
+    val confirm = stringResource(Res.string.sync_delete_confirm)
+    val cancel = stringResource(Res.string.sync_cancel)
+    val done = stringResource(Res.string.sync_deleted)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(Res.string.sync_delete_title), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+            Text(stringResource(Res.string.sync_delete_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        YoinOutlinedButton(
+            onClick = {
+                app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
+                    title = title, body = body, confirm = confirm, cancel = cancel, icon = YoinSymbols.Delete,
+                    onConfirm = { scope.launch { if (sync.deleteCloudData()) app.showSnack(done) } },
+                )
+            },
+            enabled = !working,
+            modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.DELETE_CLOUD),
+        ) { Text(stringResource(Res.string.sync_delete_confirm), color = MaterialTheme.colorScheme.error) }
     }
 }
 

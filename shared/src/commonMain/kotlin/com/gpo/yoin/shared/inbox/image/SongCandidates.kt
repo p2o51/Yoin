@@ -1,8 +1,11 @@
-package com.gpo.yoin.data.inbox.image
+package com.gpo.yoin.shared.inbox.image
+
+import com.gpo.yoin.shared.data.lyrics.normalizeNfkc
 
 /*
  * Names of songs in the text read off a screenshot (YOI-97): what to look for in the listener's accounts. Only
- * candidates: nothing here is shown until a search finds it ([ImageSongFinder]).
+ * candidates: nothing here is shown until a search finds it ([ImageSongJudge]). Android's rules, moved here so the
+ * desktop picks the same names out of the same text.
  */
 
 /** How a candidate was read: the order they are tried in, most telling first. */
@@ -25,7 +28,7 @@ enum class CandidateRule {
     /** "title by artist". */
     By,
 
-    /** A language model named it ([ImageNameReader]). */
+    /** A language model named it (Android's ImageNameReader). */
     Model,
 }
 
@@ -46,7 +49,7 @@ data class SongCandidate(
     val key: String get() = ImageNoise.fold(title)
 }
 
-/** Picks the candidates out of what was read, on the device. A language model's go first ([ImageNameReader]). */
+/** Picks the candidates out of what was read, on the device. A language model's go first (Android's ImageNameReader). */
 fun interface SongCandidateExtractor {
     fun extract(text: OcrText): List<SongCandidate>
 }
@@ -70,11 +73,15 @@ object RuleSongExtractor : SongCandidateExtractor {
         val lines = text.lines
         val found = ArrayList<SongCandidate>()
         found += labeled(lines)
+        // "Also try “Winter” by Iris Kade.": the quotes say which words are the title and "by" says who sang it, so
+        // it goes before the looser rules (which would take "try" for the artist).
+        val byLines = lines.mapIndexedNotNull { i, line -> by(line.text, i) }
+        found += byLines.filter { it.second }.map { it.first }
         lines.forEachIndexed { i, line -> found += possessive(line.text, i) }
         found += layout(lines)
         lines.forEachIndexed { i, line -> found += bracketed(line.text, i) }
         lines.forEachIndexed { i, line -> dash(line.text, i)?.let(found::add) }
-        lines.forEachIndexed { i, line -> by(line.text, i)?.let(found::add) }
+        found += byLines.filterNot { it.second }.map { it.first }
         // A title split over two lines inside one bracket ("《さよーならまた\nいつか！》"): read across the break.
         found += bracketedAcross(lines)
         return found
@@ -220,11 +227,25 @@ object RuleSongExtractor : SongCandidateExtractor {
         return SongCandidate(a, b, CandidateRule.Dash, listOf(line), swappable = true)
     }
 
-    private fun by(text: String, line: Int): SongCandidate? {
+    /** The candidate, and whether its title was in quotes ("…“Winter” by Iris Kade"). */
+    private fun by(text: String, line: Int): Pair<SongCandidate, Boolean>? {
         val m = BY.find(text.trim()) ?: return null
-        val (title, artist) = m.destructured
+        val (before, artist) = m.destructured
+        val quoted = quotedAtEnd(before)
+        val title = quoted ?: before
         if (ImageNoise.isNoise(title) || ImageNoise.isNoise(artist)) return null
-        return SongCandidate(title, artist, CandidateRule.By, listOf(line))
+        return SongCandidate(title, artist, CandidateRule.By, listOf(line)) to (quoted != null)
+    }
+
+    /** What the last quotes or brackets hold when they close the text ("Also try “Winter”" → "Winter"), else null. */
+    private fun quotedAtEnd(text: String): String? {
+        val t = text.trimEnd()
+        return BRACKETS.firstNotNullOfOrNull { (open, close) ->
+            if (!t.endsWith(close)) return@firstNotNullOfOrNull null
+            val start = t.lastIndexOf(open, startIndex = t.length - close.length - 1)
+            if (start < 0) return@firstNotNullOfOrNull null
+            t.substring(start + open.length, t.length - close.length).takeIf { it.isNotBlank() && OPEN.none(it::contains) && CLOSE.none(it::contains) }
+        }
     }
 
     private const val MAX_TITLE = 40
@@ -232,12 +253,28 @@ object RuleSongExtractor : SongCandidateExtractor {
     /** Trimmed of the marks around it; null when what is left is noise. */
     private fun SongCandidate.cleaned(): SongCandidate? {
         val t = title.trim().trim(*TRIM_MARKS)
-        val a = artist?.trim()?.trim(*TRIM_MARKS)?.takeIf { it.isNotEmpty() && !ImageNoise.isNoise(it) }
+        val a = artist?.trim()?.trim(*TRIM_MARKS)?.let(::withoutSentenceEnd)?.takeIf { it.isNotEmpty() && !ImageNoise.isNoise(it) }
         // A single character is a title only when it was put in brackets (《糸》).
         val bracketed = rule == CandidateRule.Bracketed || rule == CandidateRule.Possessive
         if (t.isEmpty() || t.length > MAX_TITLE || (ImageNoise.isNoise(t) && !(bracketed && ImageNoise.isSingleSyllable(t)))) return null
         return copy(title = t, artist = a)
     }
+
+    /**
+     * An artist at the end of a sentence loses the sentence's last mark ("by Iris Kade." → "Iris Kade"), but initials
+     * keep their dot ("M.I.A.").
+     */
+    private fun withoutSentenceEnd(artist: String): String {
+        var a = artist
+        while (a.isNotEmpty() && a.last() in SENTENCE_END) {
+            val initials = a.last() == '.' && a.length >= 3 && a[a.length - 3] == '.' && a[a.length - 2].isLetter()
+            if (initials) break
+            a = a.dropLast(1).trimEnd()
+        }
+        return a
+    }
+
+    private const val SENTENCE_END = ".。,，!！?？;；…～~"
 
     private val TRIM_MARKS = charArrayOf(
         ' ', '　', '《', '》', '「', '」', '『', '』', '“', '”', '"', '〈', '〉', '＂', '，', ',', '。', '、', '：', ':', '·', '・',
@@ -274,15 +311,15 @@ object ImageNoise {
         return false
     }
 
-    fun isSingleHan(text: String): Boolean = text.length == 1 && Character.UnicodeScript.of(text[0].code) == Character.UnicodeScript.HAN
+    fun isSingleHan(text: String): Boolean = text.length == 1 && scriptOf(text[0].code) == TextScript.Han
 
     /** One Chinese character or one Hangul syllable: a whole title when it is bracketed (《糸》, ‘봄’). */
     fun isSingleSyllable(text: String): Boolean =
-        isSingleHan(text) || (text.length == 1 && Character.UnicodeScript.of(text[0].code) == Character.UnicodeScript.HANGUL)
+        isSingleHan(text) || (text.length == 1 && scriptOf(text[0].code) == TextScript.Hangul)
 
     /** Case, width and spaces folded: the same name however it was typed or read. */
-    fun fold(text: String): String = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
-        .lowercase(java.util.Locale.ROOT)
+    fun fold(text: String): String = normalizeNfkc(text)
+        .lowercase()
         .replace(Regex("\\s+"), " ")
         .trim()
 }

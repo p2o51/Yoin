@@ -149,6 +149,8 @@ data class Settings(
     val librarySorts: Map<String, String> = emptyMap(),
     /** Library's one-time tip (Inbox, sort, list / grid) was shown. */
     val libraryTipShown: Boolean = false,
+    /** Settings' Backup and migration one-time tip (Android's CloudExportTransfer tip) was shown. */
+    val backupTipShown: Boolean = false,
     /** The free Inbox's archive note (archived entries aren't kept) was seen once. */
     val inboxArchiveNoteSeen: Boolean = false,
 )
@@ -243,6 +245,20 @@ data class MemoryCopyRecord(
     }
 }
 
+/**
+ * One song's album as a backup or a Memories transfer carried it (Android's `track_album_links` row): the account, Android's
+ * provider token and ids ([androidSongId], [androidAlbumId]), where it was learned (`play`, `detail`, `import`) and when.
+ */
+@Serializable
+data class TrackAlbumLinkRecord(
+    val accountId: String,
+    val provider: String,
+    val trackId: String,
+    val albumId: String,
+    val source: String,
+    val updatedAt: Long,
+)
+
 /** A Mac album id as Android keys it (Apple Music library ids as `library:<id>`, the others as they are). */
 fun androidAlbumId(source: DesktopSource, macId: String): String =
     if (source == DesktopSource.APPLE_MUSIC) androidSongId(source, macId) else macId
@@ -250,6 +266,23 @@ fun androidAlbumId(source: DesktopSource, macId: String): String =
 /** [androidAlbumId] back to the id the Mac opens the album by. */
 fun macAlbumId(source: DesktopSource, albumId: String): String =
     if (source == DesktopSource.APPLE_MUSIC) macTrackId(source, albumId) else albumId
+
+/**
+ * Lyrics chosen by hand for one song: the LRC text (or plain text) as applied, where it came from ([provider]: "qq",
+ * "netease", "huawei", "lrclib", or [MANUAL] for lyrics pasted / edited here) and that provider's song id.
+ */
+@Serializable
+data class LyricsPick(
+    val lrc: String,
+    val provider: String,
+    val providerSongId: String? = null,
+    val pickedAt: Long = 0L,
+) {
+    companion object {
+        /** Lyrics typed or pasted in Edit lyrics (Android's `manual` provider). */
+        const val MANUAL = "manual"
+    }
+}
 
 @Serializable
 data class StoreData(
@@ -297,6 +330,17 @@ data class StoreData(
     /** Album link pairs per account (Android `album_links`, synced as `album_link`; [AlbumLinkRecord]). */
     val albumLinks: List<AlbumLinkRecord> = emptyList(),
     /**
+     * Which album a song is on, as a backup or a Memories transfer brought it (Android `track_album_links`, the backup's
+     * `track_album_link`; [TrackAlbumLinkRecord]). The Mac learns the rest from its own plays; never synced (as on Android).
+     */
+    val trackAlbumLinks: List<TrackAlbumLinkRecord> = emptyList(),
+    /**
+     * Transfer Memories' ledger kept here (what a transfer already copied, so a rerun only takes what is new), keyed by
+     * [com.gpo.yoin.shared.portability.memories.TransferLedger.metaPrefix] then item key, as Android's sync_meta rows.
+     * With a Cloud sync replica the ledger is also in its sync_meta; this one covers a Mac that never synced.
+     */
+    val transferLedger: Map<String, Map<String, String>> = emptyMap(),
+    /**
      * Each account's Home layout (Android's `home_layout` row, synced as `home_layout`): the shared layout document
      * (:shared `HomeLayoutCodec`) as written here or received from the phone, kept verbatim. No row = the default
      * layout ("never customized"); Restore default deletes it, which syncs as a delete.
@@ -321,6 +365,12 @@ data class StoreData(
     val inbox: List<InboxEntryRecord> = emptyList(),
     /** When each library item was last opened here (item key → time; Library's Recents, Android `LibraryRecents`), newest 300. */
     val libraryOpens: Map<String, Long> = emptyMap(),
+    /**
+     * Lyrics you chose for a song (track key → [LyricsPick]): a search result applied or lyrics pasted / edited by hand
+     * (Android's user-chosen `lyrics_cache` rows). They win over the server's and the automatic lookup, and never
+     * expire; newest [MAX_LYRICS_PICKS] kept. Local to this Mac (Android doesn't sync them either).
+     */
+    val lyricsPicks: Map<String, LyricsPick> = emptyMap(),
 ) {
     fun albumMemoryTitle(accountId: String, provider: String, albumId: String): AlbumTitleRecord? =
         albumMemoryTitles.firstOrNull { it.accountId == accountId && it.provider == provider && it.albumId == albumId }
@@ -484,6 +534,9 @@ data class StoreData(
 
     companion object {
         const val MAX_PLAYS = 600
+
+        /** Lyrics picks kept ([lyricsPicks]); the oldest go first. */
+        const val MAX_LYRICS_PICKS = 400
 
         /** The time of a score from before scores were kept per account (unknown): older than any real record. */
         const val LEGACY_SCORE_TIME = 0L
@@ -788,6 +841,13 @@ class LocalStore(
         val i = list.indexOfFirst { it.id == note.id }
         val updated = if (i >= 0) list.toMutableList().also { it[i] = back } else list + back
         shelf.put(d, shelf.get(d) + (key to updated))
+    }
+
+    /** Keeps [pick] as [trackKey]'s lyrics (replacing an earlier pick), the oldest dropped past [StoreData.MAX_LYRICS_PICKS]. */
+    fun putLyricsPick(trackKey: String, pick: LyricsPick) = update { d ->
+        val kept = (d.lyricsPicks - trackKey).entries.sortedByDescending { it.value.pickedAt }
+            .take(StoreData.MAX_LYRICS_PICKS - 1).associate { it.key to it.value }
+        d.copy(lyricsPicks = kept + (trackKey to pick))
     }
 
     fun recordPlay(record: PlayRecord) = update { d ->

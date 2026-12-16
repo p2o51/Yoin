@@ -1,6 +1,12 @@
 package com.gpo.yoin.data.inbox.image
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.inbox.image.CandidateRule
+import com.gpo.yoin.shared.inbox.image.CombinedExtractor
+import com.gpo.yoin.shared.inbox.image.ImageNoise
+import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
 import com.gpo.yoin.testutil.testTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

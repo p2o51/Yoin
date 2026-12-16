@@ -71,6 +71,7 @@ import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
 import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_playlists
+import com.gpo.yoin.desktop.res.inbox_tab
 import com.gpo.yoin.desktop.res.kind_artist
 import com.gpo.yoin.desktop.res.kind_album
 import com.gpo.yoin.desktop.res.kind_playlist
@@ -153,6 +154,7 @@ object LibraryPanelTags {
     const val SEARCH_FIELD = "library.panel.searchField"
     const val FULL_SCREEN = "library.panel.fullScreen"
     const val COLLAPSE = "library.panel.collapse"
+    const val INBOX = "library.panel.chip.INBOX"
     fun chip(f: PanelFilter) = "library.panel.chip.${f.name}"
     fun row(key: String) = "library.panel.row.$key"
 }
@@ -177,7 +179,8 @@ fun panelItems(shelf: List<LibraryItem>, rest: List<LibraryItem>, filter: PanelF
 /**
  * The open Library panel (YOI-93, Spotify's "Your Library"): its title and three keys — Search (a field that filters the
  * panel; not the global search), Full screen (the Library fills the content area) and Collapse (back to the rail, ⌘B) —
- * the filter chips, then the whole library as rows, what was played lately first.
+ * the chips (Inbox first, as on the phone; it opens the Library full screen on the Inbox, where the scrapbook has room),
+ * then the whole library as rows, what was played lately first.
  */
 @Composable
 fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Modifier) {
@@ -249,6 +252,7 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Box(Modifier.testTag(LibraryPanelTags.INBOX)) { Chip(stringResource(Res.string.inbox_tab), false, app::showInbox) }
             listOf(
                 PanelFilter.ALL to Res.string.filter_all, PanelFilter.PLAYLISTS to Res.string.filter_playlists,
                 PanelFilter.ALBUMS to Res.string.filter_albums, PanelFilter.ARTISTS to Res.string.filter_artists,
