@@ -41,6 +41,11 @@ data class InboxImageRow(
     /** Every name looked for and what was found for it, as JSON ([com.gpo.yoin.data.inbox.image.ImageSong]). */
     val songsJson: String?,
     val checkedAt: Long?,
+    /**
+     * Who picked the names out of [text] ([com.gpo.yoin.data.inbox.image.NamesBy]: "device", "cloud" when the text
+     * went to the AI service set up in Settings, "rules"); null until checked.
+     */
+    val namesBy: String? = null,
 ) {
     companion object {
         const val TEXT_PENDING = "pending"

@@ -34,6 +34,7 @@ val MIGRATION_INBOX_IMAGE: Migration =
                     `songsState` TEXT NOT NULL,
                     `songsJson` TEXT,
                     `checkedAt` INTEGER,
+                    `namesBy` TEXT,
                     PRIMARY KEY(`entryId`)
                 )
                 """.trimIndent(),

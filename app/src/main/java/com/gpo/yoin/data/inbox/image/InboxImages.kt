@@ -30,8 +30,9 @@ import kotlinx.coroutines.withContext
  * copied into the app's own Inbox image folder ([dir]: private, never backed up), made no larger than it needs to be
  * ([MAX_WIDTH], [MAX_PIXELS], [MAX_KEPT_BYTES]; turned the right way up) and kept as an image entry on top of the
  * list at once. Then, in the background and one at a time: its text is read on the device ([reader]), the names in
- * it picked out ([extractor]) and looked for in the listener's accounts ([finder]). Both answers are kept in Room,
- * so neither is worked out twice. Nothing leaves the device but the searches for the names.
+ * it picked out ([names]: Gemini Nano, else the AI service set up in Settings, else the rules) and looked for in the
+ * listener's accounts ([finder]). Both answers are kept in Room, so neither is worked out twice. The picture never
+ * leaves the device; its text does only when the AI service in Settings is asked for the names.
  *
  * The copy lives as long as the entry is listed, as a shared audio file's does ([sweep]).
  */
@@ -40,7 +41,7 @@ class InboxImages(
     private val repository: InboxRepository,
     private val reader: InboxTextReader,
     private val finder: ImageSongFinder,
-    private val extractor: SongCandidateExtractor = CombinedExtractor(listOf(RuleSongExtractor)),
+    private val names: ImageNameReader = ImageNameReader(device = { null }, cloud = { null }),
     private val clock: () -> Long = System::currentTimeMillis,
     private val sweepDelayMs: Long = GRACE_MS + 1_000L,
 ) {
@@ -205,7 +206,9 @@ class InboxImages(
     /** Picks the names out of [row]'s text and looks for them; left for later when no account answered. */
     private suspend fun check(row: InboxImageRow) {
         val text = OcrText(OcrText.decode(row.linesJson))
-        val candidates = extractor.extract(text)
+        val read = names.read(text)
+        repository.setImageNamesBy(row.entryId, read.by.code)
+        val candidates = read.candidates
         if (candidates.isEmpty()) {
             repository.setImageSongs(row.entryId, ImageSong.encode(emptyList()))
             return

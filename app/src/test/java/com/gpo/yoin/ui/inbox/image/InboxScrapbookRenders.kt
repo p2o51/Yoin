@@ -24,6 +24,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.inbox.image.OcrLine
 import com.gpo.yoin.data.inbox.image.WordTiles
 import com.gpo.yoin.data.model.Album
@@ -71,7 +72,7 @@ class InboxScrapbookRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    enum class Screen { Scrapbook, Opened, BigBang, Lens }
+    enum class Screen { Scrapbook, Opened, Words, WordsOpen, Lens }
 
     private sealed interface Phase {
         data object Blank : Phase
@@ -156,7 +157,8 @@ class InboxScrapbookRenders {
         when (screen) {
             Screen.Scrapbook -> Library(InboxUiState(scrapbookRows(cover), loaded = true))
             Screen.Opened -> InboxImageScreen(xhsState(cover), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
-            Screen.BigBang -> InboxImageScreen(bigBangState(cover), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.Words -> InboxImageScreen(wordsState(cover, open = false), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.WordsOpen -> InboxImageScreen(wordsState(cover, open = true), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.Lens -> InboxImageScreen(photoState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
         }
     }
@@ -302,10 +304,13 @@ class InboxScrapbookRenders {
             lines = lines,
             songs = songs,
             highlight = "満ちてゆく",
+            // Names read by the AI service set up in Settings: the page says the text went there.
+            namesBy = NamesBy.Cloud,
         )
     }
 
-    private fun bigBangState(cover: (String, Int) -> String): InboxImageScreenState {
+    /** No AI here: the rules found two songs, and 选词 leads (closed: the pill and Lens; [open]: picking). */
+    private fun wordsState(cover: (String, Int) -> String, open: Boolean): InboxImageScreenState {
         val p = pictures.getValue("weibo")
         val lines = ocr(p, listOf("晚风吹过的耳机", "body", "card-title", "card-artist"))
         val text = lines.joinToString("\n") { it.text }
@@ -325,8 +330,13 @@ class InboxScrapbookRenders {
             reading = InboxImageReading.Done,
             text = text,
             lines = lines,
-            bigBang = BigBangUi(characters = false, tiles = tiles, picked = picked, query = query),
-            search = ImageSearchUi(
+            namesBy = NamesBy.Rules,
+            songs = listOf(
+                ImageSongUi("sayonara", ImageSongState.Found, "さよーならまたいつか！ 米津玄師", "さよーならまたいつか！", "米津玄師", null, cover("al1", 21), null, saved = false, fixed = false, lines = listOf(1, 2, 3)),
+                ImageSongUi("idol", ImageSongState.Found, "アイドル YOASOBI", "アイドル", "YOASOBI", null, cover("al2", 5), null, saved = true, fixed = false, lines = listOf(1)),
+            ),
+            bigBang = BigBangUi(characters = false, tiles = tiles, picked = picked, query = query).takeIf { open },
+            search = if (!open) ImageSearchUi() else ImageSearchUi(
                 query = query,
                 searched = true,
                 hits = listOf(

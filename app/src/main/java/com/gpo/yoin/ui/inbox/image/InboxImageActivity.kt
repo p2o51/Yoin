@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -90,6 +91,14 @@ class InboxImageActivity : ComponentActivity() {
                                 container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_lens_failed)))
                             }
                         },
+                        onGoogle = { words ->
+                            // 「Google 搜索」: the words picked, as a web search in the browser.
+                            val uri = Uri.parse(GOOGLE_SEARCH).buildUpon().appendQueryParameter("q", words).build()
+                            val opened = runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                .onFailure { if (it !is ActivityNotFoundException && it !is SecurityException) throw it }
+                                .isSuccess
+                            if (!opened) container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_google_failed)))
+                        },
                         onCopy = { text ->
                             context.getSystemService(ClipboardManager::class.java)
                                 ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.inbox_image_copy_text), text))
@@ -117,6 +126,7 @@ class InboxImageActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_ENTRY_ID = "inbox_entry_id"
+        private const val GOOGLE_SEARCH = "https://www.google.com/search"
 
         fun intent(context: Context, entryId: String): Intent =
             Intent(context, InboxImageActivity::class.java).putExtra(EXTRA_ENTRY_ID, entryId)

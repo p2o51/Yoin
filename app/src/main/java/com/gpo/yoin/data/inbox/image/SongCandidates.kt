@@ -24,6 +24,9 @@ enum class CandidateRule {
 
     /** "title by artist". */
     By,
+
+    /** A language model named it ([ImageNameReader]). */
+    Model,
 }
 
 /**
@@ -36,20 +39,14 @@ data class SongCandidate(
     val rule: CandidateRule,
     val lines: List<Int> = emptyList(),
     val swappable: Boolean = false,
+    /** The album, when the text names one (only a model reads it out). */
+    val album: String? = null,
 ) {
     /** The same candidate however it was written: folded title (and artist). */
     val key: String get() = ImageNoise.fold(title)
 }
 
-/**
- * Picks the candidates out of what was read. The rules ([RuleSongExtractor]) run everywhere today.
- *
- * Extension point: a smarter extractor plugs in here — e.g. Gemini Nano through the ML Kit GenAI Prompt API
- * (`com.google.mlkit:genai-prompt`, already a dependency) on devices with AICore, asked for `{title, artist}` as
- * structured output from [OcrText.text]. It would run before the rules ([CombinedExtractor] keeps the first of each
- * title), on the device only, and its answers still go through [ImageSongFinder] like any other. Not added now: it
- * runs on Pixel 9 and newer only, and the test tablet can't run it.
- */
+/** Picks the candidates out of what was read, on the device. A language model's go first ([ImageNameReader]). */
 fun interface SongCandidateExtractor {
     fun extract(text: OcrText): List<SongCandidate>
 }

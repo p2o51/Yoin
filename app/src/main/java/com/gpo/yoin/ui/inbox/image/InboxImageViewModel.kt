@@ -11,6 +11,7 @@ import com.gpo.yoin.data.inbox.image.ImageNoise
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.ImageSongChoice
 import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.inbox.image.OcrText
 import com.gpo.yoin.data.inbox.image.WordTiles
 import com.gpo.yoin.data.local.InboxImageRow
@@ -143,6 +144,7 @@ class InboxImageViewModel internal constructor(
             bigBang = l.bigBang,
             fix = l.fix?.let { it.copy(search = it.search.marked()) },
             clipboardPrompt = l.clipboardPrompt,
+            namesBy = NamesBy.of(image.namesBy),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 

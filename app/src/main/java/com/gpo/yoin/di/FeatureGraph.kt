@@ -28,6 +28,7 @@ import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.migration.spotoolfy.IcuWordSegmenter
 import com.gpo.yoin.data.migration.spotoolfy.SpotoolfyImporter
 import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.local.aiSettings
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
@@ -459,6 +460,25 @@ internal class FeatureGraph(
                         profiles.withSourceFor(profileId, block)
                 },
             ),
+            // The names in a picture's text: Gemini Nano where this device has it ready, else the AI service set up
+            // in Settings (the text only), else the rules.
+            names = com.gpo.yoin.data.inbox.image.ImageNameReader(
+                device = {
+                    val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    if (foreground && geminiNanoModel.status() == com.gpo.yoin.data.highlight.NanoStatus.AVAILABLE) {
+                        com.gpo.yoin.data.inbox.image.NanoSongNameModel(geminiNanoModel)
+                    } else {
+                        null
+                    }
+                },
+                cloud = {
+                    storage.aiProviderStore.aiSettings().takeIf { it.isReady }?.let { ai ->
+                        com.gpo.yoin.data.inbox.image.CloudSongNameModel { prompt ->
+                            network.geminiService.complete(ai, prompt, timeoutSeconds = INBOX_NAMES_TIMEOUT_SECONDS)
+                        }
+                    }
+                },
+            ),
         ).also { it.start(scope) }
     }
 
@@ -482,3 +502,6 @@ internal class FeatureGraph(
         userRating = null,
     )
 }
+
+/** The AI service in Settings gets this long to name the songs in a picture's text. */
+private const val INBOX_NAMES_TIMEOUT_SECONDS = 25L

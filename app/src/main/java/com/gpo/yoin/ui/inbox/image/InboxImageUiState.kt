@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.inbox.image
 
 import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.inbox.image.OcrLine
 import com.gpo.yoin.data.inbox.image.WordTile
 import com.gpo.yoin.ui.inbox.InboxImageReading
@@ -98,7 +99,15 @@ data class InboxImageScreenState(
     val fix: ImageFixUi? = null,
     /** Back from Google Lens with words on the clipboard: 搜索刚复制的「…」. */
     val clipboardPrompt: String? = null,
+    /** Who picked the names out of the text; null until it has been done. */
+    val namesBy: NamesBy? = null,
 ) {
+    /** The text went to the AI service set up in Settings: the page says so instead of "read on this device". */
+    val textSent: Boolean get() = namesBy == NamesBy.Cloud
+
+    /** A language model read the names: the songs lead and picking words is the way on; else picking words leads. */
+    val modelRead: Boolean get() = namesBy == NamesBy.Device || namesBy == NamesBy.Cloud
+
     val found: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Found }
     val review: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Review }
     val notFound: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.NotFound }

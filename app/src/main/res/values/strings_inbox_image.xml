@@ -37,6 +37,11 @@
     <string name="inbox_image_open">Open picture</string>
     <string name="inbox_image_more_songs">+%1$d</string>
     <string name="inbox_image_privacy">Words are read on this device and never uploaded</string>
+    <string name="inbox_image_privacy_cloud">The words read here go to the AI service you set up</string>
+    <string name="inbox_image_google_search">Search Google</string>
+    <string name="inbox_image_yoin_search">Search in Yoin</string>
+    <string name="inbox_image_pick_close">Close word picking</string>
+    <string name="inbox_image_google_failed">No app here can open a web search</string>
     <string name="inbox_image_section_found">Songs in it</string>
     <string name="inbox_image_section_review">Check these</string>
     <string name="inbox_image_section_review_body">The name matches, but it may be another song by that name.</string>

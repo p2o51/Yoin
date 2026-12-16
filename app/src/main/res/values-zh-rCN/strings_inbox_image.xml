@@ -34,6 +34,11 @@
     <string name="inbox_image_open">打开图片</string>
     <string name="inbox_image_more_songs">+%1$d</string>
     <string name="inbox_image_privacy">文字在本机识别，不上传</string>
+    <string name="inbox_image_privacy_cloud">识别出的文字会发给你设置的 AI 服务</string>
+    <string name="inbox_image_google_search">Google 搜索</string>
+    <string name="inbox_image_yoin_search">Yoin 搜索</string>
+    <string name="inbox_image_pick_close">收起选词</string>
+    <string name="inbox_image_google_failed">没有能打开网页搜索的应用</string>
     <string name="inbox_image_section_found">认出的歌</string>
     <string name="inbox_image_section_review">待确认</string>
     <string name="inbox_image_section_review_body">名字对上了，但可能是同名的另一首。</string>
@@ -50,7 +55,7 @@
     <string name="inbox_image_tag_live">现场</string>
     <string name="inbox_image_tag_cover">翻唱</string>
     <string name="inbox_image_tag_remix">混音</string>
-    <string name="inbox_image_tools_words">选词搜索</string>
+    <string name="inbox_image_tools_words">选词</string>
     <string name="inbox_image_tools_lens">用 Google Lens 看</string>
     <string name="inbox_image_lens_chooser">用这张图搜</string>
     <string name="inbox_image_lens_failed">没能把图片交出去。</string>

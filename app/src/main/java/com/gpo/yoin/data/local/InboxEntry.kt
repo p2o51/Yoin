@@ -284,17 +284,20 @@ interface InboxDao {
 
     @Query(
         "UPDATE inbox_images SET textState = :state, text = :text, linesJson = :linesJson, readAt = :at, " +
-            "songsState = 'pending', songsJson = NULL, checkedAt = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL WHERE entryId = :entryId",
     )
     suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long)
 
     @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE entryId = :entryId")
     suspend fun setImageSongs(entryId: String, state: String, songsJson: String?, at: Long)
 
+    @Query("UPDATE inbox_images SET namesBy = :namesBy WHERE entryId = :entryId")
+    suspend fun setImageNamesBy(entryId: String, namesBy: String?)
+
     /** 清除识别结果: back to not read, so it is read again (or left, if the listener only wanted it gone). */
     @Query(
         "UPDATE inbox_images SET textState = :state, text = NULL, linesJson = NULL, readAt = NULL, " +
-            "songsState = 'pending', songsJson = NULL, checkedAt = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL WHERE entryId = :entryId",
     )
     suspend fun clearImageReading(entryId: String, state: String)
 

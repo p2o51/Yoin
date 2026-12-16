@@ -1,11 +1,11 @@
 package com.gpo.yoin.ui.inbox.image
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +89,7 @@ import com.gpo.yoin.ui.settings.SettingsBackButton
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.delay
 import java.io.File
 
 /** What the opened picture's page can do; the view model's, or nothing (renders). */
@@ -121,7 +125,8 @@ interface InboxImageActions {
 }
 
 /**
- * The opened picture (YOI-97): the workbench, or 选词搜索 over it. [onLens] hands it to Google Lens; [onCopy] puts
+ * The opened picture (YOI-97): the picture, its songs, 选词 (which opens into word picking in place) and Google
+ * Lens. [onLens] hands the picture to Google Lens; [onGoogle] opens a web search for words picked; [onCopy] puts
  * words on the clipboard.
  */
 @Composable
@@ -132,27 +137,19 @@ fun InboxImageScreen(
     onLens: () -> Unit,
     onCopy: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onGoogle: (String) -> Unit = {},
 ) {
     BackHandler(enabled = state.fix != null) { actions.closeFix() }
     BackHandler(enabled = state.fix == null && state.bigBang != null) { actions.closeBigBang() }
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        AnimatedContent(
-            targetState = state.bigBang != null,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "inboxImageMode",
-        ) { bang ->
-            if (bang && state.bigBang != null) {
-                BigBangPage(state, state.bigBang, actions, onCopy)
-            } else {
-                Workbench(state, actions, onBack, onLens, onCopy)
-            }
-        }
+        Workbench(state, actions, onBack, ImageTools(onLens, onGoogle, onCopy))
         val fix = state.fix
         if (fix != null) FixPanel(fix, actions)
     }
 }
+
+/** What the page hands out of the app: the picture to Lens, words to a web search or the clipboard. */
+private class ImageTools(val onLens: () -> Unit, val onGoogle: (String) -> Unit, val onCopy: (String) -> Unit)
 
 // ---- The workbench ----
 
@@ -161,12 +158,11 @@ private fun Workbench(
     state: InboxImageScreenState,
     actions: InboxImageActions,
     onBack: () -> Unit,
-    onLens: () -> Unit,
-    onCopy: (String) -> Unit,
+    tools: ImageTools,
 ) {
     val wide = LocalYoinWindowInfo.current.layoutMode != LayoutMode.Compact
     Column(Modifier.fillMaxSize().topBarsPadding()) {
-        TopRow(state, actions, onBack, onCopy)
+        TopRow(state, actions, onBack, tools.onCopy)
         if (state.gone) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(
@@ -185,18 +181,23 @@ private fun Workbench(
                     PictureWithLines(state, maxHeight = null)
                 }
                 Column(Modifier.weight(1f).widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    Panel(state, actions, onLens)
+                    Panel(state, actions, tools)
                 }
             }
         } else {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 PictureWithLines(state, maxHeight = 520.dp)
                 Spacer(Modifier.height(12.dp))
-                Panel(state, actions, onLens)
+                Panel(state, actions, tools)
                 Spacer(Modifier.height(24.dp))
             }
         }
-        SearchDock(state.search, actions, Modifier.imePadding().navigationBarsPadding())
+        // While picking words, the picker's own field and results stand in for the dock.
+        if (state.bigBang == null) {
+            SearchDock(state.search, actions, modifier = Modifier.imePadding().navigationBarsPadding())
+        } else {
+            Spacer(Modifier.imePadding().navigationBarsPadding())
+        }
     }
 }
 
@@ -331,14 +332,23 @@ private fun PictureWithLines(state: InboxImageScreenState, maxHeight: Dp?, modif
 
 private fun OcrLine.scaled(scale: Float) = Rect(left * scale, top * scale, right * scale, bottom * scale)
 
-/** Under the picture: where reading got, the songs in their three groups, then the tools. */
+/**
+ * Under the picture: where reading got, the songs in their three groups, and the ways on: 选词 and Google Lens.
+ * When a language model read the names, the songs lead; when only the rules did, picking words is the main way and
+ * comes first.
+ */
 @Composable
-private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageActions, onLens: () -> Unit) {
+private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageActions, tools: ImageTools) {
     val scheme = MaterialTheme.colorScheme
     PrivacyLine(state)
     state.clipboardPrompt?.let { words ->
         Spacer(Modifier.height(10.dp))
         ClipboardPrompt(words, onSearch = { actions.search(words) }, onDismiss = actions::dismissClipboard)
+    }
+    val wordsFirst = !state.modelRead
+    if (wordsFirst) {
+        Spacer(Modifier.height(12.dp))
+        ImageToolRow(state, actions, tools)
     }
     val found = state.found
     val review = state.review
@@ -376,27 +386,85 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
         Spacer(Modifier.height(4.dp))
         QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
     }
-    Spacer(Modifier.height(16.dp))
-    // The ways on: pick the words yourself, or let Google Lens look (first when there are no words).
-    val noWords = state.reading == InboxImageReading.NoText
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!noWords && !state.text.isNullOrBlank()) {
-            ToolPill(YoinSymbols.Article, stringResource(R.string.inbox_image_tools_words), primary = found.isEmpty(), onClick = actions::openBigBang)
+    if (!wordsFirst) {
+        Spacer(Modifier.height(16.dp))
+        ImageToolRow(state, actions, tools)
+    }
+}
+
+/**
+ * 选词 as a wide pill with Google Lens as a round button beside it (51's sketch, 2026-12-16). 选词 opens into the
+ * word picker in place, the pill growing into it. A picture with no words has only Lens, as a pill of its own.
+ */
+@Composable
+private fun ImageToolRow(state: InboxImageScreenState, actions: InboxImageActions, tools: ImageTools) {
+    val words = state.reading != InboxImageReading.NoText && !state.text.isNullOrBlank()
+    if (!words) {
+        ToolPill(
+            YoinSymbols.Camera,
+            stringResource(R.string.inbox_image_tools_lens),
+            primary = state.reading == InboxImageReading.NoText,
+            onClick = tools.onLens,
+        )
+        return
+    }
+    val open = state.bigBang != null
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        WordPicker(
+            state = state,
+            actions = actions,
+            tools = tools,
+            primary = !state.modelRead || state.found.isEmpty(),
+            modifier = Modifier.weight(1f),
+        )
+        AnimatedVisibility(
+            visible = !open,
+            enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        ) {
+            Row {
+                Spacer(Modifier.width(10.dp))
+                LensButton(onClick = tools.onLens)
+            }
         }
-        ToolPill(YoinSymbols.Camera, stringResource(R.string.inbox_image_tools_lens), primary = noWords, onClick = onLens)
-        // TODO(YOI-97): AI 识图找歌, for listeners who set up Yoin's online AI: sends the picture only on this tap.
-        //  AiClient is text-only today; it needs an image part per provider before this button can show.
     }
 }
 
 @Composable
+private fun LensButton(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val label = stringResource(R.string.inbox_image_tools_lens)
+    Box(
+        Modifier
+            .size(PickHeight)
+            .squeezeClick(label = label, onClick = onClick)
+            .clip(CircleShape)
+            .background(scheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(YoinSymbols.Camera, contentDescription = label, tint = scheme.onSecondaryContainer, modifier = Modifier.size(24.dp))
+    }
+}
+
+private val PickHeight = 56.dp
+
+/** About how long the word picker takes to grow open. */
+private const val OPEN_SETTLE_MS = 450L
+
+/** 文字在本机识别，不上传; or, when the names were asked of the AI service in Settings, that the text went there. */
+@Composable
 private fun PrivacyLine(state: InboxImageScreenState) {
     val scheme = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-        Icon(YoinSymbols.Lock, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+        Icon(
+            if (state.textSent) YoinSymbols.Send else YoinSymbols.Lock,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp),
+        )
         Spacer(Modifier.width(6.dp))
         Text(
-            stringResource(R.string.inbox_image_privacy),
+            stringResource(if (state.textSent) R.string.inbox_image_privacy_cloud else R.string.inbox_image_privacy),
             style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
@@ -757,7 +825,14 @@ private fun ImageVersionTag.label(): Int = when (this) {
 
 /** The light search field: one line, a search key on the keyboard and beside it. */
 @Composable
-private fun LightField(value: String, onValueChange: (String) -> Unit, placeholder: String, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+private fun LightField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    send: Boolean = true,
+) {
     val scheme = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextField(
@@ -777,9 +852,11 @@ private fun LightField(value: String, onValueChange: (String) -> Unit, placehold
             ),
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
-        IconButton(onClick = onSearch, enabled = value.isNotBlank(), modifier = Modifier.handPointer()) {
-            Icon(YoinSymbols.Send, contentDescription = stringResource(R.string.inbox_image_search))
+        if (send) {
+            Spacer(Modifier.width(8.dp))
+            IconButton(onClick = onSearch, enabled = value.isNotBlank(), modifier = Modifier.handPointer()) {
+                Icon(YoinSymbols.Send, contentDescription = stringResource(R.string.inbox_image_search))
+            }
         }
     }
 }
@@ -829,72 +906,156 @@ private fun FixPanel(fix: ImageFixUi, actions: InboxImageActions) {
     }
 }
 
-// ---- 选词搜索 (大爆炸) ----
+// ---- 选词 (大爆炸) ----
 
 /**
- * The picture on the top two fifths, its words as tiles below (noise left out), the words picked joined in an
- * editable field at the bottom, and what a search finds in place. Tap a tile to pick it; slide across tiles to pick
- * the run (a name split too finely joins back); 逐字 makes every character a tile.
+ * 选词: a wide pill that grows, in place, into the word picker (the container itself morphs: its size on the
+ * spatial spring, its colour and corners with it). Open: the picture's words as tiles (noise left out; 逐字 makes
+ * every character one), tap to pick, slide across to pick the run; the words picked joined in an editable field;
+ * then 「Google 搜索」 (a web search, out of the app) or 「Yoin 搜索」 (the top songs, shown right here).
  */
 @Composable
-private fun BigBangPage(state: InboxImageScreenState, bang: BigBangUi, actions: InboxImageActions, onCopy: (String) -> Unit) {
+private fun WordPicker(
+    state: InboxImageScreenState,
+    actions: InboxImageActions,
+    tools: ImageTools,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().topBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SettingsBackButton(onClick = actions::closeBigBang)
+    val bang = state.bigBang
+    val open = bang != null
+    val container by animateColorAsState(
+        when {
+            open -> scheme.surfaceContainerLow
+            primary -> scheme.primary
+            else -> scheme.secondaryContainer
+        },
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "inboxWordPicker",
+    )
+    val corner by animateDpAsState(
+        if (open) 24.dp else PickHeight / 2,
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "inboxWordPickerCorner",
+    )
+    // Opened low on the page: once it has grown, scroll it into view.
+    val inView = remember { BringIntoViewRequester() }
+    LaunchedEffect(open) {
+        if (open) {
+            delay(OPEN_SETTLE_MS)
+            inView.bringIntoView()
+        }
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(inView)
+            .clip(RoundedCornerShape(corner))
+            .background(container)
+            .animateContentSize(YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive)),
+    ) {
+        if (bang == null) {
+            val content = if (primary) scheme.onPrimary else scheme.onSecondaryContainer
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(PickHeight)
+                    .squeezeClick(onClick = actions::openBigBang)
+                    .padding(horizontal = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(YoinSymbols.Article, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.inbox_image_tools_words), style = MaterialTheme.typography.titleMedium, color = content)
+            }
+        } else {
+            WordPickerOpen(state, bang, actions, tools)
+        }
+    }
+}
+
+@Composable
+private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, actions: InboxImageActions, tools: ImageTools) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(YoinSymbols.Article, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 stringResource(R.string.inbox_image_tools_words),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = scheme.onSurface,
-                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                modifier = Modifier.weight(1f),
             )
             ToggleChip(stringResource(R.string.inbox_bigbang_characters), on = bang.characters) { actions.setCharacters(!bang.characters) }
-            Spacer(Modifier.width(8.dp))
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val pictureHeight = maxHeight * 0.4f
-            Column(Modifier.fillMaxSize()) {
-                val path = state.filePath
-                if (path != null) {
-                    AsyncImage(
-                        model = File(path),
-                        contentDescription = imageName(state.asImageUi()),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(pictureHeight).padding(horizontal = 16.dp),
-                    )
-                }
-                Text(
-                    stringResource(if (bang.tiles.isEmpty()) R.string.inbox_bigbang_empty else R.string.inbox_bigbang_hint),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                TilePool(bang, actions, Modifier.weight(1f))
+            IconButton(onClick = actions::closeBigBang, modifier = Modifier.handPointer()) {
+                Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.inbox_image_pick_close), tint = scheme.onSurfaceVariant)
             }
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(scheme.surfaceContainerLow)
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            SearchResults(state.search, actions, onPick = null)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                val all = bang.tiles.isNotEmpty() && bang.picked.size == bang.tiles.size
-                SmallAction(stringResource(if (all) R.string.inbox_bigbang_none else R.string.inbox_bigbang_all), onClick = actions::pickAll)
-                if (bang.query.isNotBlank()) {
-                    SmallAction(stringResource(R.string.inbox_bigbang_copy)) { onCopy(bang.query) }
-                }
-            }
+        Text(
+            stringResource(if (bang.tiles.isEmpty()) R.string.inbox_bigbang_empty else R.string.inbox_bigbang_hint),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
+        )
+        TilePool(bang, actions, Modifier.heightIn(max = 300.dp).padding(end = 8.dp))
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.padding(end = 8.dp)) {
             LightField(
                 value = bang.query,
                 onValueChange = actions::setBigBangQuery,
                 placeholder = stringResource(R.string.inbox_bigbang_field),
                 onSearch = actions::searchBigBang,
+                send = false,
             )
         }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+        ) {
+            val all = bang.tiles.isNotEmpty() && bang.picked.size == bang.tiles.size
+            SmallAction(stringResource(if (all) R.string.inbox_bigbang_none else R.string.inbox_bigbang_all), onClick = actions::pickAll)
+            if (bang.query.isNotBlank()) {
+                SmallAction(stringResource(R.string.inbox_bigbang_copy)) { tools.onCopy(bang.query) }
+            }
+            Spacer(Modifier.weight(1f))
+            val ready = bang.query.isNotBlank()
+            SearchButton(stringResource(R.string.inbox_image_google_search), primary = false, enabled = ready) { tools.onGoogle(bang.query.trim()) }
+            SearchButton(stringResource(R.string.inbox_image_yoin_search), primary = true, enabled = ready, onClick = actions::searchBigBang)
+        }
+        Box(Modifier.padding(end = 8.dp, top = 6.dp)) {
+            SearchResults(state.search, actions, onPick = null)
+        }
+    }
+}
+
+@Composable
+private fun SearchButton(label: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val container = when {
+        !enabled -> scheme.surfaceContainerHighest
+        primary -> scheme.primary
+        else -> scheme.secondaryContainer
+    }
+    val content = when {
+        !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+        primary -> scheme.onPrimary
+        else -> scheme.onSecondaryContainer
+    }
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .then(if (enabled) Modifier.squeezeClick(label = label, onClick = onClick) else Modifier)
+            .clip(CircleShape)
+            .background(container)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content)
     }
 }
 
@@ -925,7 +1086,7 @@ private fun TilePool(bang: BigBangUi, actions: InboxImageActions, modifier: Modi
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(vertical = 4.dp)
                 .pointerInput(bang.tiles) {
                     detectTileSlide(
                         tileAt = { position -> bounds.entries.firstOrNull { it.value.contains(position) }?.key },

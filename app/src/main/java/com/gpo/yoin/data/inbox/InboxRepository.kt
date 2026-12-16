@@ -604,6 +604,9 @@ class InboxRepository(
     suspend fun setImageSongs(entryId: String, songsJson: String?) =
         dao.setImageSongs(entryId, InboxImageRow.SONGS_CHECKED, songsJson, clock())
 
+    /** Who picked the names out of the text ([com.gpo.yoin.data.inbox.image.NamesBy.code]). */
+    suspend fun setImageNamesBy(entryId: String, namesBy: String?) = dao.setImageNamesBy(entryId, namesBy)
+
     /** 清除识别结果: what was read and found goes; it is read again only when asked ([rereadImage]). */
     suspend fun clearImageReading(entryId: String) = dao.clearImageReading(entryId, InboxImageRow.TEXT_CLEARED)
 
