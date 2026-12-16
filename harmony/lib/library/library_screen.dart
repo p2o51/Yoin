@@ -4,6 +4,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
 import '../desktop/desktop_layout.dart' show DesktopShellScope;
+import '../desktop/desktop_strings.dart';
 import '../l10n/strings.dart';
 import '../playback/playback_controller.dart';
 import '../settings/account_reconnect.dart';
@@ -98,9 +99,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         bottom: false,
         child: Column(
           children: [
-            // The desktop shell has one search, in its title row, and Settings there too (YOI-93): no pill.
+            // The desktop shell has one search, in its title row, and Settings there too (YOI-93): no pill. There
+            // the Library page is the Library panel's full screen: its title heads it, Exit full screen at its end.
             if (DesktopShellScope.of(context))
-              const SizedBox(height: DesktopShellTokens.gap)
+              const _DesktopHead()
             else
               _SearchHeader(key: _pillKey, onSettings: _openSettings),
             Expanded(
@@ -119,6 +121,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The full-screen Library's head in the desktop shell (the Mac's): its title; the shell puts Exit full
+/// screen at the end.
+class _DesktopHead extends StatelessWidget {
+  const _DesktopHead();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: DesktopShellTokens.libraryPageHead,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: DesktopShellTokens.libraryPageTitleStart),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            DesktopStrings.of(context).libraryTitle,
+            style: theme.textTheme.headlineSmall!.copyWith(
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
       ),
     );

@@ -30,8 +30,8 @@
 ///
 /// In the desktop shell (docs/design.md「桌面外壳」, Android's desktop chords) Now Playing is the right
 /// panel and Focus is full-window: Ctrl+Shift+P opens / closes the panel, Ctrl+L (and Ctrl+F) toggles
-/// Focus, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the library rail into
-/// a list, ← / → seek while the panel or Focus is up, and Esc leaves Focus, then closes the panel.
+/// Focus, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the Library panel or
+/// folds it to its rail (Ctrl+2: the full-screen Library, Ctrl+1: Home), ← / → seek while the panel or Focus is up, and Esc leaves Focus, then closes the panel.
 library;
 
 import 'package:flutter/material.dart';
@@ -120,7 +120,7 @@ class WriteNoteIntent extends Intent {
   const WriteNoteIntent();
 }
 
-/// Ctrl+B: the desktop shell's library rail, covers ⇄ a list with names.
+/// Ctrl+B: the desktop shell's Library panel, the rail of covers ⇄ the open panel.
 class ToggleRailIntent extends Intent {
   const ToggleRailIntent();
 }
@@ -434,7 +434,7 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
         when: () => _desktop != null ? (_desktop!.focusOpen || _hasTrack) : (_np.expanded || _hasTrack),
       ),
       WriteNoteIntent: _KeyAction<WriteNoteIntent>((_) => _desktop?.writeNote(), when: () => _desktop != null && _hasTrack),
-      ToggleRailIntent: _KeyAction<ToggleRailIntent>((_) => _desktop?.toggleRail(), when: () => _desktop != null),
+      ToggleRailIntent: _KeyAction<ToggleRailIntent>((_) => _desktop?.toggleLibrary(), when: () => _desktop != null),
       OpenSearchIntent: _KeyAction<OpenSearchIntent>((_) => _openSearch()),
       OpenSettingsIntent: _KeyAction<OpenSettingsIntent>((_) => _openSettings()),
       YoinBackIntent: _KeyAction<YoinBackIntent>((_) => _back(), whileTyping: true),

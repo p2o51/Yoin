@@ -62,10 +62,57 @@ void main() {
       }
     });
 
-    test('should_keepRailCollapsed_when_listLeavesStageTooNarrow', () {
-      expect(desktopRailWidth(1440, expanded: true, panelOpen: false), DesktopShellTokens.railExpandedWidth);
-      expect(desktopRailWidth(960, expanded: true, panelOpen: true), DesktopShellTokens.railWidth);
-      expect(desktopRailWidth(1440, expanded: false, panelOpen: false), DesktopShellTokens.railWidth);
+    test('should_holdTheOpenLibraryBetweenItsLeastAndItsShare_when_laidOut', () {
+      DesktopLibraryLayout at(double w, {bool open = true, double width = 320, bool panel = false}) =>
+          desktopLibraryLayout(w, open: open, panelOpen: panel, wantedWidth: width);
+      expect(at(1280).width, 320);
+      expect(at(1280).open, isTrue);
+      expect(at(1280, width: 100).width, DesktopShellTokens.libraryMinOpen);
+      expect(at(1280, width: 2000).width, closeTo(1280 * 0.45, 0.01), reason: 'at most 45 % of the window');
+      expect(at(1280, width: 2000).maxWidth, closeTo(576, 0.01));
+      final rail = at(1280, open: false, width: 480);
+      expect(rail.open, isFalse);
+      expect(rail.width, DesktopShellTokens.railWidth);
+      // 8 + the Library + 8 + the stage + 8 = the window.
+      expect(8 + rail.width + 8 + desktopStageWidth(1280, 0, railWidth: rail.width) + 8, 1280);
+    });
+
+    test('should_narrowThenFoldTheLibrary_when_windowNarrows', () {
+      DesktopLibraryLayout at(double w) => desktopLibraryLayout(w, open: true, panelOpen: true, wantedWidth: 480);
+      final a = at(1280);
+      expect(a.open, isTrue);
+      expect(a.width, lessThan(480), reason: 'the open Library narrows first');
+      expect(desktopStageWidth(1280, 1, railWidth: a.width), closeTo(DesktopShellTokens.stageMinWidth, 0.01));
+      expect(at(1200).open, isFalse, reason: 'then folds to the rail');
+      for (final w in const <double>[960, 1024, 1200, 1280, 1440, 1920]) {
+        final l = at(w);
+        expect(
+          desktopStageWidth(w, 1, railWidth: l.width),
+          greaterThanOrEqualTo(DesktopShellTokens.stageMinWidth),
+          reason: 'the stage keeps 560 at $w',
+        );
+        expect(
+          desktopStageWidth(w, 1, railWidth: l.maxWidth),
+          greaterThanOrEqualTo(DesktopShellTokens.stageMinWidth - 0.01),
+          reason: 'the most a drag reaches leaves the stage 560 at $w',
+        );
+      }
+    });
+
+    test('should_snapToTheRail_when_draggedUnderHalfTheLeastOpenWidth', () {
+      expect(desktopLibrarySnap, (DesktopShellTokens.railWidth + DesktopShellTokens.libraryMinOpen) / 2);
+      expect(desktopLibrarySnap, 170);
+      expect(desktopLibraryDragWidth(169, 576), DesktopShellTokens.railWidth);
+      expect(desktopLibraryDragWidth(171, 576), DesktopShellTokens.libraryMinOpen);
+      expect(desktopLibraryDragWidth(400, 576), 400);
+      expect(desktopLibraryDragWidth(5000, 576), 576, reason: 'the 45 % cap');
+    });
+
+    test('should_pickHomesColumnsByTheStage_when_besideTheLibrary', () {
+      double stage(double library) => desktopStageWidth(1280, 0, railWidth: library);
+      expect(desktopHomeTwoColumns(stage(DesktopShellTokens.railWidth)), isTrue, reason: 'beside the rail');
+      expect(desktopHomeTwoColumns(stage(320)), isFalse, reason: 'beside a 320 Library: the phone Home');
+      expect(desktopHomeTwoColumns(stage(480)), isFalse);
     });
 
     test('should_shrinkSearchToRoundKey_when_rowTooNarrow', () {
