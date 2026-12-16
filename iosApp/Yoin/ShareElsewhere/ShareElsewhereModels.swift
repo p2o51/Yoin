@@ -147,8 +147,11 @@ struct ShareElsewhereState: Sendable, Hashable {
     var serviceQueries: [OpenInLink.Service: String] = [:]
     /// What the listener chose for a tile; otherwise it shows its best match.
     var picks: [OpenInLink.Service: ShareCandidate] = [:]
-    /// The listener's friends' apps: their tiles come first, whatever their state.
+    /// The listener's friends' apps: their tiles come first among the services Yoin can search.
     var friends: Set<OpenInLink.Service> = []
+    /// Services Yoin can't search (`ShareElsewhereSearcher.canSearch` false when the panel opened): their tiles sit
+    /// after every searchable one from the first frame, filled by song.link's link or offering their own search.
+    var unsearchable: Set<OpenInLink.Service> = []
 
     func queryFor(_ service: OpenInLink.Service) -> String { serviceQueries[service] ?? query }
 
@@ -159,13 +162,17 @@ struct ShareElsewhereState: Sendable, Hashable {
         picks[service] ?? slot(service)?.result.candidates?.first
     }
 
-    /// The service tiles, one per service, in the panel's fixed order: the listener's friends' apps first (in their
-    /// order), then the rest as `slots` hold them. Only the order decides where a tile sits, never what a service
-    /// answered or when (owner 2026-12-16, YOI-99): a tile fills in where it stands, and one that found nothing, or
-    /// that Yoin can't search, stays put as a quiet tile of its own.
+    /// The service tiles, one per service, in the panel's fixed order: the services Yoin can search first, the
+    /// listener's friends' apps leading (in their order), then the rest as `slots` hold them; after them every
+    /// `unsearchable` service, in the same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order
+    /// decides where a tile sits, never what a service answered or when (YOI-99): a tile fills in where it stands,
+    /// and one that found nothing stays put as a quiet tile of its own.
     var cards: [ServiceSlot] {
         // A stable sort: the slots already hold the friends' apps in the listener's order.
         slots.enumerated().sorted { a, b in
+            let ua = unsearchable.contains(a.element.service) ? 1 : 0
+            let ub = unsearchable.contains(b.element.service) ? 1 : 0
+            if ua != ub { return ua < ub }
             let fa = friends.contains(a.element.service) ? 0 : 1
             let fb = friends.contains(b.element.service) ? 0 : 1
             if fa != fb { return fa < fb }

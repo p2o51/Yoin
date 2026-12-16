@@ -65,7 +65,8 @@ final class ShareElsewhereSession {
             && (subject.sourceUrl != nil || services.contains { Self.seedServices.contains($0) })
         state = ShareElsewhereState(subject: subject, query: subject.defaultQuery,
                                     slots: services.map { ServiceSlot(service: $0, result: .loading) },
-                                    aggregate: eligible ? .loading : .unavailable, friends: friends)
+                                    aggregate: eligible ? .loading : .unavailable, friends: friends,
+                                    unsearchable: Set(services.filter { !searcher.canSearch($0, kind: subject.kind) }))
     }
 
     func start() {

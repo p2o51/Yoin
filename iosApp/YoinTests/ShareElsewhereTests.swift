@@ -100,7 +100,8 @@ final class ShareElsewhereTests: XCTestCase {
             }
             let state = ShareElsewhereState(subject: ShareSubject(kind: .track, title: "x"), query: "x", slots: slots,
                                             aggregate: .unavailable,
-                                            friends: Set((v["friends"] as! [String]).map(service)))
+                                            friends: Set((v["friends"] as! [String]).map(service)),
+                                            unsearchable: Set(((v["unsearchable"] as? [String]) ?? []).map(service)))
             XCTAssertEqual(state.cards.map(\.service.storageName), v["cards"] as! [String], "\(v)")
             XCTAssertEqual(state.webOnly.map(\.service.storageName), v["webOnly"] as! [String], "\(v)")
             XCTAssertEqual(state.empty.map(\.storageName), v["empty"] as! [String], "\(v)")
@@ -601,6 +602,34 @@ final class ShareElsewhereTests: XCTestCase {
                                             searcher: FakeSearcher(searchable: [.qqMusic, .deezer, .appleMusic]), aggregate: nil,
                                             region: "JP", friends: [.deezer, .qqMusic])
         XCTAssertEqual(Array(friends.state.cards.map(\.service).prefix(3)), [.deezer, .qqMusic, .appleMusic])
+    }
+
+    func test_should_putUnsearchableServicesLast_fromTheFirstFrame_andNeverMoveThem() async {
+        // The listener's order (friends' apps first) puts TIDAL and Qobuz ahead of services Yoin can search.
+        let services: [OpenInLink.Service] = [.tidal, .qqMusic, .qobuz, .appleMusic, .netEaseMusic]
+        let searcher = FakeSearcher(searchable: [.appleMusic, .qqMusic, .netEaseMusic])
+        let aggregate = FakeAggregate { _ in AggregateLinks(pageUrl: "https://song.link/s/3dPt", platforms: ["tidal": "https://listen.tidal.com/track/1"]) }
+        let s = ShareElsewhereSession(subject: spotifySubject, services: services, searcher: searcher, aggregate: aggregate,
+                                      region: "JP", friends: [.tidal, .qqMusic])
+        let expected: [OpenInLink.Service] = [.qqMusic, .appleMusic, .netEaseMusic, .tidal, .qobuz]
+        // Before anything is searched, they already sit at the bottom, in the listener's order.
+        XCTAssertEqual(s.state.unsearchable, [.tidal, .qobuz])
+        XCTAssertEqual(s.state.cards.map(\.service), expected)
+        XCTAssertTrue(s.state.slots.allSatisfy { $0.result == .loading })
+        s.start()
+        await settle()
+        // song.link pairs TIDAL (a filled tile); Qobuz offers its own search: neither moves.
+        XCTAssertEqual(result(s, .tidal)?.candidates?.first?.viaAggregate, true)
+        XCTAssertTrue(result(s, .qobuz)?.isSearchOnWeb == true)
+        XCTAssertEqual(s.state.cards.map(\.service), expected)
+        searcher.answer(.netEaseMusic, [c(.netEaseMusic)])
+        await settle()
+        XCTAssertEqual(s.state.cards.map(\.service), expected)
+        searcher.answer(.qqMusic, [])
+        searcher.fail(.appleMusic, URLError(.notConnectedToInternet))
+        await settle()
+        XCTAssertEqual(s.state.phase, .done)
+        XCTAssertEqual(s.state.cards.map(\.service), expected)
     }
 
     func test_should_readTheSongsIsrcBeforeSearching_whenTheSubjectCameWithoutOne() async {

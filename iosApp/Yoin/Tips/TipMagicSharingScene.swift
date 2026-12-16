@@ -310,6 +310,8 @@ enum MagicSharingSearch {
             },
             aggregate: .ready(url: "https://song.link/demo", serviceCount: 14),
             picks: picks,
-            friends: Set(friends))
+            friends: Set(friends),
+            // The apps with no search of their own (song.link's link, or "Search on …"): last, as the session lays them.
+            unsearchable: Set(services.filter { service in candidates(service).allSatisfy(\.viaAggregate) }))
     }
 }
