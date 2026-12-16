@@ -65,3 +65,28 @@ final class ContentRestrictedTests: XCTestCase {
         XCTAssertFalse(isContentRestricted(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)))
     }
 }
+
+/// A catalog id that isn't in the storefront (Apple answers 404): asked for its equivalent once, else a message the
+/// JVM turns into "isn't available in your region (jp)".
+@MainActor
+final class CatalogUnavailableTests: XCTestCase {
+    func testUnavailableMessageNamesTheStorefront() {
+        let m = MusicKitEngine.unavailableMessage("1824309845", storefront: "jp")
+        XCTAssertTrue(m.hasPrefix("unavailable(jp): "), m)
+        XCTAssertTrue(m.contains("1824309845"), m)
+    }
+
+    func testEquivalentsURL() {
+        XCTAssertEqual(
+            MusicKitEngine.equivalentsURL(storefront: "jp", id: "1824309845")?.absoluteString,
+            "https://api.music.apple.com/v1/catalog/jp/songs?filter%5Bequivalents%5D=1824309845"
+        )
+        XCTAssertNil(MusicKitEngine.equivalentsURL(storefront: "jp", id: "i.AbC"))
+        XCTAssertNil(MusicKitEngine.equivalentsURL(storefront: "j/p", id: "1"))
+    }
+
+    func testOnlyA404CountsAsNotFound() {
+        XCTAssertFalse(MusicKitEngine.isNotFound(NSError(domain: NSURLErrorDomain, code: 404)))
+        XCTAssertFalse(MusicKitEngine.isNotFound(CancellationError()))
+    }
+}

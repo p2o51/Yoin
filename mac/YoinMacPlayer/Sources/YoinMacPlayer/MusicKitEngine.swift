@@ -87,7 +87,10 @@ final class MusicKitEngine {
                 } else {
                     if sf == nil { sf = await storefront() }
                     guard gen == generation else { return }
-                    emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(i)", "Apple Music song \(id) not found (\(Self.idKind(id)), storefront \(sf ?? "?"))"])
+                    let message = Self.idKind(id) == "catalog"
+                        ? Self.unavailableMessage(id, storefront: sf ?? "?")
+                        : "Apple Music song \(id) not found (library, storefront \(sf ?? "?"))"
+                    emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(i)", message])
                 }
             }
             guard !songs.isEmpty else { return }
@@ -165,10 +168,18 @@ final class MusicKitEngine {
         let library = missing.filter { !catalog.contains($0) }
         var i = 0
         var unresolved: [String] = []
+        var askedAlone = Set<String>()
         while i < catalog.count {
             let ids = Array(catalog[i..<min(i + 100, catalog.count)])
+            if ids.count == 1 { askedAlone.insert(ids[0]) }
             let request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids.map { MusicItemID($0) })
-            let items = try await request.response().items
+            // Not in this storefront's catalog: Apple answers 404 (seen for a library single's catalog id, jp).
+            // Those ids stay missing, so the songs that are there still load and the missing one says why.
+            let items: MusicItemCollection<Song>
+            do { items = try await request.response().items } catch where Self.isNotFound(error) {
+                say("mk: catalog \(ids.count == 1 ? "song \(ids[0])" : "\(ids.count) songs"): 404")
+                items = []
+            }
             for s in items { cache[s.id.rawValue] = s }
             let match = Self.matchCatalogIds(requested: ids, returned: items.map(\.id.rawValue))
             for (asked, got) in match.remapped {
@@ -180,12 +191,21 @@ final class MusicKitEngine {
             unresolved += match.unresolved
             i += 100
         }
-        // Asked one at a time (a few at most), so whatever comes back is that id's song.
+        // Asked one at a time (a few at most), so whatever comes back is that id's song; then the storefront's
+        // equivalent of it (`filter[equivalents]`: the same recording under this storefront's id), when it streams.
         for id in unresolved.prefix(Self.singleLookups) {
-            let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(id))
-            guard let s = try? await request.response().items.first else { continue }
-            cache[id] = s
-            if s.id.rawValue != id { say("mk: catalog song \(id) came back as \(s.id.rawValue)") }
+            if !askedAlone.contains(id) {
+                let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(id))
+                if let s = try? await request.response().items.first {
+                    cache[id] = s
+                    if s.id.rawValue != id { say("mk: catalog song \(id) came back as \(s.id.rawValue)") }
+                    continue
+                }
+            }
+            if let s = await equivalent(of: id) {
+                cache[id] = s
+                say("mk: catalog song \(id) isn't in this storefront; playing its equivalent \(s.id.rawValue)")
+            }
         }
         if !library.isEmpty {
             var request = MusicLibraryRequest<Song>()
@@ -196,6 +216,33 @@ final class MusicKitEngine {
 
     /// "catalog" (digits) or "library" ("i.…") for a log line.
     static func idKind(_ id: String) -> String { !id.isEmpty && id.allSatisfy(\.isNumber) ? "catalog" : "library" }
+
+    /// The storefront's equivalent of catalog song [id] that can stream, or nil (none, or the request failed).
+    private func equivalent(of id: String) async -> Song? {
+        guard let sf = try? await MusicDataRequest.currentCountryCode,
+              let url = Self.equivalentsURL(storefront: sf, id: id) else { return nil }
+        guard let response = try? await MusicDataRequest(urlRequest: URLRequest(url: url)).response(),
+              let songs = try? JSONDecoder().decode(MusicItemCollection<Song>.self, from: response.data) else { return nil }
+        return songs.first { $0.playParameters != nil }
+    }
+
+    /// `GET /v1/catalog/{storefront}/songs?filter[equivalents]={id}` (Apple Music API).
+    static func equivalentsURL(storefront: String, id: String) -> URL? {
+        guard !storefront.isEmpty, storefront.allSatisfy({ $0.isLetter }), !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        return URL(string: "https://api.music.apple.com/v1/catalog/\(storefront)/songs?filter%5Bequivalents%5D=\(id)")
+    }
+
+    /// A MusicKit request that Apple answered 404 (the resource isn't in the storefront).
+    static func isNotFound(_ error: Error) -> Bool {
+        if let e = error as? MusicDataRequest.Error { return e.status == 404 }
+        return false
+    }
+
+    /// The message for a catalog id that isn't in storefront [sf] (and has no equivalent there): starts
+    /// `unavailable(<sf>): ` so the JVM's toast can name the region (MacPlayerEvent.Error.unavailableIn).
+    static func unavailableMessage(_ id: String, storefront sf: String) -> String {
+        "\(unavailablePrefix)(\(sf)): Apple Music song \(id) isn't in the \(sf) catalog (404, no equivalent)"
+    }
 
     /// Catalog ids asked for one by one after a batch left them out.
     static let singleLookups = 10
@@ -425,13 +472,17 @@ final class MusicKitEngine {
             fallBack("insert: resolve \(describe(error))"); return
         }
         guard gen == generation, active, !cut else { return }
+        let sf = items.contains { cache[$0] == nil && Self.idKind($0) == "catalog" } ? await storefront() : "?"
+        guard gen == generation, active, !cut else { return }
         var songs: [Song] = []
         var indices: [Int] = []
         for (k, id) in items.enumerated() {
             if let song = cache[id] {
                 songs.append(song); indices.append(at + k)
             } else {
-                emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(at + k)", "Apple Music song \(id) not found (\(Self.idKind(id)))"])
+                let message = Self.idKind(id) == "catalog"
+                    ? Self.unavailableMessage(id, storefront: sf) : "Apple Music song \(id) not found (library)"
+                emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(at + k)", message])
             }
         }
         guard !songs.isEmpty else { return }

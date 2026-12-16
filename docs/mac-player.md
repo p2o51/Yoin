@@ -93,7 +93,10 @@ Background: `docs/mac-compose-spike.md`.
   10 single lookups) instead of failing "not found". A failure the Swift side classes as the account's content
   restrictions (`isContentRestricted`: Apple's code 3082, or a description naming explicit / parental / restricted
   content) starts `restricted: `; its toast names the restriction (`playback_restricted`, Android
-  `player_apple_music_content_restricted`).
+  `player_apple_music_content_restricted`). A catalog id the storefront doesn't have (Apple answers 404, e.g. a
+  library single's `playParams.catalogId` in jp) no longer fails the whole load: the storefront's equivalent is asked
+  for once (`filter[equivalents]`, used only when it streams); without one the message starts `unavailable(<sf>): `
+  and the toast says the song isn't in the Apple Music catalogue for that region (`playback_unavailable_region`).
 - Play reporting (WP5, `player/MacScrobbler.kt`, Android's `ScrobbleReporter` without OpenSubsonic `reportPlayback`):
   `scrobble` submission=false once a Subsonic song is playing, submission=true with its start time once it counts by
   :shared `ScrobbleRule` (over 30 s, half its length or 4 minutes listened, pauses and seeks not counted; a repeat is
