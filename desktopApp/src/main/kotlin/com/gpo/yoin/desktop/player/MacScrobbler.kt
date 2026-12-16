@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.player
 
+import com.gpo.yoin.shared.scrobble.PlaybackReportState
 import com.gpo.yoin.shared.scrobble.ScrobbleEvent
 import com.gpo.yoin.shared.scrobble.ScrobbleRule
 import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
@@ -20,7 +21,7 @@ data class PendingScrobble(
     val timeMs: Long,
 )
 
-/** The account plays are reported to: a Subsonic server (Android `ScrobbleTarget`, without OpenSubsonic reportPlayback). */
+/** The account plays are reported to: a Subsonic server (Android `ScrobbleTarget`). */
 interface ScrobbleTarget {
     /** The account (the store's account id); a play is only ever sent to the account it was heard on. */
     val profileId: String
@@ -30,6 +31,12 @@ interface ScrobbleTarget {
 
     /** One play: `scrobble` with submission=true and its time. Throws [ScrobbleRejectedException] when refused for good. */
     suspend fun submit(play: PendingScrobble)
+
+    /** Whether the server lists the OpenSubsonic `playbackReport` extension (Android `supportsPlaybackReport`). */
+    suspend fun supportsPlaybackReport(): Boolean = false
+
+    /** OpenSubsonic `reportPlayback` (now playing, play / pause / stop): plays are still counted through [submit]. */
+    suspend fun reportPlayback(songId: String, state: PlaybackReportState, positionMs: Long) = Unit
 }
 
 /** The server refused a play for good (a song it no longer has): retrying won't help, the play is dropped. */
@@ -50,7 +57,7 @@ class MacScrobbler(
     private val loadPending: () -> List<PendingScrobble>,
     private val savePending: (List<PendingScrobble>) -> Unit,
     private val target: () -> ScrobbleTarget?,
-    monotonicMs: () -> Long,
+    private val monotonicMs: () -> Long,
     wallMs: () -> Long,
     rule: ScrobbleRule = ScrobbleRule(),
     private val log: (String) -> Unit = {},
@@ -63,6 +70,7 @@ class MacScrobbler(
     private val tracker = ScrobbleTracker(rule, monotonicMs, wallMs)
     private val work = Channel<Work>(Channel.UNLIMITED)
     private var lastSnapshot: ScrobbleSnapshot? = null
+    private var lastSnapshotAtMs = 0L
     private var dueJob: Job? = null
     private val lock = Any()
 
@@ -89,7 +97,8 @@ class MacScrobbler(
         synchronized(lock) {
             if (snapshot == lastSnapshot) return
             lastSnapshot = snapshot
-            evaluate()
+            lastSnapshotAtMs = monotonicMs()
+            evaluate(snapshot)
         }
     }
 
@@ -98,8 +107,8 @@ class MacScrobbler(
         work.trySend(Work.Flush)
     }
 
-    private fun evaluate() {
-        tracker.update(lastSnapshot).forEach { work.trySend(Work.Report(it)) }
+    private fun evaluate(snapshot: ScrobbleSnapshot?) {
+        tracker.update(snapshot).forEach { work.trySend(Work.Report(it)) }
         dueJob?.cancel()
         val wait = tracker.msUntilSubmit() ?: return
         // Count the play on time even when nothing else changes while the song plays.
@@ -107,7 +116,9 @@ class MacScrobbler(
             delay(wait)
             synchronized(lock) {
                 dueJob = null
-                evaluate()
+                // The song has moved on since the last snapshot: where it is now, so the tracker doesn't hear a seek.
+                val moved = lastSnapshot?.let { if (it.isPlaying) it.copy(positionMs = it.positionMs + monotonicMs() - lastSnapshotAtMs) else it }
+                evaluate(moved)
             }
         }
     }
@@ -118,18 +129,24 @@ class MacScrobbler(
                 savePending(add(loadPending(), PendingScrobble(event.profileId, event.songId, event.startedAtMs)))
                 flushQueue()
             }
-            is ScrobbleEvent.Started -> {
+            is ScrobbleEvent.Started, is ScrobbleEvent.StateChanged -> {
                 val account = target()?.takeIf { it.profileId == event.profileId } ?: return
-                // Now playing is live or nothing: a failure (offline) is dropped, never queued.
+                // Now playing is live or nothing: a failure (offline) is dropped, never queued. A server with OpenSubsonic
+                // `playbackReport` hears starting / playing / paused / stopped instead of scrobble's now playing (Android).
                 try {
-                    account.nowPlaying(event.songId)
+                    val reports = account.supportsPlaybackReport()
+                    when {
+                        event is ScrobbleEvent.Started && reports ->
+                            account.reportPlayback(event.songId, PlaybackReportState.STARTING, event.positionMs)
+                        event is ScrobbleEvent.Started -> account.nowPlaying(event.songId)
+                        event is ScrobbleEvent.StateChanged && reports -> account.reportPlayback(event.songId, event.state, event.positionMs)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log("now playing not sent: ${e::class.simpleName}")
                 }
             }
-            is ScrobbleEvent.StateChanged -> Unit // OpenSubsonic reportPlayback: not on the Mac
         }
     }
 

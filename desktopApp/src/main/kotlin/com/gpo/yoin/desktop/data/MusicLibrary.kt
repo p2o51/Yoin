@@ -63,6 +63,13 @@ interface MusicLibrary {
 
     suspend fun favorites(): SearchHits
 
+    /**
+     * Home's Made For You: the playlists the service makes for this listener (Apple Music's personal mixes). None where
+     * the service offers none to apps like Yoin: Spotify's are only reachable through its phone app (Android's App
+     * Remote), and its Web API answers 404 for them since 2024-11-27; Subsonic servers make none.
+     */
+    suspend fun madeForYou(): List<LibraryItem> = emptyList()
+
     suspend fun album(id: String): TrackCollection
     suspend fun playlist(id: String): TrackCollection
     suspend fun artist(id: String): ArtistPage

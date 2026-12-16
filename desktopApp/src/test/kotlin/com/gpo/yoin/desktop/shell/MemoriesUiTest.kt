@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -246,6 +247,23 @@ class MemoriesUiTest {
                 until("Low Tide") { runCatching { "Low Tide" in texts(MemoriesTags.TITLE) }.getOrDefault(false) }
                 frames(900)
                 shot("memories-spread-note-$mode", this)
+
+                // Low Tide has no review: the diary's blank Today page writes one (Android's diary writer).
+                until("the blank page") { exists(MemoriesTags.REVIEW_WRITE) }
+                onNodeWithTag(MemoriesTags.REVIEW_WRITE, useUnmergedTree = true).performScrollTo()
+                frames(200)
+                click(MemoriesTags.REVIEW_WRITE)
+                until("the page to write on") { exists(MemoriesTags.REVIEW_FIELD) }
+                onNodeWithTag(MemoriesTags.REVIEW_FIELD, useUnmergedTree = true).performTextInput("Six o'clock tide, the pier to myself.")
+                frames(400)
+                shot("memories-review-write-$mode", this)
+                click(MemoriesTags.REVIEW_SAVE)
+                frames(600)
+                assertEquals("Six o'clock tide, the pier to myself.", app.store.data.value.albumRatings.first { it.accountId == "nav" && it.albumId == "al-0001" }.review)
+                until("the review in the diary") { runCatching { "Six o'clock tide" in texts(MemoriesTags.DIARY) }.getOrDefault(false) }
+                assertTrue(!exists(MemoriesTags.REVIEW_WRITE), "a review written: no blank page")
+                frames(600)
+                shot("memories-review-saved-$mode", this)
             }
 
             // Narrow: the card, then its diary.

@@ -81,7 +81,8 @@ object LibrarySorting {
         collator: Collator = Collator.getInstance(Locale.getDefault()),
     ): List<LibraryItem> {
         val position = items.withIndex().associate { (i, it) -> it.key to i }
-        val names = items.associate { it.key to collator.getCollationKey(sortName(it.title, ignoreArticles)) }
+        // Han as its pinyin (Android's Library index: 周杰伦 sorts as "zhou jie lun", under Z with the fast scroller's letter).
+        val names = items.associate { it.key to collator.getCollationKey(HanPinyin.romanize(sortName(it.title, ignoreArticles))) }
         // In All, an artist is as new as its newest album.
         val artistDates = HashMap<String, Long>()
         items.filter { it.kind == ItemKind.ALBUM }.forEach { a ->
@@ -99,7 +100,7 @@ object LibrarySorting {
             LibrarySort.Recents -> compareBy<LibraryItem> { lastSeen[it.key] == null }.thenByDescending { lastSeen[it.key] ?: 0L }.then(recentlyAdded)
             LibrarySort.Creator -> {
                 fun creator(i: LibraryItem) = (if (i.kind == ItemKind.ARTIST) i.title else i.subtitle)?.takeIf(String::isNotBlank)
-                val creators = items.associate { it.key to creator(it)?.let { c -> collator.getCollationKey(sortName(c, ignoreArticles)) } }
+                val creators = items.associate { it.key to creator(it)?.let { c -> collator.getCollationKey(HanPinyin.romanize(sortName(c, ignoreArticles))) } }
                 Comparator<LibraryItem> { a, b ->
                     val ca = creators[a.key]
                     val cb = creators[b.key]
