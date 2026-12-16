@@ -9466,12 +9466,12 @@
         }
       }
     },
-    "See all on NeoDB": {
+    "View on NeoDB": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 NeoDB 里看全部"
+            "value": "在 NeoDB 中查看"
           }
         }
       }

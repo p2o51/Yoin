@@ -256,7 +256,7 @@
     <string name="neodb_voices_not_found">NeoDB 上没找到这张专辑。</string>
     <string name="neodb_voices_search">在 NeoDB 搜索</string>
     <string name="neodb_voices_failed">连不上 NeoDB。</string>
-    <string name="neodb_voices_open_neodb">在 NeoDB 里看全部</string>
+    <string name="neodb_voices_open_neodb">在 NeoDB 中查看</string>
     <string name="neodb_voices_more_sites">更多网站</string>
 
     <!-- PROPOSED: needs Rebecca/Argon -->

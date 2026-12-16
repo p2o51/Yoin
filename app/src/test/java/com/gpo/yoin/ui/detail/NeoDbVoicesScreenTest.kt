@@ -102,7 +102,7 @@ class NeoDbVoicesScreenTest {
 
         assertTrue(rule.onRoot().getUnclippedBoundsInRoot().width > YoinPageWidths.Feed)
         val card = rule.onNodeWithText(LONG_WORDS).getUnclippedBoundsInRoot()
-        val neoDb = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
+        val neoDb = rule.onNodeWithText("View on NeoDB").getUnclippedBoundsInRoot()
         val more = rule.onNodeWithContentDescription("More sites").getUnclippedBoundsInRoot()
         // The card sits in the page's column, inside its 16dp gutters, not across the window; the ways out are
         // centred under it.
@@ -116,13 +116,13 @@ class NeoDbVoicesScreenTest {
     fun should_openNeoDbAndRym_when_thePageEndsInItsTwoWaysOut() {
         show(NeoDbVoicesUiState.Loading)
         // Before the item: no NeoDB button yet, the split button already there, leading with RYM.
-        rule.onNodeWithText("See all on NeoDB").assertDoesNotExist()
+        rule.onNodeWithText("View on NeoDB").assertDoesNotExist()
         val splitBefore = rule.onNodeWithText("RYM").assertIsDisplayed().getUnclippedBoundsInRoot()
 
         shown = content()
         rule.waitForIdle()
 
-        rule.onNodeWithText("See all on NeoDB").assertIsDisplayed().performClick()
+        rule.onNodeWithText("View on NeoDB").assertIsDisplayed().performClick()
         rule.onNodeWithText("RYM").performClick()
         rule.waitForIdle()
         assertEquals(listOf("https://neodb.social/album/main", RYM_SEARCH), opened)
@@ -138,13 +138,17 @@ class NeoDbVoicesScreenTest {
         show(content())
 
         val root = rule.onRoot().getUnclippedBoundsInRoot()
-        val neoDb = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
+        val neoDb = rule.onNodeWithText("View on NeoDB").getUnclippedBoundsInRoot()
         val main = rule.onNodeWithText("RYM").getUnclippedBoundsInRoot()
         val more = rule.onNodeWithContentDescription("More sites").getUnclippedBoundsInRoot()
         // One row: NeoDB, then the split button's two parts, on one line.
         val middle = { top: Float, bottom: Float -> (top + bottom) / 2 }
         assertEquals(middle(neoDb.top.value, neoDb.bottom.value), middle(more.top.value, more.bottom.value), 1f)
         assertTrue(neoDb.right < main.left && main.right < more.left)
+        // 51's sketch: the NeoDB pill, the site's pill and the round ^ are one height, the ^ a circle.
+        val height = (neoDb.bottom - neoDb.top).value
+        assertEquals(height, (more.bottom - more.top).value, 0.5f)
+        assertEquals(height, (more.right - more.left).value, 0.5f)
         // Each as wide as its words: together well short of the window, and centred in it.
         val row = more.right - neoDb.left
         assertTrue("row $row should be narrower than ${root.width}", row < root.width * 0.8f)
@@ -202,7 +206,7 @@ class NeoDbVoicesScreenTest {
 
         rule.onNodeWithText("NeoDB doesn't have this album.").assertIsDisplayed()
         // No item: nothing to "see all" of, only the search and the other catalogues.
-        rule.onNodeWithText("See all on NeoDB").assertDoesNotExist()
+        rule.onNodeWithText("View on NeoDB").assertDoesNotExist()
         rule.onNodeWithText("Search NeoDB").performClick()
         rule.waitForIdle()
 

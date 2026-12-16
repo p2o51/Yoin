@@ -48,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonShapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -673,8 +674,10 @@ private fun WaysOut(
 }
 
 /**
- * M3 Expressive's split button, tonal, as wide as its words: the main part opens [lead] and reads only its name;
- * the ▾ lists every site, [lead] ticked. A site picked there is opened and leads from then on.
+ * M3 Expressive's split button, tonal, as wide as its words, drawn as 51's sketch (2026-12-16): the main part a
+ * pill that opens [lead] and reads only its name, then a round ^ of the same height that lists every site, [lead]
+ * ticked (the menu opens upwards from the page's foot, so the chevron points there until it is open). A site
+ * picked there is opened and leads from then on.
  *
  * The two halves sit in a plain Row rather than SplitButtonLayout, like [com.gpo.yoin.ui.component.PlaySplitButton]
  * (a custom measure policy under the detail pages' shared-element lookahead hangs). No shadow; a press squeezes
@@ -696,7 +699,7 @@ private fun ElsewhereSplitButton(
     val menuInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
+        horizontalArrangement = Arrangement.spacedBy(SplitGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SplitButtonDefaults.LeadingButton(
@@ -707,6 +710,7 @@ private fun ElsewhereSplitButton(
             colors = colors,
             elevation = null,
             interactionSource = leadInteraction,
+            shapes = SplitButtonShapes(shape = CircleShape, pressedShape = PressedPill, checkedShape = null),
             contentPadding = WaysOutPadding,
             modifier = Modifier
                 .height(WaysOutHeight)
@@ -725,13 +729,15 @@ private fun ElsewhereSplitButton(
                 colors = colors,
                 elevation = null,
                 interactionSource = menuInteraction,
+                shapes = SplitButtonShapes(shape = CircleShape, pressedShape = CircleShape, checkedShape = CircleShape),
+                contentPadding = PaddingValues(0.dp),
                 modifier = Modifier
-                    .height(WaysOutHeight)
+                    .size(WaysOutHeight)
                     .handPointer()
                     .pressSqueeze(menuInteraction),
             ) {
                 Icon(
-                    painter = rememberExpandSymbolPainter(menuOpen),
+                    painter = rememberExpandSymbolPainter(!menuOpen),
                     contentDescription = stringResource(R.string.neodb_voices_more_sites),
                     modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize),
                 )
@@ -785,6 +791,12 @@ private val WaysOutGap = 8.dp
 
 /** Both ways out are M3's small buttons, one height. */
 private val WaysOutHeight = 40.dp
+
+/** The split button's two parts: a pill and a circle, a little apart. */
+private val SplitGap = 4.dp
+
+/** A pill's corners while pressed, as YoinButtonDefaults.shapes. */
+private val PressedPill = RoundedCornerShape(12.dp)
 
 /** Room either side of a way out's words. */
 private val WaysOutPadding = PaddingValues(horizontal = 20.dp)

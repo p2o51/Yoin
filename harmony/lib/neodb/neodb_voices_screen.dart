@@ -1056,8 +1056,12 @@ class _ElsewhereSplitState extends State<_ElsewhereSplit> {
     return Builder(
       builder: (buttonContext) => ExpressiveSplitButton(
         height: NeoDbTokens.elsewhereSplitHeight,
-        // As wide as the site's name: the row it sits in is centred, nothing stretches.
+        // As wide as the site's name: the row it sits in is centred, nothing stretches. 51's sketch
+        // (2026-12-16): the name a pill of its own, the ▾ a small circle beside it.
         fillLeading: false,
+        detached: true,
+        spacing: NeoDbTokens.elsewhereSplitGap,
+        leadingPadding: NeoDbTokens.elsewhereSplitLeadingPadding,
         containerColor: scheme.secondaryContainer,
         contentColor: scheme.onSecondaryContainer,
         pressedScale: NeoDbTokens.elsewhereSplitPressedScale,
@@ -1073,7 +1077,8 @@ class _ElsewhereSplitState extends State<_ElsewhereSplit> {
           YoinHaptics.click();
           widget.onOpenUrl(widget.targets.url(site));
         },
-        trailing: ExpandChevron(key: _chevron, expanded: _menuOpen),
+        // The menu opens upward from the page's foot: the chevron points up (^) until it is open.
+        trailing: ExpandChevron(key: _chevron, expanded: !_menuOpen),
         trailingChecked: _menuOpen,
         trailingSemanticLabel: strings.voicesMoreSites,
         onTrailingTap: () => _openMenu(buttonContext),

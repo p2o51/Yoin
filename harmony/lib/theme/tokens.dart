@@ -3050,6 +3050,10 @@ abstract final class NeoDbTokens {
   /// The other places' split button (RYM, AOTY, Discogs, AllMusic, Wikipedia): the old row's height, and
   /// the Yoin press squeeze (YoinButtonDefaults.PressedScale).
   static const double elsewhereSplitHeight = 40;
+
+  /// Between the site's pill and the ▾ circle, and the pill's side padding (51's sketch).
+  static const double elsewhereSplitGap = 4;
+  static const double elsewhereSplitLeadingPadding = 20;
   static const double elsewhereSplitPressedScale = 0.97;
 
   // ---- the rate sheet's line ----

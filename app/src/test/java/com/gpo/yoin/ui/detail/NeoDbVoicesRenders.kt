@@ -75,6 +75,17 @@ class NeoDbVoicesRenders {
     @Config(qualifiers = "w393dp-h852dp-night")
     @Test fun menuDarkEn() = render("menu", "dark", "en", openMenu = true) { Page(Content) }
 
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight")
+    @Test fun tabletLightZh() = render("tablet", "light", "zh", window = Tablet) { Page(Content) }
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-night")
+    @Test fun tabletDarkZh() = render("tablet", "dark", "zh", window = Tablet) { Page(Content) }
+
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight")
+    @Test fun tabletPortraitLightZh() = render("tablet-portrait", "light", "zh", window = TabletPortrait) {
+        Page(Content)
+    }
+
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun ledByDiscogsLightZh() = render("discogs-leads", "light", "zh") {
         Page(Content, lead = ElsewhereSite.Discogs)
@@ -101,6 +112,7 @@ class NeoDbVoicesRenders {
         theme: String,
         lang: String,
         openMenu: Boolean = false,
+        window: Pair<Int, Int> = Phone,
         content: @Composable () -> Unit,
     ) {
         val dir = out
@@ -108,7 +120,7 @@ class NeoDbVoicesRenders {
         dir!!.mkdirs()
         rule.setContent {
             YoinTheme {
-                ProvidePreviewWindow(widthDp = 393, heightDp = 852) { content() }
+                ProvidePreviewWindow(widthDp = window.first, heightDp = window.second) { content() }
             }
         }
         rule.mainClock.advanceTimeBy(3_000)
@@ -143,6 +155,10 @@ class NeoDbVoicesRenders {
     }
 
     private companion object {
+        val Phone = 393 to 852
+        val Tablet = 1280 to 800
+        val TabletPortrait = 800 to 1280
+
         val NotFound = NeoDbVoicesUiState.NotFound(searchUrl = "https://neodb.social/search?c=music&q=OK+Computer")
 
         val Content = NeoDbVoicesUiState.Content(

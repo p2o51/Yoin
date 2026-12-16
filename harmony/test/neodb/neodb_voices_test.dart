@@ -16,6 +16,7 @@ import 'package:yoin/neodb/neodb_voices_screen.dart';
 import 'package:yoin/neodb/neodb_voices_view_model.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/ui/component/expressive/expressive_split_button.dart';
+import 'package:yoin/ui/component/expressive/expressive_surface_button.dart';
 
 const _album = NeoDbAlbumVoices(
   itemUuid: 'u1',
@@ -226,7 +227,7 @@ void main() {
       // Douban and the 在别处看看 line are gone: NeoDB's button, then the one split button.
       expect(find.text('Douban'), findsNothing);
       expect(find.textContaining('Look elsewhere'), findsNothing);
-      await tester.tap(find.text('See all on NeoDB'));
+      await tester.tap(find.text('View on NeoDB'));
       await tester.tap(lead);
       await tester.tap(find.text('Short words.'));
       expect(opened, [
@@ -236,29 +237,49 @@ void main() {
       ]);
     });
 
+    /// The rects of the site's pill and the ▾ circle.
+    (Rect, Rect) splitParts(WidgetTester tester) => (
+      tester.getRect(find.ancestor(of: lead, matching: find.byType(ExpressiveSurfaceButton))),
+      tester.getRect(find.ancestor(of: find.byType(ExpandChevron), matching: find.byType(ExpressiveSurfaceButton))),
+    );
+
     testWidgets('should_sitSideBySideInTheMiddle_when_neoDbHasTheAlbum', (tester) async {
       await pump(tester, NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true));
       final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;
-      final neoDb = tester.getRect(find.widgetWithText(FilledButton, 'See all on NeoDB'));
-      final split = tester.getRect(find.byType(ExpressiveSplitButton));
-      // One row: the same height and centre line, NeoDB on the left, 8 apart.
-      expect(neoDb.height, 40);
-      expect(split.height, 40);
-      expect(neoDb.center.dy, closeTo(split.center.dy, 0.5));
-      expect(split.left - neoDb.right, closeTo(8, 0.5));
-      // Each as wide as its words, and the pair centred.
-      expect(neoDb.width, lessThan(pageWidth / 2));
-      expect(split.width, lessThan(pageWidth / 2));
-      expect(neoDb.left, closeTo(pageWidth - split.right, 0.5));
+      final neoDb = tester.getRect(find.widgetWithText(FilledButton, 'View on NeoDB'));
+      final (site, chevron) = splitParts(tester);
+      // One row (51's sketch): NeoDB's pill, 8, the site's pill, 4, the ▾ circle; all 40 tall on one centre line.
+      for (final r in [neoDb, site, chevron]) {
+        expect(r.height, 40);
+        expect(r.center.dy, closeTo(neoDb.center.dy, 0.5));
+        // Each as wide as its content.
+        expect(r.width, lessThan(pageWidth / 2));
+      }
+      expect(chevron.width, chevron.height, reason: 'the ▾ is a circle');
+      expect(site.left - neoDb.right, closeTo(8, 0.5));
+      expect(chevron.left - site.right, closeTo(4, 0.5));
+      // The row centred.
+      expect(neoDb.left, closeTo(pageWidth - chevron.right, 0.5));
+    });
+
+    testWidgets('should_pointTheChevronUp_when_theMenuIsClosed', (tester) async {
+      await pump(tester, const NeoDbVoicesFailed());
+      // The menu opens upward from the page's foot.
+      expect(tester.widget<ExpandChevron>(find.byType(ExpandChevron)).expanded, isTrue);
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      expect(tester.widget<ExpandChevron>(find.byType(ExpandChevron)).expanded, isFalse);
     });
 
     testWidgets('should_centreTheSplitButtonAlone_when_neoDbHasNoItem', (tester) async {
       await pump(tester, const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'));
       final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;
-      expect(find.widgetWithText(FilledButton, 'See all on NeoDB'), findsNothing);
-      final split = tester.getRect(find.byType(ExpressiveSplitButton));
-      expect(split.width, lessThan(pageWidth / 2));
-      expect(split.left, closeTo(pageWidth - split.right, 0.5));
+      expect(find.widgetWithText(FilledButton, 'View on NeoDB'), findsNothing);
+      final (site, chevron) = splitParts(tester);
+      expect(site.height, 40);
+      expect(chevron.width, chevron.height);
+      expect(chevron.right - site.left, lessThan(pageWidth / 2));
+      expect(site.left, closeTo(pageWidth - chevron.right, 0.5));
     });
 
     testWidgets('should_unfoldNotOpen_when_foldedVoiceTapped', (tester) async {
@@ -419,7 +440,7 @@ void main() {
       expect(find.text("Couldn't reach NeoDB."), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       // No item yet: NeoDB's own button stays folded; the split button is there.
-      expect(find.text('See all on NeoDB'), findsNothing);
+      expect(find.text('View on NeoDB'), findsNothing);
       expect(tester.widget<Text>(lead).data, 'RYM');
     });
   });

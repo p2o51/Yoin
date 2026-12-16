@@ -24,6 +24,7 @@ const _dir = String.fromEnvironment('YOIN_SCREENSHOT_DIR');
 const _cjkDir = String.fromEnvironment('YOIN_CJK_FONT_DIR');
 
 const _phone = Size(393, 852);
+const _tablet = Size(1280, 800);
 
 Future<void> _loadFonts() async {
   Future<void> load(String family, List<String> files) async {
@@ -73,8 +74,9 @@ void main() {
     required String lang,
     bool menuOpen = false,
     NeoDbVoicesUiState? state,
+    Size size = _phone,
   }) async {
-    tester.view.physicalSize = _phone * 2;
+    tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     tester.view.padding = const FakeViewPadding(top: 36 * 2, bottom: 16 * 2);
     addTearDown(tester.view.reset);
@@ -139,4 +141,18 @@ void main() {
       }, skip: _dir.isEmpty);
     }
   }
+
+  // 51's sketch (2026-12-16): NeoDB's pill, the site's pill and the ▾ circle, all 40 tall, on a phone and a tablet.
+  for (final brightness in Brightness.values) {
+    final theme = brightness.name;
+    testWidgets('sketch phone $theme', (tester) async {
+      await shoot(tester, name: 'sketch-harmony-phone-$theme-zh', brightness: brightness, lang: 'zh');
+    }, skip: _dir.isEmpty);
+    testWidgets('sketch tablet $theme', (tester) async {
+      await shoot(tester, name: 'sketch-harmony-tablet-$theme-zh', brightness: brightness, lang: 'zh', size: _tablet);
+    }, skip: _dir.isEmpty);
+  }
+  testWidgets('sketch menu light', (tester) async {
+    await shoot(tester, name: 'sketch-harmony-menu-light-zh', brightness: Brightness.light, lang: 'zh', menuOpen: true);
+  }, skip: _dir.isEmpty);
 }

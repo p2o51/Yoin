@@ -308,7 +308,7 @@
     <string name="neodb_voices_not_found">NeoDB doesn\'t have this album.</string>
     <string name="neodb_voices_search">Search NeoDB</string>
     <string name="neodb_voices_failed">Couldn\'t reach NeoDB.</string>
-    <string name="neodb_voices_open_neodb">See all on NeoDB</string>
+    <string name="neodb_voices_open_neodb">View on NeoDB</string>
     <!-- The ▾ of the split button at the bottom of 别人怎么说: the other sites to open (RYM, AOTY, Discogs…). -->
     <string name="neodb_voices_more_sites">More sites</string>
 

@@ -512,14 +512,14 @@ struct NeoDBGrade: View {
     }
 }
 
-/// The ways out, pinned over the scrolling words (glass, R1): one centred row, 8 pt apart, nothing stretched
-/// (owner 2026-12-16: two full-width bars stacked were too heavy). NeoDB on the left in the page's accent (the
-/// one final action, R2), then the other places as one Split Button, neutral. Its leading part opens the
-/// [lead] site; the ▾ lists all five, the lead checked, and a pick opens that site and leads from then on.
-/// M3's split shape, as the album page's Play split: full outer corners, small inner ones, 2 pt apart. Both
-/// 44 pt tall. A press squeezes each control (PressScale); nothing lifts or lights up behind it. NeoDB's link
-/// comes with the item, after the page is up: its button grows in from the split's side on a spring and the
-/// split slides over to keep the row centred.
+/// The ways out, pinned over the scrolling words (glass, R1), as 51 sketched them (2026-12-16): one compact
+/// centred row, nothing stretched. NeoDB's pill in the page's accent (the one final action, R2); 8 pt on, the
+/// other places' split, neutral: the [lead] site's name as a pill of its own, and 4 pt on a round ▴ that
+/// lists all five sites (the lead checked; a pick opens that site and leads from then on). The ▴ points up
+/// because the menu opens upwards from the page's bottom, and turns over while it is open. All three are
+/// the same height; a press squeezes each (PressScale), and nothing lifts or lights up behind them. NeoDB's
+/// link comes with the item, after the page is up: its pill grows in from the split's side on a spring and
+/// the split slides over to keep the row centred.
 private struct NeoDBVoicesWaysOut: View {
     var scheme: CoverScheme
     var neoDBUrl: String?
@@ -531,13 +531,15 @@ private struct NeoDBVoicesWaysOut: View {
     private static let gap: CGFloat = 8
     private static let height: CGFloat = 44
     private static let sidePadding: CGFloat = 20
+    /// Between the site's pill and the round ▴.
+    private static let splitGap: CGFloat = 4
 
     var body: some View {
         GlassEffectContainer(spacing: Self.gap) {
             HStack(spacing: Self.gap) {
                 if let neoDBUrl {
                     Button { open(neoDBUrl) } label: {
-                        Text("See all on NeoDB")
+                        Text("View on NeoDB")
                             .yoinRole(Tokens.type.labelLarge, weight: .semibold)
                             .foregroundStyle(scheme.onPrimary)
                             .lineLimit(1)
@@ -557,17 +559,9 @@ private struct NeoDBVoicesWaysOut: View {
     }
 
     private var split: some View {
-        let outer = Self.height / 2
-        let inner = Tokens.bar.SPLIT_INNER_CORNER.cg
-        let leadShape = UnevenRoundedRectangle(topLeadingRadius: outer, bottomLeadingRadius: outer,
-                                               bottomTrailingRadius: inner, topTrailingRadius: inner,
-                                               style: .continuous)
-        let moreShape = UnevenRoundedRectangle(topLeadingRadius: inner, bottomLeadingRadius: inner,
-                                               bottomTrailingRadius: outer, topTrailingRadius: outer,
-                                               style: .continuous)
-        // Own container with 0 spacing, so the halves don't melt into one blob.
-        return GlassEffectContainer(spacing: 0) {
-            HStack(spacing: Tokens.bar.SPLIT_GAP.cg) {
+        // Own container with 0 spacing, so the pill and the circle don't melt into one blob.
+        GlassEffectContainer(spacing: 0) {
+            HStack(spacing: Self.splitGap) {
                 Button { open(targets.url(lead)) } label: {
                     Text(verbatim: lead.name)
                         .yoinRole(Tokens.type.labelLarge)
@@ -575,8 +569,8 @@ private struct NeoDBVoicesWaysOut: View {
                         .lineLimit(1)
                         .padding(.horizontal, Self.sidePadding)
                         .frame(height: Self.height)
-                        .contentShape(leadShape)
-                        .yGlassEffect(tonal, in: leadShape, solid: scheme.surfaceContainerHighest)
+                        .contentShape(.capsule)
+                        .yGlassEffect(tonal, in: .capsule, solid: scheme.surfaceContainerHighest)
                 }
                 .buttonStyle(PressScale())
                 .accessibilityIdentifier("neoDBVoices.elsewhere.lead")
@@ -592,11 +586,11 @@ private struct NeoDBVoicesWaysOut: View {
                         }
                     }
                 } label: {
-                    YoinIcon("chevron_down", size: 18)
+                    YoinIcon("chevron_up", size: 18)
                         .foregroundStyle(scheme.onSurface)
-                        .frame(width: 46, height: Self.height)
-                        .contentShape(moreShape)
-                        .yGlassEffect(tonal, in: moreShape, solid: scheme.surfaceContainerHighest)
+                        .frame(width: Self.height, height: Self.height)
+                        .contentShape(.circle)
+                        .yGlassEffect(tonal, in: .circle, solid: scheme.surfaceContainerHighest)
                 }
                 .menuStyle(.button)
                 .buttonStyle(PressScale())
