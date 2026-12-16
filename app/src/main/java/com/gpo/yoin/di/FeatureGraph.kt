@@ -29,6 +29,7 @@ import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.migration.spotoolfy.IcuWordSegmenter
 import com.gpo.yoin.data.migration.spotoolfy.SpotoolfyImporter
 import com.gpo.yoin.data.local.Profile
+import com.gpo.yoin.data.local.aiSettings
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
@@ -447,6 +448,7 @@ internal class FeatureGraph(
             navidrome = com.gpo.yoin.data.inbox.NavidromeShareReader.over(com.gpo.yoin.data.remote.YoinNetworkCore.apiClient),
             ownHosts = ::ownServerHosts,
             audioFiles = inboxAudioFiles,
+            images = { inboxImages },
             artistLine = { artists ->
                 val distinct = artists.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
                 when (distinct.size) {
@@ -477,6 +479,51 @@ internal class FeatureGraph(
         ).also { it.watch(scope) }
     }
 
+    /**
+     * Screenshots and photos in the Inbox (YOI-97): their copies, the text read off them on the device and the songs
+     * that text names. The worker starts with the first use and runs in the app's scope.
+     */
+    val inboxImages: com.gpo.yoin.data.inbox.image.InboxImages by lazy {
+        val profiles = profileManager()
+        com.gpo.yoin.data.inbox.image.InboxImages(
+            dir = java.io.File(context.noBackupFilesDir, "inbox-images"),
+            repository = inboxRepository,
+            reader = com.gpo.yoin.data.inbox.image.MlKitInboxTextReader(context),
+            finder = com.gpo.yoin.data.inbox.image.ImageSongFinder(
+                object : InboxAccounts {
+                    override suspend fun profiles(): List<Profile> {
+                        val active = profiles.activeProfileId.value
+                        return profiles.profiles.first().sortedByDescending { it.id == active }
+                    }
+
+                    override fun activeProfileId(): String? = profiles.activeProfileId.value
+
+                    override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                        profiles.withSourceFor(profileId, block)
+                },
+            ),
+            // The names in a picture's text: Gemini Nano where this device has it ready, else the AI service set up
+            // in Settings (the text only), else the rules.
+            names = com.gpo.yoin.data.inbox.image.ImageNameReader(
+                device = {
+                    val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    if (foreground && geminiNanoModel.status() == com.gpo.yoin.data.highlight.NanoStatus.AVAILABLE) {
+                        com.gpo.yoin.data.inbox.image.NanoSongNameModel(geminiNanoModel)
+                    } else {
+                        null
+                    }
+                },
+                cloud = {
+                    storage.aiProviderStore.aiSettings().takeIf { it.isReady }?.let { ai ->
+                        com.gpo.yoin.data.inbox.image.CloudSongNameModel { prompt ->
+                            network.geminiService.complete(ai, prompt, timeoutSeconds = INBOX_NAMES_TIMEOUT_SECONDS)
+                        }
+                    }
+                },
+            ),
+        ).also { it.start(scope) }
+    }
+
     /** The Open in Yoin card's 加入收件箱. */
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox by lazy {
         com.gpo.yoin.data.inbox.OpenInInbox(scope, inboxCoordinator)
@@ -497,6 +544,9 @@ internal class FeatureGraph(
         userRating = null,
     )
 }
+
+/** The AI service in Settings gets this long to name the songs in a picture's text. */
+private const val INBOX_NAMES_TIMEOUT_SECONDS = 25L
 
 /** A mention's thumbnail and peek card's cover, requested once at the larger (peek) size. */
 internal const val MentionArtworkSizePx = 240

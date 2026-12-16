@@ -75,6 +75,8 @@ internal class StorageGraph(
             .addMigrations(*YoinDatabaseMigrations.ALL)
             // v45 → v46: the Gemini key moves out of Room (Auto Backup) into the no-backup AI store.
             .addMigrations(geminiKeyOutMigration { key -> aiProviderStore.adoptMovedGeminiKey(key) })
+            // v46 → v47: the Inbox's screenshots and photos (YOI-97).
+            .addMigrations(com.gpo.yoin.data.local.MIGRATION_INBOX_IMAGE)
             .addCallback(YoinDatabaseMigrations.createCallback)
             // Safeguard for restoring a newer schema backup onto an older app build.
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)

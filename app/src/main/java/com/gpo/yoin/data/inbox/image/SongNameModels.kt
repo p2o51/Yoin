@@ -1,0 +1,214 @@
+package com.gpo.yoin.data.inbox.image
+
+import com.google.mlkit.genai.schema.annotations.Generable
+import com.google.mlkit.genai.schema.annotations.Guide
+import com.gpo.yoin.data.highlight.LyricHighlightModel
+import com.gpo.yoin.data.highlight.NanoAnswer
+import com.gpo.yoin.data.highlight.NanoTypedAnswer
+import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/*
+ * Song names out of a picture's text by a language model (YOI-97, 51's 2026-12-16 call): the text read on the
+ * device goes to a model, never the picture. Gemini Nano on the device when it has it; else the AI service the
+ * listener set up in Settings; else Yoin's own rules ([RuleSongExtractor]). What a model names is only a candidate,
+ * looked for in the accounts like any other ([ImageSongFinder]).
+ */
+
+/** Who picked the names out of a picture's text; stored as [code] (`inbox_images.namesBy`). */
+enum class NamesBy(val code: String) {
+    /** Gemini Nano, on this device. */
+    Device("device"),
+
+    /** The AI service set up in Settings: the text read (never the picture) was sent to it. */
+    Cloud("cloud"),
+
+    /** Yoin's rules, on this device. */
+    Rules("rules"),
+    ;
+
+    companion object {
+        fun of(code: String?): NamesBy? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/** One song a model says the text names. */
+data class AiSongName(val title: String, val artist: String?, val album: String?)
+
+/** A language model asked which songs a picture's text names: the text only, never the picture. */
+fun interface SongNameModel {
+    /** The songs named (empty when it names none); null when it couldn't answer now. */
+    suspend fun names(text: String): List<AiSongName>?
+}
+
+/** Structured output for Gemini Nano (ML Kit GenAI Prompt API). */
+@Generable(description = "Songs named in text read off a screenshot")
+data class SongNamesSchema(
+    @Guide(description = "Each song the text names, at most 5, most likely first; empty when it names none", maxItems = 5)
+    val songs: List<SongNameSchema>,
+)
+
+@Generable(description = "One song named in the text")
+data class SongNameSchema(
+    @Guide(description = "The song's title exactly as written in the text, without quotes or brackets")
+    val title: String,
+    @Guide(description = "The artist as written in the text, or empty when the text doesn't name one")
+    val artist: String,
+    @Guide(description = "The album as written in the text, or empty when the text doesn't name one")
+    val album: String,
+)
+
+/** The question asked of every model, and the reading of its answer. */
+object SongNamePrompt {
+    /** Text past this is left out: a screenshot's song names are near its top, and the device model's window is small. */
+    const val MAX_TEXT_CHARS = 2_500
+    const val MAX_SONGS = CombinedExtractor.MAX_CANDIDATES
+    const val MAX_OUTPUT_TOKENS = 320
+    const val TEMPERATURE = 0.1f
+    const val TOP_K = 8
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun systemInstruction(): String =
+        "You find song names in text that was read off a phone screenshot (a social post, a music player, a playlist, " +
+            "a chat). The text may be Chinese, Japanese, Korean or English and may contain reading mistakes, buttons, " +
+            "counts and usernames. List only songs the text actually names; copy titles and artists exactly as " +
+            "written, without quotes or brackets; leave artist or album empty when the text doesn't say. Never " +
+            "invent a song. At most $MAX_SONGS, most likely first. Answer with JSON only: " +
+            "{\"songs\":[{\"title\":\"…\",\"artist\":\"…\",\"album\":\"…\"}]}"
+
+    fun userPrompt(text: String): String = "Text:\n" + text.take(MAX_TEXT_CHARS)
+
+    /** One prompt for models with no system instruction. */
+    fun prompt(text: String): String = systemInstruction() + "\n\n" + userPrompt(text)
+
+    /** Reads `{"songs":[…]}` (or a bare array), in a code fence or not; null when it isn't that. */
+    fun parse(raw: String): List<AiSongName>? {
+        val body = raw.trim().removeFence()
+        val start = body.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) return null
+        val end = body.lastIndexOf(if (body[start] == '{') '}' else ']')
+        if (end <= start) return null
+        val root = runCatching { json.parseToJsonElement(body.substring(start, end + 1)) }.getOrNull() ?: return null
+        val list = when (root) {
+            is JsonArray -> root
+            is JsonObject -> root["songs"] as? JsonArray ?: return null
+            else -> return null
+        }
+        return list.mapNotNull { item ->
+            val song = item as? JsonObject ?: return@mapNotNull null
+            val title = song.string("title") ?: return@mapNotNull null
+            AiSongName(title, song.string("artist"), song.string("album"))
+        }.let(::tidy)
+    }
+
+    /** Blank and noise titles out, empty artists and albums to null, each title once, at most [MAX_SONGS]. */
+    fun tidy(names: List<AiSongName>): List<AiSongName> = names
+        .map { n -> AiSongName(n.title.trim(), n.artist?.trim()?.takeIf(String::isNotEmpty), n.album?.trim()?.takeIf(String::isNotEmpty)) }
+        .filter { it.title.isNotEmpty() && it.title.length <= MAX_TITLE && !(ImageNoise.isNoise(it.title) && !ImageNoise.isSingleSyllable(it.title)) }
+        .distinctBy { ImageNoise.fold(it.title) + "|" + ImageNoise.fold(it.artist.orEmpty()) }
+        .take(MAX_SONGS)
+
+    private const val MAX_TITLE = 60
+
+    private fun String.removeFence(): String {
+        if (!startsWith("```")) return this
+        return substringAfter('\n', "").substringBeforeLast("```").trim()
+    }
+
+    private fun JsonObject.string(key: String): String? =
+        ((this[key] as? JsonPrimitive)?.contentOrNull)?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() != "null" }
+}
+
+/** Gemini Nano through the shared on-device model: structured output where AICore has it, else plain text. */
+class NanoSongNameModel(private val model: LyricHighlightModel) : SongNameModel {
+    override suspend fun names(text: String): List<AiSongName>? {
+        val typed = model.answerTyped(
+            schema = SongNamesSchema::class,
+            userPrompt = SongNamePrompt.userPrompt(text),
+            systemInstruction = SongNamePrompt.systemInstruction(),
+            maxOutputTokens = SongNamePrompt.MAX_OUTPUT_TOKENS,
+            temperature = SongNamePrompt.TEMPERATURE,
+            topK = SongNamePrompt.TOP_K,
+        )
+        return when (typed) {
+            is NanoTypedAnswer.Value -> SongNamePrompt.tidy(typed.value.songs.map { AiSongName(it.title, it.artist, it.album) })
+            NanoTypedAnswer.Unsupported -> when (
+                val answer = model.answer(
+                    prompt = SongNamePrompt.prompt(text),
+                    maxOutputTokens = SongNamePrompt.MAX_OUTPUT_TOKENS,
+                    temperature = SongNamePrompt.TEMPERATURE,
+                    topK = SongNamePrompt.TOP_K,
+                )
+            ) {
+                is NanoAnswer.Text -> SongNamePrompt.parse(answer.text)
+                NanoAnswer.Busy, NanoAnswer.QuotaExhausted, NanoAnswer.NotForeground, is NanoAnswer.Failed -> null
+            }
+            NanoTypedAnswer.Busy, NanoTypedAnswer.QuotaExhausted, NanoTypedAnswer.NotForeground, is NanoTypedAnswer.Failed -> null
+        }
+    }
+}
+
+/** The AI service set up in Settings, through [generate] (text in, text out); a failed call is no answer. */
+class CloudSongNameModel(private val generate: suspend (prompt: String) -> String) : SongNameModel {
+    override suspend fun names(text: String): List<AiSongName>? =
+        runSuspendCatching { generate(SongNamePrompt.prompt(text)) }.getOrNull()?.let(SongNamePrompt::parse)
+}
+
+/**
+ * The names in a picture's text: a model's first ([device], else [cloud]), then the rules' to fill the rest; the
+ * rules alone when there is no model, or the one there is gave no usable answer in time. A device model that fails
+ * doesn't hand the text to the cloud: the listener's text leaves the device only when there is no device model.
+ */
+class ImageNameReader(
+    private val device: suspend () -> SongNameModel?,
+    private val cloud: suspend () -> SongNameModel?,
+    private val rules: SongCandidateExtractor = RuleSongExtractor,
+    private val deviceTimeoutMs: Long = DEVICE_TIMEOUT_MS,
+    private val cloudTimeoutMs: Long = CLOUD_TIMEOUT_MS,
+) {
+    data class Read(val candidates: List<SongCandidate>, val by: NamesBy)
+
+    suspend fun read(text: OcrText): Read {
+        val byRules = rules.extract(text)
+        if (text.isEmpty) return Read(byRules, NamesBy.Rules)
+        val nano = runSuspendCatching { device() }.getOrNull()
+        val (model, by, timeout) = when {
+            nano != null -> Triple(nano, NamesBy.Device, deviceTimeoutMs)
+            else -> runSuspendCatching { cloud() }.getOrNull()?.let { Triple(it, NamesBy.Cloud, cloudTimeoutMs) }
+                ?: return Read(byRules, NamesBy.Rules)
+        }
+        val names = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(text.text) }.getOrNull() }
+            ?: return Read(byRules, NamesBy.Rules)
+        val byModel = names.map { name ->
+            SongCandidate(
+                title = name.title,
+                artist = name.artist,
+                rule = CandidateRule.Model,
+                lines = linesNaming(text, name),
+                album = name.album,
+            )
+        }
+        val candidates = (byModel + byRules).distinctBy { it.key }.take(CombinedExtractor.MAX_CANDIDATES)
+        return Read(candidates, by)
+    }
+
+    /** The lines the title (and the artist) were read from, for the opened picture's marks. */
+    private fun linesNaming(text: OcrText, name: AiSongName): List<Int> {
+        val wanted = listOfNotNull(name.title, name.artist).map(ImageNoise::fold)
+        return text.lines.indices.filter { i ->
+            val line = ImageNoise.fold(text.lines[i].text)
+            wanted.any { it.isNotEmpty() && it in line }
+        }
+    }
+
+    companion object {
+        const val DEVICE_TIMEOUT_MS = 20_000L
+        const val CLOUD_TIMEOUT_MS = 30_000L
+    }
+}

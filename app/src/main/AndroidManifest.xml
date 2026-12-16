@@ -35,6 +35,13 @@
         <package android:name="com.google.android.aicore" />
         <package android:name="com.google.android.as" />
         <package android:name="com.google.android.as.oss" />
+        <!-- The Inbox's 用 Google Lens 看 (YOI-97): which app takes an image sent to it (Lens, else the Google app). -->
+        <package android:name="com.google.ar.lens" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
     </queries>
 
     <application
@@ -308,7 +315,19 @@
                 <data android:mimeType="application/ogg" />
                 <data android:mimeType="application/x-flac" />
             </intent-filter>
+            <!-- YOI-97: screenshots and photos shared in, one or several; the song in one is found on the device. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
+        <!-- An image kept in the Inbox, opened (YOI-97): the songs found in it, picking words, Google Lens. -->
+        <activity
+            android:name=".ui.inbox.image.InboxImageActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <!-- The Spotoolfy recap (docs/spotoolfy-migration.md §6). Plain Activity: native cross-Activity
              predictive back to the landing or to Settings. -->
         <activity
@@ -396,6 +415,12 @@
                     android:pathPrefix="/neodb/callback" />
             </intent-filter>
         </activity>
+
+        <!-- ML Kit text recognition (the Inbox's screenshots, YOI-97): Play services fetches the Chinese and
+             Japanese models with the app rather than on the first screenshot. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr_chinese,ocr_japanese,ocr_korean" />
 
         <!-- Files handed to other apps via the share sheet (lyrics image card:
              ui/nowplaying/LyricsShareCard.kt, paths in res/xml/file_paths.xml). -->

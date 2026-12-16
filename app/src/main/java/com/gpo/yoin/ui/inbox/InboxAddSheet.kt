@@ -284,8 +284,22 @@ private fun InboxRecognizeState.showsField(): Boolean = this is InboxRecognizeSt
 private const val TintStiffness = 20f
 
 /**
- * The clipboard's text, read now (on 粘贴链接's tap, never ahead of it: Android 13+ shows its "pasted from your
- * clipboard" note); null when it holds none or can't be read.
+ * The picture on the clipboard (a copied screenshot), read now (on 粘贴's tap, never ahead of it: Android 13+ shows
+ * its "pasted from your clipboard" note); null when it holds none.
+ */
+internal fun readClipboardImage(context: Context): android.net.Uri? {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
+    return runCatching {
+        val clip = clipboard.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
+        val description = clip.description
+        val uri = clip.getItemAt(0).uri ?: return null
+        val type = description.takeIf { it.mimeTypeCount > 0 }?.getMimeType(0) ?: context.contentResolver.getType(uri)
+        uri.takeIf { type?.startsWith("image/") == true }
+    }.getOrNull()
+}
+
+/**
+ * The clipboard's text, read now (on 粘贴链接's tap, never ahead of it); null when it holds none or can't be read.
  */
 internal fun readClipboardText(context: Context): String? {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
