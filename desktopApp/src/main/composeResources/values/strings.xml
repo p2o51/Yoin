@@ -536,6 +536,7 @@
     <string name="playback_skipped">Couldn't play “%1$s”. Skipped to the next song.</string>
     <string name="playback_stopped">Couldn't play %1$d songs in a row, so playback stopped.</string>
     <string name="playback_stopped_one">Couldn't play “%1$s”.</string>
+    <string name="playback_restricted">Your Apple account's content restrictions block “%1$s” in other apps. Allow explicit content under Parental Controls at music.apple.com, then try again.</string>
     <string name="playback_reconnecting">Connection lost. “%1$s” carries on from here when it's back.</string>
     <string name="album_about">About</string>
     <string name="album_about_read_all">Read all</string>
