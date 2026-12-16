@@ -99,4 +99,5 @@ private fun InboxKind.labelRes(): Int = when (this) {
     InboxKind.Album -> R.string.library_part_albums
     InboxKind.Playlist -> R.string.library_part_playlists
     InboxKind.Artist -> R.string.library_part_artists
+    InboxKind.Image -> R.string.library_part_images
 }

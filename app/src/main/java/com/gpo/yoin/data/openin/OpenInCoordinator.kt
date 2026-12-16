@@ -371,6 +371,13 @@ class OpenInCoordinator(
      * Shared text opened at once (the share sheet's 在 Yoin 中打开 / 在 Yoin 中搜索): its music link through
      * [open], any other text (or a link that leads nowhere, or one from a service turned off) into Library search.
      */
+    /** Yoin's own Library search for [query] (换一首, 在 Yoin 里搜 on an Inbox picture, YOI-97). */
+    fun searchLibrary(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        scope.launch { requestChannel.send(OpenInRequest.SearchLibrary(trimmed)) }
+    }
+
     fun openShared(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
