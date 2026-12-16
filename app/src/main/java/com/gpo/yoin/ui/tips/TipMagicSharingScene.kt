@@ -388,6 +388,10 @@ private class DemoShareSearch(
             },
             aggregate = AggregateState.Ready("https://song.link/demo", 14),
             friends = friends.toSet(),
+            // The apps with no search of their own (song.link's link, or "Search on …"): last, as the session lays them.
+            unsearchable = services.filterTo(mutableSetOf()) { service ->
+                (results[service] as? ServiceResult.Found)?.candidates?.all { it.viaAggregate } ?: true
+            },
         )
     }
 }

@@ -78,7 +78,8 @@ class ShareElsewhereSessionTest {
         services: List<YoinMusicLinkService>,
         searcher: ShareElsewhereSearcher,
         aggregate: AggregateLinkClient?,
-    ) = ShareElsewhereSession(subject, services, searcher, aggregate, backgroundScope, region = "JP")
+        friends: Set<YoinMusicLinkService> = emptySet(),
+    ) = ShareElsewhereSession(subject, services, searcher, aggregate, backgroundScope, region = "JP", friends = friends)
 
     private fun ShareElsewhereState.result(service: YoinMusicLinkService) = slots.first { it.service == service }.result
 
@@ -325,8 +326,48 @@ class ShareElsewhereSessionTest {
     }
 
     @Test
+    fun should_placeUnsearchableServicesLast_fromTheFirstFrame() = runTest {
+        // The listener's order (friends' apps first, as forSubject gives it) puts TIDAL and Qobuz ahead of searchable ones.
+        val services = listOf(Tidal, QQMusic, Qobuz, AppleMusic, NetEaseMusic)
+        val searcher = FakeSearcher(setOf(AppleMusic, QQMusic, NetEaseMusic))
+        val link = CompletableDeferred<AggregateLinks?>()
+        val session = session(spotifySubject, services, searcher, FakeAggregate { link.await() }, friends = setOf(Tidal, QQMusic))
+        val expected = listOf(QQMusic, AppleMusic, NetEaseMusic, Tidal, Qobuz)
+
+        // Before anything is searched: Yoin can't search TIDAL or Qobuz, so they already sit at the bottom.
+        assertEquals(setOf(Tidal, Qobuz), session.state.value.unsearchable)
+        assertEquals(expected, session.state.value.cards.map { it.service })
+        assertTrue(session.state.value.slots.all { it.result == ServiceResult.Loading })
+        session.start()
+        runCurrent()
+        assertEquals(expected, session.state.value.cards.map { it.service })
+
+        // song.link pairs TIDAL (a filled tile) and not Qobuz (去平台里搜): neither moves.
+        link.complete(AggregateLinks("https://song.link/s/3dPt", mapOf("tidal" to "https://listen.tidal.com/track/1")))
+        runCurrent()
+        assertTrue(session.state.value.result(Tidal) is ServiceResult.Found)
+        assertTrue(session.state.value.result(Qobuz) is ServiceResult.SearchOnWeb)
+        assertEquals(expected, session.state.value.cards.map { it.service })
+
+        searcher.answer(NetEaseMusic, listOf(candidate(NetEaseMusic)))
+        runCurrent()
+        assertEquals(expected, session.state.value.cards.map { it.service })
+        searcher.answer(QQMusic, emptyList())
+        searcher.fail(AppleMusic, IOException("offline"))
+        runCurrent()
+        assertEquals(SharePhase.Done, session.state.value.phase)
+        assertEquals(expected, session.state.value.cards.map { it.service })
+
+        // A new search: every searchable tile reloads, the unsearchable ones offer their own search at once; still in place.
+        session.search("夜に駆ける")
+        runCurrent()
+        assertTrue(session.state.value.result(Tidal) is ServiceResult.SearchOnWeb)
+        assertEquals(expected, session.state.value.cards.map { it.service })
+    }
+
+    @Test
     fun should_orderTilesByServiceOrderAlone_forEveryArrivalOrder() {
-        val services = listOf(AppleMusic, QQMusic, NetEaseMusic, YoinMusicLinkService.Deezer, Tidal)
+        val services = listOf(Tidal, AppleMusic, QQMusic, NetEaseMusic, YoinMusicLinkService.Deezer)
         val answers: Map<YoinMusicLinkService, ServiceResult> = mapOf(
             AppleMusic to ServiceResult.Found(listOf(candidate(AppleMusic))),
             QQMusic to ServiceResult.Empty,
@@ -334,8 +375,11 @@ class ShareElsewhereSessionTest {
             YoinMusicLinkService.Deezer to ServiceResult.Found(listOf(candidate(YoinMusicLinkService.Deezer))),
             Tidal to ServiceResult.SearchOnWeb("https://tidal.com/search?q=x"),
         )
-        listOf(emptySet(), setOf(NetEaseMusic, Tidal)).forEach { friends ->
-            val expected = services.sortedBy { if (it in friends) 0 else 1 }
+        // TIDAL can't be searched: last, even as a friend's app; the searchable ones keep the listener's order.
+        listOf(
+            emptySet<YoinMusicLinkService>() to listOf(AppleMusic, QQMusic, NetEaseMusic, YoinMusicLinkService.Deezer, Tidal),
+            setOf(NetEaseMusic, Tidal) to listOf(NetEaseMusic, AppleMusic, QQMusic, YoinMusicLinkService.Deezer, Tidal),
+        ).forEach { (friends, expected) ->
             permutations(services).forEach { arrival ->
                 var state = ShareElsewhereState(
                     subject = spotifySubject,
@@ -343,6 +387,7 @@ class ShareElsewhereSessionTest {
                     slots = services.map { ServiceSlot(it, ServiceResult.Loading) },
                     aggregate = AggregateState.Unavailable,
                     friends = friends,
+                    unsearchable = setOf(Tidal),
                 )
                 assertEquals(expected, state.cards.map { it.service })
                 arrival.forEach { service ->
@@ -351,6 +396,22 @@ class ShareElsewhereSessionTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun should_keepUnsearchableServicesInTheirOwnOrder_atTheBottom() {
+        val services = listOf(YoinMusicLinkService.LineMusic, AppleMusic, Qobuz, QQMusic, AmazonMusic)
+        val state = ShareElsewhereState(
+            subject = spotifySubject,
+            query = spotifySubject.defaultQuery,
+            slots = services.map { ServiceSlot(it, ServiceResult.Loading) },
+            aggregate = AggregateState.Unavailable,
+            unsearchable = setOf(YoinMusicLinkService.LineMusic, Qobuz, AmazonMusic),
+        )
+        assertEquals(
+            listOf(AppleMusic, QQMusic, YoinMusicLinkService.LineMusic, Qobuz, AmazonMusic),
+            state.cards.map { it.service },
+        )
     }
 
     private fun <T> permutations(items: List<T>): List<List<T>> =

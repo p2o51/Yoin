@@ -48,12 +48,19 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
     /**
      * The everyday song's panel part-way through its searches (YOI-99): the [arrived] services have answered as in
      * [Scenario.Track] ([notFound] with nothing instead), the rest are still searching, and song.link's page is
-     * read once [linkReady].
+     * read once [linkReady]. [friends]: the listener's friends' apps, first in the slots as the session lays them.
      */
-    fun filling(arrived: Set<YoinMusicLinkService>, linkReady: Boolean, notFound: YoinMusicLinkService? = null): ShareElsewhereState {
+    fun filling(
+        arrived: Set<YoinMusicLinkService>,
+        linkReady: Boolean,
+        notFound: YoinMusicLinkService? = null,
+        friends: List<YoinMusicLinkService> = emptyList(),
+    ): ShareElsewhereState {
         val done = everyday()
+        val order = ShareElsewhereServices.forSubject(done.subject, done.slots.map { it.service }.toSet(), friends)
         return done.copy(
-            slots = done.slots.map { slot ->
+            friends = friends.toSet(),
+            slots = order.map { service -> done.slots.first { it.service == service } }.map { slot ->
                 when {
                     slot.service !in arrived -> slot.copy(result = ServiceResult.Loading)
                     slot.service == notFound -> slot.copy(result = ServiceResult.Empty)
@@ -85,6 +92,7 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
                 )
             },
             aggregate = aggregate,
+            unsearchable = services.filterTo(mutableSetOf()) { it in NoSearch },
         )
     }
 
@@ -298,6 +306,9 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
     }
 
     companion object {
+        /** The services [com.gpo.yoin.data.shareelsewhere.NetworkShareElsewhereSearcher] can't search without a Spotify account. */
+        val NoSearch: Set<YoinMusicLinkService> = setOf(Spotify, Tidal, AmazonMusic, Qobuz, LineMusic)
+
         /** Cover key → two gradient colours and a label, drawn by the render harness. */
         val Covers: Map<String, Triple<Long, Long, String>> = mapOf(
             "book" to Triple(0xFFF43F5E, 0xFF7C3AED, "THE BOOK"),

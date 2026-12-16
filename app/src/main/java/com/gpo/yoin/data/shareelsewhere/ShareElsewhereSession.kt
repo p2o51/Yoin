@@ -43,6 +43,7 @@ class ShareElsewhereSession(
             slots = services.map { ServiceSlot(it, ServiceResult.Loading) },
             aggregate = if (aggregateEligible()) AggregateState.Loading else AggregateState.Unavailable,
             friends = friends,
+            unsearchable = services.filterTo(mutableSetOf()) { !searcher.canSearch(it, subject.kind) },
         ),
     )
     val state: StateFlow<ShareElsewhereState> = _state.asStateFlow()

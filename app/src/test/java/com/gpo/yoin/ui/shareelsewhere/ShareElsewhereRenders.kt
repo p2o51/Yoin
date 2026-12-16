@@ -192,6 +192,40 @@ abstract class ShareElsewhereRenderBase {
         saveStrip(dir, frames)
     }
 
+    /**
+     * The panel as it opens (`bottom-0ms.png`, nothing answered) and once every service has (`bottom-done.png`),
+     * with LINE MUSIC and QQ Music as the friends' apps: LINE MUSIC, which Yoin can't search, sits at the bottom with
+     * the other such services from the first frame, and no tile moves between the two (YOI-99).
+     */
+    protected fun bottom() {
+        val dir = requireOut()
+        val fixtures = fixtures(dir)
+        val friends = listOf(com.gpo.yoin.shared.openin.YoinMusicLinkService.LineMusic, com.gpo.yoin.shared.openin.YoinMusicLinkService.QQMusic)
+        var state by androidx.compose.runtime.mutableStateOf(fixtures.filling(emptySet(), linkReady = false, friends = friends))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                ProvidePreviewWindow(widthDp = 412, heightDp = 1400) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalStaggerEnabled provides false) {
+                        SheetFrame(rises = false, fullHeight = true) { bottom ->
+                            ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        save(dir, "bottom-0ms")
+        state = fixtures.filling(
+            fixtures.fillingServices.toSet(),
+            linkReady = true,
+            notFound = com.gpo.yoin.shared.openin.YoinMusicLinkService.Deezer,
+            friends = friends,
+        )
+        settle()
+        save(dir, "bottom-done")
+    }
+
     /** [frames] side by side, cropped to the tiles' band, each labelled with its time. */
     private fun saveStrip(dir: File, frames: List<Bitmap>) {
         val first = frames.first()
@@ -421,4 +455,11 @@ class ShareElsewhereRendersFill : ShareElsewhereRenderBase() {
 @Config(qualifiers = "zh-rCN-w412dp-h1400dp-notnight-xxhdpi")
 class ShareElsewhereRendersFillMoments : ShareElsewhereRenderBase() {
     @Test fun moments() = fill(heightDp = 1400, fade = false)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w412dp-h1400dp-notnight-xxhdpi")
+class ShareElsewhereRendersBottom : ShareElsewhereRenderBase() {
+    @Test fun moments() = bottom()
 }

@@ -154,8 +154,13 @@ data class ShareElsewhereState(
     val serviceQueries: Map<YoinMusicLinkService, String> = emptyMap(),
     /** What the listener chose for a card; otherwise it shows its best match. */
     val picks: Map<YoinMusicLinkService, ShareCandidate> = emptyMap(),
-    /** The listener's friends' apps: their tiles come first, whatever their state. */
+    /** The listener's friends' apps: their tiles come first among the services Yoin can search. */
     val friends: Set<YoinMusicLinkService> = emptySet(),
+    /**
+     * Services Yoin can't search ([ShareElsewhereSearcher.canSearch] false when the panel opened): their tiles sit
+     * after every searchable one from the first frame, filled by song.link's link or offering their own search.
+     */
+    val unsearchable: Set<YoinMusicLinkService> = emptySet(),
 ) {
     fun queryFor(service: YoinMusicLinkService): String = serviceQueries[service] ?: query
 
@@ -164,13 +169,14 @@ data class ShareElsewhereState(
         picks[service] ?: (slots.firstOrNull { it.service == service }?.result as? ServiceResult.Found)?.candidates?.firstOrNull()
 
     /**
-     * The service tiles, one per service, in the panel's fixed order: the listener's friends' apps first (in their
-     * order), then the rest as [slots] hold them. Only the order decides where a tile sits, never what a service
-     * answered or when (owner 2026-12-16, YOI-99): a tile fills in where it stands, and one that found nothing, or
-     * that Yoin can't search, stays put as a quiet tile of its own.
+     * The service tiles, one per service, in the panel's fixed order: the services Yoin can search first, the
+     * listener's friends' apps leading (in their order), then the rest as [slots] hold them; after them every
+     * [unsearchable] service, in the same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order
+     * decides where a tile sits, never what a service answered or when (YOI-99): a tile fills in where it stands,
+     * and one that found nothing stays put as a quiet tile of its own.
      */
     val cards: List<ServiceSlot>
-        get() = slots.sortedBy { if (it.service in friends) 0 else 1 }
+        get() = slots.sortedWith(compareBy({ it.service in unsearchable }, { it.service !in friends }))
 
     /** The listener changed the search: song.link's page names the subject, not the new words, so it steps aside. */
     val queryEdited: Boolean get() = query != subject.defaultQuery

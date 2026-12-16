@@ -2501,6 +2501,10 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [
+                "Qobuz",
+                "Tidal"
+            ],
             "cards": [
                 "AppleMusic",
                 "QQMusic",
@@ -2523,15 +2527,15 @@
             "slots": [
                 {
                     "service": "Tidal",
-                    "state": "Empty"
-                },
-                {
-                    "service": "AppleMusic",
                     "state": "Found"
                 },
                 {
                     "service": "QQMusic",
                     "state": "Loading"
+                },
+                {
+                    "service": "AppleMusic",
+                    "state": "Found"
                 },
                 {
                     "service": "NetEaseMusic",
@@ -2546,17 +2550,18 @@
                 "QQMusic",
                 "Tidal"
             ],
+            "unsearchable": [
+                "Tidal"
+            ],
             "cards": [
-                "Tidal",
                 "QQMusic",
                 "AppleMusic",
                 "NetEaseMusic",
-                "Deezer"
-            ],
-            "webOnly": [],
-            "empty": [
+                "Deezer",
                 "Tidal"
             ],
+            "webOnly": [],
+            "empty": [],
             "phase": "Partial",
             "nothingFound": false
         },
@@ -2572,6 +2577,7 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [],
             "cards": [
                 "AppleMusic",
                 "QQMusic"
@@ -2597,6 +2603,9 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [
+                "Tidal"
+            ],
             "cards": [
                 "AppleMusic",
                 "QQMusic",
@@ -2624,6 +2633,7 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [],
             "cards": [
                 "AppleMusic",
                 "QQMusic"
@@ -2663,6 +2673,10 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [
+                "Qobuz",
+                "Tidal"
+            ],
             "cards": [
                 "AppleMusic",
                 "QQMusic",
@@ -2678,6 +2692,49 @@
                 "Deezer"
             ],
             "phase": "Partial",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "Qobuz",
+                    "state": "Loading"
+                },
+                {
+                    "service": "AppleMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "LineMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "AmazonMusic",
+                    "state": "Loading"
+                }
+            ],
+            "friends": [
+                "Qobuz"
+            ],
+            "unsearchable": [
+                "AmazonMusic",
+                "LineMusic",
+                "Qobuz"
+            ],
+            "cards": [
+                "AppleMusic",
+                "QQMusic",
+                "Qobuz",
+                "LineMusic",
+                "AmazonMusic"
+            ],
+            "webOnly": [],
+            "empty": [],
+            "phase": "Loading",
             "nothingFound": false
         }
     ],
