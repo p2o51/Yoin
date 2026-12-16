@@ -107,7 +107,12 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
 
 - **Apple Music**: MusicKit is Mac-only. Settings shows no Add Apple Music on Windows (`DesktopOs.isMac`); an Apple
   Music song that reaches the player is skipped with a notice. The devices popover names Windows' sound settings
-  (`ms-settings:sound`), not AirPlay.
+  (`ms-settings:sound`), not AirPlay; its rows say This PC and Windows sound output (2026-12-17: they used to say
+  macOS sound output and Play on this Mac).
+- **DLNA speakers** work as on the Mac (Play on, a Navidrome / Subsonic account; `docs/platforms.md` §1a). Discovery
+  sends SSDP from an ephemeral UDP port and reads the unicast replies, which Windows Firewall lets through as answers
+  to the search; a speaker on a network marked Public may still not answer. Not yet tried against a real speaker on
+  Windows.
 - **Spotify**: Spotify Connect over the Web API works as on the Mac; sign-in uses the loopback redirect above. Open
   Spotify launches the app through `spotify:`.
 - **Menus**: none (51, YOI-75: Windows apps don't have a menu bar). Every command is a shortcut, a control in the

@@ -48,6 +48,16 @@ import com.gpo.yoin.desktop.res.store_show_file
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.FakeSubsonicServer
+import com.gpo.yoin.desktop.dlna.DlnaCast
+import com.gpo.yoin.desktop.dlna.FakeDlnaRenderer
+import com.gpo.yoin.desktop.dlna.device
+import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
+import com.gpo.yoin.desktop.spotify.SpotifyConnectPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryItem
@@ -106,6 +116,8 @@ class PopupShotsUiTest {
     @AfterTest
     fun tearDown() {
         subsonic.close()
+        renderers.forEach { it.close() }
+        castScope.cancel()
         Locale.setDefault(savedLocale)
     }
 
@@ -116,8 +128,17 @@ class PopupShotsUiTest {
 
     private val titles = listOf("潮汐表", "北岸", "灯塔", "Glass Orchard", "夜航", "Night Ferry", "雾港", "Soda Light")
 
-    private fun app(): Pair<YoinApp, List<TrackItem>> {
-        val tracks = titles.mapIndexed { i, t -> TrackItem(DesktopTrack("al-yehang-t${i + 1}", DesktopSource.SUBSONIC, t, "林间", "夜航", null, 200_000L + i * 7_000), number = i + 1, albumId = "al-yehang") }
+    /** DLNA renderers on the "network" of the devices shots (in-process, [FakeDlnaRenderer]). */
+    private val renderers = mutableListOf<FakeDlnaRenderer>()
+    private val castScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun app(cast: Boolean = false): Pair<YoinApp, List<TrackItem>> {
+        val tracks = titles.mapIndexed { i, t ->
+            TrackItem(
+                DesktopTrack("al-yehang-t${i + 1}", DesktopSource.SUBSONIC, t, "林间", "夜航", null, 200_000L + i * 7_000, streamUrl = "${subsonic.url}/rest/stream?id=al-yehang-t${i + 1}"),
+                number = i + 1, albumId = "al-yehang",
+            )
+        }
         subsonic.starred += SONG
         val store = LocalStore(null)
         val secrets = InMemorySecretStore().apply { put("nav", SubsonicSecret("token", "salt").encode()) }
@@ -134,7 +155,17 @@ class PopupShotsUiTest {
         val player = FakeDesktopPlayer(
             DesktopPlaybackState(queue = tracks.map { it.track }, index = 2, isPlaying = true, positionMs = 36_000, positionSampledAtMs = System.nanoTime() / 1_000_000, durationMs = 247_000),
         )
-        val app = YoinApp(store, secrets, NoTokens, player)
+        val app = YoinApp(
+            store, secrets, NoTokens,
+            if (cast) {
+                RoutingDesktopPlayer(
+                    player, SpotifyConnectPlayer(castScope),
+                    DlnaCast(castScope, discovery = { renderers.map { it.device() } }, pollMs = 250),
+                )
+            } else {
+                player
+            },
+        )
         app.knowItems(tracks)
         return app to tracks
     }
@@ -192,9 +223,9 @@ class PopupShotsUiTest {
         }
     }
 
-    private fun shot(name: String, setup: YoinApp.() -> Unit = {}, block: DesktopComposeUiTest.(YoinApp, List<TrackItem>, String) -> Unit) {
+    private fun shot(name: String, setup: YoinApp.() -> Unit = {}, cast: Boolean = false, block: DesktopComposeUiTest.(YoinApp, List<TrackItem>, String) -> Unit) {
         for (dark in listOf(false, true)) {
-            val (app, tracks) = app()
+            val (app, tracks) = app(cast)
             runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, tracks, dark) }
@@ -202,6 +233,8 @@ class PopupShotsUiTest {
                 app.setup()
                 block(app, tracks, if (dark) "dark" else "light")
                 ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(shots, "popup-$name-${if (dark) "dark" else "light"}.png"))
+                // A speaker the shot cast to stops before the next one.
+                app.dlna?.let { c -> runBlocking { c.stop() } }
             }
         }
     }
@@ -284,6 +317,38 @@ class PopupShotsUiTest {
         val key = app.anchors.getValue(Anchors.DEVICES).let { androidx.compose.ui.geometry.Rect(it.left / SCALE, it.top / SCALE, it.right / SCALE, it.bottom / SCALE) }
         assertTrue(abs(pop.center.x - key.center.x) < 1.5f, "centred on the Devices key")
         assertTrue(abs(pop.bottom - (H - ShellLayout.BAR_BAND + ShellLayout.BAR_FRAME - 8f)) < 1.5f, "8 above the bar")
+    }
+
+    /** Play on, a Navidrome account with two DLNA speakers found (Android's Subsonic Devices rows). */
+    @Test
+    fun devicesPopoverDlna() = shot("devices-dlna", setup = { renderers() }, cast = true) { app, _, _ ->
+        app.togglePopover(Popover.Devices())
+        until("speakers found") { exists(DevicesTags.renderer("uuid:living")) && exists(DevicesTags.renderer("uuid:study")) }
+        frames(900)
+        assertTrue(exists(DevicesTags.DLNA_SECTION))
+        val pop = bounds(DevicesTags.SURFACE)
+        val key = app.anchors.getValue(Anchors.DEVICES).let { androidx.compose.ui.geometry.Rect(it.left / SCALE, it.top / SCALE, it.right / SCALE, it.bottom / SCALE) }
+        assertTrue(abs(pop.center.x - key.center.x) < 1.5f, "centred on the Devices key")
+        assertTrue(abs(pop.bottom - (H - ShellLayout.BAR_BAND + ShellLayout.BAR_FRAME - 8f)) < 1.5f, "8 above the bar")
+    }
+
+    /** Play on while the living-room speaker plays: it is current (Casting, its volume), this computer offers the way back. */
+    @Test
+    fun devicesPopoverCasting() = shot("devices-casting", setup = { renderers() }, cast = true) { app, _, _ ->
+        val living = renderers.first().device()
+        app.castTo(living)
+        until("casting") { app.onDlna }
+        app.togglePopover(Popover.Devices())
+        until("the speaker is current") { exists(DevicesTags.renderer("uuid:living")) }
+        frames(900)
+        assertEquals("Living Room", app.playback.value.playingOn)
+    }
+
+    private fun renderers() {
+        if (renderers.isEmpty()) {
+            renderers += FakeDlnaRenderer(name = "Living Room", udn = "uuid:living")
+            renderers += FakeDlnaRenderer(name = "书房音箱", udn = "uuid:study", withVolume = false)
+        }
     }
 
     @Test
