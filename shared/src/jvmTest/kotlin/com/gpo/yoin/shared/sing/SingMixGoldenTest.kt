@@ -28,7 +28,8 @@ class SingMixGoldenTest {
             out.parentFile?.mkdirs()
             out.writeText(json)
         }
-        assertEquals(out.readText(), json, "$FILE is stale: regenerate with YOIN_WRITE_SING_GOLDEN=1")
+        // Windows checkouts may turn the file's line endings into CRLF; compare the text, not the endings.
+        assertEquals(out.readText().replace("\r\n", "\n"), json, "$FILE is stale: regenerate with YOIN_WRITE_SING_GOLDEN=1")
     }
 
     @Test
