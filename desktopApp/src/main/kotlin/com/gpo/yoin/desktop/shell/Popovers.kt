@@ -111,6 +111,7 @@ fun PopoverHost(app: YoinApp) {
                 is Popover.FindLyrics -> FindLyricsPopover(app, p, anchor, visible, onGone)
                 is Popover.EditLyrics -> EditLyricsPopover(app, p, anchor, visible, onGone)
                 is Popover.LyricsCard -> LyricsCardPopover(app, p, anchor, visible, onGone)
+                is Popover.Share -> SharePopover(app, p, anchor, visible, onGone)
             }
         }
     }
