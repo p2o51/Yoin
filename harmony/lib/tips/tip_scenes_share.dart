@@ -531,10 +531,11 @@ final class _DemoShareSearch {
       ],
       aggregate: const AggregateReady('https://song.link/demo', 14),
       friends: friends.toSet(),
-      // The apps with no search of their own (song.link's link, or "Search on …"): last, as the session lays them.
+      // The apps with no search of their own (HarmonyOS has no Spotify search): 去平台里搜 rows under the tiles,
+      // as the session lays them.
       unsearchable: {
         for (final s in services)
-          if (candidates(s).every((c) => c.viaAggregate)) s,
+          if (!results.containsKey(s)) s,
       },
     );
   }
@@ -560,7 +561,6 @@ _DemoShareSearch _demoShareSearch() {
     int cover, {
     String? isrc,
     int seconds = duration,
-    bool via = false,
   }) => ShareCandidate(
     service: service,
     kind: ShareKind.track,
@@ -571,20 +571,15 @@ _DemoShareSearch _demoShareSearch() {
     durationSec: seconds,
     isrc: isrc,
     artworkUrl: DemoArtwork.url(cover),
-    viaAggregate: via,
   );
   ServiceFound found(List<ShareCandidate> candidates) => ServiceFound(ShareElsewhereMatcher.rank(subject, candidates));
   return _DemoShareSearch(subject, {
     MusicLinkService.appleMusic: found([c(MusicLinkService.appleMusic, album.name, 1, isrc: _demoIsrc)]),
-    // No Spotify account on HarmonyOS: its link is song.link's.
-    MusicLinkService.spotify: found([c(MusicLinkService.spotify, album.name, 1, via: true)]),
     MusicLinkService.qqMusic: found([
       c(MusicLinkService.qqMusic, album.name, 1),
       c(MusicLinkService.qqMusic, demoAlbums[5].name, 5, seconds: duration + 2),
     ]),
     MusicLinkService.netEaseMusic: found([c(MusicLinkService.netEaseMusic, album.name, 1)]),
     MusicLinkService.deezer: found([c(MusicLinkService.deezer, album.name, 1, isrc: _demoIsrc)]),
-    MusicLinkService.tidal: found([c(MusicLinkService.tidal, album.name, 1, via: true)]),
-    MusicLinkService.amazonMusic: found([c(MusicLinkService.amazonMusic, album.name, 1, via: true)]),
   });
 }

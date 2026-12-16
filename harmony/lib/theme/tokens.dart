@@ -3341,14 +3341,14 @@ abstract final class ShareElsewhereTokens {
   static const double bannerGap = 12;
   static const double bannerBottom = 4;
 
-  /// "Search in the app": the group's label air, a row's padding, its badge and gap, its launch glyph.
-  static const double webTop = 8;
-  static const double webLabelBottom = 8;
-  static const double webRowPadH = 14;
-  static const double webRowPadV = 10;
-  static const double webBadge = 26;
+  /// The 去平台里搜 rows under the tiles (YOI-99): the air above them, a row's padding, its badge and gaps, its
+  /// launch glyph (Android WebSearchRows).
+  static const double webTop = 4;
+  static const double webRowPadH = 16;
+  static const double webRowPadV = 12;
+  static const double webBadge = 32;
   static const double webGap = 12;
-  static const double webLaunch = 18;
+  static const double webLaunch = 20;
   static const double segmentGap = 2;
   static const double segmentOuter = 20;
   static const double segmentInner = 4;

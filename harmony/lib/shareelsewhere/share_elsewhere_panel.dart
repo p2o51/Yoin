@@ -119,7 +119,7 @@ class ShareTilesLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final slots = state.cards;
+    final slots = state.tiles;
     // song.link's place is held while its page is read, so the grid doesn't drop when it lands.
     final bannerHeld = !state.queryEdited && state.aggregate is! AggregateUnavailable;
     return LayoutBuilder(
@@ -159,8 +159,19 @@ class ShareTilesLayout extends StatelessWidget {
                 ],
               ],
             ),
+          // The services Yoin can't search: rows under the grid, already final, so they never move (YOI-99).
+          if (state.rows.isNotEmpty)
+            StaggerIn(
+              key: const ValueKey('web-rows'),
+              order: order++,
+              child: Padding(
+                padding: const EdgeInsets.only(top: ShareElsewhereTokens.webTop),
+                child: _WebSearchRows(slots: state.rows, actions: actions),
+              ),
+            ),
+          // What can only come at the end goes last, under everything that was already there.
           if (state.nothingFound) _NothingFound(state: state, actions: actions),
-          if (state.phase == SharePhase.done && state.cards.any((s) => s.result is ServiceFound)) const _HoldHint(),
+          if (state.phase == SharePhase.done && state.tiles.any((s) => s.result is ServiceFound)) const _HoldHint(),
         ];
         return ListView.separated(
           controller: controller,
@@ -771,6 +782,92 @@ class _TileNote extends StatelessWidget {
     maxLines: 2,
     style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
   );
+}
+
+BorderRadius _segment(int index, int count) {
+  const outer = Radius.circular(ShareElsewhereTokens.segmentOuter);
+  const inner = Radius.circular(ShareElsewhereTokens.segmentInner);
+  final top = index == 0 ? outer : inner;
+  final bottom = index == count - 1 ? outer : inner;
+  return BorderRadius.only(topLeft: top, topRight: top, bottomLeft: bottom, bottomRight: bottom);
+}
+
+/// The services Yoin can't search, as one group of full-width rows under the tiles (owner 2026-12-16, YOI-99): each
+/// its mark, its name and 去平台里搜, opening the service's own search for the words. Final from the first frame
+/// (Android WebSearchRows).
+class _WebSearchRows extends StatelessWidget {
+  const _WebSearchRows({required this.slots, required this.actions});
+
+  final List<ServiceSlot> slots;
+  final ShareElsewhereActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final strings = ShareElsewhereStrings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, slot) in slots.indexed) ...[
+          if (i > 0) const SizedBox(height: ShareElsewhereTokens.segmentGap),
+          Semantics(
+            key: ValueKey('row-${slot.service.wire}'),
+            button: true,
+            label: strings.searchOn(strings.service(slot.service)),
+            excludeSemantics: true,
+            child: Material(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: _segment(i, slots.length),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: switch (slot.result) {
+                  ServiceSearchOnWeb(:final url) => () => actions.onOpen(url),
+                  _ => null,
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ShareElsewhereTokens.webRowPadH,
+                    vertical: ShareElsewhereTokens.webRowPadV,
+                  ),
+                  child: Row(
+                    children: [
+                      ServiceBadge(slot.service, size: ShareElsewhereTokens.webBadge),
+                      const SizedBox(width: ShareElsewhereTokens.webGap),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              strings.service(slot.service),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall!.copyWith(
+                                color: scheme.onSurface,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              strings.searchInApps,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: ShareElsewhereTokens.webGap),
+                      Icon(YoinSymbols.launch, size: ShareElsewhereTokens.webLaunch, color: scheme.onSurfaceVariant),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _HoldHint extends StatelessWidget {
