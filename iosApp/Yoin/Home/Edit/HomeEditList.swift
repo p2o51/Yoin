@@ -397,7 +397,7 @@ struct HomeStripFold: ViewModifier {
                 } else {
                     RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
                         .fill(plate)
-                        .shadow(color: .black.opacity(0.2 * Double(lift)), radius: HomeEditMotionTokens.liftShadow * lift, y: 3 * lift)
+                        // No lift shadow (YOI-97): the lifted plate's tint says it is carried.
                 }
             }
     }

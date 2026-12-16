@@ -31,6 +31,9 @@ sealed interface MacPlayerEvent {
     data class Error(val engine: MacEngine, val generation: Long, val index: Int, val message: String) : MacPlayerEvent {
         /** The network failed (offline, connection lost, timed out, host unreachable), not the song itself. */
         val network: Boolean get() = message.startsWith(NETWORK_PREFIX)
+
+        /** The Apple Music account's content restrictions (explicit content blocked) held the song back. */
+        val restricted: Boolean get() = message.startsWith(RESTRICTED_PREFIX)
     }
 
     /**
@@ -48,6 +51,9 @@ sealed interface MacPlayerEvent {
     companion object {
         /** How the Swift side starts an error's message when the network failed (AVEngine `classify`). */
         const val NETWORK_PREFIX = "network: "
+
+        /** How it starts when the account's content restrictions held the song back (Swift `restrictedPrefix`). */
+        const val RESTRICTED_PREFIX = "restricted: "
 
         /** Parses the Swift side's (kind, tab-separated payload); null for anything malformed. */
         fun parse(kind: Int, payload: String?): MacPlayerEvent? = runCatching {
