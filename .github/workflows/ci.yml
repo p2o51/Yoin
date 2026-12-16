@@ -263,7 +263,8 @@ jobs:
     name: Desktop (macOS) tests
     needs: changes
     if: ${{ needs.changes.outputs.desktop == 'true' }}
-    runs-on: macos-latest
+    # The owner's self-hosted Macs (yoin-mac) for trusted runs; fork PRs and Dependabot stay on GitHub-hosted runners.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && fromJSON('["self-hosted","macOS","yoin-mac"]') || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -282,7 +283,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6.4.0
       - name: Size Gradle and Kotlin daemon heaps for the runner
-        # macOS runners have 7 GB / 3 cores; the repo's 2 GB Gradle heap is for local machines.
+        # GitHub's macOS runners have 7 GB / 3 cores; the repo's 2 GB Gradle heap is for local machines. Not on
+        # the self-hosted Macs: 128 GB, and their GRADLE_USER_HOME is runner-local, so nothing is appended there.
+        if: ${{ runner.environment == 'github-hosted' }}
         run: |
           mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
           cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
