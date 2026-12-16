@@ -1278,8 +1278,10 @@ Navidrome / Subsonic only (`offline/`).
   its size (250 MB – 5 GB, 500 MB by default as Android) and Clear cache.
 - **Keys and files**: a song is kept under its server + user + id (Android's `OfflineKeys`: no token, so any streaming
   quality finds it and two accounts never share one); another account's downloads wait for it. Downloads are in
-  `<data dir>/Downloads` with `offline.json` (no credential: the URL is signed by the account as each download starts),
-  the cache in `<cache dir>/audio`. A quit mid-song downloads that song again next launch.
+  `<data dir>/Downloads` with `offline.json` (no credential: the URL is signed by the account as each download starts);
+  on Windows in `%LOCALAPPDATA%\Yoin\Downloads`, not the roaming `%APPDATA%`, and a roaming `Downloads` folder from an
+  earlier build is moved there once (if a file can't move, the old folder stays in use until it can). The cache is in
+  `<cache dir>/audio`. A quit mid-song downloads that song again next launch.
 - **Playback**: `MacDesktopPlayer.itemFor` asks `LocalAudio` first, so AVFoundation (Mac) and libVLC (Windows) open the
   `file:` URI: a download at the quality it was kept, else a cached copy of the very stream it would ask for. ReplayGain
   is sent under the file's URI too. The Mac downloads what AVFoundation can't open (Ogg, Opus…) as an MP3 transcode.

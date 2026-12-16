@@ -160,9 +160,13 @@ fun main(args: Array<String>) {
         openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
         revealFile = ::revealInFinder,
-        // Downloads next to store.json; the audio cache with the other caches (not backed up, not roamed).
+        // Downloads next to store.json (in %LOCALAPPDATA% on Windows, moved there once from a roaming %APPDATA%\Yoin);
+        // the audio cache with the other caches (not backed up, not roamed).
         downloads = com.gpo.yoin.desktop.offline.DesktopDownloads(
-            com.gpo.yoin.desktop.offline.DesktopDownloads.defaultDownloadsDir(storeFile),
+            com.gpo.yoin.desktop.offline.DesktopDownloads.migrateDownloads(
+                from = storeFile.parent.resolve("Downloads"),
+                to = com.gpo.yoin.desktop.offline.DesktopDownloads.defaultDownloadsDir(storeFile),
+            ),
             com.gpo.yoin.desktop.offline.DesktopDownloads.defaultCacheDir(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
         ),
         // Open in Spotify shows Spotify: a hidden start stops keeping it hidden.

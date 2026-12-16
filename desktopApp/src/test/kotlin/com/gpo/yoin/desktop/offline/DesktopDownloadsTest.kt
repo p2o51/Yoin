@@ -287,4 +287,54 @@ class DesktopDownloadsTest {
         assertTrue(gains.containsKey("s2"))
         assertEquals(native.queues.last().engine, MacEngine.AV)
     }
+
+    @Test
+    fun should_keepDownloadsInLocalAppData_when_onWindows() {
+        val store = dir.resolve("Roaming/Yoin/store.json")
+        val local = dir.resolve("Local/Yoin")
+        assertEquals(local.resolve("Downloads"), DesktopDownloads.defaultDownloadsDir(store, local = true) { local })
+        assertEquals(dir.resolve("Roaming/Yoin/Downloads"), DesktopDownloads.defaultDownloadsDir(store, local = false) { local })
+    }
+
+    @Test
+    fun should_moveRoamingDownloadsOnce_when_theLocalFolderIsNew() {
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        fun write(folder: Path, vararg songs: DownloadedSong) {
+            Files.createDirectories(folder)
+            Files.writeString(folder.resolve(DesktopDownloads.INDEX_FILE), json.encodeToString(OfflineIndex.serializer(), OfflineIndex(songs = songs.toList())))
+            songs.forEach { s -> s.file?.let { Files.write(folder.resolve(it), byteArrayOf(1, 2, 3)) } }
+        }
+        fun name(id: String) = StreamKeys.fileName("k-$id") + ".mp3"
+        fun done(id: String, title: String = id) =
+            DownloadedSong(key = "k-$id", accountId = "nav", songId = id, title = title, state = DownloadState.DONE, file = name(id), suffix = "mp3", bytes = 3)
+        val roaming = dir.resolve("Roaming/Downloads")
+        val local = dir.resolve("Local/Downloads")
+        write(roaming, done("s1"), done("s2", "old title"))
+        Files.write(roaming.resolve("half.part"), byteArrayOf(9))
+        write(local, done("s2", "new title"))
+
+        assertEquals(local, DesktopDownloads.migrateDownloads(roaming, local))
+        assertFalse(roaming.exists(), "the roaming folder goes once it's moved")
+        assertEquals(setOf(name("s1"), name("s2"), DesktopDownloads.INDEX_FILE), local.listDirectoryEntries().map { it.name }.toSet())
+        val merged = json.decodeFromString(OfflineIndex.serializer(), Files.readString(local.resolve(DesktopDownloads.INDEX_FILE)))
+        assertEquals(listOf("s2" to "new title", "s1" to "s1"), merged.songs.map { it.songId to it.title }, "the local entry wins")
+
+        // Next launch: nothing left to move.
+        assertEquals(local, DesktopDownloads.migrateDownloads(roaming, local))
+        // The new folder's downloads open as they were.
+        val d = DesktopDownloads(local, null, dispatcher = kotlinx.coroutines.Dispatchers.IO)
+        assertEquals(setOf("s1", "s2"), d.index.value.songs.filter { it.state == DownloadState.DONE }.map { it.songId }.toSet())
+        d.close()
+    }
+
+    @Test
+    fun should_keepUsingTheRoamingFolder_when_theLocalOneCantBeMade() {
+        val roaming = dir.resolve("Roaming/Downloads")
+        Files.createDirectories(roaming)
+        Files.write(roaming.resolve("s1.mp3"), byteArrayOf(1))
+        val blocked = dir.resolve("Local")
+        Files.write(blocked, byteArrayOf(0)) // a file where the folder should go
+        assertEquals(roaming, DesktopDownloads.migrateDownloads(roaming, blocked.resolve("Downloads")))
+        assertTrue(roaming.resolve("s1.mp3").exists(), "nothing is lost")
+    }
 }

@@ -510,10 +510,63 @@ class DesktopDownloads(
     companion object {
         const val INDEX_FILE = "offline.json"
 
-        /** `<data folder>/Downloads` (or under -Dyoin.desktop.dataDir for tests and screenshots). */
-        fun defaultDownloadsDir(storeFile: Path): Path = storeFile.parent.resolve("Downloads")
+        /**
+         * `Downloads` beside store.json, except on Windows: there `%LOCALAPPDATA%\Yoin\Downloads`, not the roaming
+         * `%APPDATA%` store.json lives in. A data folder set for tests and screenshots (-Dyoin.desktop.dataDir) keeps
+         * them beside store.json everywhere.
+         */
+        fun defaultDownloadsDir(
+            storeFile: Path,
+            local: Boolean = DesktopOs.isWindows && !dataDirOverridden(),
+            localDataDir: () -> Path = DesktopOs::localDataDir,
+        ): Path = if (local) localDataDir().resolve("Downloads") else storeFile.parent.resolve("Downloads")
 
         /** `<cache folder>/audio` (Library/Caches on the Mac, %LOCALAPPDATA% on Windows: not backed up, not roamed). */
         fun defaultCacheDir(cacheRoot: Path): Path = cacheRoot.resolve("audio")
+
+        private fun dataDirOverridden() = (System.getProperty("yoin.desktop.dataDir") ?: System.getenv("YOIN_DESKTOP_DATADIR")) != null
+
+        /**
+         * Moves downloads kept in [from] (a build that put them in the roaming `%APPDATA%`) into [to], once: each file
+         * [to] hasn't got, then the two lists merged ([to]'s entry wins) and [from] removed. Returns the folder to use:
+         * [to], or [from] while any file couldn't be moved (it's tried again next launch), so no download is lost.
+         */
+        fun migrateDownloads(from: Path, to: Path): Path {
+            if (from == to || !Files.isDirectory(from)) return to
+            return runCatching {
+                Files.createDirectories(to)
+                val entries = Files.list(from).use { it.toList() }
+                var failed = 0
+                entries.filter { it.fileName.toString() != INDEX_FILE }.forEach { f ->
+                    val n = f.fileName.toString()
+                    val target = to.resolve(n)
+                    when {
+                        n.endsWith(".part") || n.endsWith(".tmp") -> runCatching { Files.deleteIfExists(f) }
+                        Files.exists(target) -> runCatching { Files.deleteIfExists(f) }
+                        else -> runCatching { Files.move(f, target) }.onFailure { failed++ }
+                    }
+                }
+                if (failed > 0) {
+                    CrashLog.warn("downloads", "$failed downloads couldn't move to the local folder; using the old one")
+                    return from
+                }
+                val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+                fun read(p: Path) = runCatching { json.decodeFromString(OfflineIndex.serializer(), Files.readString(p)) }.getOrNull()
+                val oldIndex = from.resolve(INDEX_FILE)
+                val old = if (Files.exists(oldIndex)) read(oldIndex) else null
+                if (old != null) {
+                    val target = to.resolve(INDEX_FILE)
+                    val now = if (Files.exists(target)) read(target) else null
+                    val merged = if (now == null) old else now.copy(songs = now.songs + old.songs.filter { o -> now.songs.none { it.key == o.key } })
+                    AtomicFiles.write(target, json.encodeToString(OfflineIndex.serializer(), merged).toByteArray())
+                }
+                Files.deleteIfExists(oldIndex)
+                runCatching { Files.delete(from) }
+                to
+            }.getOrElse {
+                CrashLog.warn("downloads", "downloads stay in the old folder: ${it.javaClass.simpleName}")
+                from
+            }
+        }
     }
 }
