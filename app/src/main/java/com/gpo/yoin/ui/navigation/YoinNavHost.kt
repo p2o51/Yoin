@@ -560,6 +560,11 @@ private fun YoinShell(
     val currentTrack by remember(playbackManager) {
         playbackManager.playbackState.map { it.currentTrack }.distinctUntilChanged()
     }.collectAsState(initial = playbackSeed.currentTrack)
+    val currentTrackCoverUrl by remember(playbackManager) {
+        playbackManager.playbackState
+            .map { state -> state.currentTrack?.id?.let { state.trackCoverUrls[it] } }
+            .distinctUntilChanged()
+    }.collectAsState(initial = playbackSeed.currentTrack?.id?.let { playbackSeed.trackCoverUrls[it] })
     val isPlaying by remember(playbackManager) {
         playbackManager.playbackState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsState(initial = playbackSeed.isPlaying)
@@ -665,7 +670,7 @@ private fun YoinShell(
         homeViewModel.activeProfileId.drop(1).collect { homeEdit.onProfileSwitched() }
     }
 
-    val coverArtUrl = currentTrack?.coverArt?.let { coverArt ->
+    val coverArtUrl = currentTrackCoverUrl ?: currentTrack?.coverArt?.let { coverArt ->
         // The playback theme's URL (YoinActivityRoot): one cover, one cache entry.
         app.container.repository.resolveCoverUrl(coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx)
     }

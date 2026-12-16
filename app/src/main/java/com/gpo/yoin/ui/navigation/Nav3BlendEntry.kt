@@ -25,6 +25,8 @@ import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.detail.prefetchAlbumDetail
 import com.gpo.yoin.ui.detail.prefetchArtistDetail
 import com.gpo.yoin.ui.detail.prefetchPlaylistDetail
+import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerProgress
+import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerState
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
@@ -70,6 +72,8 @@ internal fun Nav3BlendDetailEntry(
         TakeNowPlayingRequests(app.container.experienceSessionStore) { nowPlayingOpen = true }
     }
 
+    val miniPlayerState by rememberDetailMiniPlayerState(app.container)
+    val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
     val nowPlayingFrame = rememberNowPlayingFrame(nowPlayingViewModel)
     val nowPlayingPanelMotion = rememberNowPlayingPanelMotion()
     val nowPlayingPanel = rememberNowPlayingPanelInset(nowPlayingFrame, nowPlayingOpen, nowPlayingPanelMotion)
@@ -84,6 +88,10 @@ internal fun Nav3BlendDetailEntry(
                         currentTrackId = currentTrackId,
                         onBackClick = onBack,
                         onMessage = nowPlayingViewModel::postMessage,
+                        miniPlayerState = miniPlayerState,
+                        playbackProgress = miniPlayerProgress,
+                        nowPlayingOpen = nowPlayingOpen,
+                        onOpenNowPlaying = { nowPlayingOpen = true },
                         modifier = Modifier
                             .fillMaxSize()
                             .pageBesideNowPlayingPanel(nowPlayingPanel),

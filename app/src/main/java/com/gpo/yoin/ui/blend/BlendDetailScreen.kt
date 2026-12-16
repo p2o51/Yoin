@@ -80,6 +80,8 @@ import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.component.yoinPageContentWidth
+import com.gpo.yoin.ui.detail.DetailBottomBar
+import com.gpo.yoin.ui.detail.DetailMiniPlayerState
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsBackButton
 import com.gpo.yoin.ui.settings.handoffProgress
@@ -94,6 +96,10 @@ internal fun BlendDetailRoute(
     currentTrackId: String?,
     onBackClick: () -> Unit,
     onMessage: (String) -> Unit,
+    miniPlayerState: DetailMiniPlayerState? = null,
+    playbackProgress: Float = 0f,
+    nowPlayingOpen: Boolean = false,
+    onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -132,6 +138,10 @@ internal fun BlendDetailRoute(
         onUnlinkPlaylistBlock = viewModel::unlinkPlaylistBlock,
         onSetPlaylistTrackHidden = viewModel::setPlaylistTrackHidden,
         onToggleHiddenTracksVisible = viewModel::toggleHiddenTracksVisible,
+        miniPlayerState = miniPlayerState,
+        playbackProgress = playbackProgress,
+        nowPlayingOpen = nowPlayingOpen,
+        onOpenNowPlaying = onOpenNowPlaying,
         modifier = modifier,
     )
 
@@ -167,6 +177,10 @@ internal fun BlendDetailScreen(
     onUnlinkPlaylistBlock: (blockId: String) -> Unit,
     onSetPlaylistTrackHidden: (trackRowId: String, hidden: Boolean) -> Unit,
     onToggleHiddenTracksVisible: (blockId: String) -> Unit,
+    miniPlayerState: DetailMiniPlayerState? = null,
+    playbackProgress: Float = 0f,
+    nowPlayingOpen: Boolean = false,
+    onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val content = uiState as? BlendDetailUiState.Content
@@ -498,6 +512,20 @@ internal fun BlendDetailScreen(
                         }
                     }
                 }
+            }
+
+            if (miniPlayerState != null) {
+                DetailBottomBar(
+                    playContainer = MaterialTheme.colorScheme.primary,
+                    playContent = MaterialTheme.colorScheme.onPrimary,
+                    onPlay = onPlayAll,
+                    onShuffle = onShufflePlay,
+                    onOpenNowPlaying = onOpenNowPlaying,
+                    miniPlayer = miniPlayerState,
+                    playbackProgress = playbackProgress,
+                    nowPlayingOpen = nowPlayingOpen,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

@@ -389,6 +389,13 @@ class BlendPlaybackCoordinatorTest {
             assertEquals("s1", manager.playbackState.value.currentTrack?.id?.rawId)
             assertTrue(manager.playbackState.value.isPlaying)
 
+            // Returning to shell triggers connectInBackground() — must not clobber active Blend state!
+            manager.connectInBackground()
+            advanceUntilIdle()
+            assertEquals("s1", manager.playbackState.value.currentTrack?.id?.rawId)
+            assertTrue(manager.playbackState.value.isPlaying)
+            assertTrue(manager.playbackState.value.controllerReady)
+
             // Play history recorded under owning Navidrome profile (prof-nav), NOT active Apple Music profile!
             val navHistory = db.playHistoryDao().getRecentHistory("prof-nav", MediaId.PROVIDER_SUBSONIC, 10).first()
             val appleHistory = db.playHistoryDao().getRecentHistory("prof-apple", MediaId.PROVIDER_SUBSONIC, 10).first()

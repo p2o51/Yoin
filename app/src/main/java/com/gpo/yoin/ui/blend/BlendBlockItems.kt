@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,7 +36,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,106 +85,198 @@ internal fun BlendPlaylistBlockHeader(
             .padding(top = 12.dp, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HorizontalDivider(
-                modifier = Modifier.width(14.dp),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Icon(
-                imageVector = YoinSymbols.Playlist,
-                contentDescription = null,
-                tint = if (unavailable) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = block.title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (unavailable) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            BlendSourceBadge(
-                provider = block.provider,
-                accountDisplayName = block.accountDisplayName,
-                muted = unavailable,
-            )
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Box {
-                IconButton(
-                    onClick = {
-                        haptics.performTick()
-                        menuExpanded = true
+        BlendPlaylistDividerRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 2.dp),
+            leftRule = {
+                HorizontalDivider(
+                    modifier = Modifier.width(14.dp),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            },
+            icon = {
+                Icon(
+                    imageVector = YoinSymbols.Playlist,
+                    contentDescription = null,
+                    tint = if (unavailable) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.primary
                     },
-                    modifier = Modifier
-                        .size(32.dp)
-                        .handPointer(),
-                ) {
-                    Icon(
-                        imageVector = YoinSymbols.MoreVertical,
-                        contentDescription = stringResource(R.string.blend_menu_more),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.blend_block_unlink)) },
-                        leadingIcon = { Icon(YoinSymbols.Link, contentDescription = null) },
+                    modifier = Modifier.size(16.dp),
+                )
+            },
+            title = {
+                Text(
+                    text = block.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (unavailable) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            badge = {
+                BlendSourceBadge(
+                    provider = block.provider,
+                    accountDisplayName = block.accountDisplayName,
+                    muted = unavailable,
+                )
+            },
+            rightRule = {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            },
+            menu = {
+                Box {
+                    IconButton(
                         onClick = {
-                            menuExpanded = false
-                            onUnlink()
+                            haptics.performTick()
+                            menuExpanded = true
                         },
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.blend_block_remove_playlist),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                YoinSymbols.Delete,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onRemove()
-                        },
-                    )
+                        modifier = Modifier
+                            .width(48.dp)
+                            .height(36.dp)
+                            .handPointer(),
+                    ) {
+                        Icon(
+                            imageVector = YoinSymbols.MoreVertical,
+                            contentDescription = stringResource(R.string.blend_menu_more),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.blend_block_unlink)) },
+                            leadingIcon = { Icon(YoinSymbols.Link, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onUnlink()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.blend_block_remove_playlist),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    YoinSymbols.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onRemove()
+                            },
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
 
         block.unavailableReason?.let { reason ->
             BlendUnavailableInlineNote(
                 reason = reason,
                 modifier = Modifier.padding(start = 16.dp, end = 8.dp),
             )
+        }
+    }
+}
+
+/**
+ * Single-line playlist block divider layout: measures fixed chrome (`leftRule`, `icon`, `badge`,
+ * `menu`), lets `title` wrap tightly or ellipsize only when crowded, and stretches `rightRule`
+ * across all remaining width so the trailing `⋮` stays flush-aligned with track rows at every
+ * viewport width.
+ */
+@Composable
+private fun BlendPlaylistDividerRow(
+    leftRule: @Composable () -> Unit,
+    icon: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    badge: @Composable () -> Unit,
+    rightRule: @Composable () -> Unit,
+    menu: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            leftRule()
+            icon()
+            title()
+            badge()
+            rightRule()
+            menu()
+        },
+    ) { measurables, constraints ->
+        val gapPx = 8.dp.roundToPx()
+        val trailingGapPx = 4.dp.roundToPx()
+        val minRightRulePx = 16.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val leftPlaceable = measurables[0].measure(loose)
+        val iconPlaceable = measurables[1].measure(loose)
+        val badgePlaceable = measurables[3].measure(loose)
+        val menuPlaceable = measurables[5].measure(loose)
+
+        val totalWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            constraints.minWidth
+        }
+        val fixedWidth = leftPlaceable.width + iconPlaceable.width + badgePlaceable.width +
+            menuPlaceable.width + gapPx * 4 + trailingGapPx
+        val maxTitleWidth = (totalWidth - fixedWidth - minRightRulePx).coerceAtLeast(0)
+        val titlePlaceable = measurables[2].measure(
+            loose.copy(maxWidth = maxTitleWidth),
+        )
+        val rightRuleWidth = (totalWidth - fixedWidth - titlePlaceable.width).coerceAtLeast(0)
+        val rightRulePlaceable = measurables[4].measure(
+            Constraints.fixedWidth(rightRuleWidth).copy(minHeight = 0, maxHeight = loose.maxHeight),
+        )
+
+        val height = maxOf(
+            leftPlaceable.height,
+            iconPlaceable.height,
+            titlePlaceable.height,
+            badgePlaceable.height,
+            rightRulePlaceable.height,
+            menuPlaceable.height,
+        )
+        val layoutWidth = if (constraints.hasBoundedWidth) {
+            totalWidth
+        } else {
+            (fixedWidth + titlePlaceable.width + rightRulePlaceable.width).coerceAtLeast(constraints.minWidth)
+        }
+        layout(layoutWidth, height) {
+            var x = 0
+            fun placeCentered(p: Placeable, gapAfter: Int) {
+                p.placeRelative(x, (height - p.height) / 2)
+                x += p.width + gapAfter
+            }
+            placeCentered(leftPlaceable, gapPx)
+            placeCentered(iconPlaceable, gapPx)
+            placeCentered(titlePlaceable, gapPx)
+            placeCentered(badgePlaceable, gapPx)
+            placeCentered(rightRulePlaceable, trailingGapPx)
+            menuPlaceable.placeRelative(layoutWidth - menuPlaceable.width, (height - menuPlaceable.height) / 2)
         }
     }
 }

@@ -63,7 +63,8 @@ private fun PlaybackState.toDetailMiniPlayerState(
         // URL was a different cache key, so every detail window re-downloaded
         // the thumbnail and the pill's cover blinked out and faded back in
         // mid hand-off. Same URL = memory hit = painted on the first frame.
-        coverArtUrl = container.repository.resolveCoverUrl(track.coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx),
+        coverArtUrl = trackCoverUrls[track.id]
+            ?: container.repository.resolveCoverUrl(track.coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx),
         isPlaying = isPlaying,
     )
 }

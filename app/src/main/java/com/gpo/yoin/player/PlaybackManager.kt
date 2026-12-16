@@ -457,19 +457,21 @@ class PlaybackManager(
 
     /** Moves queue entry [from] to [to] on local Media3 queues. */
     fun moveQueueItem(from: Int, to: Int) {
-        if (from == to || activeBackend == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (from == to || activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) {
+            return
+        }
         media3Controller.moveQueueItem(from, to)
     }
 
     /** Removes queue entry [index] (other than the currently playing item) on local Media3 queues. */
     fun removeQueueItem(index: Int) {
-        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) return
         media3Controller.removeQueueItem(index)
     }
 
     /** Clears all user-added queue entries other than the currently playing item. */
     fun clearUserQueue() {
-        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) return
         media3Controller.clearUserQueue()
     }
 
