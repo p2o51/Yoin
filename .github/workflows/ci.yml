@@ -207,13 +207,62 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
+  # Whether this run touches anything the desktop job builds or reads, so a PR that only changes the Android
+  # app, iOS, HarmonyOS or docs doesn't wait 40-60 min for one of the account's ~5 macOS runners. Not a
+  # `paths:` filter on the workflow: the CI gate is required, so the workflow itself must always run.
+  # Pushes to main and manual runs always run the desktop job. Generous on purpose: every Gradle script and
+  # the shared build files count (the desktop job configures the whole build), and so do the files outside
+  # desktopApp/ its tests read (iosApp's sync goldens, scripts/windows). Can't tell → run it.
+  changes:
+    name: Desktop paths changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          # The whole history (commits and trees, no file contents) so the PR's merge base is here.
+          fetch-depth: 0
+          filter: blob:none
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "$EVENT: always run the desktop job."
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # HEAD is the PR's merge commit; three dots diff it against the merge base, i.e. only the PR's changes.
+          if ! files="$(git diff --name-only "$BASE_SHA...HEAD")"; then
+            echo "::warning::Couldn't list the PR's changed files; running the desktop job."
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Changed files:"
+          sed 's/^/  /' <<<"$files"
+          desktop_paths='^(desktopApp/|shared/|mac/|build-logic/|gradle/|iosApp/YoinTests/Fixtures/|scripts/(mac|windows)/|gradlew(\.bat)?$|gradle\.properties$|\.github/workflows/ci\.yml$|(.*/)?[^/]+\.gradle\.kts$)'
+          if hits="$(grep -E "$desktop_paths" <<<"$files")"; then
+            echo "Desktop-relevant:"
+            sed 's/^/  /' <<<"$hits"
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing the desktop job depends on changed; it will be skipped."
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Yoin for macOS (:desktopApp, Compose Multiplatform desktop on JDK 21) and :shared's jvm() target. The
   # Android jobs above leave :desktopApp out (-Pyoin.desktop=false), so they don't configure Compose Desktop or
   # need JDK 21. A macOS runner: the app is macOS-only and its UI tests (offscreen Compose scenes, pixel
   # checks, PNGs) were written there. No MusicKit AARs and no Swift build: the tests use the JVM fakes of the
-  # Swift player (mac/YoinMacPlayer).
+  # Swift player (mac/YoinMacPlayer). Only when `changes` says the PR touches something it depends on.
   desktop:
     name: Desktop (macOS) tests
+    needs: changes
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -258,17 +307,19 @@ jobs:
   # Single required status check for branch protection. Stays stable even if the
   # individual jobs above are renamed or reordered.
   #
-  # Allowlist, not denylist: every needed job must be `success`. The one
-  # exception is the MusicKit-gated jobs, which are `skipped` by design when
-  # MusicKit access succeeded but reported available=false (fork / Dependabot
-  # PRs). Any other result fails the gate, including ones GitHub doesn't
-  # document: on 2026-12-08 the macOS desktop job never got a runner, and
-  # needs.desktop.result came through as "abandoned" (the UI showed it as
-  # cancelled), which the old "fail on failure|cancelled" check let pass.
+  # Allowlist, not denylist: every needed job must be `success`. Two
+  # exceptions are `skipped` by design: the MusicKit-gated jobs when MusicKit
+  # access succeeded but reported available=false (fork / Dependabot PRs), and
+  # the desktop job when `changes` succeeded and reported desktop=false (no
+  # desktop-relevant file in the PR). Any other result fails the gate,
+  # including ones GitHub doesn't document: on 2026-12-08 the macOS desktop job
+  # never got a runner, and needs.desktop.result came through as "abandoned"
+  # (the UI showed it as cancelled), which the old "fail on failure|cancelled"
+  # check let pass.
   ci:
     name: CI gate
     if: ${{ always() }}
-    needs: [ musickit, ktlint, unit-tests, android-lint, build, desktop ]
+    needs: [ musickit, changes, ktlint, unit-tests, android-lint, build, desktop ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -276,6 +327,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           MUSICKIT_AVAILABLE: ${{ needs.musickit.outputs.available }}
+          DESKTOP_CHANGED: ${{ needs.changes.outputs.desktop }}
         run: |
           # Jobs with `if: needs.musickit.outputs.available == 'true'`.
           musickit_gated=" unit-tests android-lint build "
@@ -291,6 +343,9 @@ jobs:
             elif [ "$result" = skipped ] && [ "$MUSICKIT_AVAILABLE" = false ] \
                 && [[ "$musickit_gated" == *" $job "* ]]; then
               echo "ok   $job: skipped (MusicKit unavailable to this PR)"
+            elif [ "$result" = skipped ] && [ "$job" = desktop ] \
+                && [ "$DESKTOP_CHANGED" = false ]; then
+              echo "ok   $job: skipped (no desktop-relevant changes)"
             else
               echo "::error::$job: '$result', not success."
               failed=1
