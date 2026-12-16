@@ -397,7 +397,13 @@ class BlendPlaybackCoordinatorTest {
             assertTrue(manager.playbackState.value.controllerReady)
 
             // Play history recorded under owning Navidrome profile (prof-nav), NOT active Apple Music profile!
-            val navHistory = db.playHistoryDao().getRecentHistory("prof-nav", MediaId.PROVIDER_SUBSONIC, 10).first()
+            // recordPlay runs on Dispatchers.IO, so wait briefly for the Room write to land on slower CI runners.
+            val navHistory = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.withTimeout(5_000L) {
+                    db.playHistoryDao().getRecentHistory("prof-nav", MediaId.PROVIDER_SUBSONIC, 10)
+                        .first { it.isNotEmpty() }
+                }
+            }
             val appleHistory = db.playHistoryDao().getRecentHistory("prof-apple", MediaId.PROVIDER_SUBSONIC, 10).first()
             assertEquals(listOf("s1"), navHistory.map { it.songId })
             assertTrue(appleHistory.isEmpty())

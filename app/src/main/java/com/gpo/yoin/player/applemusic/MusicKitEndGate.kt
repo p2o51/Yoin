@@ -141,7 +141,6 @@ internal class MusicKitEndGate {
         }
         if (sample.durationMs <= 0 || sample.positionMs < 0) {
             progress = null
-            lastAdvancing = null
             return
         }
         if (!sample.playing || sample.buffering) return
@@ -215,7 +214,7 @@ internal class MusicKitEndGate {
     private data class ItemChange(val from: MusicKitItemIdentity?, val targetQueueId: Long?)
 }
 
-private const val END_WINDOW_MS = 2_000L
+private const val END_WINDOW_MS = 3_000L
 private const val NATIVE_END_SLACK_MS = 1_000L
 private const val DURATION_SLACK_MS = 2_000L
 private const val POSITION_JUMP_SLACK_MS = 500L

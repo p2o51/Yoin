@@ -264,4 +264,19 @@ class MusicKitEndGateTest {
         assertTrue(gate.ended)
         assertEquals(10_000L, gate.completedPositionMs)
     }
+
+    @Test
+    fun should_end_when_musicKitReportsStoppedNegativePositionBeforeOnItemEnded() {
+        val gate = gate(first)
+        tail(gate)
+        // MusicKit 1.1.1 can deliver STOPPED(pos=-1) before onItemEnded arrives on the main thread.
+        sample(gate, 1_990, -1, playing = false, stopped = true)
+        assertFalse(gate.ended)
+        gate.onItemEnded(first, 10_000, 2_000, permitted = true)
+        sample(gate, 2_010, -1, playing = false, buffering = true, duration = -1)
+        assertFalse(gate.ended)
+        sample(gate, 2_750, 0, playing = false)
+        assertTrue(gate.ended)
+        assertEquals(10_000L, gate.completedPositionMs)
+    }
 }
