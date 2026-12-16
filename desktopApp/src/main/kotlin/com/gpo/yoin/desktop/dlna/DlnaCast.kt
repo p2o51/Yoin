@@ -59,9 +59,18 @@ enum class DlnaPhase { LOCAL, CONNECTING, CASTING, RETURNING }
 class DlnaCast(
     private val scope: CoroutineScope,
     private val client: JdkDlnaClient = JdkDlnaClient(),
-    /** Finds renderers: SSDP on each LAN interface, then each description ([DlnaSsdp]); tests pass their own. */
+    /**
+     * Finds renderers: SSDP on each LAN interface, then each description ([DlnaSsdp]); tests pass their own.
+     * `-Dyoin.dev.dlnaLoopback=1` also searches on loopback, for a test copy and `runFakeDlnaRenderer` on one Mac
+     * (a process macOS hasn't granted Local Network access can still reach loopback).
+     */
     private val discovery: suspend () -> List<DlnaDevice> = {
-        DlnaSsdp.describeAll(DlnaSsdp.search(interfaces = DlnaSsdp.lanInterfaces()), client::describe)
+        val loopback = if (System.getProperty("yoin.dev.dlnaLoopback") == "1") {
+            listOfNotNull(java.net.NetworkInterface.getByInetAddress(java.net.InetAddress.getLoopbackAddress()))
+        } else {
+            emptyList()
+        }
+        DlnaSsdp.describeAll(DlnaSsdp.search(interfaces = DlnaSsdp.lanInterfaces() + loopback), client::describe)
     },
     /** Resolves a Sonos member to its group's coordinator (a plain renderer is itself). */
     private val resolve: suspend (DlnaDevice) -> DlnaDevice = client::resolveCoordinator,

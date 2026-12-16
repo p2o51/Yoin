@@ -1,14 +1,17 @@
 package com.gpo.yoin.shared.dlna
 
 import java.io.IOException
-import java.net.DatagramPacket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.MulticastSocket
 import java.net.NetworkInterface
-import java.net.SocketTimeoutException
+import java.net.StandardProtocolFamily
+import java.net.StandardSocketOptions
 import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.channels.DatagramChannel
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,53 +44,99 @@ object DlnaSsdp {
     /**
      * The description URLs that answer within [windowMs]. [destinations]: where the search goes (the SSDP group;
      * tests send it to a fake renderer's unicast port). [interfaces]: send a multicast search out of each of these;
-     * empty = the system's default route.
+     * empty = the system's default route. Unicast destinations always go by the default route.
+     *
+     * IPv4 [DatagramChannel]s, one per route, each reading the replies to its own searches. Not a [java.net.MulticastSocket]:
+     * on macOS its dual-stack (IPv6) socket can't send to an IPv4 group out of a chosen interface (NoRouteToHost).
      */
     suspend fun search(
         destinations: List<InetSocketAddress> = listOf(InetSocketAddress(InetAddress.getByName(MULTICAST_HOST), PORT)),
         interfaces: List<NetworkInterface> = emptyList(),
         windowMs: Long = WINDOW_MS,
     ): Set<URI> = withContext(Dispatchers.IO) {
-        MulticastSocket().use { socket ->
-            socket.timeToLive = 2
-            socket.soTimeout = 500
-            var sent = 0
-            var lastFailure: IOException? = null
-            repeat(2) {
-                TARGETS.forEach { target ->
-                    val bytes = searchRequest(target).toByteArray(Charsets.US_ASCII)
-                    destinations.forEach { destination ->
-                        val packet = DatagramPacket(bytes, bytes.size, destination)
-                        val routes: List<NetworkInterface?> =
-                            if (interfaces.isEmpty() || !destination.address.isMulticastAddress) listOf(null) else interfaces
-                        routes.forEach { route ->
-                            try {
-                                if (route != null) socket.networkInterface = route
-                                socket.send(packet)
-                                sent++
-                            } catch (failure: IOException) {
-                                lastFailure = failure
+        val multicast = destinations.filter { it.address.isMulticastAddress }
+        val unicast = destinations - multicast.toSet()
+        // A route: an interface for the group, or null = the default route.
+        val routes = buildMap<NetworkInterface?, List<InetSocketAddress>> {
+            if (interfaces.isEmpty()) {
+                if (destinations.isNotEmpty()) put(null, destinations)
+            } else {
+                if (multicast.isNotEmpty()) interfaces.distinct().forEach { put(it, multicast) }
+                if (unicast.isNotEmpty()) put(null, unicast)
+            }
+        }
+        var lastFailure: IOException? = null
+        Selector.open().use { selector ->
+            val channels = routes.mapNotNull { (route, targets) ->
+                try {
+                    open(route).also { it.register(selector, SelectionKey.OP_READ) } to targets
+                } catch (failure: IOException) {
+                    lastFailure = failure
+                    null
+                }
+            }
+            try {
+                var sent = 0
+                repeat(2) {
+                    TARGETS.forEach { target ->
+                        val bytes = searchRequest(target).toByteArray(Charsets.US_ASCII)
+                        channels.forEach { (channel, targets) ->
+                            targets.forEach { destination ->
+                                try {
+                                    if (channel.send(ByteBuffer.wrap(bytes), destination) > 0) sent++
+                                } catch (failure: IOException) {
+                                    lastFailure = failure
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (sent == 0) throw lastFailure ?: IOException("No network for DLNA discovery")
-            val locations = linkedSetOf<URI>()
-            val deadline = System.nanoTime() + windowMs * 1_000_000L
-            val buffer = ByteArray(16_384)
-            while (System.nanoTime() < deadline && locations.size < MAX_LOCATIONS) {
-                coroutineContext.ensureActive()
-                val packet = DatagramPacket(buffer, buffer.size)
-                try {
-                    socket.receive(packet)
-                    DlnaProtocol.ssdpLocation(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
-                        ?.let(locations::add)
-                } catch (_: SocketTimeoutException) {
-                    // Recheck cancellation and the deadline.
+                if (sent == 0) throw lastFailure ?: IOException("No network for DLNA discovery")
+                val locations = linkedSetOf<URI>()
+                val deadline = System.nanoTime() + windowMs * 1_000_000L
+                val buffer = ByteBuffer.allocate(16_384)
+                while (locations.size < MAX_LOCATIONS) {
+                    coroutineContext.ensureActive()
+                    val leftMs = (deadline - System.nanoTime()) / 1_000_000L
+                    if (leftMs <= 0) break
+                    // Short waits, so cancellation and the deadline are rechecked.
+                    if (selector.select(minOf(leftMs, 250L)) == 0) continue
+                    val ready = selector.selectedKeys().iterator()
+                    while (ready.hasNext()) {
+                        val channel = ready.next().channel() as DatagramChannel
+                        ready.remove()
+                        while (locations.size < MAX_LOCATIONS) {
+                            buffer.clear()
+                            val from = try {
+                                channel.receive(buffer)
+                            } catch (_: IOException) {
+                                null
+                            }
+                            if (from == null) break
+                            buffer.flip()
+                            DlnaProtocol.ssdpLocation(Charsets.UTF_8.decode(buffer).toString())?.let(locations::add)
+                        }
+                    }
                 }
+                locations
+            } finally {
+                channels.forEach { (channel, _) -> runCatching { channel.close() } }
             }
-            locations
+        }
+    }
+
+    /** A non-blocking IPv4 UDP channel on an ephemeral port, multicasting out of [route] (null = the default). */
+    private fun open(route: NetworkInterface?): DatagramChannel {
+        val channel = DatagramChannel.open(StandardProtocolFamily.INET)
+        try {
+            channel.setOption(StandardSocketOptions.IP_MULTICAST_TTL, 2)
+            if (route != null) channel.setOption(StandardSocketOptions.IP_MULTICAST_IF, route)
+            channel.bind(null)
+            channel.configureBlocking(false)
+            return channel
+        } catch (failure: IOException) {
+            channel.close()
+            throw failure
         }
     }
 

@@ -9,8 +9,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 
-/** The desktop's SOAP client and SSDP discovery against the in-process renderer (no device, no multicast). */
+/** The desktop's SOAP client and SSDP discovery against the in-process renderer (no device; multicast only on loopback). */
 class JdkDlnaClientTest {
     private val renderer = FakeDlnaRenderer(name = "Kitchen & Bath")
 
@@ -28,6 +29,28 @@ class JdkDlnaClientTest {
         assertEquals("uuid:fake-renderer-1", d.id)
         assertEquals("http://127.0.0.1:${renderer.port}/avt", d.avTransport.controlUrl.toString())
         assertNotNull(d.renderingControl)
+    }
+
+    @Test
+    fun should_findRendererThroughTheGroup_when_searchingOnLoopback() = runBlocking<Unit> {
+        // The real path: an IPv4 multicast out of a chosen interface (macOS refused it from a dual-stack socket).
+        val loopback = java.net.NetworkInterface.getByInetAddress(java.net.InetAddress.getLoopbackAddress())
+        assumeTrue("no loopback interface", loopback != null)
+        assumeTrue("loopback has no multicast here", runCatching { loopback.isUp && loopback.supportsMulticast() }.getOrDefault(false))
+        FakeDlnaRenderer(name = "Den", udn = "uuid:den", multicast = true, ssdpPort = 0).use { den ->
+            assumeTrue("couldn't join the group on ${loopback.name}", loopback.name in den.joined)
+            val locations = DlnaSsdp.search(destinations = listOf(den.ssdpGroup), interfaces = listOf(loopback), windowMs = 1_500)
+            assertTrue(den.location in locations, "found $locations")
+            assertEquals(listOf("Den"), DlnaSsdp.describeAll(locations, JdkDlnaClient()::describe).map { it.name }.filter { it == "Den" })
+        }
+    }
+
+    @Test
+    fun should_sendUnicastByDefaultRoute_when_interfacesAreGiven() = runBlocking<Unit> {
+        val elsewhere = java.net.NetworkInterface.getByInetAddress(java.net.InetAddress.getLoopbackAddress())
+        assumeTrue("no loopback interface", elsewhere != null)
+        val locations = DlnaSsdp.search(destinations = listOf(renderer.ssdpAddress), interfaces = listOf(elsewhere), windowMs = 800)
+        assertEquals(setOf(renderer.location), locations)
     }
 
     @Test

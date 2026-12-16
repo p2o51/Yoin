@@ -35,6 +35,8 @@ class FakeDlnaRenderer(
     private val withVolume: Boolean = true,
     /** Answer SSDP on the real group (239.255.255.250:1900) instead of a unicast test port. */
     private val multicast: Boolean = false,
+    /** The group's port in [multicast] mode; 0 = any free one (tests, so they never meet a real 1900). */
+    ssdpPort: Int = DlnaSsdp.PORT,
     /** The host put in LOCATION. */
     private val host: String = "127.0.0.1",
     httpPort: Int = 0,
@@ -48,6 +50,9 @@ class FakeDlnaRenderer(
     val uris: MutableList<String> = CopyOnWriteArrayList()
     val soapActions: MutableList<String> = CopyOnWriteArrayList()
     val searches: MutableList<String> = CopyOnWriteArrayList()
+
+    /** The interfaces whose SSDP group it joined ([multicast] mode). */
+    val joined: MutableList<String> = CopyOnWriteArrayList()
     val failing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Actions that take effect but whose reply is a fault (a reply lost on the way back). */
@@ -73,6 +78,9 @@ class FakeDlnaRenderer(
     /** Where a test sends its M-SEARCH (unicast; [DlnaSsdp.search] with this as the destination). */
     val ssdpAddress: InetSocketAddress get() = InetSocketAddress(InetAddress.getByName("127.0.0.1"), ssdp.localPort)
 
+    /** The group at its port ([multicast] mode). */
+    val ssdpGroup: InetSocketAddress get() = InetSocketAddress(InetAddress.getByName(DlnaSsdp.MULTICAST_HOST), ssdp.localPort)
+
     init {
         server.createContext("/description.xml") { ex -> respond(ex, 200, description()) }
         server.createContext("/avt") { ex -> soap(ex) }
@@ -80,10 +88,14 @@ class FakeDlnaRenderer(
         server.executor = Executors.newCachedThreadPool { r -> Thread(r, "fake-dlna-http").apply { isDaemon = true } }
         server.start()
         ssdp = if (multicast) {
-            MulticastSocket(InetSocketAddress(DlnaSsdp.PORT)).apply {
-                val group = InetSocketAddress(InetAddress.getByName(DlnaSsdp.MULTICAST_HOST), DlnaSsdp.PORT)
+            MulticastSocket(InetSocketAddress(ssdpPort)).apply {
+                val group = InetSocketAddress(InetAddress.getByName(DlnaSsdp.MULTICAST_HOST), localPort)
                 val nifs = DlnaSsdp.lanInterfaces() + listOfNotNull(NetworkInterface.getByInetAddress(InetAddress.getLoopbackAddress()))
-                nifs.forEach { nif -> runCatching { joinGroup(group, nif) }.onFailure { log("can't join SSDP on ${nif.name}: $it") } }
+                nifs.forEach { nif ->
+                    runCatching { joinGroup(group, nif) }
+                        .onSuccess { joined += nif.name }
+                        .onFailure { log("can't join SSDP on ${nif.name}: $it") }
+                }
             }
         } else {
             DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
