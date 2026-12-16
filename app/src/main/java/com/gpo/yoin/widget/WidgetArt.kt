@@ -67,15 +67,29 @@ internal object WidgetShapes {
  * Bitmaps for one widget update, shared across every size the launcher asked for (SizeMode.Exact renders a layout
  * per size): RemoteViews dedups by instance, so the same art drawn once keeps the update under the binder /
  * widget bitmap budget.
+ *
+ * [preview]: the bitmaps of a generated picker preview (Android 15+). The system keeps a generated preview as a
+ * proto in which every bitmap is re-encoded as lossless WebP, and an ALPHA_8 bitmap can't be encoded (it comes back
+ * empty: the Bun backing vanished from the picker, YOI-135). A preview's masks are therefore kept as ARGB_8888; a
+ * placed widget's stay ALPHA_8, a quarter of the memory.
  */
-internal class WidgetBitmaps(context: Context) {
+internal class WidgetBitmaps(context: Context, private val preview: Boolean = false) {
     /** Art never needs more than 2× — beyond that it only inflates the RemoteViews parcel. */
     val scale: Float = minOf(context.resources.displayMetrics.density, 2f)
     private val cache = HashMap<String, Bitmap>()
 
     fun px(dp: Float): Int = (dp * scale).roundToInt().coerceAtLeast(1)
 
-    fun of(key: String, make: () -> Bitmap): Bitmap = cache.getOrPut(key, make)
+    fun of(key: String, make: () -> Bitmap): Bitmap = cache.getOrPut(key) { make().let { if (preview) it.storable() else it } }
+}
+
+/** [this] as a bitmap the preview store can encode: an ALPHA_8 mask redrawn white on ARGB_8888, others as they are. */
+internal fun Bitmap.storable(): Bitmap {
+    if (config != Bitmap.Config.ALPHA_8) return this
+    val out = createBitmap(width, height)
+    // An ALPHA_8 bitmap draws in the paint's colour: white, as the masks are, so a tint still colours it.
+    Canvas(out).drawBitmap(this, 0f, 0f, Paint().apply { color = Color.WHITE })
+    return out
 }
 
 internal object WidgetArt {
