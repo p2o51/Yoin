@@ -173,6 +173,6 @@ private struct NoteWriteButtonStyle: ButtonStyle {
             }
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(Yoin.spatialFast, value: configuration.isPressed)
-            .pointerHighlight(.lift)
+            .pointerHighlight()
     }
 }

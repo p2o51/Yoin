@@ -222,10 +222,33 @@ void main() {
     await repo.archive(kept.entryId);
     await files.sweep();
     expect(copy.existsSync(), isTrue, reason: 'the Undo still has its time');
-    now += InboxAudioFiles.graceMs + 1;
+    // A beat past the grace (as the app's own sweep waits): the archive was stamped by the wall clock a moment
+    // after this test's clock began.
+    now += InboxAudioFiles.graceMs + 1000;
     await files.sweep();
     expect(copy.existsSync(), isFalse);
     expect(repo.original(kept.entryId), isNull);
+  });
+
+  test('should_keepAnM4aAsM4a_whateverItWasSharedAs', () async {
+    // YOI-97: a tiny MP4 audio header ('ftyp' of brand "M4A "), shared as "voice.aac".
+    final mp4 = [0, 0, 0, 0x1C, ...'ftypM4A '.codeUnits, 0, 0, 2, 0, ...'M4A isomiso2'.codeUnits, ...List.filled(64, 0)];
+    expect(InboxAudioFiles.sniff(mp4), 'm4a');
+    expect(InboxAudioFiles.sniff([...'fLaC'.codeUnits, ...List.filled(8, 0)]), 'flac');
+    expect(InboxAudioFiles.sniff([0xFF, 0xF1, 0x50, 0x80]), 'aac');
+    expect(InboxAudioFiles.sniff([0xFF, 0xFB, 0x90, 0x64]), 'mp3');
+    expect(InboxAudioFiles.sniff('%PDF-1.7'.codeUnits), isNull);
+    expect(InboxAudioFiles.formatOf('1000012345', 'audio/mp4a-latm'), 'm4a');
+    expect(InboxAudioFiles.formatOf(null, 'audio/aacp'), 'aac');
+
+    final files = InboxAudioFiles(repository: repo, directory: () async => dir);
+    final copy = File('${dir.path}/voice.aac')..writeAsBytesSync(mp4);
+    final kept = await files.import(SharedAudio(name: 'voice.aac', mimeType: 'audio/aac', path: copy.path)) as InboxImportKept;
+    expect(kept.format, 'm4a');
+    final original = repo.original(kept.entryId)!;
+    expect(original.format, 'm4a');
+    expect(original.filePath, endsWith('voice.m4a'));
+    expect(File(original.filePath!).existsSync(), isTrue);
   });
 
   test('should_readFormatsAndTitles_likeAndroid', () {

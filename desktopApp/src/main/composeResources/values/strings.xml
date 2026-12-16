@@ -335,16 +335,16 @@
     <string name="sync_what_title">What syncs</string>
     <string name="sync_what_syncs">Syncs</string>
     <string name="sync_what_notes">Notes on songs</string>
-    <string name="sync_what_album_notes">Notes on albums</string>
+    <string name="sync_what_album_notes">Notes on albums, and which albums you linked</string>
     <string name="sync_what_ratings">Song and album ratings, album reviews</string>
     <string name="sync_what_memory_titles">Titles you give your Memories</string>
     <string name="sync_what_home">Home layout</string>
     <string name="sync_what_client_id">Spotify Client ID</string>
     <string name="sync_what_accounts">Account names, server addresses</string>
     <string name="sync_what_shown">From your phone, shown here</string>
-    <string name="sync_what_shown_body">Album About, and the lines and titles Yoin writes for your Memories. Yoin on the Mac shows them but doesn't change them.</string>
+    <string name="sync_what_shown_body">Album and song About, and the lines and titles Yoin writes for your Memories. Yoin on the Mac shows them but doesn't change them.</string>
     <string name="sync_what_kept">Kept in your Drive for your other devices</string>
-    <string name="sync_what_kept_body">Lyric translations, song About, linked albums, playlist backups and your phone's other settings. Yoin for desktop doesn't use them yet; it keeps them in your Drive exactly as they are.</string>
+    <string name="sync_what_kept_body">Lyric translations, playlist backups and your phone's other settings. Yoin for desktop doesn't use them yet; it keeps them in your Drive exactly as they are.</string>
     <string name="sync_what_stays">Stays on this device</string>
     <string name="sync_what_history">Listening history</string>
     <string name="sync_what_secrets">Passwords, sign-ins and API keys</string>
@@ -536,6 +536,7 @@
     <string name="playback_skipped">Couldn't play “%1$s”. Skipped to the next song.</string>
     <string name="playback_stopped">Couldn't play %1$d songs in a row, so playback stopped.</string>
     <string name="playback_stopped_one">Couldn't play “%1$s”.</string>
+    <string name="playback_restricted">Your Apple account's content restrictions block “%1$s” in other apps. Allow explicit content under Parental Controls at music.apple.com, then try again.</string>
     <string name="playback_reconnecting">Connection lost. “%1$s” carries on from here when it's back.</string>
     <string name="album_about">About</string>
     <string name="album_about_read_all">Read all</string>
