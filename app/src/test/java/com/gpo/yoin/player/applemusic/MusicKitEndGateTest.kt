@@ -279,4 +279,18 @@ class MusicKitEndGateTest {
         assertTrue(gate.ended)
         assertEquals(10_000L, gate.completedPositionMs)
     }
+
+    @Test
+    fun should_end_when_dozePausesTickerForMinutesBeforeOnItemEnded() {
+        val gate = gate(first)
+        // Song plays for 2s while CPU is awake, then CPU suspends for 3 minutes until onItemEnded.
+        sample(gate, 1_000, 500, duration = 185_000)
+        sample(gate, 2_000, 1_500, duration = 185_000)
+        // 183.5 seconds later in elapsedRealtime(), MusicKit wakes the CPU with onItemEnded at 185_000.
+        gate.onItemEnded(first, 185_000, 185_520, permitted = true)
+        sample(gate, 185_540, -1, playing = false, stopped = true, duration = 185_000)
+        sample(gate, 186_200, 0, playing = false, duration = 185_000)
+        assertTrue(gate.ended)
+        assertEquals(185_000L, gate.completedPositionMs)
+    }
 }
