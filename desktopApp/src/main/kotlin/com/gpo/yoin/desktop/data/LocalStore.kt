@@ -95,7 +95,10 @@ val DefaultHomeBlocks = HomeBlock.entries.map { HomeBlockPref(it) }
 
 @Serializable
 data class Settings(
+    /** YOI-93: the Library panel is open (names, filters) rather than the rail of covers; the old name is kept. */
     val railExpanded: Boolean = false,
+    /** YOI-93: the open Library panel's width, dp, as last dragged. */
+    val libraryWidth: Float = 320f,
     val panelOpen: Boolean = false,
     val panelTab: String = "lyrics",
     val themeMode: String = "SYSTEM",
