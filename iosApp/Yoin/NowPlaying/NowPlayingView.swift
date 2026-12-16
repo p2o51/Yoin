@@ -4564,19 +4564,8 @@ struct RatingHeartLift: View {
         let st = lab.style("ratingTrack")
         let tint = st.role.color(in: scheme, brand: .brand(dark: false), auto: scheme.surfaceVariant)
         let s = lifted ? RatingLift.scale : 1
+        // No shadow under the glass while the rating is held (YOI-97: no shadow on press or drag anywhere).
         ZStack(alignment: .top) {
-            // Shadows under the glass: blurred shapes straight down.
-            VStack(spacing: gap) {
-                Capsule().frame(width: bar.width, height: bar.height).scaleEffect(s)
-                Circle().frame(width: heart, height: heart).scaleEffect(s).opacity((clear?.armed ?? false) ? 0 : 1)
-            }
-            .foregroundStyle(.black.opacity(st.shadowOpacity))
-            .blur(radius: st.shadowRadius / 2)
-            .offset(y: st.shadowY)
-            .opacity(lifted ? 1 : 0)
-            // Lifting, the shadow waits for the glass to materialize over it
-            // (else it greys the bar for a frame or two); settling, it goes at once.
-            .animation(lifted ? Yoin.effects.delay(0.12) : Yoin.effects, value: lifted)
             GlassEffectContainer(spacing: Self.spacing) {
                 VStack(spacing: gap) {
                     ZStack {

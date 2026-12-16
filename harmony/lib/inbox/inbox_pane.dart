@@ -515,8 +515,13 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
             Semantics(
               button: true,
               label: strings.play,
-              child: GestureDetector(
+              // An ink response of its own that draws nothing: it keeps the row's InkWell from lighting its square
+              // under the cover while the cover is held (YOI-97: no square shadow under the cover).
+              child: InkWell(
                 onTap: () => unawaited(InboxActions.of(context, ref).playOriginal(entry.id)),
+                customBorder: const CircleBorder(),
+                splashFactory: NoSplash.splashFactory,
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
@@ -670,8 +675,9 @@ class _OpenedLines extends ConsumerWidget {
     final actions = InboxActions.of(context, ref);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    // The row's full width, not under its words only (YOI-97: it read as a sliver).
     return Padding(
-      padding: const EdgeInsets.fromLTRB(88, 0, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

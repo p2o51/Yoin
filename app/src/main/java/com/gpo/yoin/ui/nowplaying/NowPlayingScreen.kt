@@ -4752,7 +4752,8 @@ internal fun StageTopBar(
                             scaleX = coverScale
                             scaleY = coverScale
                         }
-                        .pointerPressPreview(backInteraction),
+                        // It squeezes with the back press (elasticPress): no square hover wash over the cover (YOI-97).
+                        .handPointer(),
                 )
             }
         }
