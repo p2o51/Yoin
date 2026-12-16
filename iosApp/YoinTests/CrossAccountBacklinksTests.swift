@@ -118,4 +118,18 @@ final class CrossAccountBacklinksTests: XCTestCase {
                         "a URL is the cover itself: nothing to sign in to")
         XCTAssertNil(OtherAccountCovers.palette(coverKey: nil, owner: owner))
     }
+
+    func test_should_keepAnotherAccountsReview_when_activeAccountReviewedSameAlbumId() {
+        let mention = link("album", "spotify", "sp-charm", "Charm", acc: "sp-key")
+        let hereReview = BacklinkWriting(source: .review(albumId: "shared-alb", albumName: "Bloom", artist: "Beach House"),
+                                         text: "my review \(mention)", at: 10)
+        let otherReview = BacklinkWriting(source: .review(albumId: "shared-alb", albumName: "Bloom", artist: "Beach House"),
+                                          text: "other account review \(mention)", at: 20,
+                                          elsewhere: BacklinkElsewhere(owner: navidrome, coverKey: "c-1"))
+        let kept = NoteBacklinks.dedupElsewhere([otherReview], excluding: [hereReview], activeProfileId: "p-active")
+        XCTAssertEqual(kept, [otherReview])
+        let found = NoteBacklinks.find([hereReview] + kept, album: charm, accountKey: "sp-key")
+        XCTAssertEqual(found.count, 2)
+        XCTAssertEqual(Set(found.map(\.id)), ["r:shared-alb", "\(navidrome.profileId)|r:shared-alb"])
+    }
 }

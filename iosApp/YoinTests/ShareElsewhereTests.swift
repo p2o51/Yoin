@@ -658,6 +658,27 @@ final class ShareElsewhereTests: XCTestCase {
         await settle()
         XCTAssertEqual(result(s, .deezer)?.candidates?.first?.match, .sameRecording)
     }
+
+    func test_should_notShowAggregateLoadingOrNothingFound_when_onlyUnsearchableServicesAreEnabled() async {
+        // Subsonic track (no sourceUrl) with Spotify enabled-but-unsearchable (signed out) and QQ Music unsearchable:
+        // song.link has no searchable seed so aggregate starts .unavailable (no banner flicker), and nothingFound
+        // stays false because no service was searched (the "Search in app" rows are ready).
+        let subsonicSubject = ShareSubject(kind: .track, title: "夜に駆ける", artist: "YOASOBI", durationSec: 261,
+                                           isrc: nil, sourceName: "Navidrome", sourceService: nil, sourceUrl: nil)
+        let searcher = FakeSearcher(searchable: [])
+        let aggregate = FakeAggregate { _ in AggregateLinks(pageUrl: "https://song.link/s/unused", platforms: [:]) }
+        let s = session(subsonicSubject, [.spotify, .qqMusic], searcher, aggregate)
+        XCTAssertEqual(s.state.aggregate, .unavailable)
+        XCTAssertEqual(s.state.phase, .done)
+        XCTAssertFalse(s.state.nothingFound)
+        XCTAssertEqual(s.state.tiles.count, 0)
+        XCTAssertEqual(s.state.rows.map(\.service), [.spotify, .qqMusic])
+        s.start()
+        await settle()
+        XCTAssertEqual(aggregate.asked, [])
+        XCTAssertEqual(s.state.aggregate, .unavailable)
+        XCTAssertFalse(s.state.nothingFound)
+    }
 }
 
 // MARK: - Fakes

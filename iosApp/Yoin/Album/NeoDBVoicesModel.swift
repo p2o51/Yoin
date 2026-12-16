@@ -78,13 +78,15 @@ final class NeoDBVoicesModel {
         defaults.set(site.rawValue, forKey: Self.leadKey)
     }
 
-    /// Looks the album up elsewhere, once per page (the resolver keeps what it found for later visits).
+    /// Looks the album up elsewhere, once per page (the resolver keeps what it found for later visits;
+    /// if a run came back empty — e.g. offline — a later call retries it).
     func lookElsewhere() {
         guard elsewhereTask == nil, let resolver = elsewhereResolver else { return }
         elsewhereTask = Task { [albumName, artistName] in
             let links = await resolver.resolve(albumName: albumName, artist: artistName)
             guard !Task.isCancelled else { return }
             self.elsewhere = links
+            if links == .none { self.elsewhereTask = nil }
         }
     }
 
