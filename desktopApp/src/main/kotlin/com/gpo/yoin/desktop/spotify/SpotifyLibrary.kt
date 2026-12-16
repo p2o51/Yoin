@@ -336,18 +336,22 @@ class SpotifyLibrary(
     } catch (e: UnsupportedOperationException) {
         throw e
     } catch (e: SpotifyApiException) {
-        throw when (e.status) {
-            401 -> LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, e.message.orEmpty(), e)
-            403 -> LibraryException(if (e.isPremiumRequired) LibraryException.Reason.NOT_AVAILABLE else LibraryException.Reason.SIGN_IN_AGAIN, e.message.orEmpty(), e)
-            404 -> LibraryException(LibraryException.Reason.NOT_FOUND, e.message.orEmpty(), e)
-            else -> LibraryException(LibraryException.Reason.OTHER, e.message.orEmpty(), e)
+        val reason = when (e.status) {
+            401 -> LibraryException.Reason.SIGN_IN_AGAIN
+            403 -> if (e.isPremiumRequired) LibraryException.Reason.NOT_AVAILABLE else LibraryException.Reason.SIGN_IN_AGAIN
+            404 -> LibraryException.Reason.NOT_FOUND
+            else -> LibraryException.Reason.OTHER
         }
+        throw LibraryException(reason, e.message.orEmpty(), e, status = e.status, endpoint = e.endpoint)
     } catch (e: SpotifyAuthException) {
-        throw LibraryException(if (e.code in 400..499) LibraryException.Reason.SIGN_IN_AGAIN else LibraryException.Reason.UNREACHABLE, e.message.orEmpty(), e)
+        throw LibraryException(
+            if (e.code in 400..499) LibraryException.Reason.SIGN_IN_AGAIN else LibraryException.Reason.UNREACHABLE, e.message.orEmpty(), e,
+            status = e.code.takeIf { it > 0 }, endpoint = "POST /api/token",
+        )
     } catch (e: SpotifyUnreachableException) {
         throw LibraryException(LibraryException.Reason.UNREACHABLE, "Spotify unreachable", e)
     } catch (e: SpotifyRateLimitException) {
-        throw LibraryException(LibraryException.Reason.OTHER, "Spotify is busy", e)
+        throw LibraryException(LibraryException.Reason.OTHER, "Spotify is busy", e, status = 429, endpoint = e.endpoint)
     }
 
     private companion object {

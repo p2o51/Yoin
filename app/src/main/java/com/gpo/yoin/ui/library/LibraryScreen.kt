@@ -1912,7 +1912,7 @@ internal fun PlaylistMeta(playlist: Playlist, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SearchResultsContent(
+internal fun SearchResultsContent(
     searchResults: SearchResults?,
     isSearching: Boolean,
     searchError: UiText? = null,

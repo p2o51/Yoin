@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../albumabout/album_about_models.dart';
 import '../albumabout/yoin_album_about.dart';
 import 'ai_client.dart';
+import 'ask_context.dart';
 import 'ai_settings.dart';
 
 /// The About fields' keys and their order (Android SongAboutEntry.CANON_*).
@@ -123,11 +124,20 @@ class AiService {
     required String album,
     required String question,
     required String targetLanguage,
+    AskContext context = AskContext.none,
   }) async {
     final searched = await _searchFor(ai, ['$title $artist $question']);
     final prompt =
-        askPrompt(title, artist, album, question, targetLanguage, _searchLead(ai, searched)) + searched.appendix;
-    final rawText = await _client.generate(ai, prompt, temperature: 0.8, useSearch: true);
+        askPrompt(title, artist, album, question, targetLanguage, _searchLead(ai, searched), context: context) +
+        searched.appendix;
+    // Anything attached: this one request thinks hard (owner, YOI-94); nothing attached sends it as before.
+    final rawText = await _client.generate(
+      ai,
+      prompt,
+      temperature: 0.8,
+      useSearch: true,
+      deepThinking: context.wantsDeepThinking,
+    );
     return parseAskResponse(rawText, question);
   }
 
@@ -321,15 +331,17 @@ A 2-4 sentence analysis of the song including its background, musical characteri
 
 Respond strictly in the tagged format above. Every field must include its corresponding tags.''';
 
-/// GeminiService.buildAskPrompt, word for word.
+/// GeminiService.buildAskPrompt, word for word. [context] is what the listener attached with @ (YOI-94):
+/// its block goes between the format and the question; none leaves the prompt exactly as before.
 String askPrompt(
   String title,
   String artist,
   String album,
   String question,
   String targetLanguage,
-  String searchLead,
-) =>
+  String searchLead, {
+  AskContext context = AskContext.none,
+}) =>
     '''
 Answer the following question about the song "$title" from the album "$album" by $artist.
 $searchLead
@@ -344,8 +356,14 @@ A concise headline that summarises the question — no more than 8 words, no tra
 [ANSWER]
 The detailed answer. No more than 120 words. Plain prose only — no citation markers, headers, or bullet points.
 [/ANSWER]
-
+${_askContextBlock(context)}
 Question: $question''';
+
+/// The attached context's block with a blank line either side, or nothing.
+String _askContextBlock(AskContext context) {
+  final block = AskContextPrompt.render(context);
+  return block.isEmpty ? '' : '\n$block\n';
+}
 
 /// GeminiService.buildAskTitlePrompt, word for word.
 String askTitlePrompt(String title, String artist, String album, String question, String targetLanguage) =>

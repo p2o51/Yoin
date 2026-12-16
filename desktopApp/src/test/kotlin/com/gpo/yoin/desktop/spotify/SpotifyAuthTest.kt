@@ -86,10 +86,19 @@ class SpotifyAuthTest {
     }
 
     @Test
-    fun should_useTheRegisteredLoopbackRedirect_when_offTheMac() {
+    fun should_useTheRegisteredLoopbackRedirect_onEveryOs() {
         assertEquals("http://127.0.0.1:${SpotifyAuthConfig.LOOPBACK_PORT}/callback", SpotifyAuthConfig.LOOPBACK_REDIRECT_URI)
-        val expected = if (com.gpo.yoin.desktop.DesktopOs.isMac) SpotifyAuthConfig.REDIRECT_URI else SpotifyAuthConfig.LOOPBACK_REDIRECT_URI
-        assertEquals(expected, SpotifyAuthConfig.redirectUri, "Settings shows the URI this OS signs in with")
+        // YOI-95: the Mac too (yoin:// went to an old iPad build of Yoin); the URL scheme only on request.
+        assertTrue(SpotifyAuthConfig.usesLoopback)
+        assertEquals(SpotifyAuthConfig.LOOPBACK_REDIRECT_URI, SpotifyAuthConfig.redirectUri, "Settings shows the URI this OS signs in with")
+        if (com.gpo.yoin.desktop.DesktopOs.isMac) {
+            System.setProperty("yoin.spotify.urlScheme", "1")
+            try {
+                assertEquals(SpotifyAuthConfig.REDIRECT_URI, SpotifyAuthConfig.redirectUri)
+            } finally {
+                System.clearProperty("yoin.spotify.urlScheme")
+            }
+        }
         val url = SpotifyAuthService(http, "https://accounts.example").authorizeUrl("c", "chal", "st8", redirectUri = SpotifyAuthConfig.LOOPBACK_REDIRECT_URI)
         assertTrue("redirect_uri=http%3A%2F%2F127.0.0.1%3A${SpotifyAuthConfig.LOOPBACK_PORT}%2Fcallback" in url, url)
     }

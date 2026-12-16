@@ -263,7 +263,7 @@ fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modif
         items.forEach { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
-                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
+                CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size.dp, interactionSource = m) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -526,7 +526,7 @@ private fun SearchAll(
                         .itemGestures(app, b, hover).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverWithPlay(app, b, hover) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
+                    CoverWithPlay(app, b) { m -> BackdropArtwork(b.coverUrl, b.kind, size = 108.dp, interactionSource = m) }
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(

@@ -608,4 +608,37 @@ object YoinShareCards {
         val title = fileTitle(songTitle)
         return if (title.isEmpty()) "Yoin $nowMs.png" else "Yoin - $title - $nowMs.png"
     }
+
+    // ── the album share sheet (YOI-94) ──────────────────────────────────────────────────────────────────
+
+    /** The most credits an album About image lists. */
+    const val albumAboutCredits = 4
+
+    /**
+     * The longest paragraph an album About image carries, in weighted characters (a CJK character or CJK / fullwidth
+     * punctuation counts 2): about 200 Chinese characters or 400 Latin ones, ten-odd lines on the Card.
+     */
+    const val albumAboutExcerptBudget = 400
+
+    /**
+     * The album share sheet's tabs, in order: About when the album has an About paragraph ([aboutParagraph] not
+     * blank; credits alone aren't worth an image), Review when the listener wrote a review or the album has a score.
+     */
+    fun albumTabs(aboutParagraph: String?, review: String?, hasScore: Boolean): List<AlbumShareTab> =
+        AlbumShareRules.tabs(aboutParagraph, review, hasScore)
+
+    /** The tab a sheet opens on: the one its entry asked for when the album has it, else the first; null = none. */
+    fun albumOpenTab(tabs: List<AlbumShareTab>, requested: AlbumShareTab?): AlbumShareTab? =
+        requested?.takeIf { it in tabs } ?: tabs.firstOrNull()
+
+    /** The tone [tab] draws in: the listener's pick when the tab offers it, else the tab's role default. */
+    fun albumTone(tab: AlbumShareTab, picked: ShareTone?): ShareTone =
+        picked?.takeIf { it in tab.role.tones() } ?: tab.role.defaultTone
+
+    /**
+     * The About paragraph trimmed for an image: whole paragraphs while they fit [budget] (joined by a blank line);
+     * a first paragraph longer than that ends at its last sentence inside the budget, or, when no sentence ends past
+     * 40% of it, at the budget's last word (Latin) or character (CJK) with "…". Markdown marks stay as written.
+     */
+    fun albumAboutExcerpt(text: String, budget: Int): String = AlbumShareRules.excerpt(text, budget)
 }

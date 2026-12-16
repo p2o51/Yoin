@@ -211,6 +211,36 @@ fun nearestIndexOf(ids: List<String>, songId: String, index: Int): Int {
 /** The playlist was created, the songs didn't go in. */
 class PlaylistCreatedButNotFilled(cause: Throwable) : Exception(cause.message, cause)
 
-class LibraryException(val reason: Reason, message: String, cause: Throwable? = null) : Exception(message, cause) {
+/**
+ * A service read or write that failed, as the pages show it ([reason]); [status] and [endpoint] (a path template such as
+ * `GET /me/albums`, never a URL with its query or a token) say which call failed, for the log ([describe]).
+ */
+class LibraryException(
+    val reason: Reason,
+    message: String,
+    cause: Throwable? = null,
+    val status: Int? = null,
+    val endpoint: String? = null,
+) : Exception(message, cause) {
     enum class Reason { SIGN_IN_AGAIN, UNREACHABLE, NOT_FOUND, NOT_AVAILABLE, OTHER }
+
+    companion object {
+        /**
+         * One log line for a failed read (YOI-95: "library read failed: LibraryException" said nothing): the exception's
+         * kind, the reason, the HTTP status and the endpoint when the service said them, and the message (the log
+         * redacts credentials; Spotify's messages carry only the status, the path template and Spotify's reason).
+         */
+        fun describe(e: Throwable): String {
+            val le = generateSequence(e) { it.cause }.filterIsInstance<LibraryException>().firstOrNull()
+            return buildString {
+                append(e::class.java.simpleName)
+                if (le != null) {
+                    append(" reason=").append(le.reason)
+                    le.status?.let { append(" status=").append(it) }
+                    le.endpoint?.let { append(" endpoint=").append(it) }
+                }
+                (le?.cause ?: e).message?.takeIf(String::isNotBlank)?.let { append(" — ").append(it.take(240)) }
+            }
+        }
+    }
 }

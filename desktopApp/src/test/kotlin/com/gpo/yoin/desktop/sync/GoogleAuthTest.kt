@@ -163,11 +163,48 @@ class GoogleAuthTest {
     }
 
     @Test
-    fun should_keepTheMacsUrlSchemeClient_when_onTheMac() {
-        // The Mac path is unchanged: the iOS-type client and its URL scheme, no secret.
+    fun should_signInOnTheMacThroughLoopback_when_theBuildHasTheDesktopClient() {
         if (!com.gpo.yoin.desktop.DesktopOs.isMac) return
-        assertFalse(GoogleAuthConfig.usesLoopback)
-        assertEquals(GoogleAuthConfig.CLIENT_ID, GoogleAuthConfig.defaultClient().clientId)
+        // YOI-95: with the Desktop app client in the build, the loopback redirect (no URL scheme); else "Yoin Mac".
+        System.setProperty("yoin.google.desktopClientId", "desktop-client.apps.googleusercontent.com")
+        try {
+            assertTrue(GoogleAuthConfig.usesLoopback)
+            assertEquals("desktop-client.apps.googleusercontent.com", GoogleAuthConfig.defaultClient().clientId)
+            System.setProperty("yoin.google.urlScheme", "1")
+            assertFalse(GoogleAuthConfig.usesLoopback, "the URL scheme on request")
+            assertEquals(GoogleAuthConfig.CLIENT_ID, GoogleAuthConfig.defaultClient().clientId)
+        } finally {
+            System.clearProperty("yoin.google.desktopClientId")
+            System.clearProperty("yoin.google.urlScheme")
+        }
+        if (GoogleAuthConfig.desktopClientId.isBlank()) {
+            assertFalse(GoogleAuthConfig.usesLoopback)
+            assertEquals(GoogleAuthConfig.CLIENT_ID, GoogleAuthConfig.defaultClient().clientId)
+        }
+    }
+
+    @Test
+    fun should_refreshAMacTokenThroughItsOwnClient_afterSwitchingToTheDesktopClient(): Unit = runBlocking {
+        val desktop = desktopClient()
+        // A refresh token kept from "Yoin Mac" (before YOI-95 no client was recorded; on the Mac that means Yoin Mac).
+        google.clientId = GoogleAuthConfig.CLIENT_ID
+        google.clientSecret = null
+        val secrets = InMemorySecretStore()
+        val recorded = if (com.gpo.yoin.desktop.DesktopOs.isMac) null else GoogleAuthConfig.CLIENT_ID
+        secrets.put(GoogleAuthConfig.SECRET_ACCOUNT, GoogleSecret("rt-1", listOf(GoogleAuthConfig.SCOPE_DRIVE_APPDATA), recorded).encode())
+        val tokens = GoogleTokens(secrets, desktop)
+        assertTrue(tokens.token().startsWith("at-"), "refreshed with Yoin Mac's client id, no secret")
+        assertEquals(1, google.refreshes.get())
+        assertNull(tokens.refreshToken(), "a new sign-in with the Desktop client doesn't reuse Yoin Mac's refresh token")
+
+        // A sign-in with the Desktop client records it, and refreshes through it.
+        google.clientId = "desktop-client.apps.googleusercontent.com"
+        google.clientSecret = "desktop-secret"
+        assertTrue(tokens.signedIn(GoogleTokenResponse("at-x", expiresInSec = 0, refreshToken = "rt-1", scope = GoogleAuthConfig.SCOPE_DRIVE_APPDATA)))
+        assertEquals("desktop-client.apps.googleusercontent.com", GoogleSecret.decode(secrets.get(GoogleAuthConfig.SECRET_ACCOUNT))!!.clientId)
+        tokens.token()
+        assertEquals(2, google.refreshes.get())
+        assertEquals("rt-1", tokens.refreshToken())
     }
 
     @Test

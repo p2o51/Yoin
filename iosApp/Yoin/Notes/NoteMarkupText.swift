@@ -368,6 +368,8 @@ struct NoteMarkupText: View {
     @State private var lineWidth: CGFloat?
     @State private var hits = MentionHitBox()
     @State private var pressed: Int?
+    /// This text's own anchor for the switch notice another account's mention asks with (YOI-94).
+    @State private var anchor = "noteMention:\(UUID().uuidString)"
 
     var body: some View {
         let mentions = NoteMentions.shared
@@ -389,8 +391,9 @@ struct NoteMarkupText: View {
                 onToggleChecklist?(line)
                 return .handled
             }
-            return mentions.handle(url, in: text)
+            return mentions.handle(url, in: text, anchor: anchor)
         })
+        .accountSwitchNotice(mentions.gate, anchor: anchor)
     }
 
     private static func join(_ pieces: [NoteMarkupPiece], style: NoteMarkupStyle) -> AttributedString {

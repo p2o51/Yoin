@@ -28,7 +28,6 @@ struct LibraryView: View {
     @State private var newName = ""
     @State private var order = LibraryOrderMemo()
     /// The Albums view's kind filter (Android PR #343: All / Albums / Singles & EPs / Compilations).
-    @State private var albumKind: ReleaseMarks.Filter = .all
     /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
     @State private var inboxAdding = false
     /// The way the Inbox widget asked for (nil: the "+" button's sheet), and which launch it was.
@@ -181,7 +180,10 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // The Inbox chip on (Android #472): the collection's place takes the Inbox's own view.
                 if memory.inbox {
-                    InboxPane(width: width, scheme: scheme) { inboxCapacity = true }
+                    InboxPane(width: width, scheme: scheme, kindFilter: inboxKindShown,
+                              onShowArchive: { withAnimation(Yoin.spatial) { position.scrollTo(edge: .bottom) } }) {
+                        inboxCapacity = true
+                    }
                         .transition(.opacity)
                 } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -423,11 +425,91 @@ struct LibraryView: View {
             }),
             inboxFull: InboxStore.shared.full,
             onInboxFull: { inboxCapacity = true },
-            byYou: filter == .playlists && byYouAvailable
-                ? Binding(get: { memory.byYou }, set: { memory.byYou = $0 }) : nil,
+            parts: tabParts,
+            onClearParts: clearParts,
             scheme: scheme,
             style: LibraryFilterRow.Style.current
         )
+    }
+
+    // MARK: Tab parts
+
+    /// A view's own sub-views for the chip row's split pill (YOI-92, Android rememberLibraryTabParts): Playlists'
+    /// All | By You (while the playlists are mixed), Albums' kinds and Favorites' groups (while there are two or
+    /// more), the Inbox's kinds (likewise). Each view's pick is kept for the session (LibraryMemory).
+    private func tabParts(_ chip: LibraryFilterRow.Chip) -> LibraryTabParts? {
+        let all = String(localized: "All")
+        switch chip {
+        case .inbox:
+            let kinds = inboxKindsOffered
+            guard !kinds.isEmpty else { return nil }
+            return LibraryTabParts(
+                labels: [all] + kinds.map(Self.inboxKindLabel),
+                selected: memory.inboxKind.flatMap { kinds.firstIndex(of: $0).map { $0 + 1 } } ?? 0,
+                keys: ["libraryPart.inbox.all"] + kinds.map { "libraryPart.inbox.\($0.rawValue)" },
+                onSelect: { memory.inboxKind = $0 == 0 ? nil : kinds[$0 - 1] })
+        case .kind(.playlists):
+            guard byYouAvailable else { return nil }
+            return LibraryTabParts(
+                labels: [all, String(localized: "By You")],
+                selected: memory.byYou ? 1 : 0,
+                keys: ["libraryPart.playlists.all", "libraryPart.playlists.byYou"],
+                onSelect: { memory.byYou = $0 == 1 })
+        case .kind(.albums):
+            // The kinds the shelf holds, once Albums is the view on (they are read with its list).
+            let kinds = filter == .albums ? ordered.kindFilters : []
+            guard !kinds.isEmpty else { return nil }
+            return LibraryTabParts(
+                labels: kinds.map(\.label),
+                selected: kinds.firstIndex(of: memory.albumKind) ?? 0,
+                keys: kinds.map { "kind.\($0.rawValue)" },
+                onSelect: { memory.albumKind = kinds[$0] })
+        case .kind(.favorites):
+            let sections = favoritesSectionsOffered
+            guard !sections.isEmpty else { return nil }
+            return LibraryTabParts(
+                labels: [all] + sections.map(\.title),
+                selected: memory.favoritesSection.flatMap { sections.firstIndex(of: $0).map { $0 + 1 } } ?? 0,
+                keys: ["libraryPart.favorites.all"] + sections.map { "libraryPart.favorites.\($0.rawValue)" },
+                onSelect: { memory.favoritesSection = $0 == 0 ? nil : sections[$0 - 1] })
+        case .kind:
+            return nil
+        }
+    }
+
+    /// The ✕: the view on goes back to its All as well.
+    private func clearParts() {
+        if memory.inbox { memory.inboxKind = nil; return }
+        switch filter {
+        case .playlists?: memory.byYou = false
+        case .albums?: memory.albumKind = .all
+        case .favorites?: memory.favoritesSection = nil
+        default: break
+        }
+    }
+
+    private var inboxKindsOffered: [InboxKind] {
+        let store = InboxStore.shared
+        return LibraryCollection.inboxKindsOffered(store.items.map(\.entry.kind) + store.archived.map(\.kind))
+    }
+
+    /// The Inbox's kind picked, while the Inbox still holds it (else every kind).
+    private var inboxKindShown: InboxKind? {
+        memory.inboxKind.flatMap { inboxKindsOffered.contains($0) ? $0 : nil }
+    }
+
+    private var favoritesSectionsOffered: [LibraryFavoritesSection] {
+        LibraryCollection.favoritesSectionsOffered(
+            LibraryFavorites(artists: favoriteArtists, albums: favoriteAlbums, songs: favoriteEntries))
+    }
+
+    private static func inboxKindLabel(_ kind: InboxKind) -> String {
+        switch kind {
+        case .song: String(localized: "Songs")
+        case .album: String(localized: "Albums")
+        case .playlist: String(localized: "Playlists")
+        case .artist: String(localized: "Artists")
+        }
     }
 
     /// Another view: this one's place is kept, the new one's comes back.
@@ -481,7 +563,8 @@ struct LibraryView: View {
     }
 
     private func collection(_ ordered: LibraryOrderMemo.Value) -> LibraryCollectionModel {
-        LibraryCollection.model(collectionState(ordered), kindFilters: ordered.kindFilters, kindFilter: albumKind)
+        LibraryCollection.model(collectionState(ordered), kindFilters: ordered.kindFilters, kindFilter: memory.albumKind,
+                                favoritesSection: memory.favoritesSection)
     }
 
     /// The layout the whole collection is in (one for every view, kept on this device).
@@ -560,8 +643,6 @@ struct LibraryView: View {
     private func wideCell(_ c: LibraryCell, ordered: LibraryOrderMemo.Value) -> some View {
         switch c {
         case .head: headRow
-        case .kindFilter: kindFilterRow(order: ordered)
-        case .randomMix: randomMixHeader.transition(.opacity)
         case .status(let loading): statusCell(loading: loading).transition(.opacity.animation(Yoin.effects))
         case .foot: songsFoot
         case .section(let s): sectionHeader(s.title)
@@ -588,6 +669,9 @@ struct LibraryView: View {
         HStack(spacing: 0) {
             if sortOptions.count > 1 {
                 sortRow.transition(.opacity.animation(Yoin.effects))
+            } else if filter == .songs && model.store.songsAreRandomMix {
+                // Songs as a random sample: its order is the sample (Android LibraryCollectionHead's onReshuffle).
+                randomMixTool.transition(.opacity.animation(Yoin.effects))
             }
             Spacer(minLength: 0)
             layoutToggle
@@ -785,31 +869,6 @@ struct LibraryView: View {
             ? model.library.albums().filter { $0.artist == item.title }.count : nil) else { return nil }
         return n == 1 ? String(localized: "1 album") : String(localized: "\(n) albums")
     }
-    /// Albums' kind filter under the sort row (Android PR #343, the artist page's chips): only when the shelf
-    /// holds two or more kinds; a kind no longer on the shelf falls back to All.
-    @ViewBuilder
-    private func kindFilterRow(order: LibraryOrderMemo.Value) -> some View {
-        let kinds = order.kindFilters
-        if !kinds.isEmpty {
-            let current = kinds.contains(albumKind) ? albumKind : .all
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(kinds, id: \.self) { k in
-                        LibraryKindChip(title: k.label, on: current == k, scheme: scheme) {
-                            withAnimation(Yoin.spatial) { albumKind = k }
-                        }
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .contentMargins(.horizontal, 16, for: .scrollContent)
-            .padding(.horizontal, -16)
-            .padding(.bottom, 8)
-            .accessibilityElement(children: .contain)
-            .transition(.opacity)
-        }
-    }
-
     /// The sort row: label + sort symbol, as the list's first row.
     private var sortRow: some View {
         Menu {
@@ -899,27 +958,24 @@ struct LibraryView: View {
 
     // MARK: Songs
 
-    /// Android RandomMixHeader: labelLarge onSurfaceVariant, a 20 shuffle in
-    /// a 48 button; 16 start, 8 end.
-    private var randomMixHeader: some View {
-        HStack(spacing: 0) {
-            Text("Random mix")
-                .yoinRole(Tokens.type.labelLarge)
-                .foregroundStyle(scheme.onSurfaceVariant)
-            Spacer(minLength: 0)
-            Button {
-                model.play(songEntries, shuffle: true)
-            } label: {
-                YoinIcon("shuffle", size: 20)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(width: 48, height: 48)
-                    .contentShape(.circle)
+    /// Songs as a random sample, on the head line where another view's order is (Android LibraryHeadTool):
+    /// "Random mix ⤮" in the order's look; a tap plays the songs shuffled.
+    private var randomMixTool: some View {
+        Button {
+            model.play(songEntries, shuffle: true)
+        } label: {
+            HStack(spacing: 6) {
+                Text("Random mix").yoinRole(Tokens.type.labelLarge).foregroundStyle(scheme.onSurface)
+                YoinIcon("shuffle", size: 18).foregroundStyle(scheme.onSurfaceVariant)
             }
-            .buttonStyle(.plain).pointerHighlight()
-            .accessibilityLabel("Reshuffle")
+            .padding(.horizontal, Tokens.library.SORT_ROW_PRESS_BLEED.cg)
+            .padding(.vertical, 10)
+            .frame(minHeight: 48)
+            .contentShape(.rect(cornerRadius: 12))
         }
-        // The page's 16 start is the collection's; the button's padding reaches 8 into the end margin.
-        .padding(.trailing, -8)
+        .buttonStyle(.plain).pointerHighlight()
+        .offset(x: -Tokens.library.SORT_ROW_PRESS_BLEED.cg)
+        .accessibilityHint(Text("Reshuffle"))
     }
 
     /// Android LibrarySongsFoot: a loading indicator while more can follow,
@@ -1153,31 +1209,6 @@ struct EmptyPanel: View {
     }
 }
 
-/// A kind chip (the artist page's discography chips, Android ReleaseKindFilter): solid tonal, 44 tall, corner 18,
-/// labelLarge; on: secondaryContainer.
-struct LibraryKindChip: View {
-    var title: String
-    var on: Bool
-    var scheme: CoverScheme
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .lineLimit(1)
-                .yoinRole(Tokens.type.labelLarge)
-                .foregroundStyle(on ? scheme.onSecondaryContainer : scheme.onSurfaceVariant)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .background(on ? scheme.secondaryContainer : scheme.surfaceContainerHigh,
-                            in: .rect(cornerRadius: 18, style: .circular))
-                .animation(Yoin.effects, value: on)
-        }
-        .buttonStyle(PressScale())
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
 /// Library's grid cell as a drag source and a drop target: an album or a playlist drags out (onto the
 /// queue or a playlist); a writable playlist takes songs, albums and playlists dropped on it, lit behind
 /// the tile (never on its cover). Artists do neither.
@@ -1361,7 +1392,8 @@ private struct LibraryChipsBar: View {
     var inbox: Binding<Bool>?
     var inboxFull: Bool
     var onInboxFull: () -> Void
-    var byYou: Binding<Bool>?
+    var parts: (LibraryFilterRow.Chip) -> LibraryTabParts?
+    var onClearParts: () -> Void
     var scheme: CoverScheme
     var style: LibraryFilterRow.Style
 
@@ -1372,7 +1404,8 @@ private struct LibraryChipsBar: View {
             inbox: inbox,
             inboxFull: inboxFull,
             onInboxFull: onInboxFull,
-            byYou: byYou,
+            parts: parts,
+            onClearParts: onClearParts,
             scheme: scheme,
             style: style,
             overContent: scrollState.overContent
@@ -1545,6 +1578,11 @@ final class LibraryMemory {
         didSet { if sorts != oldValue { Self.save(sorts, scope: scope, defaults: defaults) } }
     }
     var byYou = false
+    /// The views' sub-views picked in the chip row's split pills (YOI-92), kept for the session: Albums' kind,
+    /// Favorites' group, the Inbox's kind (By You above).
+    var albumKind: ReleaseMarks.Filter = .all
+    var favoritesSection: LibraryFavoritesSection?
+    var inboxKind: InboxKind?
     /// The collection's grid or list, the same for every view and account, kept on this device.
     var layout: LibraryLayout = LibraryLayoutStore.layout() {
         didSet { if layout != oldValue { LibraryLayoutStore.setLayout(layout, defaults: defaults) } }
@@ -1655,8 +1693,11 @@ struct LibrarySearchPillLabel: View {
 
 /// Android ui/library/LibraryFilterRow.kt: one chip per view, none on = All.
 /// With a chip on, a ✕ (44, the page margin from the edge) unfolds in front
-/// of the row and turns it off again, as does tapping the chip that is on.
-/// Playlists' By You sub-chip follows when the playlists are mixed.
+/// of the row and turns it off again (its view's part back to All too,
+/// [onClearParts]), as does tapping the chip that is on. Both of Library's
+/// levels sit in this one row (YOI-92): the chip on that has sub-views of its
+/// own ([parts]: Playlists' All | By You, Albums' kinds, Favorites' groups,
+/// the Inbox's kinds) grows into a split pill holding them, and takes the ink.
 struct LibraryFilterRow: View {
     typealias Style = SegmentChipStyle
 
@@ -1668,9 +1709,10 @@ struct LibraryFilterRow: View {
     /// The Inbox is at its cap: a red "!" by the chip's label, which opens the capacity page.
     var inboxFull = false
     var onInboxFull: () -> Void = {}
-    /// Playlists' By You sub-chip (Android LibraryByYouChip), where the
-    /// playlists are mixed; nil hides it.
-    var byYou: Binding<Bool>? = nil
+    /// A view's own sub-views, offered while it is on (nil: a plain chip).
+    var parts: (Chip) -> LibraryTabParts? = { _ in nil }
+    /// The ✕ was tapped: the view on goes back to its All too.
+    var onClearParts: () -> Void = {}
     var scheme: CoverScheme
     var style: Style
     var overContent = true
@@ -1691,27 +1733,24 @@ struct LibraryFilterRow: View {
     }
 
     enum Chip: Hashable {
-        case inbox, kind(LibraryKind), byYou
+        case inbox, kind(LibraryKind)
 
         var label: String {
             switch self {
             case .inbox: InboxCopy.tab
             case .kind(let k): k.title
-            case .byYou: String(localized: "By You")
             }
         }
     }
 
     private var chipGroups: [[Chip]] {
-        let views: [Chip] = (inbox == nil ? [] : [Chip.inbox]) + kinds.map(Chip.kind)
-        return [views] + (byYou == nil ? [] : [[Chip.byYou]])
+        [(inbox == nil ? [] : [Chip.inbox]) + kinds.map(Chip.kind)]
     }
 
     private var chipsOn: [Chip] {
         var on: [Chip] = []
         if inbox?.wrappedValue == true { on.append(.inbox) }
         if let filter { on.append(.kind(filter)) }
-        if byYou?.wrappedValue == true { on.append(.byYou) }
         return on
     }
 
@@ -1730,12 +1769,12 @@ struct LibraryFilterRow: View {
                     case .kind(let kind):
                         inbox?.wrappedValue = false
                         filter = filter == kind ? nil : kind
-                    case .byYou: byYou?.wrappedValue.toggle()
                     }
                 }
             },
             onClear: filter == nil && inbox?.wrappedValue != true ? nil : {
                 withAnimation(Yoin.spatial) {
+                    onClearParts()
                     inbox?.wrappedValue = false
                     filter = nil
                 }
@@ -1747,12 +1786,13 @@ struct LibraryFilterRow: View {
                 switch chip {
                 case .inbox: "libraryChip.inbox"
                 case .kind(let kind): "libraryChip.\(kind.rawValue)"
-                case .byYou: "libraryChip.byYou"
                 }
             },
             badge: { $0 == .inbox && inboxFull },
             badgeLabel: InboxCopy.fullBadge,
-            onBadge: { _ in onInboxFull() }
+            onBadge: { _ in onInboxFull() },
+            parts: parts,
+            inkOn: true
         )
     }
 }
@@ -1816,6 +1856,12 @@ struct SegmentChipRow<ID: Hashable>: View {
     var badge: ((ID) -> Bool)? = nil
     var badgeLabel: String = ""
     var onBadge: ((ID) -> Void)? = nil
+    /// Library's tab row (YOI-92): the chip that is on, with sub-views of its own, grows into a split pill holding
+    /// them ([LibraryTabParts]); nil everywhere else.
+    var parts: ((ID) -> LibraryTabParts?)? = nil
+    /// The chip that is on takes the ink (primary), so the views read above their parts (Library's tab row);
+    /// the tonal secondary container elsewhere.
+    var inkOn = false
 
     @State private var fadeLeading = false
     @State private var fadeTrailing = false
@@ -1828,8 +1874,11 @@ struct SegmentChipRow<ID: Hashable>: View {
     @State private var position = ScrollPosition()
     /// The chips on at launch are brought into view once, without motion.
     @State private var arrived = false
+    /// The split pill's parts' frames, by their keys, for bringing a part picked into view.
+    @State private var partFrames: [String: CGRect] = [:]
     @Namespace private var glassNS
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var height: CGFloat { Tokens.library.CHIP_HEIGHT.cg }
     private var corner: CGFloat { Tokens.library.CHIP_CORNER.cg }
@@ -1979,11 +2028,18 @@ struct SegmentChipRow<ID: Hashable>: View {
     /// Scrolls only as far as it takes to bring the chip whole into view,
     /// the fade's width clear of either end.
     private func reveal(_ id: ID, animated: Bool = true) {
-        guard let r = frames[id], view.width > 0 else { return }
+        guard let r = frames[id] else { return }
+        reveal(rect: r, animated: animated)
+    }
+
+    /// [r] in the chips' own space. One wider than the row (a phone's Inbox pill) lands with its start in view;
+    /// the row, not the pill, scrolls on to the rest.
+    private func reveal(rect r: CGRect, animated: Bool = true) {
+        guard view.width > 0 else { return }
         let f = r.offsetBy(dx: leadingInset, dy: 0)
         let maxOffset = max(contentWidth - view.width, 0)
         var target = offset
-        if f.minX < offset + fade { target = f.minX - fade }
+        if f.minX < offset + fade || f.width > view.width - fade * 2 { target = f.minX - fade }
         else if f.maxX > offset + view.width - fade { target = f.maxX + fade - view.width }
         target = min(max(target, 0), maxOffset)
         guard abs(target - offset) > 0.5 else { return }
@@ -2013,7 +2069,113 @@ struct SegmentChipRow<ID: Hashable>: View {
 
     /// `accent`: the chip's group is the row's last (the one accent; an
     /// earlier group, Search's scope pair, gets a quiet lozenge in a track).
+    @ViewBuilder
     private func chip(_ id: ID, accent: Bool) -> some View {
+        if selected.contains(id), let p = parts?(id) {
+            splitPill(id, parts: p)
+        } else {
+            plainChip(id, accent: accent)
+        }
+    }
+
+    /// The chip's own fill is drawn under it (not the row's sliding fill or lozenge): Library's split pill.
+    private func ownsFill(_ id: ID) -> Bool { selected.contains(id) && parts?(id) != nil }
+
+    /// A red "!" by a chip's label (the full Inbox).
+    private var badgeMark: some View {
+        Text(verbatim: "!")
+            .font(.gsf(11, .bold))
+            .foregroundStyle(scheme.onError)
+            .frame(width: 16, height: 16)
+            .background(scheme.error, in: .circle)
+            .transition(.scale(scale: 0.4).combined(with: .opacity))
+    }
+
+    /// The red mark's own tap: the capacity page (Android: the chip's "!" opens InboxCapacityActivity).
+    @ViewBuilder
+    private func badgeTap(_ id: ID, badged: Bool) -> some View {
+        if badged {
+            Color.clear
+                .frame(width: 32)
+                .contentShape(.rect)
+                .onTapGesture { onBadge?(id) }
+                .accessibilityElement()
+                .accessibilityLabel(badgeLabel)
+                .accessibilityAddTraits(.isButton)
+        }
+    }
+
+    /// YOI-92 (Android LibraryTabChip): the chip that is on as a split pill on the primary container: its name
+    /// (a tap turns the view off, as the chip's would), a ›, then its parts as M3 Expressive filter chips (32
+    /// high, a full pill and a check on the one in use, in the ink). The parts unfold from the name on the
+    /// spatial spring (a fade with Reduce Motion).
+    private func splitPill(_ id: ID, parts p: LibraryTabParts) -> some View {
+        let badged = badge?(id) == true
+        return HStack(spacing: 0) {
+            Button { onTap(id) } label: {
+                HStack(spacing: 6) {
+                    Text(label(id))
+                        .lineLimit(1)
+                        .yoinRole(Tokens.type.labelLarge)
+                        .fontWeight(.semibold)
+                    if badged { badgeMark }
+                }
+                .fixedSize()
+                .foregroundStyle(scheme.onPrimaryContainer)
+                .padding(.leading, Tokens.library.CHIP_PADDING_H.cg)
+                .padding(.trailing, 4)
+                .frame(minHeight: height)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressScale())
+            .overlay(alignment: .trailing) { badgeTap(id, badged: badged) }
+            .accessibilityAddTraits(.isSelected)
+            HStack(spacing: 2) {
+                YoinIcon("chevron_right", size: 18)
+                    .foregroundStyle(scheme.onPrimaryContainer)
+                    .accessibilityHidden(true)
+                ForEach(Array(p.labels.enumerated()), id: \.offset) { i, text in
+                    part(text, on: i == p.selected, key: p.keys.indices.contains(i) ? p.keys[i] : "") {
+                        withAnimation(reduceMotion ? Yoin.effects : Yoin.spatial) { p.onSelect(i) }
+                    }
+                }
+            }
+            .padding(.trailing, 6)
+            .accessibilityElement(children: .contain)
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
+        }
+        .background(scheme.primaryContainer, in: RoundedRectangle(cornerRadius: height / 2, style: .continuous))
+        .padding(.vertical, style.isTrack ? trackInset : 0)
+    }
+
+    /// One part of the split pill: an M3 Expressive filter chip (32 high; padding 16, 8 before the check).
+    private func part(_ text: String, on: Bool, key: String, select: @escaping () -> Void) -> some View {
+        Button {
+            if !on { select() }
+            if let f = partFrames[key] { reveal(rect: f) }
+        } label: {
+            HStack(spacing: 8) {
+                if on { YoinIcon("check", size: 18) }
+                Text(text).lineLimit(1).yoinRole(Tokens.type.labelLarge)
+            }
+            // Its own width whatever the row proposes: a part never shortens to "…".
+            .fixedSize()
+            .foregroundStyle(on ? scheme.onPrimary : scheme.onPrimaryContainer)
+            .padding(.leading, on ? 8 : 16)
+            .padding(.trailing, 16)
+            .frame(height: 32)
+            .background { if on { Capsule().fill(scheme.primary) } }
+            .contentShape(.capsule)
+            .animation(reduceMotion ? nil : Yoin.spatial, value: on)
+        }
+        .buttonStyle(PressScale())
+        .demoTarget(key)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { partFrames[key] = $0 }
+        .sensoryFeedback(.selection, trigger: on)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func plainChip(_ id: ID, accent: Bool) -> some View {
         let on = selected.contains(id)
         let pillShape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let badged = badge?(id) == true
@@ -2024,14 +2186,7 @@ struct SegmentChipRow<ID: Hashable>: View {
                     .yoinRole(Tokens.type.labelLarge)
                     .foregroundStyle(ink(on: on, accent: accent))
                     .animation(Yoin.effects, value: on)
-                if badged {
-                    Text(verbatim: "!")
-                        .font(.gsf(11, .bold))
-                        .foregroundStyle(scheme.onError)
-                        .frame(width: 16, height: 16)
-                        .background(scheme.error, in: .circle)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                }
+                if badged { badgeMark }
             }
                 .padding(.horizontal, Tokens.library.CHIP_PADDING_H.cg)
                 .padding(.vertical, Tokens.library.CHIP_PADDING_V.cg)
@@ -2039,7 +2194,7 @@ struct SegmentChipRow<ID: Hashable>: View {
                 .background {
                     if style == .android {
                         RoundedRectangle(cornerRadius: corner, style: .circular)
-                            .fill(on ? scheme.secondaryContainer : scheme.surfaceContainerHigh)
+                            .fill(on ? (inkOn ? scheme.primary : scheme.secondaryContainer) : scheme.surfaceContainerHigh)
                             .animation(Yoin.effects, value: on)
                     }
                 }
@@ -2049,26 +2204,15 @@ struct SegmentChipRow<ID: Hashable>: View {
                 .contentShape(.rect)
         }
         .buttonStyle(PressScale())
-        // The red mark's own tap: the capacity page (Android: the chip's "!" opens InboxCapacityActivity).
-        .overlay(alignment: .trailing) {
-            if badged {
-                Color.clear
-                    .frame(width: 32)
-                    .contentShape(.rect)
-                    .onTapGesture { onBadge?(id) }
-                    .accessibilityElement()
-                    .accessibilityLabel(badgeLabel)
-                    .accessibilityAddTraits(.isButton)
-            }
-        }
+        .overlay(alignment: .trailing) { badgeTap(id, badged: badged) }
         .animation(Yoin.spatial, value: badged)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func ink(on: Bool, accent: Bool) -> Color {
         switch style {
-        case .android, .slidingTonal: on ? scheme.onSecondaryContainer : scheme.onSurfaceVariant
-        default: on && accent ? scheme.onSecondary : scheme.onSurface
+        case .android, .slidingTonal: on ? (inkOn ? scheme.onPrimary : scheme.onSecondaryContainer) : scheme.onSurfaceVariant
+        default: on && accent ? (inkOn ? scheme.onPrimary : scheme.onSecondary) : scheme.onSurface
         }
     }
 
@@ -2078,11 +2222,11 @@ struct SegmentChipRow<ID: Hashable>: View {
     private var slidingFills: some View {
         ZStack(alignment: .topLeading) {
             ForEach(groups.flatMap { $0 }, id: \.self) { id in
-                if let f = frames[id] { fill(scheme.surfaceContainerHigh, f) }
+                if !ownsFill(id), let f = frames[id] { fill(scheme.surfaceContainerHigh, f) }
             }
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                if let on = group.first(where: selected.contains), let f = frames[on] {
-                    fill(scheme.secondaryContainer, f)
+                if let on = group.first(where: selected.contains), !ownsFill(on), let f = frames[on] {
+                    fill(inkOn ? scheme.primary : scheme.secondaryContainer, f)
                         .transition(.opacity.animation(Yoin.effects))
                 }
             }
@@ -2106,12 +2250,12 @@ struct SegmentChipRow<ID: Hashable>: View {
         GlassEffectContainer {
         ZStack(alignment: .topLeading) {
             ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
-                if let on = group.first(where: selected.contains), let f = frames[on] {
+                if let on = group.first(where: selected.contains), !ownsFill(on), let f = frames[on] {
                     let accent = i == groups.count - 1
                     let r = f.insetBy(dx: 0, dy: trackInset)
                     Capsule().fill(.clear)
                         .yGlassEffect(accent
-                                     ? .regular.tint(scheme.secondary.opacity(lozengeOpacity)).interactive()
+                                     ? .regular.tint((inkOn ? scheme.primary : scheme.secondary).opacity(lozengeOpacity)).interactive()
                                      : .regular.tint(scheme.surfaceContainerHighest.opacity(0.7)).interactive(),
                                      in: .capsule)
                         .glassEffectID("lozenge\(i)", in: glassNS)

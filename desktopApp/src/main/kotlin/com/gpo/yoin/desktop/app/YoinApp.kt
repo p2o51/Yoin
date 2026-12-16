@@ -122,6 +122,8 @@ import com.gpo.yoin.desktop.res.spotify_pick_device
 import com.gpo.yoin.desktop.res.spotify_premium_required
 import com.gpo.yoin.desktop.res.spotify_reconnect
 import com.gpo.yoin.desktop.res.spotify_unavailable
+import com.gpo.yoin.desktop.res.spotify_starting_background
+import com.gpo.yoin.desktop.res.spotify_background_failed
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.playback_reconnecting
@@ -313,8 +315,20 @@ class YoinApp(
         private set
 
     // Window UI state.
-    var railExpanded by mutableStateOf(store.data.value.settings.railExpanded)
+    /** YOI-93: the Library panel is open (names, filters, its search) rather than the rail of covers. Kept in settings. */
+    var libraryOpen by mutableStateOf(store.data.value.settings.railExpanded)
         private set
+
+    /** The open Library panel's width (dp) as last dragged. Kept in settings. */
+    var libraryWidth by mutableStateOf(store.data.value.settings.libraryWidth)
+        private set
+
+    /** The width the gap is being dragged to (null: no drag under way); the shell shows it live, [endLibraryDrag] keeps it. */
+    var libraryDragWidth by mutableStateOf<Float?>(null)
+        private set
+
+    /** The Library fills the content area over the current place (its full screen; a state of the place, YOI-93). */
+    val libraryFullScreen: Boolean get() = nav.libraryFullScreen
     var panelOpen by mutableStateOf(store.data.value.settings.panelOpen)
         private set
     var panelTab by mutableStateOf(runCatching { PanelTab.valueOf(store.data.value.settings.panelTab.uppercase()) }.getOrDefault(PanelTab.LYRICS))
@@ -742,9 +756,48 @@ class YoinApp(
 
     // --------------------------------------------------------------- the window
 
-    fun toggleRail() {
-        railExpanded = !railExpanded
-        store.settings { it.copy(railExpanded = railExpanded) }
+    /** ⌘B, the panel's collapse key, the rail's handle, a double-click on the gap: the panel opens or folds to the rail. */
+    fun toggleLibrary() {
+        if (nav.libraryFullScreen) {
+            nav.setLibraryFullScreen(false)
+            return
+        }
+        openLibrary(!libraryOpen)
+    }
+
+    fun openLibrary(open: Boolean) {
+        if (libraryOpen == open) return
+        libraryOpen = open
+        store.settings { it.copy(railExpanded = open) }
+    }
+
+    /** The gap is being dragged: the panel follows [width] (already held to the rail or the open range). */
+    fun dragLibrary(width: Float) {
+        libraryDragWidth = width
+    }
+
+    /** The drag ends: under the snap the panel is the rail (its open width kept for next time), else that width, kept. */
+    fun endLibraryDrag() {
+        val w = libraryDragWidth ?: return
+        libraryDragWidth = null
+        if (w <= com.gpo.yoin.desktop.shell.ShellLayout.RAIL_COLLAPSED) {
+            openLibrary(false)
+        } else {
+            libraryWidth = w
+            libraryOpen = true
+            store.settings { it.copy(railExpanded = true, libraryWidth = w) }
+        }
+    }
+
+    /** The panel's full-screen key (and ⌘2): the Library fills the content area, or gives it back. */
+    fun toggleLibraryFullScreen() = nav.setLibraryFullScreen(!nav.libraryFullScreen)
+
+    /** ⌘2, View › Library: the Library full screen (the one Library: there is no Library page). */
+    fun showLibrary() = nav.setLibraryFullScreen(true)
+
+    /** ⌘1, the Home key, View › Home: Home — on Home under the full-screen Library, the Library steps back (no new place). */
+    fun showHome() {
+        if (nav.current == Route.Home) nav.setLibraryFullScreen(false) else nav.root(Route.Home)
     }
 
     fun togglePanel(tab: PanelTab? = null) {
@@ -1085,7 +1138,7 @@ class YoinApp(
      */
     fun deletePlaylist(item: LibraryItem) {
         val lib = libraryOf(item.source) ?: return
-        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Library) }
+        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Home) }
         if (item.id !in hiddenPlaylists) hiddenPlaylists += item.id
         scope.launch {
             suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
@@ -1395,6 +1448,26 @@ class YoinApp(
         spotifyPlayer?.wakeSpotify(launchSpotify)
     }
 
+    /** Settings' "Play through Spotify in the background" (Mac only): null on Windows or without the Swift library. */
+    val spotifyBackground: com.gpo.yoin.desktop.spotify.SpotifyBackground?
+        get() = spotifyPlayer?.background?.takeIf { it.supported }
+
+    fun setSpotifyBackground(on: Boolean) {
+        store.settings { it.copy(spotifyBackground = on) }
+        if (!on) spotifyPlayer?.background?.stopHiding()
+    }
+
+    /** Spotify's download page (Settings, when the Spotify app isn't installed) — only on that click. */
+    fun getSpotify() = openUrl(SPOTIFY_DOWNLOAD_URL)
+
+    /**
+     * Devices › This Mac when the Spotify app isn't a device yet: with background playback on, Spotify starts hidden
+     * and plays here; otherwise Open Spotify as before.
+     */
+    fun playOnThisMac() {
+        if (spotifyPlayer?.playOnThisMac() != true) openSpotify()
+    }
+
     private fun spotifyMessage(event: SpotifyEvent) {
         scope.launch {
             suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
@@ -1406,6 +1479,8 @@ class YoinApp(
                 SpotifyEvent.RECONNECT -> showSnack(s(Res.string.spotify_reconnect), s(Res.string.settings)) { nav.go(Route.Settings) }
                 SpotifyEvent.DEVICES_NEED_SCOPE -> showSnack(s(Res.string.spotify_devices_permission))
                 SpotifyEvent.UNAVAILABLE -> showSnack(s(Res.string.spotify_unavailable))
+                SpotifyEvent.STARTING_IN_BACKGROUND -> showSnack(s(Res.string.spotify_starting_background))
+                SpotifyEvent.BACKGROUND_FAILED -> showSnack(s(Res.string.spotify_background_failed), s(Res.string.spotify_open)) { openSpotify() }
             }
         }
     }
@@ -1612,6 +1687,9 @@ class YoinApp(
 
         /** How long the store's notices stay (longer than a toast: they explain something that happened to data). */
         const val NOTICE_MS = 12_000L
+
+        /** Spotify's Mac download page (Settings › background playback, when the app isn't installed). */
+        const val SPOTIFY_DOWNLOAD_URL = "https://www.spotify.com/download/mac/"
     }
 
     fun shutdown() {

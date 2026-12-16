@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,9 +21,9 @@ import com.gpo.yoin.shared.notes.NoteTool
 
 /**
  * One note editor (the Now Playing write bar, an album sticky, the review field): the stored text in a
- * [TextFieldState], the @ being typed ([trigger]) and the popup's highlighted row. Edits that come from
- * the keyboard pass [NoteEditorInputTransformation]; the editor's own actions (a mention picked, a tool)
- * write canonical text directly.
+ * [TextFieldState], the @ being typed ([trigger]) and whether its picker is open. Edits that come from the
+ * keyboard pass [NoteEditorInputTransformation]; the editor's own actions (a mention picked, a tool) write
+ * canonical text directly.
  */
 @Stable
 class NoteEditorState(initialText: String = "") {
@@ -33,17 +32,15 @@ class NoteEditorState(initialText: String = "") {
     /** The stored text as it stands. */
     val text: String get() = fieldState.text.toString()
 
-    /** The `@` the reader dismissed (Esc, tap away): the popup stays shut until another `@`. */
+    /** The `@` the reader dismissed (the picker closed without a pick): no picker for it until another `@`. */
     private var dismissedAt by mutableStateOf<Int?>(null)
-
-    /** The popup's highlighted row (↑ ↓ move it, Enter picks it). */
-    var highlighted by mutableIntStateOf(0)
 
     /** The host's decorated box around the field ([noteEditorContainer]); taps in it don't end @ mode. */
     internal var containerCoordinates: androidx.compose.ui.layout.LayoutCoordinates? = null
 
-    /** The full-screen search sheet is open ("展开搜索"). */
-    var searchOpen by mutableStateOf(false)
+    /** The @ picker (the Library search, YOI-94) is open for the `@` at the caret. */
+    var pickerOpen by mutableStateOf(false)
+        private set
 
     /** The `@` being typed at the caret, dismissed or not (letters a keyboard is still composing count). */
     private val typedTrigger: MentionTrigger? by derivedStateOf {
@@ -53,29 +50,8 @@ class NoteEditorState(initialText: String = "") {
         NoteEditorText.trigger(fieldState.text.toString(), selection.start, composing)
     }
 
-    /**
-     * The row Enter picks while the popup is open (its top or highlighted row); the field keeps it current,
-     * null while the popup is shut. A soft keyboard's Enter types a newline: [inputTransformation] turns
-     * that newline into this mention.
-     */
-    var enterPick: NoteMention? = null
-
-    /** Keyboard edits: Enter at an open popup picks [enterPick]; everything else [NoteEditorInputTransformation]. */
-    val inputTransformation: InputTransformation = object : InputTransformation {
-        override fun TextFieldBuffer.transformInput() {
-            val pick = enterPick
-            val at = trigger
-            if (pick != null && at != null) {
-                val fix = NoteEditorText.enterPicksMention(originalText.toString(), asCharSequence().toString(), at, pick)
-                if (fix != null) {
-                    replaceMinimally(fix.text)
-                    selection = TextRange(fix.selectionStart.coerceIn(0, length))
-                    return
-                }
-            }
-            with(NoteEditorInputTransformation) { transformInput() }
-        }
-    }
+    /** Keyboard edits: [NoteEditorInputTransformation] (atomic mentions, list continuation, shortcuts). */
+    val inputTransformation: InputTransformation = NoteEditorInputTransformation
 
     /** The `@` being typed at the caret, unless dismissed. */
     val trigger: MentionTrigger? by derivedStateOf { typedTrigger?.takeIf { it.start != dismissedAt } }
@@ -90,26 +66,36 @@ class NoteEditorState(initialText: String = "") {
         if (typedTrigger?.start != at) dismissedAt = null
     }
 
-    /** The words before the caret's `@` the popup searches for (empty right after the `@`). */
+    /** The words typed after the caret's `@` (empty right after it): what the picker's search starts with. */
     val query: String? get() = trigger?.query
 
-    fun dismissPopup() {
-        dismissedAt = trigger?.start
+    /** Opens the picker for the `@` at the caret; nothing when there is none (or it was dismissed). */
+    fun openPicker() {
+        if (trigger != null) pickerOpen = true
     }
 
-    /** Inserts [mention] in place of the `@` being typed (or at the caret, from the search sheet). */
+    /** Closes the picker without a pick: the `@` stays as typed, and opens no picker again until another `@`. */
+    fun dismissPopup() {
+        dismissedAt = trigger?.start
+        pickerOpen = false
+    }
+
+    /** Inserts [mention] in place of the `@` being typed (or at the caret), and closes the picker. */
     fun insertMention(mention: NoteMention) {
         val selection = fieldState.selection
         val edit = NoteEditorText.insertMention(text, selection.start, selection.end, trigger, mention)
         write(edit)
-        highlighted = 0
-        searchOpen = false
+        pickerOpen = false
     }
 
+    /** Runs [tool]; the @ tool types an `@` and opens its picker. */
     fun apply(tool: NoteTool) {
         val selection = fieldState.selection
         write(NoteEditorText.apply(tool, text, selection.start, selection.end))
-        if (tool == NoteTool.Mention) dismissedAt = null
+        if (tool == NoteTool.Mention) {
+            dismissedAt = null
+            openPicker()
+        }
     }
 
     /** Ticks or unticks the to-do on [lineIndex] (a tap on its box). */
@@ -123,7 +109,7 @@ class NoteEditorState(initialText: String = "") {
     fun setText(value: String) {
         if (value != text) fieldState.setTextAndPlaceCursorAtEnd(value)
         dismissedAt = null
-        highlighted = 0
+        pickerOpen = false
     }
 
     /** Which tools read as pressed at the caret. */

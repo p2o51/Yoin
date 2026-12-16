@@ -97,6 +97,8 @@ struct NowPlayingView: View, Equatable {
     @State private var composerFocused = false
     /// The Ask Gemini bar's question (Android `AskGeminiBar` draft) and its field.
     @State private var askDraft = ""
+    /// What the open Ask card's @ button attached to the question (YOI-94); emptied with the draft.
+    @State private var askAttached: Set<AskAttachment> = []
     /// Apple Intelligence's follow-up questions for the About on show (Android nanoFollowUps); empty until made.
     @State private var aiFollowUps: [String] = []
     @FocusState private var askFieldFocused: Bool
@@ -857,7 +859,10 @@ struct NowPlayingView: View, Equatable {
         }
         .onChange(of: about.askState) { _, s in
             // Android: back to idle (answered, or put away) empties the draft.
-            if s == .idle { askDraft = "" }
+            if s == .idle {
+                askDraft = ""
+                askAttached = []
+            }
         }
         .onChange(of: askFieldFocused) { _, focused in
             // Keyboard down unsent: the bar folds back (Android onCollapseRequest).
@@ -2729,6 +2734,43 @@ struct NowPlayingView: View, Equatable {
         return AboutFollowUpGenerator.shared.key(rows, asked: QuickPrompts.asked(in: rows))
     }
 
+    /// The current song's notes for the Ask card's @ (none for an Inbox entry's own audio: its notes are locked).
+    private var askNotes: [SongNote] {
+        guard engineTrack != nil, temporary == nil else { return [] }
+        let key = currentNoteKey
+        return NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
+    }
+
+    /// What the Ask card's @ can attach (Android `askAttachable`): lyrics only when the song has some, notes
+    /// only when the listener wrote any.
+    private var askAttachable: Set<AskAttachment> {
+        var out: Set<AskAttachment> = []
+        if let loaded = loadedLyrics,
+           loaded.lines.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            out.insert(.lyrics)
+        }
+        if askNotes.contains(where: { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            out.insert(.notes)
+        }
+        return out
+    }
+
+    /// The context for [attached], read when the question is sent, so the lyrics mark the line playing then
+    /// (Android `askContextOf`).
+    private func askContext(_ attached: Set<AskAttachment>) -> AskContext {
+        var context = AskContext()
+        if attached.contains(.lyrics), let loaded = loadedLyrics {
+            let lines = loaded.lines.indices.map { i in
+                AskLyricLine(startMs: loaded.synced ? loaded.lyrics.lines[i].timeMs : nil, text: loaded.lines[i])
+            }
+            context.lyrics = AskLyrics(lines: lines, positionMs: playheadMs)
+        }
+        if attached.contains(.notes) {
+            context.notes = askNotes.map { AskNote(text: $0.content, positionMs: $0.positionMs, updatedAt: $0.updatedAt) }
+        }
+        return context
+    }
+
     /// The open Ask bar over the page's foot, above the keyboard. A tap
     /// above it puts the keyboard away (and the bar folds back).
     private var askLayer: some View {
@@ -2739,10 +2781,12 @@ struct NowPlayingView: View, Equatable {
                     askFieldFocused = false
                     withAnimation(Yoin.spatial) { about.askCollapse() }
                 }
-            AskGeminiField(scheme: scheme, text: $askDraft, focus: $askFieldFocused, prompts: askPrompts) { question in
+            AskGeminiField(scheme: scheme, text: $askDraft, focus: $askFieldFocused, prompts: askPrompts,
+                           attachable: askAttachable, attached: $askAttached) { question in
                 guard let t = engineTrack else { return }
+                let context = askContext(askAttached.intersection(askAttachable))
                 withAnimation(Yoin.spatial) {
-                    about.ask(title: t.title, artist: t.artist, album: t.album, question: question)
+                    about.ask(title: t.title, artist: t.artist, album: t.album, question: question, context: context)
                 }
             }
             .padding(.horizontal, Tokens.np.COLUMN_PADDING.cg)

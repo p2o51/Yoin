@@ -90,7 +90,10 @@ val DefaultHomeBlocks = HomeBlock.entries.map { HomeBlockPref(it) }
 
 @Serializable
 data class Settings(
+    /** YOI-93: the Library panel is open (names, filters) rather than the rail of covers; the old name is kept. */
     val railExpanded: Boolean = false,
+    /** YOI-93: the open Library panel's width, dp, as last dragged. */
+    val libraryWidth: Float = 320f,
     val panelOpen: Boolean = false,
     val panelTab: String = "lyrics",
     val themeMode: String = "SYSTEM",
@@ -105,6 +108,11 @@ data class Settings(
      * public identifier, not a secret — the tokens it gets are in the Keychain.
      */
     val spotifyClientId: String = "",
+    /**
+     * Settings › Spotify › Play through Spotify in the background (hidden), Mac only: with no device playing, Yoin starts
+     * the Spotify app hidden and plays there ([com.gpo.yoin.desktop.spotify.SpotifyBackground]). Off by default.
+     */
+    val spotifyBackground: Boolean = false,
     /** The album page's one-time tip (click = scrapbook, double-click = play, right-click = menu) was shown. */
     val albumTipShown: Boolean = false,
     /**

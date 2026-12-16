@@ -74,6 +74,8 @@
     <string name="done">完成</string>
     <string name="edit_home">编辑首页</string>
     <string name="edit_home_body">显示、隐藏或调整这个账号首页各区块的顺序，云同步会带到手机上。</string>
+    <string name="home_section_failed">这一部分暂时没能加载。</string>
+    <string name="home_section_retry">重试</string>
     <string name="error_load">这一页没能加载</string>
     <string name="error_sign_in_again">请重新登录后再试</string>
     <string name="error_unavailable">这台 Mac 上暂不可用</string>
@@ -120,6 +122,7 @@
     <string name="menu_write_note">写笔记</string>
     <string name="mouse_double">从这里播放</string>
     <string name="mouse_hold_heart">按住爱心：添加到播放列表</string>
+    <string name="mouse_cover">单击封面：播放 · 单击文字：打开</string>
     <string name="mouse_hover">悬停提示快捷键</string>
     <string name="mouse_move">唤出专注模式的控件</string>
     <string name="mouse_right">歌曲和唱片菜单</string>
@@ -141,9 +144,11 @@
     <string name="panel_note">笔记</string>
     <string name="queue_empty">队列是空的</string>
     <string name="queue_title">队列</string>
-    <string name="rail_collapse">收起</string>
-    <string name="rail_expand">展开</string>
-    <string name="rail_title">你的资料库</string>
+    <string name="library_collapse">收起资料库</string>
+    <string name="library_full_screen">全屏</string>
+    <string name="library_exit_full_screen">退出全屏</string>
+    <string name="library_resize">调整资料库宽度</string>
+    <string name="rail_expand">展开资料库</string>
     <string name="retry">重试</string>
     <string name="sc_esc">退回一层</string>
     <string name="sc_focus">专注</string>
@@ -155,7 +160,7 @@
     <string name="sc_play_pause">播放 / 暂停</string>
     <string name="sc_playback">播放</string>
     <string name="sc_prev_next">上一首 / 下一首</string>
-    <string name="sc_rail">收起 / 展开侧栏</string>
+    <string name="sc_rail">收起 / 展开资料库</string>
     <string name="sc_search">搜索</string>
     <string name="sc_seek">后退 / 前进 5 秒</string>
     <string name="sc_sheet">显示本页</string>
@@ -242,6 +247,14 @@
     <string name="spotify_reconnect">Spotify 授权已过期。请在设置中重新连接。</string>
     <string name="spotify_devices_permission">列出设备需要重新连接 Spotify（新权限）。</string>
     <string name="spotify_unavailable">Spotify 播放不可用。</string>
+    <string name="settings_spotify_background_title">在后台使用 Spotify 播放（隐藏窗口）</string>
+    <string name="settings_spotify_background_body">没有设备在播放时，Yoin 会在后台打开 Spotify，不显示窗口，在这台 Mac 上播放。程序坞里的 Spotify 图标会保留。</string>
+    <string name="settings_spotify_background_missing">需要这台 Mac 上装有 Spotify App，现在还没装。</string>
+    <string name="settings_spotify_get">下载 Spotify</string>
+    <string name="spotify_starting_background">正在后台打开 Spotify…</string>
+    <string name="spotify_background_failed">Spotify 没能在后台打开。打开它就能播放。</string>
+    <string name="devices_play_here">在这台 Mac 上播放</string>
+    <string name="devices_play_here_sub">在后台打开 Spotify，不显示窗口</string>
     <string name="settings_add_spotify">添加 Spotify</string>
     <string name="spotify_tagline">你的 Spotify 资料库，通过 Spotify 应用播放</string>
     <string name="spotify_intro_library_title">资料库</string>
@@ -254,7 +267,7 @@
     <string name="spotify_intro_extras_body">保存在 Yoin 本地</string>
     <string name="spotify_needs">Spotify Premium 与 Spotify 应用</string>
     <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并登记以下重定向 URI：</string>
+    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并原样添加下面这个重定向 URI。登录后浏览器会回到这台电脑上的 Yoin。</string>
     <string name="spotify_continue">通过 Spotify 继续</string>
     <string name="spotify_need_client">请先在下方添加你的 Client ID。</string>
     <string name="spotify_waiting">在浏览器里完成登录，再回到这里。</string>
@@ -549,8 +562,8 @@
     <string name="mb_search">搜索</string>
     <string name="mb_back">返回</string>
     <string name="mb_forward">前进</string>
-    <string name="mb_expand_rail">展开侧栏</string>
-    <string name="mb_collapse_rail">收起侧栏</string>
+    <string name="mb_expand_rail">展开资料库</string>
+    <string name="mb_collapse_rail">收起资料库</string>
     <string name="mb_show_panel">显示歌词、关于和笔记</string>
     <string name="mb_hide_panel">隐藏歌词、关于和笔记</string>
     <string name="mb_focus">专注</string>
