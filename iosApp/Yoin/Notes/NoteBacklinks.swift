@@ -237,24 +237,39 @@ enum NoteBacklinks {
     }
 
     /// Every other account's song notes, album notes and reviews holding a mention (YOI-100), each marked with its
-    /// account. [here]: the account in use's own writings (one already there isn't read twice).
+    /// account. [here]: the account in use's own writings (another account's review on the same album id stays).
     @MainActor
     static func elsewhereWritings(excluding here: [BacklinkWriting]) -> [BacklinkWriting] {
         let model = AppModel.shared
         guard model.store.isReal else { return [] }
         let profiles = model.profiles
         let history = HistoryStore.shared
+        var seenAccounts: Set<LedgerAccount> = []
+        if let active = profiles.active.flatMap(MemoryLedgerSource.account(of:)) {
+            seenAccounts.insert(active)
+        }
         var out: [BacklinkWriting] = []
         for p in profiles.profiles where p.id != profiles.activeId {
-            guard let account = MemoryLedgerSource.account(of: p) else { continue }
+            guard let account = MemoryLedgerSource.account(of: p),
+                  seenAccounts.insert(account).inserted else { continue }
             let owner = NoteMentionOwner(profileId: p.id, provider: PlaylistBackups.provider(of: p),
                                          key: MentionAccountKeys.key(of: p), name: p.title)
             out += writings(owner: owner, account: account, notes: NotesStore.shared.everyAccount,
                             albumNotes: AlbumNotesStore.shared.everyAccount, reviews: AlbumMemoryStore.shared.everyAlbum,
                             plays: history.plays(scope: MemoryLedgerSource.historyScope(account), provider: account.provider))
         }
-        let seen = Set(here.map(\.source.sortKey))
-        return out.filter { !seen.contains($0.source.sortKey) }
+        return dedupElsewhere(out, excluding: here, activeProfileId: profiles.activeId)
+    }
+
+    /// Drops only writings that match both account and source in [here]; another account's review with the same
+    /// album id (`r:<albumId>`) is a distinct account's writing and stays (YOI-100). Pure.
+    static func dedupElsewhere(_ other: [BacklinkWriting], excluding here: [BacklinkWriting],
+                               activeProfileId: String?) -> [BacklinkWriting] {
+        let seen = Set(here.map { "\(activeProfileId ?? "")|\($0.source.sortKey)" })
+        return other.filter { w in
+            let scope = w.elsewhere?.owner.profileId ?? activeProfileId ?? ""
+            return !seen.contains("\(scope)|\(w.source.sortKey)")
+        }
     }
 
     /// [account]'s writings holding a mention among every account's rows, marked as [owner]'s. Pure.

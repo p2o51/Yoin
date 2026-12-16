@@ -67,11 +67,11 @@ final class ShareElsewhereSession {
         self.storefront = storefront ?? region.lowercased()
         self.serviceTimeout = serviceTimeout
         self.aggregateTimeout = aggregateTimeout
-        let eligible = aggregate != nil && subject.kind != .artist
-            && (subject.sourceUrl != nil || services.contains { Self.seedServices.contains($0) })
         let unsearchable = Set(services.filter { !searcher.canSearch($0, kind: subject.kind) })
         self.unsearchable = unsearchable
         self.searched = services.filter { !unsearchable.contains($0) }
+        let eligible = aggregate != nil && subject.kind != .artist
+            && (subject.sourceUrl != nil || searched.contains { Self.seedServices.contains($0) })
         let sf = storefront ?? region.lowercased()
         state = ShareElsewhereState(subject: subject, query: subject.defaultQuery,
                                     slots: services.map { service in
@@ -100,7 +100,7 @@ final class ShareElsewhereSession {
 
     private func begin() {
         if subject.sourceUrl == nil {
-            seedsPending = Set(services.filter { Self.seedServices.contains($0) && searcher.canSearch($0, kind: subject.kind) })
+            seedsPending = Set(searched.filter { Self.seedServices.contains($0) })
             if seedsPending.isEmpty { seed.complete(nil) }
         }
         if aggregateEligible {
@@ -161,7 +161,7 @@ final class ShareElsewhereSession {
 
     private var aggregateEligible: Bool {
         aggregate != nil && subject.kind != .artist
-            && (subject.sourceUrl != nil || services.contains { Self.seedServices.contains($0) })
+            && (subject.sourceUrl != nil || searched.contains { Self.seedServices.contains($0) })
     }
 
     private func runAggregate() async {

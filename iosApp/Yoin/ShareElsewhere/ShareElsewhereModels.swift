@@ -213,7 +213,8 @@ struct ShareElsewhereState: Sendable, Hashable {
 
     /// Every searched service is done and none found anything (and there is no aggregate banner).
     var nothingFound: Bool {
-        phase == .done && aggregateCard == nil && !slots.contains { slot in
+        let searched = slots.filter { !unsearchable.contains($0.service) }
+        return !searched.isEmpty && phase == .done && aggregateCard == nil && !searched.contains { slot in
             switch slot.result {
             case .found, .failed: true
             default: false

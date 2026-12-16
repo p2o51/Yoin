@@ -34,7 +34,10 @@ struct NeoDBVoicesView: View {
             case .loading:
                 NeoDBVoicesSkeleton(scheme: scheme).transition(.opacity)
             case .failed:
-                message(String(localized: "Couldn't reach NeoDB."), action: String(localized: "Retry")) { model.load() }
+                message(String(localized: "Couldn't reach NeoDB."), action: String(localized: "Retry")) {
+                    model.load()
+                    model.lookElsewhere()
+                }
                     .transition(.opacity)
             case .notFound(let url):
                 message(String(localized: "NeoDB doesn't have this album."), action: String(localized: "Search NeoDB")) {
@@ -543,6 +546,8 @@ private struct NeoDBVoicesWaysOut: View {
                             .yoinRole(Tokens.type.labelLarge, weight: .semibold)
                             .foregroundStyle(scheme.onPrimary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .allowsTightening(true)
                             .padding(.horizontal, Self.sidePadding)
                             .frame(height: Self.height)
                             .contentShape(.capsule)
@@ -567,6 +572,8 @@ private struct NeoDBVoicesWaysOut: View {
                         .yoinRole(Tokens.type.labelLarge)
                         .foregroundStyle(scheme.onSurface)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .allowsTightening(true)
                         .padding(.horizontal, Self.sidePadding)
                         .frame(height: Self.height)
                         .contentShape(.capsule)

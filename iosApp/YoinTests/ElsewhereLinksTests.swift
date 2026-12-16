@@ -304,6 +304,34 @@ final class ElsewhereLinksTests: XCTestCase {
         XCTAssertEqual(NeoDBVoicesModel(albumName: "Kid A", artistName: nil, service: NoNeoDB(), defaults: defaults).lead,
                        .rym)
     }
+
+    @MainActor
+    func test_should_retryLookElsewhere_when_firstAttemptCameBackEmpty() async {
+        actor SequenceResolver: ElsewhereLinksResolving {
+            var answers: [ElsewhereLinks]
+            var calls = 0
+            init(_ answers: [ElsewhereLinks]) { self.answers = answers }
+            func resolve(albumName: String, artist: String?) async -> ElsewhereLinks {
+                calls += 1
+                return answers.isEmpty ? .none : answers.removeFirst()
+            }
+            func callCount() -> Int { calls }
+        }
+        let found = ElsewhereLinks(rym: "https://rateyourmusic.com/release/album/radiohead/ok-computer/",
+                                   aoty: nil, discogs: nil, allMusic: nil, wikipedia: [:])
+        let resolver = SequenceResolver([.none, found])
+        let model = NeoDBVoicesModel(albumName: "OK Computer", artistName: "Radiohead", service: NoNeoDB(),
+                                     elsewhere: resolver)
+        model.lookElsewhere()
+        await model.settle()
+        XCTAssertEqual(model.elsewhere, .none)
+        // Reconnected and retried: lookElsewhere() runs again and picks up the album's links.
+        model.lookElsewhere()
+        await model.settle()
+        XCTAssertEqual(model.elsewhere, found)
+        let count = await resolver.callCount()
+        XCTAssertEqual(count, 2)
+    }
 }
 
 /// Answers every request of a URLSession built with it; records what was sent.

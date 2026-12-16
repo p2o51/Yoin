@@ -124,11 +124,13 @@ struct ScrapBacklinkCard: View {
         return out
     }
 
-    /// The clipping's cover: one from another account (YOI-100) on that account, else [palette(_:)] of its source.
+    /// The clipping's cover: one from another account (YOI-100) on that account (plays first, else its service
+    /// asked once for unplayed synced albums), else [palette(_:)] of its source.
     @MainActor
     static func palette(_ link: NoteBacklink) -> CoverPalette? {
         if let elsewhere = link.elsewhere {
             return OtherAccountCovers.palette(coverKey: elsewhere.coverKey, owner: elsewhere.owner)
+                ?? NoteMentionArtwork.shared.elsewhereBacklink(link, owner: elsewhere.owner)
         }
         return palette(link.source)
     }
