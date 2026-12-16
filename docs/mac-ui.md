@@ -820,7 +820,40 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   can serve. Not synced yet (the phone's `translation_language` setting is still carried, not applied).
 - Tests: `LyricTranslationTest` (outcomes, Android's Chinese-text rule, the toggle, the switch offer),
   `LyricsLinksUiTest` (panel / Focus PNGs, Settings).
-- **Not done** (rest of WP11): lyrics search / apply sheet, select and copy lines.
+- The rest of WP11 (lyric tools: find / apply, select and copy) is in "Lyric tools" below.
+
+## Lyric tools (desktop lyrics parity, 2026-12-16)
+
+Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idiom (`shell/LyricsTools.kt`,
+`shell/LyricsPopovers.kt`, `shell/LyricsCard.kt`, `app/DesktopLyrics.kt`, `app/LyricsSelection.kt`):
+
+- **Tool pill** (replaces the lone Translate key): Find lyrics · Translate (⌘T) · Back to current line (only after the
+  list was scrolled by hand; synced lyrics) · Select ✓. At the foot of the panel's Lyrics tab (the header has no room at
+  312–360) and before Focus's leave key (stays while lines are picked).
+- **Picking lines**: ✓ then click; or ⇧-click, ⌘-click (Ctrl on Windows) or a drag across lines from rest. A plain
+  click outside select mode still seeks. Cap 15 (Android `MaxSelectedLyricLines`): the count reads "N / 15", red when a
+  step is refused. The pill turns into the pick bar: Done (Esc) · count · Copy (⌘C, also Edit › Copy) · Lyrics card ·
+  Edit lyrics. Copy text is Android's: a blank line where the pick skips part of the song, the translation under its
+  line while shown, then "— Title / Artist"; select mode ends; toast "Copied N lines".
+- **Right-click a line**: Play from here (synced) · Copy line / Copy picked lines · Select · Translate · Find lyrics… ·
+  Edit lyrics….
+- **Find lyrics** (popover, 380): the title + artist query, one section per provider (QQ Music, NetEase, Huawei Music,
+  LRCLIB; searching / no results / couldn't search per section), the one in use marked "In use", ↑↓ ↵, Paste lyrics….
+  Apply fetches the result (`LyricsRegistry.fetchSelected`), keeps it as your pick for the song (LocalStore
+  `lyricsPicks`, newest 400; it wins over the server's and the providers' lyrics from then on — Android's user-chosen
+  cache that never expires), toast "Lyrics applied from X". Not synced (Android doesn't sync it either).
+- **Edit lyrics** (popover, 440): the current lyrics as LRC; ⌘↵ applies them as a "manual" pick. The empty state offers
+  Find lyrics and Paste lyrics.
+- **Lyrics card** (Android's share sheet, lyrics Classic in Soft): a popover with the card, Copy image and Save image…
+  (PNG 1440 wide, rendered off screen by `ImageComposeScene`; file name as Android's `Yoin - <title> - <ms>.png`).
+- **YOI-48**: the next two songs' lyrics are fetched once the queue holds still for 2 s; a song that starts while its
+  fetch runs joins it. (The title card before the first line is not ported: the bar and panel show the title.)
+- **YOI-70**: dragging the progress bar shows the lyrics at the drag point live (panel and Focus). No slide-up cancel:
+  the desktop bar seeks on press (YOI-61).
+- **Menus**: View › Find Lyrics…, Select Lyrics, Edit Lyrics… (no chords). The ? sheet lists ⌘C and ⇧ click · drag.
+- Not ported: Sing (Android only), the card's other layouts / tones / Story format.
+- Tests: `DesktopLyricsTest` (pick rules, copy text, apply kept and preferred, manual, prefetch, follow),
+  `LyricToolsUiTest` (pill, select / copy / drag / menu, Find lyrics, Edit, card export, empty state, Focus; PNGs).
 
 ## Links and playlist editing (Mac 0.8 WP12, 2026-12-05)
 

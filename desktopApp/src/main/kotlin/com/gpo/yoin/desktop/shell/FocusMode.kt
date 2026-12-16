@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.FocusBackdrop
@@ -118,11 +119,12 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                         CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, cover)
                     }
                     // The 5 Hz position reaches the lyrics only when it changes the line.
-                    val line by remember(lyrics) { derivedStateOf { lyrics.lineIndexAt(pos.value) } }
+                    // YOI-70: while the progress bar is dragged, the line at the drag.
+                    val line by remember(lyrics) { derivedStateOf { lyrics.lineIndexAt(app.lyricTools.previewMs ?: pos.value) } }
                     LyricsList(
                         lines = lyrics.lines,
                         currentIndex = line,
-                        onSeek = { app.player.seekTo(it) },
+                        onSeek = { app.lyricTools.follow(); app.player.seekTo(it) },
                         lineStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium),
                         // The current line level with the cover's middle (the cover block, title under it, is
                         // centred in the window), as Android / iPad Focus (YOI-43: it sat near the bottom).
@@ -134,6 +136,10 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                         horizontalPadding = margin.dp,
                         translations = mine?.translations.orEmpty(),
                         showTranslation = app.showTranslation,
+                        following = app.lyricTools.following,
+                        recenterTick = app.lyricTools.recenterTick,
+                        onUserScroll = app.lyricTools::userScrolled,
+                        selection = rememberLyricsSelection(app, mine),
                     )
                 }
             } else {
@@ -142,15 +148,18 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                 }
             }
         }
-        // The leave key, top right, with Translate before it when there are lyrics; they fade with the bar.
+        // The leave key, top right, with the lyric tools before it; they fade with the bar (not while lines are picked).
         androidx.compose.foundation.layout.Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp).graphicsLayer { alpha = chrome.value },
+            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp)
+                .graphicsLayer { alpha = if (app.lyricTools.selecting) 1f else chrome.value },
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (lyrics != null) {
-                Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))) {
-                    TranslateKey(app, size = 44.dp, iconSize = 20.dp)
-                }
+            if (item != null) {
+                LyricsToolPill(
+                    app, item, Anchors.LYRICS_TOOLS_FOCUS, hasLines = lyrics != null, synced = lyrics?.synced == true,
+                    container = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f), keySize = 40.dp, iconSize = 20.dp, tipAbove = false,
+                )
             }
             Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))) {
                 RoundKey(YoinSymbols.CloseFullscreen, stringResource(Res.string.focus_leave), { app.focusMode = false }, keys = "Esc", size = 44.dp, iconSize = 20.dp)

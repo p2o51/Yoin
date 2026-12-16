@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.PanelTab
 import androidx.compose.foundation.hoverable
@@ -106,7 +107,6 @@ import com.gpo.yoin.desktop.res.about_source
 import com.gpo.yoin.desktop.res.about_track
 import com.gpo.yoin.desktop.res.about_year
 import com.gpo.yoin.desktop.res.lyrics_loading
-import com.gpo.yoin.desktop.res.lyrics_none
 import com.gpo.yoin.desktop.res.lyrics_translate
 import com.gpo.yoin.desktop.res.note_empty
 import com.gpo.yoin.desktop.res.note_placeholder
@@ -147,15 +147,6 @@ fun RightPanel(app: YoinApp, width: Float, modifier: Modifier = Modifier) {
                         app.panelTab == tab,
                     ) { app.selectTab(tab) }
                 }
-            }
-            // Translate (Android's lyrics action bar key): on the Lyrics tab once there are lyrics.
-            val ly by app.lyrics.collectAsState()
-            val hasLines = item != null && ly?.takeIf { it.first == item.key }?.second?.lyrics?.lines?.isNotEmpty() == true
-            androidx.compose.animation.AnimatedVisibility(
-                app.panelTab == PanelTab.LYRICS && hasLines,
-                enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec()),
-            ) {
-                TranslateKey(app, size = 36.dp, iconSize = 20.dp)
             }
             RoundKey(YoinSymbols.Close, stringResource(Res.string.panel_close), { app.togglePanel() }, keys = "$CMD ⇧ P", size = 36.dp, iconSize = 20.dp)
         }
@@ -201,28 +192,42 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     // YOI-61 phase 4: drive position directly from the StateFlow inside produceState and read via derivedStateOf so
     // LyricsTab recomposes 0 times on 4 Hz player ticks and only recomposes when the active lyric line changes.
     val pos = rememberPositionState(app.playback)
+    val tools = app.lyricTools
     val mine: TrackLyrics? = ly?.takeIf { it.first == item.key }?.second
     val lines = mine?.lyrics?.lines.orEmpty()
-    val currentLine by remember(mine) { derivedStateOf { mine?.lyrics?.lineIndexAt(pos.value) ?: -1 } }
+    // YOI-70: while the progress bar is dragged, the line at the drag (Android's scrub preview).
+    val currentLine by remember(mine) { derivedStateOf { mine?.lyrics?.lineIndexAt(tools.previewMs ?: pos.value) ?: -1 } }
+    val selection = rememberLyricsSelection(app, mine)
     when {
         ly?.first == item.key && mine == null -> Hint(stringResource(Res.string.lyrics_loading), modifier)
-        lines.isEmpty() -> Hint(stringResource(Res.string.lyrics_none), modifier)
-        else -> LyricsList(
-            lines = lines,
-            currentIndex = currentLine,
-            onSeek = { app.player.seekTo(it) },
-            modifier = modifier.fillMaxSize(),
-            // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
-            // headlineSmall): the panel is read from a desk, not held in a hand (YOI-43).
-            lineStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 29.sp),
-            anchor = 0.42f,
-            linePadding = 7.dp,
-            fadeTop = 36.dp,
-            fadeBottom = 72.dp,
-            horizontalPadding = 20.dp,
-            translations = mine?.translations.orEmpty(),
-            showTranslation = app.showTranslation,
-        )
+        lines.isEmpty() -> NoLyrics(app, Anchors.LYRICS_TOOLS_PANEL, modifier)
+        else -> Box(modifier.fillMaxSize()) {
+            LyricsList(
+                lines = lines,
+                currentIndex = currentLine,
+                onSeek = { tools.follow(); app.player.seekTo(it) },
+                modifier = Modifier.fillMaxSize(),
+                // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
+                // headlineSmall): the panel is read from a desk, not held in a hand (YOI-43).
+                lineStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 29.sp),
+                anchor = 0.42f,
+                linePadding = 7.dp,
+                fadeTop = 36.dp,
+                // Room under the last line for the tools.
+                fadeBottom = 96.dp,
+                horizontalPadding = 20.dp,
+                translations = mine?.translations.orEmpty(),
+                showTranslation = app.showTranslation,
+                following = tools.following,
+                recenterTick = tools.recenterTick,
+                onUserScroll = tools::userScrolled,
+                selection = selection,
+            )
+            LyricsToolPill(
+                app, item, Anchors.LYRICS_TOOLS_PANEL, hasLines = true, synced = mine?.lyrics?.synced == true,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+            )
+        }
     }
 }
 
