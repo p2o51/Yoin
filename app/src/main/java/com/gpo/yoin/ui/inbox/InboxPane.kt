@@ -60,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.semantics.customActions
@@ -461,6 +462,31 @@ private fun InboxList(
     // The scrapbook (YOI-97): each day's pieces in lanes, two on a phone, more as the window grows. An opened entry
     // spans the day as the full row (its accounts); staggered, so pieces of different heights leave no holes.
     val days = remember(rows) { inboxDays(rows) }
+    // An opened entry spans the day below both lanes, which can drop it under the fold: bring it up when its top
+    // would sit in the last third of the view, or out of it.
+    LaunchedEffect(expandedId) {
+        val id = expandedId ?: return@LaunchedEffect
+        var index = (if (archived.isNotEmpty()) 1 else 0) + 1 + (if (state.archiveNote) 1 else 0)
+        var found = false
+        for (day in days) {
+            index += 1
+            val at = day.rows.indexOfFirst { it.id == id }
+            if (at >= 0) {
+                index += at
+                found = true
+                break
+            }
+            index += day.rows.size
+        }
+        if (!found) return@LaunchedEffect
+        withFrameNanos { }
+        val info = gridState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == id }
+        val fold = info.viewportEndOffset - (info.viewportEndOffset - info.viewportStartOffset) / 3
+        if (item == null || item.offset.y < info.viewportStartOffset || item.offset.y > fold) {
+            gridState.animateScrollToItem(index)
+        }
+    }
     LazyVerticalStaggeredGrid(
         columns = if (wide) StaggeredGridCells.Adaptive(ScrapLaneMin) else StaggeredGridCells.Fixed(2),
         state = gridState,
