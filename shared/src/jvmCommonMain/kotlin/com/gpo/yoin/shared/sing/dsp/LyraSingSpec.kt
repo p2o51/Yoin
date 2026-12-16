@@ -1,4 +1,4 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
 /**
  * The fixed shape of Lyra-Sing-Lite's input and output, as the model was trained and as

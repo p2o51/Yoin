@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf

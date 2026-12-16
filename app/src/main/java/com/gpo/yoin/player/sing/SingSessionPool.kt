@@ -1,6 +1,6 @@
 package com.gpo.yoin.player.sing
 
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred

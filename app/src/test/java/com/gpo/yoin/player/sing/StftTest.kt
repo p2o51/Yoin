@@ -4,8 +4,8 @@ import com.gpo.yoin.player.sing.SingFixtures.buffer
 import com.gpo.yoin.player.sing.SingFixtures.maxAbsError
 import com.gpo.yoin.player.sing.SingFixtures.slice
 import com.gpo.yoin.player.sing.SingFixtures.toArray
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.Stft
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.Stft
 import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.sin

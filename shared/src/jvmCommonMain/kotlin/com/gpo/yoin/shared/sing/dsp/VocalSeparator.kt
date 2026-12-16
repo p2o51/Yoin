@@ -1,13 +1,13 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CHUNK_FLOATS
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CHUNK_FRAMES
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CORE_RATE
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.HOP
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.MODEL_BINS
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.N_FFT
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.ONE_SIDED_BINS
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.RMS_EPSILON
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CHUNK_FLOATS
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CHUNK_FRAMES
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CORE_RATE
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.HOP
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.MODEL_BINS
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.N_FFT
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.ONE_SIDED_BINS
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.RMS_EPSILON
 import java.nio.FloatBuffer
 import kotlin.math.sqrt
 
@@ -90,7 +90,7 @@ class VocalSeparator(private val step: Int = LyraSingSpec.DEFAULT_STEP_FRAMES) {
 }
 
 /** A frame's spectrum summed over the chunks that cover it (weighted), until its last chunk is in. */
-internal class FrameSum {
+class FrameSum {
     val values = FloatArray(4 * MODEL_BINS)
     var weight = 0f
 
@@ -124,7 +124,7 @@ internal class FrameSum {
  * through the model; [accumulate] adds the output, scaled back, into a frame's [FrameSum]; [invert]
  * turns a complete frame into its windowed time signal in [outL]/[outR].
  */
-internal class ChunkRunner(val stft: Stft = Stft()) {
+class ChunkRunner(val stft: Stft = Stft()) {
     private val input = FloatArray(CHUNK_FLOATS)
     private val output = FloatArray(CHUNK_FLOATS)
     private val lRe = DoubleArray(ONE_SIDED_BINS)

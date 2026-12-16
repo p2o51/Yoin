@@ -1,7 +1,7 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CHUNK_FRAMES
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CROSSFADE_FLOOR
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CHUNK_FRAMES
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CROSSFADE_FLOOR
 import kotlin.math.PI
 import kotlin.math.cos
 

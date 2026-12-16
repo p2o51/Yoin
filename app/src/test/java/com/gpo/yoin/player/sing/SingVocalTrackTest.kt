@@ -1,5 +1,6 @@
 package com.gpo.yoin.player.sing
 
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.io.File
 import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch

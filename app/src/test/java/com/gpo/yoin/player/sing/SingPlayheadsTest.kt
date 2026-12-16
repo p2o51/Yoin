@@ -1,7 +1,10 @@
 package com.gpo.yoin.player.sing
 
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.SingPlayheads
+import com.gpo.yoin.shared.sing.SingReadiness
+import com.gpo.yoin.shared.sing.SingVocalTrack
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
 import java.nio.FloatBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

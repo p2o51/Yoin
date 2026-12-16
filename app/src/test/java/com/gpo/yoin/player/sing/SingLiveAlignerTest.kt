@@ -1,5 +1,7 @@
 package com.gpo.yoin.player.sing
 
+import com.gpo.yoin.shared.sing.SingLiveAligner
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.nio.FloatBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

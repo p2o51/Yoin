@@ -1,7 +1,7 @@
-package com.gpo.yoin.player.sing
+package com.gpo.yoin.shared.sing
 
-import com.gpo.yoin.player.sing.dsp.getAt
-import com.gpo.yoin.player.sing.dsp.shortsAt
+import com.gpo.yoin.shared.sing.dsp.getAt
+import com.gpo.yoin.shared.sing.dsp.shortsAt
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile

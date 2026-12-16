@@ -1,8 +1,10 @@
 package com.gpo.yoin.player.sing
 
 import com.gpo.yoin.player.sing.SingFixtures.buffer
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.SingReadiness
+import com.gpo.yoin.shared.sing.SingVocalTrack
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

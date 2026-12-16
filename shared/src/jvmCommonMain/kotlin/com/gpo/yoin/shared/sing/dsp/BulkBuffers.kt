@@ -1,4 +1,4 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
 import java.nio.Buffer
 import java.nio.ByteBuffer
@@ -15,7 +15,7 @@ import java.nio.ShortBuffer
  */
 
 /** Copies [count] floats from index [index] of this buffer into [dst] from [offset]. */
-internal fun FloatBuffer.getAt(index: Int, dst: FloatArray, offset: Int, count: Int) {
+fun FloatBuffer.getAt(index: Int, dst: FloatArray, offset: Int, count: Int) {
     if (count <= 0) return
     val view = duplicate()
     val positioned: Buffer = view
@@ -24,7 +24,7 @@ internal fun FloatBuffer.getAt(index: Int, dst: FloatArray, offset: Int, count: 
 }
 
 /** Copies [count] floats of [src] from [offset] into this buffer from index [index]. */
-internal fun FloatBuffer.putAt(index: Int, src: FloatArray, offset: Int, count: Int) {
+fun FloatBuffer.putAt(index: Int, src: FloatArray, offset: Int, count: Int) {
     if (count <= 0) return
     val view = duplicate()
     val positioned: Buffer = view
@@ -33,7 +33,7 @@ internal fun FloatBuffer.putAt(index: Int, src: FloatArray, offset: Int, count: 
 }
 
 /** Zeroes this buffer over [from, to), in bulk. */
-internal fun FloatBuffer.zeroAt(from: Int, to: Int) {
+fun FloatBuffer.zeroAt(from: Int, to: Int) {
     val zeros = FloatArray(minOf(ZERO_BLOCK, maxOf(0, to - from)))
     var at = from
     while (at < to) {
@@ -46,7 +46,7 @@ internal fun FloatBuffer.zeroAt(from: Int, to: Int) {
 private const val ZERO_BLOCK = 8192
 
 /** A view of this buffer's 16-bit values from byte [byteIndex] on, in [order]. */
-internal fun ByteBuffer.shortsAt(byteIndex: Int, order: ByteOrder): ShortBuffer {
+fun ByteBuffer.shortsAt(byteIndex: Int, order: ByteOrder): ShortBuffer {
     val view = duplicate()
     val positioned: Buffer = view
     positioned.position(byteIndex)

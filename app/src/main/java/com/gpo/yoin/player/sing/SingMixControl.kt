@@ -1,36 +1,8 @@
 package com.gpo.yoin.player.sing
 
-/** Per-sample gain interpolation shape used by [SingMixerAudioProcessor]. */
-enum class SingRampCurve {
-    /** Click-free 20 ms linear ramp for live vocal slider moves. */
-    Linear,
-
-    /** ~0.95 s ease-out cubic cut-in: vocals recede immediately and settle softly into the backing track. */
-    EaseOutCubic,
-
-    /** ~0.75 s ease-in-out exit: vocals rise smoothly back to 1.0 before swapping back to original stereo. */
-    EaseInOut,
-    ;
-
-    fun evaluate(t: Float): Float {
-        val u = t.coerceIn(0f, 1f)
-        return when (this) {
-            Linear -> u
-            EaseOutCubic -> {
-                val inv = 1f - u
-                1f - inv * inv * inv
-            }
-            EaseInOut -> {
-                if (u < 0.5f) {
-                    2f * u * u
-                } else {
-                    val k = -2f * u + 2f
-                    1f - (k * k) * 0.5f
-                }
-            }
-        }
-    }
-}
+import com.gpo.yoin.shared.sing.SingLiveMixCore
+import com.gpo.yoin.shared.sing.SingRampCurve
+import com.gpo.yoin.shared.sing.SingVocalTrack
 
 /**
  * What the audio thread's [SingMixerAudioProcessor] reads from the rest of the app: whether a 4-channel
@@ -90,13 +62,13 @@ class SingMixControl {
 
     companion object {
         /** Every live slider move ramps linearly over this long to prevent clicks. */
-        const val DEFAULT_RAMP_MS = 20
+        const val DEFAULT_RAMP_MS = SingLiveMixCore.SLIDER_RAMP_MS
 
         /** Sing on (1.0 → vocal level) eases out smoothly over ~0.95 s. */
-        const val CUT_IN_GLIDE_MS = 950
+        const val CUT_IN_GLIDE_MS = SingLiveMixCore.CUT_IN_GLIDE_MS
 
         /** Sing off (vocal level → 1.0) eases in-out smoothly over ~0.75 s before restoring stereo. */
-        const val CUT_OUT_GLIDE_MS = 750
+        const val CUT_OUT_GLIDE_MS = SingLiveMixCore.CUT_OUT_GLIDE_MS
 
         /** Alias kept for callers referencing the default Sing transition duration. */
         const val GLIDE_MS = CUT_IN_GLIDE_MS

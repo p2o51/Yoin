@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 /*
@@ -37,6 +39,19 @@ kotlin {
             // Task, not only the main thread (iosApp/docs/shared-data.md).
             binaryOption("objcExportSuspendFunctionLaunchThreadRestriction", "none")
             xcf.add(this)
+        }
+    }
+
+    // jvmCommonMain: code for the two JVM targets only (Android and the desktop) that needs java.* — Sing's
+    // on-device core (com.gpo.yoin.shared.sing: memory-mapped vocal tracks, the DSP on FloatBuffers). The
+    // default hierarchy (iosMain, …) stays as it is; this only adds the group.
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmCommon") {
+                withJvm()
+                withCompilations { it.platformType == KotlinPlatformType.androidJvm }
+            }
         }
     }
 
