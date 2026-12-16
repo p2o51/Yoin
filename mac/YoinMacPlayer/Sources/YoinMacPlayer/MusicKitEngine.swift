@@ -49,6 +49,15 @@ final class MusicKitEngine {
     private var cut = false
     /// Repeat one as MusicKit's own repeat mode (the JVM's segment is then the one song).
     private var repeatOne = false
+    /// Counts the requests that set MusicKit's queue or move in it (a load, a skip). Clicked fast, a newer one makes
+    /// MusicKit fail the one before ("Queue was interrupted by another queue"): an older request's failure is then
+    /// dropped (the song is fine; the newer request decides), and it never sets the queue again over the newer one.
+    private var request: Int64 = 0
+    /// The last skip the JVM asked for (YOI-138), until MusicKit has done it: its [req]uest, the segment [index] it goes
+    /// to, whether it was already set again once ([corrected]), and when it came ([since]). Meanwhile MusicKit's current
+    /// entry and time are the song before (or one an older request is still finishing), so no state is sent, and a skip
+    /// that follows never steps relative to that entry ([skipStep]).
+    private var settling: (req: Int64, index: Int, corrected: Bool, since: Date)?
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {}
@@ -63,18 +72,27 @@ final class MusicKitEngine {
         lastEmitted = ""
         endAfterPending = false
         cut = false
+        settling = nil
         if repeatOne { setRepeatOne(false) }
         queuedSongs = []
         queuedIndices = []
         loadTask?.cancel()
+        let req = newRequest()
         guard active else { player.stop(); return }
         loadTask = Task { @MainActor [weak self] in
-            await self?.load(start: start, positionMs: positionMs, autoplay: autoplay, gen: gen)
+            await self?.load(start: start, positionMs: positionMs, autoplay: autoplay, gen: gen, req: req)
         }
     }
 
-    private func load(start: Int, positionMs: Int64, autoplay: Bool, gen: Int64) async {
+    private func newRequest() -> Int64 {
+        request += 1
+        return request
+    }
+
+    private func load(start: Int, positionMs: Int64, autoplay: Bool, gen: Int64, req: Int64) async {
         var step = "resolve"
+        // A skip that reloads the segment (skipNow) settles when its load is over, however it ends.
+        defer { if settling?.req == req { settling = nil } }
         do {
             try await resolve(ids)
             guard gen == generation else { return }
@@ -87,7 +105,10 @@ final class MusicKitEngine {
                 } else {
                     if sf == nil { sf = await storefront() }
                     guard gen == generation else { return }
-                    emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(i)", "Apple Music song \(id) not found (\(Self.idKind(id)), storefront \(sf ?? "?"))"])
+                    let message = Self.idKind(id) == "catalog"
+                        ? Self.unavailableMessage(id, storefront: sf ?? "?")
+                        : "Apple Music song \(id) not found (library, storefront \(sf ?? "?"))"
+                    emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(i)", message])
                 }
             }
             guard !songs.isEmpty else { return }
@@ -98,7 +119,7 @@ final class MusicKitEngine {
                 }
             }
             step = "prepareToPlay"
-            try await prepareQueue(songs, indices, startAt: k)
+            try await prepareQueue(songs, indices, startAt: k, req: req)
             guard gen == generation else { return }
             if positionMs > 0 { player.playbackTime = Double(positionMs) / 1000 }
             if endAfterPending { endAfterPending = false; endAfterCurrentNow() }
@@ -107,16 +128,17 @@ final class MusicKitEngine {
                 startingUntil = Date().addingTimeInterval(3)
                 try await player.play()
             }
+            if settling?.req == req { settling = nil }
             ticker.start()
             tick(force: true)
         } catch {
             guard gen == generation, !(error is CancellationError) else { return }
+            guard req == request else { say("mk: \(step) for item \(start) superseded (\(describe(error)))"); return }
             let sf = await storefront()
             guard gen == generation else { return }
             emit(.error, [
                 "\(Engine.musicKit.rawValue)", "\(gen)", "\(start)",
-                (isContentRestricted(error) ? restrictedPrefix : "")
-                    + "\(step): \(describe(error)) [song \(describeItem(start)), storefront \(sf)]",
+                musicKitErrorPrefix(error) + "\(step): \(describe(error)) [song \(describeItem(start)), storefront \(sf)]",
             ])
         }
     }
@@ -127,7 +149,9 @@ final class MusicKitEngine {
     /// start item against the entries it built and doesn't find it. Then the whole list is queued without a
     /// start item and the current entry is moved to it; if MusicKit dropped entries, the queue starts at the
     /// start item (the songs before it left out; going back to one reloads from there, see skip(to:)).
-    private func prepareQueue(_ songs: [Song], _ indices: [Int], startAt k: Int) async throws {
+    /// Once a newer request [req] came (MusicKit then fails this one: "Queue was interrupted by another queue"), it
+    /// gives up instead of setting the queue again over the newer one.
+    private func prepareQueue(_ songs: [Song], _ indices: [Int], startAt k: Int, req: Int64) async throws {
         queuedSongs = songs
         queuedIndices = indices
         player.queue = ApplicationMusicPlayer.Queue(for: songs, startingAt: songs[k])
@@ -136,7 +160,7 @@ final class MusicKitEngine {
             if ProcessInfo.processInfo.environment["YOIN_MK_NO_START_ITEM"] != nil { throw MusicKitStartItemTest() }
             try await player.prepareToPlay()
         } catch {
-            if error is CancellationError { throw error }
+            if error is CancellationError || isQueueInterrupted(error) || req != request { throw error }
             say("mk: prepare with a start item failed (\(describe(error))); queueing all, then moving to the start item")
             player.queue = ApplicationMusicPlayer.Queue(for: songs)
             try await player.prepareToPlay()
@@ -146,6 +170,7 @@ final class MusicKitEngine {
                     player.queue.currentEntry = entries[entries.index(entries.startIndex, offsetBy: k)]
                 } else {
                     // MusicKit dropped entries: fall back to starting the queue at the start item.
+                    guard req == request else { throw CancellationError() }
                     queuedSongs = Array(songs[k...])
                     queuedIndices = Array(indices[k...])
                     player.queue = ApplicationMusicPlayer.Queue(for: queuedSongs)
@@ -165,10 +190,18 @@ final class MusicKitEngine {
         let library = missing.filter { !catalog.contains($0) }
         var i = 0
         var unresolved: [String] = []
+        var askedAlone = Set<String>()
         while i < catalog.count {
             let ids = Array(catalog[i..<min(i + 100, catalog.count)])
+            if ids.count == 1 { askedAlone.insert(ids[0]) }
             let request = MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids.map { MusicItemID($0) })
-            let items = try await request.response().items
+            // Not in this storefront's catalog: Apple answers 404 (seen for a library single's catalog id, jp).
+            // Those ids stay missing, so the songs that are there still load and the missing one says why.
+            let items: MusicItemCollection<Song>
+            do { items = try await request.response().items } catch where Self.isNotFound(error) {
+                say("mk: catalog \(ids.count == 1 ? "song \(ids[0])" : "\(ids.count) songs"): 404")
+                items = []
+            }
             for s in items { cache[s.id.rawValue] = s }
             let match = Self.matchCatalogIds(requested: ids, returned: items.map(\.id.rawValue))
             for (asked, got) in match.remapped {
@@ -180,12 +213,21 @@ final class MusicKitEngine {
             unresolved += match.unresolved
             i += 100
         }
-        // Asked one at a time (a few at most), so whatever comes back is that id's song.
+        // Asked one at a time (a few at most), so whatever comes back is that id's song; then the storefront's
+        // equivalent of it (`filter[equivalents]`: the same recording under this storefront's id), when it streams.
         for id in unresolved.prefix(Self.singleLookups) {
-            let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(id))
-            guard let s = try? await request.response().items.first else { continue }
-            cache[id] = s
-            if s.id.rawValue != id { say("mk: catalog song \(id) came back as \(s.id.rawValue)") }
+            if !askedAlone.contains(id) {
+                let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(id))
+                if let s = try? await request.response().items.first {
+                    cache[id] = s
+                    if s.id.rawValue != id { say("mk: catalog song \(id) came back as \(s.id.rawValue)") }
+                    continue
+                }
+            }
+            if let s = await equivalent(of: id) {
+                cache[id] = s
+                say("mk: catalog song \(id) isn't in this storefront; playing its equivalent \(s.id.rawValue)")
+            }
         }
         if !library.isEmpty {
             var request = MusicLibraryRequest<Song>()
@@ -196,6 +238,33 @@ final class MusicKitEngine {
 
     /// "catalog" (digits) or "library" ("i.…") for a log line.
     static func idKind(_ id: String) -> String { !id.isEmpty && id.allSatisfy(\.isNumber) ? "catalog" : "library" }
+
+    /// The storefront's equivalent of catalog song [id] that can stream, or nil (none, or the request failed).
+    private func equivalent(of id: String) async -> Song? {
+        guard let sf = try? await MusicDataRequest.currentCountryCode,
+              let url = Self.equivalentsURL(storefront: sf, id: id) else { return nil }
+        guard let response = try? await MusicDataRequest(urlRequest: URLRequest(url: url)).response(),
+              let songs = try? JSONDecoder().decode(MusicItemCollection<Song>.self, from: response.data) else { return nil }
+        return songs.first { $0.playParameters != nil }
+    }
+
+    /// `GET /v1/catalog/{storefront}/songs?filter[equivalents]={id}` (Apple Music API).
+    static func equivalentsURL(storefront: String, id: String) -> URL? {
+        guard !storefront.isEmpty, storefront.allSatisfy({ $0.isLetter }), !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        return URL(string: "https://api.music.apple.com/v1/catalog/\(storefront)/songs?filter%5Bequivalents%5D=\(id)")
+    }
+
+    /// A MusicKit request that Apple answered 404 (the resource isn't in the storefront).
+    static func isNotFound(_ error: Error) -> Bool {
+        if let e = error as? MusicDataRequest.Error { return e.status == 404 }
+        return false
+    }
+
+    /// The message for a catalog id that isn't in storefront [sf] (and has no equivalent there): starts
+    /// `unavailable(<sf>): ` so the JVM's toast can name the region (MacPlayerEvent.Error.unavailableIn).
+    static func unavailableMessage(_ id: String, storefront sf: String) -> String {
+        "\(unavailablePrefix)(\(sf)): Apple Music song \(id) isn't in the \(sf) catalog (404, no equivalent)"
+    }
 
     /// Catalog ids asked for one by one after a batch left them out.
     static let singleLookups = 10
@@ -270,6 +339,7 @@ final class MusicKitEngine {
 
     func stop() {
         active = false
+        settling = nil
         if repeatOne { setRepeatOne(false) }
         loadTask?.cancel()
         ticker.stop()
@@ -286,26 +356,87 @@ final class MusicKitEngine {
             // Left out of MusicKit's queue (see prepareQueue): load the segment again from there.
             guard index >= 0, index < ids.count else { return }
             let gen = generation
+            let req = newRequest()
+            settling = (req, index, false, Date())
             userPaused = false
             endedEmitted = false
+            wasPlaying = false
             loadTask?.cancel()
             loadTask = Task { @MainActor [weak self] in
-                await self?.load(start: index, positionMs: 0, autoplay: true, gen: gen)
+                await self?.load(start: index, positionMs: 0, autoplay: true, gen: gen, req: req)
             }
             return
         }
         userPaused = false
         endedEmitted = false
+        wasPlaying = false
         startingUntil = Date().addingTimeInterval(3)
-        let cur = currentIndex()
-        if let ck = queuedIndices.firstIndex(of: cur), k == ck + 1 {
+        let step = Self.skipStep(to: k, current: queuedIndices.firstIndex(of: currentIndex()), settling: settling != nil)
+        if step == .next {
+            let req = newRequest()
+            settling = (req, index, false, Date())
             Task { @MainActor in
-                do { try await player.skipToNextEntry(); try await player.play() } catch { report(error, "next") }
+                var failed = false
+                do {
+                    try await player.skipToNextEntry()
+                    if req == request { try await player.play() }
+                } catch {
+                    failed = true
+                    report(error, "next", req: req)
+                }
+                settle(req, failed: failed)
+                // The load this skip interrupted may not have started the ticker.
+                if active { ticker.start() }
                 tick(force: true)
             }
         } else {
-            restart(at: queuedSongs[k])
+            let req = restart(at: queuedSongs[k])
+            settling = (req, index, false, Date())
         }
+    }
+
+    enum SkipStep: Equatable { case next, restart }
+
+    /// How a skip reaches MusicKit queue position [k]. MusicKit's own `skipToNextEntry` moves relative to whatever entry
+    /// is current when it runs, so it is used only for the entry right after the current one with no earlier skip still
+    /// in flight ([settling]); otherwise that entry may be the song before an older request lands (next → previous →
+    /// next clicked fast stepped from the wrong song and ended on it, YOI-138). Everything else sets the queue again,
+    /// starting at [k]: absolute, and the newest request interrupts the older ones.
+    static func skipStep(to k: Int, current ck: Int?, settling: Bool) -> SkipStep {
+        if !settling, let ck, k == ck + 1 { return .next }
+        return .restart
+    }
+
+    /// Whether MusicKit, done with the latest skip, isn't on the song it asked for (landed at [current], wanted [target])
+    /// and the queue is to be set again there: once ([corrected] after that), so a MusicKit that won't go there can't
+    /// loop.
+    static func needsCorrection(target: Int, current: Int, corrected: Bool) -> Bool {
+        !corrected && current != target
+    }
+
+    /// Whether a state tick goes to the JVM: not while a skip is still settling (MusicKit's current entry and time
+    /// are from before it), unless it has taken longer than [settleTimeout] (then MusicKit's word goes).
+    static func sendsState(settlingSince since: Date?, now: Date = Date()) -> Bool {
+        guard let since else { return true }
+        return now.timeIntervalSince(since) >= settleTimeout
+    }
+
+    /// How long a skip may hold the state ticks back.
+    static let settleTimeout: TimeInterval = 10
+
+    /// Request [req] is over. If it is the latest skip's, the skip has settled: if MusicKit isn't on the song asked
+    /// for, the queue is set again there, once ([needsCorrection]).
+    private func settle(_ req: Int64, failed: Bool) {
+        guard let s = settling, req == request else { return }
+        settling = nil
+        // The latest request wasn't a skip (Play after the segment finished): nothing to check.
+        guard s.req == req, !failed, active else { return }
+        let cur = currentIndex()
+        guard Self.needsCorrection(target: s.index, current: cur, corrected: s.corrected),
+              let k = queuedIndices.firstIndex(of: s.index) else { return }
+        say("mk: skip to \(s.index) landed on \(cur); setting the queue there again")
+        let r = restart(at: queuedSongs[k])
+        settling = (r, s.index, true, Date())
     }
 
     /// Removes the entries after the current one from MusicKit's queue (and from ours, so the "finished"
@@ -336,19 +467,33 @@ final class MusicKitEngine {
         }
     }
 
-    private func restart(at song: Song) {
+    /// Sets the queue again starting at [song] and plays it; returns its request.
+    @discardableResult
+    private func restart(at song: Song) -> Int64 {
         let gen = generation
+        let req = newRequest()
         startingUntil = Date().addingTimeInterval(3)
         // Kept as the load: queue edits wait for it.
         loadTask = Task { @MainActor in
+            var failed = false
             do {
                 let k = queuedSongs.firstIndex(where: { $0.id == song.id }) ?? 0
-                try await prepareQueue(queuedSongs, queuedIndices, startAt: k)
+                try await prepareQueue(queuedSongs, queuedIndices, startAt: k, req: req)
                 guard gen == generation else { return }
+                // A newer request came while this one prepared: that one decides, so this one doesn't play its song.
+                guard req == request else { say("mk: skip to \(song.id) superseded before play"); return }
                 try await player.play()
-            } catch { report(error, "skip") }
+            } catch where !(error is CancellationError) {
+                failed = true
+                report(error, "skip", req: req)
+            } catch {
+                failed = true
+            }
+            settle(req, failed: failed)
+            if active { ticker.start() }
             tick(force: true)
         }
+        return req
     }
 
     func seek(toMs positionMs: Int64) {
@@ -425,13 +570,17 @@ final class MusicKitEngine {
             fallBack("insert: resolve \(describe(error))"); return
         }
         guard gen == generation, active, !cut else { return }
+        let sf = items.contains { cache[$0] == nil && Self.idKind($0) == "catalog" } ? await storefront() : "?"
+        guard gen == generation, active, !cut else { return }
         var songs: [Song] = []
         var indices: [Int] = []
         for (k, id) in items.enumerated() {
             if let song = cache[id] {
                 songs.append(song); indices.append(at + k)
             } else {
-                emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(at + k)", "Apple Music song \(id) not found (\(Self.idKind(id)))"])
+                let message = Self.idKind(id) == "catalog"
+                    ? Self.unavailableMessage(id, storefront: sf) : "Apple Music song \(id) not found (library)"
+                emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(at + k)", message])
             }
         }
         guard !songs.isEmpty else { return }
@@ -565,16 +714,25 @@ final class MusicKitEngine {
         emit(.cut, ["\(Engine.musicKit.rawValue)", "\(generation)"])
     }
 
-    private func report(_ error: Error, _ step: String) {
+    /// Sends a failure of [step] to the JVM, unless a newer request than [req] came since (MusicKit failed this one for
+    /// it: the newer one decides; see [request]).
+    private func report(_ error: Error, _ step: String, req: Int64? = nil) {
+        if let req, req != request {
+            say("mk: \(step) superseded (\(describe(error)))")
+            return
+        }
         let index = currentIndex()
         emit(.error, [
             "\(Engine.musicKit.rawValue)", "\(generation)", "\(index)",
-            (isContentRestricted(error) ? restrictedPrefix : "") + "\(step): \(describe(error)) [song \(describeItem(index))]",
+            musicKitErrorPrefix(error) + "\(step): \(describe(error)) [song \(describeItem(index))]",
         ])
     }
 
     private func tick(force: Bool) {
         guard active, !queuedSongs.isEmpty else { return }
+        // A skip still settling: MusicKit's entry and time are from before it (sending them moved the JVM back, and a
+        // click then stepped from the wrong song, YOI-138). No "ended" inferred from them either.
+        if !Self.sendsState(settlingSince: settling?.since) { return }
         let status = player.state.playbackStatus
         var playing = status == .playing || status == .seekingForward || status == .seekingBackward
         if status == .playing { startingUntil = .distantPast }

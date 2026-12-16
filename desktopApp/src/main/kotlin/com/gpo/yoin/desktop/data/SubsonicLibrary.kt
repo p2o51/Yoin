@@ -309,8 +309,28 @@ class SubsonicLibrary(
      */
     suspend fun scrobble(songId: String, submission: Boolean, timeMs: Long?) = io { client.scrobble(songId, submission, timeMs) }
 
+    @Volatile private var playbackReport: Pair<Boolean, Long>? = null
+
+    /**
+     * Whether the server lists OpenSubsonic's `playbackReport` (Android `supportsPlaybackStateReport`). A yes is kept for
+     * the session; a no (a plain Subsonic server, or no answer while offline) is asked again after ten minutes.
+     */
+    suspend fun supportsPlaybackReport(nowMs: Long = System.currentTimeMillis()): Boolean {
+        playbackReport?.let { (yes, at) -> if (yes || nowMs - at < PLAYBACK_REPORT_RECHECK_MS) return yes }
+        val yes = io { client.getOpenSubsonicExtensions() }.contains("playbackReport")
+        playbackReport = yes to nowMs
+        return yes
+    }
+
+    /** OpenSubsonic `reportPlayback` ([state] starting / playing / paused / stopped); never counts a play (`ignoreScrobble`). */
+    suspend fun reportPlayback(songId: String, state: String, positionMs: Long) = io { client.reportPlayback(songId, state, positionMs) }
+
     override suspend fun playlistContains(playlistId: String, songId: String): Boolean =
         io { client.getPlaylist(playlistId) }?.entries.orEmpty().any { it.id == songId }
 
     override fun close() = client.close()
+
+    private companion object {
+        const val PLAYBACK_REPORT_RECHECK_MS = 10L * 60 * 1_000
+    }
 }

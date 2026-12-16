@@ -14,6 +14,7 @@ import 'package:yoin/library/library_cells.dart';
 import 'package:yoin/notes/editor/mention_picker.dart';
 import 'package:yoin/notes/note_mentions.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/theme/tokens.dart';
 
 import '../support/library_fake_source.dart';
 
@@ -150,5 +151,25 @@ void main() {
     expect([for (final t in recent.tracks) t.title], ['Song s1']);
     expect(recent.albums.single.name, 'Bloom');
     expect(studioSource.searches, isEmpty, reason: 'played lately is Yoin\'s own log');
+  });
+
+  test('should_drawAnotherAccountsMentionWithThatAccountsCover', () async {
+    // YOI-100: the studio account played it; its cover id is made into a URL on the studio's own server.
+    await MemoryStore.shared(values, studio.id).recordTrackPlay(
+      Track(id: MediaId.subsonic('tr-7'), title: 'Low Tide', coverArt: const CoverSourceRelative('c-7'), durationSec: 200),
+      atMs: 5,
+    );
+    await container.read(mentionAccountsProvider.future);
+    final notes = container.read(noteMentionsProvider.notifier);
+    final theirs = NoteMarkup.mentions('[@Low Tide](yoin:track/subsonic:tr-7?acc=$_studioKey)').single;
+
+    expect(notes.artworkUrl(theirs), isNull, reason: 'asked in the background first');
+    String? url;
+    for (var i = 0; i < 50 && url == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      url = notes.artworkUrl(theirs);
+    }
+
+    expect(url, 'https://covers.test/c-7?size=${NoteEditorTokens.coverSize}');
   });
 }

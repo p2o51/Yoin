@@ -9466,22 +9466,22 @@
         }
       }
     },
-    "See all on NeoDB": {
+    "View on NeoDB": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在 NeoDB 里看全部"
+            "value": "在 NeoDB 中查看"
           }
         }
       }
     },
-    "Douban": {
+    "More sites": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "豆瓣"
+            "value": "更多网站"
           }
         }
       }

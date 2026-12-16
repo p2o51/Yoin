@@ -4,8 +4,10 @@ import SwiftUI
  * What others say on NeoDB (Android ui/detail/NeoDbVoicesScreen.kt, #192; owner 2026-11-09, a test entry).
  * Top to bottom: the score spread (five columns, one per star count), a small line with the average and how
  * many rated, other catalogues' scores, then what people wrote (long words across the width, short ones two
- * by two), and pinned at the bottom the ways out: NeoDB, Douban, RYM, AOTY. Nothing here compares anyone
- * with the user. A pushed page (PushPage): the ← and the edge swipe both pop the path. It wears the album's
+ * by two), and pinned at the bottom the ways out: NeoDB, then one Split Button for the other places (owner
+ * 2026-12-16): its leading part opens RYM, or the site last picked from its ▾ menu (RYM, AOTY, Discogs,
+ * AllMusic, Wikipedia), each at the album's own page once it is found, a search until then. Nothing here
+ * compares anyone with the user. A pushed page (PushPage): the ← and the edge swipe both pop the path. It wears the album's
  * colours. Works signed out (neodb.social, read-only).
  */
 struct NeoDBVoicesView: View {
@@ -17,10 +19,11 @@ struct NeoDBVoicesView: View {
     @State private var unfolded: Set<String> = []
     @State private var started = false
 
-    init(album: Album, service: any NeoDBVoicesReading = NeoDBVoicesView.defaultService()) {
+    init(album: Album, service: any NeoDBVoicesReading = NeoDBVoicesView.defaultService(),
+         elsewhere: (any ElsewhereLinksResolving)? = NeoDBVoicesView.defaultElsewhere()) {
         self.album = album
         _model = State(initialValue: NeoDBVoicesModel(albumName: album.title, artistName: album.artist,
-                                                      service: service))
+                                                      service: service, elsewhere: elsewhere))
     }
 
     private var scheme: CoverScheme { CoverScheme(album: album, dark: colorScheme == .dark) }
@@ -31,7 +34,10 @@ struct NeoDBVoicesView: View {
             case .loading:
                 NeoDBVoicesSkeleton(scheme: scheme).transition(.opacity)
             case .failed:
-                message(String(localized: "Couldn't reach NeoDB."), action: String(localized: "Retry")) { model.load() }
+                message(String(localized: "Couldn't reach NeoDB."), action: String(localized: "Retry")) {
+                    model.load()
+                    model.lookElsewhere()
+                }
                     .transition(.opacity)
             case .notFound(let url):
                 message(String(localized: "NeoDB doesn't have this album."), action: String(localized: "Search NeoDB")) {
@@ -47,10 +53,11 @@ struct NeoDBVoicesView: View {
         .safeAreaBar(edge: .top) { topBar.topEdgeBlur(scheme.surface) }
         .safeAreaBar(edge: .bottom) {
             NeoDBVoicesWaysOut(scheme: scheme, neoDBUrl: model.content?.album.itemUrl,
-                               doubanUrl: model.content?.album.doubanUrl,
-                               rymUrl: NeoDBVoicesParsing.rymSearchUrl(albumName: model.albumName, artist: model.artistName),
-                               aotyUrl: NeoDBVoicesParsing.aotySearchUrl(albumName: model.albumName, artist: model.artistName),
-                               open: open)
+                               targets: elsewhereTargets, lead: model.lead,
+                               open: open, choose: { site in
+                                   model.choose(site)
+                                   open(elsewhereTargets.url(site))
+                               })
                 .frame(maxWidth: Self.maxWidth)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -64,6 +71,7 @@ struct NeoDBVoicesView: View {
             guard !started else { return }
             started = true
             model.load()
+            model.lookElsewhere()
         }
     }
 
@@ -76,6 +84,22 @@ struct NeoDBVoicesView: View {
         if let fake = NeoDBVoicesDebug.service() { return fake }
         #endif
         return NeoDBVoicesService()
+    }
+
+    static func defaultElsewhere() -> (any ElsewhereLinksResolving)? {
+        #if DEBUG
+        // The debug stand-ins are for screenshots without the network: the button keeps its searches.
+        if UserDefaults.standard.string(forKey: "neodbVoicesFake") != nil { return nil }
+        #endif
+        return ElsewhereLinksResolver.shared
+    }
+
+    /// Where each site opens: the album's page once found (for Discogs NeoDB's link next), else a search.
+    private var elsewhereTargets: ElsewhereTargets {
+        ElsewhereLinksParsing.targets(
+            model.elsewhere, neoDBDiscogs: model.content?.album.discogsUrl, albumName: model.albumName,
+            artist: model.artistName,
+            wikiLanguage: ElsewhereLinksParsing.wikiLanguage(Bundle.main.preferredLocalizations.first))
     }
 
     private func open(_ url: String) {
@@ -164,7 +188,8 @@ struct NeoDBVoicesView: View {
                             if i >= rows.count - 2 { model.loadMore() }
                         }
                 }
-                tail(c)
+                tailStatus(c)
+                    .padding(.vertical, 8)
             }
             .frame(maxWidth: Self.maxWidth)
             .frame(maxWidth: .infinity)
@@ -205,7 +230,7 @@ struct NeoDBVoicesView: View {
         .transition(.opacity)
     }
 
-    private func tail(_ c: NeoDBVoicesState.Content) -> some View {
+    private func tailStatus(_ c: NeoDBVoicesState.Content) -> some View {
         ZStack {
             if c.loadingMore {
                 SkeletonBlock(color: scheme.surfaceContainerHigh, cornerRadius: 12)
@@ -230,7 +255,6 @@ struct NeoDBVoicesView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 40)
-        .padding(.vertical, 8)
         .animation(Yoin.effects, value: c.loadingMore)
         .animation(Yoin.effects, value: c.moreFailed)
         .onAppear { model.loadMore() }
@@ -491,62 +515,101 @@ struct NeoDBGrade: View {
     }
 }
 
-/// The ways out, pinned over the scrolling words (glass, R1): NeoDB in the page's accent (the one final
-/// action, R2), the other catalogues neutral beside each other. NeoDB's and Douban's links come with the
-/// item, after the page is up: their buttons open on a spring and the rest gives way with them.
+/// The ways out, pinned over the scrolling words (glass, R1), as 51 sketched them (2026-12-16): one compact
+/// centred row, nothing stretched. NeoDB's pill in the page's accent (the one final action, R2); 8 pt on, the
+/// other places' split, neutral: the [lead] site's name as a pill of its own, and 4 pt on a round ▴ that
+/// lists all five sites (the lead checked; a pick opens that site and leads from then on). The ▴ points up
+/// because the menu opens upwards from the page's bottom, and turns over while it is open. All three are
+/// the same height; a press squeezes each (PressScale), and nothing lifts or lights up behind them. NeoDB's
+/// link comes with the item, after the page is up: its pill grows in from the split's side on a spring and
+/// the split slides over to keep the row centred.
 private struct NeoDBVoicesWaysOut: View {
     var scheme: CoverScheme
     var neoDBUrl: String?
-    var doubanUrl: String?
-    var rymUrl: String
-    var aotyUrl: String
+    var targets: ElsewhereTargets
+    var lead: ElsewhereSite
     var open: (String) -> Void
+    var choose: (ElsewhereSite) -> Void
 
     private static let gap: CGFloat = 8
+    private static let height: CGFloat = 44
+    private static let sidePadding: CGFloat = 20
+    /// Between the site's pill and the round ▴.
+    private static let splitGap: CGFloat = 4
 
     var body: some View {
         GlassEffectContainer(spacing: Self.gap) {
-            VStack(spacing: Self.gap) {
+            HStack(spacing: Self.gap) {
                 if let neoDBUrl {
                     Button { open(neoDBUrl) } label: {
-                        Text("See all on NeoDB")
+                        Text("View on NeoDB")
                             .yoinRole(Tokens.type.labelLarge, weight: .semibold)
                             .foregroundStyle(scheme.onPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .allowsTightening(true)
+                            .padding(.horizontal, Self.sidePadding)
+                            .frame(height: Self.height)
                             .contentShape(.capsule)
+                            .yGlassEffect(.regular.tint(scheme.primary.opacity(0.85)), solid: scheme.primary, in: .capsule)
                     }
-                    .buttonStyle(.plain).pointerHighlight()
-                    .yGlassEffect(.regular.tint(scheme.primary.opacity(0.85)).interactive(), solid: scheme.primary, in: .capsule)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                    .buttonStyle(PressScale())
+                    .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .trailing)))
                 }
-                HStack(spacing: Self.gap) {
-                    if let doubanUrl {
-                        other(String(localized: "Douban")) { open(doubanUrl) }
-                            .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
-                    }
-                    other("RYM") { open(rymUrl) }
-                    other("AOTY") { open(aotyUrl) }
-                }
+                split
             }
+            .frame(maxWidth: .infinity)
         }
         .animation(Yoin.spatial, value: neoDBUrl != nil)
-        .animation(Yoin.spatial, value: doubanUrl != nil)
     }
 
-    private func other(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(verbatim: label)
-                .yoinRole(Tokens.type.labelLarge)
-                .foregroundStyle(scheme.onSurface)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .contentShape(.capsule)
+    private var split: some View {
+        // Own container with 0 spacing, so the pill and the circle don't melt into one blob.
+        GlassEffectContainer(spacing: 0) {
+            HStack(spacing: Self.splitGap) {
+                Button { open(targets.url(lead)) } label: {
+                    Text(verbatim: lead.name)
+                        .yoinRole(Tokens.type.labelLarge)
+                        .foregroundStyle(scheme.onSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .allowsTightening(true)
+                        .padding(.horizontal, Self.sidePadding)
+                        .frame(height: Self.height)
+                        .contentShape(.capsule)
+                        .yGlassEffect(tonal, in: .capsule, solid: scheme.surfaceContainerHighest)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityIdentifier("neoDBVoices.elsewhere.lead")
+
+                Menu {
+                    ForEach(ElsewhereSite.allCases, id: \.self) { site in
+                        Button { choose(site) } label: {
+                            if site == lead {
+                                Label { Text(verbatim: site.name) } icon: { Image("yoin.check") }
+                            } else {
+                                Text(verbatim: site.name)
+                            }
+                        }
+                    }
+                } label: {
+                    YoinIcon("chevron_up", size: 18)
+                        .foregroundStyle(scheme.onSurface)
+                        .frame(width: Self.height, height: Self.height)
+                        .contentShape(.circle)
+                        .yGlassEffect(tonal, in: .circle, solid: scheme.surfaceContainerHighest)
+                }
+                .menuStyle(.button)
+                .buttonStyle(PressScale())
+                .menuOrder(.fixed)
+                .accessibilityLabel(String(localized: "More sites"))
+                .accessibilityIdentifier("neoDBVoices.elsewhere.more")
+            }
         }
-        .buttonStyle(.plain).pointerHighlight()
-        .yGlassEffect(.regular.tint(scheme.surfaceContainerHighest.opacity(0.52)).interactive(), solid: scheme.surfaceContainerHighest, in: .capsule)
     }
+
+    /// The other places' tone: neutral glass over the words, not interactive (the press is PressScale's).
+    private var tonal: Glass { .regular.tint(scheme.surfaceContainerHighest.opacity(0.52)) }
 }
 
 /// While NeoDB answers: quiet blocks in the page's tones where the spread and the first cards will be

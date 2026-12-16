@@ -70,6 +70,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_play
@@ -104,6 +105,8 @@ import com.gpo.yoin.desktop.shell.menuLabels
 import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.gpo.yoin.desktop.app.latencyMark
 import org.jetbrains.compose.resources.stringResource
@@ -154,7 +157,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                     Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         a.artist.title, color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.latencyMark("page.content", a.artist.key),
                     )
                     // While the artist is read the count isn't known yet: the line keeps its place, empty.
@@ -275,7 +278,7 @@ fun CoverGrid(
         items.forEach { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
-                CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size.dp, interactionSource = m) }
+                CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (latestKey != null && a.key == latestKey) {
@@ -304,6 +307,9 @@ fun CoverGrid(
 @Composable
 fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
     val labels = menuLabels()
+    // Songs with a note of yours wear the note mark (Android `hasNote`), read as the set of noted keys only.
+    val noted by remember(app) { app.store.data.map { d -> d.notes.filterValues { it.isNotEmpty() }.keys }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.notes.filterValues { it.isNotEmpty() }.keys)
     Column {
         songs.forEachIndexed { i, t ->
             Row(
@@ -322,6 +328,14 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
                             Spacer(Modifier.width(6.dp))
                             com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyMedium)
                         }
+                        if (t.key in noted) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                YoinSymbols.Note, stringResource(Res.string.search_noted),
+                                Modifier.size(12.dp).testTag(SearchTags.noted(t.key)),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            )
+                        }
                     }
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -331,15 +345,37 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
     }
 }
 
+/** [text] with the words [q] met lit, folded as :shared search folds them (Björk for "bjork", full-width for plain). */
 @Composable
 private fun highlight(text: String, q: String?) = buildAnnotatedString {
-    val i = if (q.isNullOrBlank()) -1 else text.indexOf(q.trim(), ignoreCase = true)
-    if (i < 0) {
-        append(text)
-    } else {
-        append(text.substring(0, i))
-        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(text.substring(i, i + q!!.trim().length)) }
-        append(text.substring(i + q!!.trim().length))
+    append(text)
+    val range = highlightRange(text, q)
+    if (!range.isEmpty()) addStyle(SpanStyle(color = MaterialTheme.colorScheme.primary), range.first, range.last + 1)
+}
+
+/** Where [q] meets [text] (original indexes), through :shared [SearchQuery]; empty when it doesn't. */
+fun highlightRange(text: String, q: String?): IntRange {
+    if (q.isNullOrBlank()) return IntRange.EMPTY
+    return com.gpo.yoin.shared.search.SearchQuery(q).match(text).originalRange
+}
+
+/**
+ * Library search's matching: :shared search's folding (case, accents, full width, spaces) so "bjork" finds Björk and
+ * "ｙｏａｓｏｂｉ" finds YOASOBI. A plain-ASCII query against a plain-ASCII name skips the fold (YOI-61: the local
+ * hits paint on the next frame).
+ */
+private class LocalMatch(raw: String) {
+    private val s = raw.trim()
+    private val ascii = s.all { it.code < 128 }
+    private val query = com.gpo.yoin.shared.search.SearchQuery(s)
+
+    fun prefix(text: String): Boolean =
+        if (ascii && text.all { it.code < 128 }) text.startsWith(s, ignoreCase = true) else query.match(text).strength >= com.gpo.yoin.shared.search.MatchStrength.Prefix
+
+    fun contains(text: String?): Boolean = when {
+        text == null -> false
+        ascii && text.all { it.code < 128 } -> text.contains(s, ignoreCase = true)
+        else -> query.match(text).strength != com.gpo.yoin.shared.search.MatchStrength.None
     }
 }
 
@@ -353,14 +389,15 @@ const val SEARCH_DEBOUNCE_MS = 120L
 fun localSearch(query: String, contents: LibraryContents?): SearchHits {
     val s = query.trim()
     if (s.isEmpty() || contents == null) return SearchHits()
+    val m = LocalMatch(s)
     fun rankItems(items: List<LibraryItem>, limit: Int): List<LibraryItem> {
         if (items.isEmpty()) return emptyList()
         val prefix = ArrayList<LibraryItem>()
         val contains = ArrayList<LibraryItem>()
         for (it in items) {
             when {
-                it.title.startsWith(s, ignoreCase = true) -> prefix += it
-                it.title.contains(s, ignoreCase = true) || it.subtitle?.contains(s, ignoreCase = true) == true -> contains += it
+                m.prefix(it.title) -> prefix += it
+                m.contains(it.title) || m.contains(it.subtitle) -> contains += it
             }
             if (prefix.size >= limit) break
         }
@@ -373,10 +410,8 @@ fun localSearch(query: String, contents: LibraryContents?): SearchHits {
         for (t in songs) {
             val tr = t.track
             when {
-                tr.title.startsWith(s, ignoreCase = true) -> prefix += t
-                tr.title.contains(s, ignoreCase = true) ||
-                    tr.artist.contains(s, ignoreCase = true) ||
-                    tr.album?.contains(s, ignoreCase = true) == true -> contains += t
+                m.prefix(tr.title) -> prefix += t
+                m.contains(tr.title) || m.contains(tr.artist) || m.contains(tr.album) -> contains += t
             }
             if (prefix.size >= limit) break
         }
@@ -545,7 +580,7 @@ private fun SearchAll(
                         .itemGestures(app, b, hover).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverWithPlay(app, b) { m -> BackdropArtwork(b.coverUrl, b.kind, size = 108.dp, interactionSource = m) }
+                    CellCover(b) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(

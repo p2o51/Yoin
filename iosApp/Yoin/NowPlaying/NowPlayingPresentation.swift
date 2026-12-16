@@ -573,7 +573,7 @@ struct NowPlayingMorph: View {
                 .offset(x: x, y: y - fromTitle.height / 2)
                 .opacity(1 - smooth(0, Self.attach, q))
             Text(p.track.title)
-                .font(.gsf(36))
+                .font(.gsf(36, display: true))
                 .foregroundStyle(scheme.onSurface)
                 .scaleEffect(x: 1.03, y: 1, anchor: .leading)
                 .lineLimit(1)

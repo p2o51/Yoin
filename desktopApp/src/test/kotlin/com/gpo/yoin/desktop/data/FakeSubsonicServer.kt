@@ -76,6 +76,13 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     /** Songs the server marks explicit (OpenSubsonic `explicitStatus`). */
     val explicitSongs: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The OpenSubsonic extensions `getOpenSubsonicExtensions` lists; empty = a plain Subsonic server (an error). */
+    val extensions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Every `getOpenSubsonicExtensions` call, and every `reportPlayback` call's (mediaId, state, positionMs, ignoreScrobble). */
+    @Volatile var extensionCalls = 0
+    val playbackReports = CopyOnWriteArrayList<List<String?>>()
+
     /** `getCoverArt` answers a generated PNG (a two-tone gradient picked from the id) instead of an error. */
     @Volatile var covers = false
 
@@ -138,6 +145,14 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
             }
             val body = when (endpoint) {
                 "ping" -> ok("")
+                "getOpenSubsonicExtensions" -> {
+                    extensionCalls++
+                    if (extensions.isEmpty()) failed() else ok(""""openSubsonicExtensions":[${extensions.joinToString(",") { "{\"name\":\"$it\",\"versions\":[1]}" }}]""")
+                }
+                "reportPlayback" -> {
+                    playbackReports += listOf(params["mediaId"], params["state"], params["positionMs"], params["ignoreScrobble"])
+                    ok("")
+                }
                 "getAlbumList2" -> {
                     val offset = params["offset"]?.toInt() ?: 0
                     val size = (params["size"]?.toInt() ?: 10).coerceAtMost(500)

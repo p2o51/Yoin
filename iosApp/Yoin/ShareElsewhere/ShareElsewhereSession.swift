@@ -7,8 +7,10 @@ import Observation
 /// them: from the subject's own link when it has one, else from the first search result that is the same recording
 /// on Spotify or Apple Music (a server's song), never for an artist.
 ///
-/// Services Yoin can't search take song.link's link for them when it lists one (read through the searcher's
-/// `describe`) and otherwise offer their own search page.
+/// Services Yoin can't search (`state.unsearchable`, fixed when the panel opens) are never searched: from the first
+/// frame they offer their own search page, as rows under the tiles ("用不了就放到最底下，而且改成那种长条的", owner
+/// 2026-12-16, YOI-99). song.link's page in the banner still opens in them. A searchable service that found nothing
+/// takes song.link's link for it when song.link lists one (read through the searcher's `describe`).
 @MainActor
 @Observable
 final class ShareElsewhereSession {
@@ -26,6 +28,10 @@ final class ShareElsewhereSession {
     @ObservationIgnored private let isrcLookup: (() async -> String?)?
     static let isrcTimeout: Duration = .milliseconds(1500)
     @ObservationIgnored private let services: [OpenInLink.Service]
+    /// The services Yoin can't search, as the panel opened: their rows never search and never move.
+    @ObservationIgnored private let unsearchable: Set<OpenInLink.Service>
+    /// The services searched, in order.
+    @ObservationIgnored private let searched: [OpenInLink.Service]
     @ObservationIgnored private let searcher: ShareElsewhereSearcher
     @ObservationIgnored private let aggregate: AggregateLinkClient?
     @ObservationIgnored private let region: String
@@ -61,11 +67,20 @@ final class ShareElsewhereSession {
         self.storefront = storefront ?? region.lowercased()
         self.serviceTimeout = serviceTimeout
         self.aggregateTimeout = aggregateTimeout
+        let unsearchable = Set(services.filter { !searcher.canSearch($0, kind: subject.kind) })
+        self.unsearchable = unsearchable
+        self.searched = services.filter { !unsearchable.contains($0) }
         let eligible = aggregate != nil && subject.kind != .artist
-            && (subject.sourceUrl != nil || services.contains { Self.seedServices.contains($0) })
+            && (subject.sourceUrl != nil || searched.contains { Self.seedServices.contains($0) })
+        let sf = storefront ?? region.lowercased()
         state = ShareElsewhereState(subject: subject, query: subject.defaultQuery,
-                                    slots: services.map { ServiceSlot(service: $0, result: .loading) },
-                                    aggregate: eligible ? .loading : .unavailable, friends: friends)
+                                    slots: services.map { service in
+                                        ServiceSlot(service: service, result: unsearchable.contains(service)
+                                            ? .searchOnWeb(ShareElsewhereServices.webSearchUrl(service, query: subject.defaultQuery, storefront: sf))
+                                            : .loading)
+                                    },
+                                    aggregate: eligible ? .loading : .unavailable, friends: friends,
+                                    unsearchable: unsearchable)
     }
 
     func start() {
@@ -85,7 +100,7 @@ final class ShareElsewhereSession {
 
     private func begin() {
         if subject.sourceUrl == nil {
-            seedsPending = Set(services.filter { Self.seedServices.contains($0) && searcher.canSearch($0, kind: subject.kind) })
+            seedsPending = Set(searched.filter { Self.seedServices.contains($0) })
             if seedsPending.isEmpty { seed.complete(nil) }
         }
         if aggregateEligible {
@@ -93,12 +108,12 @@ final class ShareElsewhereSession {
         } else {
             aggregateLinks.complete(nil)
         }
-        for service in services { launch(service, query: subject.defaultQuery) }
+        for service in searched { launch(service, query: subject.defaultQuery) }
     }
 
     /// Search [service] again after it failed (with the words it was last searched for).
     func retry(_ service: OpenInLink.Service) {
-        guard services.contains(service) else { return }
+        guard searched.contains(service) else { return }
         let query = state.queryFor(service)
         setSlot(service, .loading)
         launch(service, query: query)
@@ -108,7 +123,7 @@ final class ShareElsewhereSession {
     /// listener [pick]s one of the new results.
     func searchService(_ service: OpenInLink.Service, query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard services.contains(service), !trimmed.isEmpty else { return }
+        guard searched.contains(service), !trimmed.isEmpty else { return }
         state.serviceQueries[service] = trimmed
         setSlot(service, .loading)
         launch(service, query: trimmed)
@@ -130,8 +145,10 @@ final class ShareElsewhereSession {
         state.query = trimmed
         state.serviceQueries = [:]
         state.picks = [:]
-        state.slots = state.slots.map { ServiceSlot(service: $0.service, result: .loading) }
-        for service in services { launch(service, query: trimmed) }
+        state.slots = state.slots.map { slot in
+            ServiceSlot(service: slot.service, result: unsearchable.contains(slot.service) ? .searchOnWeb(webUrl(slot.service, trimmed)) : .loading)
+        }
+        for service in searched { launch(service, query: trimmed) }
     }
 
     func close() {
@@ -144,7 +161,7 @@ final class ShareElsewhereSession {
 
     private var aggregateEligible: Bool {
         aggregate != nil && subject.kind != .artist
-            && (subject.sourceUrl != nil || services.contains { Self.seedServices.contains($0) })
+            && (subject.sourceUrl != nil || searched.contains { Self.seedServices.contains($0) })
     }
 
     private func runAggregate() async {
@@ -185,11 +202,8 @@ final class ShareElsewhereSession {
 
     private func run(_ service: OpenInLink.Service, query: String) async -> ServiceResult {
         let aboutSubject = query == subject.defaultQuery
-        if !searcher.canSearch(service, kind: subject.kind) {
-            if !aboutSubject { return .searchOnWeb(webUrl(service, query)) }
-            if let linked = await linkedCandidate(service) { return .found([linked]) }
-            return .searchOnWeb(webUrl(service, query))
-        }
+        // The searcher lost its way in (the account switched while the panel was open): its own search page.
+        if !searcher.canSearch(service, kind: subject.kind) { return .searchOnWeb(webUrl(service, query)) }
         let searcher = searcher, subject = subject
         let outcome: Result<[ShareCandidate], Error>? = await withTimeout(serviceTimeout) {
             do { return .success(try await searcher.search(service, subject: subject, query: query)) }

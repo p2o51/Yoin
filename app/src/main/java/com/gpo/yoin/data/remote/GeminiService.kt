@@ -288,6 +288,10 @@ class GeminiService(
         return parseReleaseNames(rawText, shownTitle = title, shownArtist = artist)
     }
 
+    /** One plain text-in, text-out call with no search (the Inbox's song names from a picture's text). */
+    suspend fun complete(ai: AiSettings, prompt: String, timeoutSeconds: Long): String =
+        this.ai.generate(ai, prompt, temperature = 0.1f, useSearch = false, timeoutSeconds = timeoutSeconds)
+
     /** Lists model ids offered by a configured Custom endpoint. */
     suspend fun listCustomModels(ai: AiSettings): List<String> =
         this.ai.listModels(ai.prefs.customFormat, ai.prefs.customBaseUrl, ai.prefs.customKey)

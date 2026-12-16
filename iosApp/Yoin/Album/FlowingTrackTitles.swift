@@ -45,7 +45,7 @@ struct FlowingTrackTitles: View {
             let units = t.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E80 ? 2 : 1) }
             let title = units <= 16 ? t.replacingOccurrences(of: " ", with: "\u{00A0}") : t
             return Text(verbatim: title)
-                .font(.gsf(28))
+                .font(.gsf(28, display: true))
                 .foregroundStyle(i.isMultiple(of: 2) ? primary : variant)
                 .customAttribute(TrackTitleIndex(index: i))
         }
@@ -62,7 +62,7 @@ struct FlowingTrackTitles: View {
         case 1: return pieces[pieces.startIndex]
         default:
             let mid = pieces.startIndex + pieces.count / 2
-            return Text("\(joined(pieces[..<mid]))\(Text(verbatim: " ").font(.gsf(28)))\(joined(pieces[mid...]))")
+            return Text("\(joined(pieces[..<mid]))\(Text(verbatim: " ").font(.gsf(28, display: true)))\(joined(pieces[mid...]))")
         }
     }
 

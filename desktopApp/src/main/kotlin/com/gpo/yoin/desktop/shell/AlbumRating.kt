@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,10 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -58,9 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -75,13 +70,13 @@ import com.gpo.yoin.desktop.data.AlbumScore
 import com.gpo.yoin.desktop.data.AlbumScoreKind
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.pages.timeAgo
-import com.gpo.yoin.desktop.ported.component.NoteEditorTransformation
 import com.gpo.yoin.desktop.ported.component.NoteInk
+import com.gpo.yoin.desktop.notes.NoteField
+import com.gpo.yoin.desktop.notes.NoteFieldState
+import com.gpo.yoin.desktop.notes.NoteMarkupText
 import com.gpo.yoin.desktop.ported.component.RatingSliderHorizontal
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.ScrapbookColors
-import com.gpo.yoin.desktop.ported.component.noteText
-import com.gpo.yoin.desktop.ported.component.reconcileNoteEdit
 import com.gpo.yoin.desktop.ported.component.scrapTilt
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
@@ -207,10 +202,10 @@ fun AlbumReviewLine(app: YoinApp, review: AlbumRatingRecord, onEdit: () -> Unit)
     val ink = NoteInk(MaterialTheme.colorScheme.primary)
     val edit = stringResource(Res.string.album_edit_comment)
     Tip(edit) {
-        Text(
-            noteText(words.replace('\n', ' '), ink),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        NoteMarkupText(
+            words.replace('\n', ' '),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, mentionColor = ink.mark,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, interactive = false,
             modifier = Modifier.padding(top = 4.dp).testTag(AlbumRateTags.REVIEW_LINE)
                 .popAnchor(app, Anchors.ALBUM_REVIEW)
                 .pointerHoverIcon(PointerIcon.Hand)
@@ -235,10 +230,10 @@ fun ScrapReview(app: YoinApp, review: AlbumRatingRecord?, tilt: Float, colors: S
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                noteText(words, NoteInk(colors.onSticky)),
+            NoteMarkupText(
+                words,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 1.55.em, letterSpacing = 0.sp),
-                color = colors.onSticky,
+                color = colors.onSticky, mentionColor = colors.onSticky,
             )
             val at = review.reviewUpdatedAt?.let { timeAgo(it) }
             if (at != null) Text(at, style = MaterialTheme.typography.labelMedium, color = colors.onSticky.copy(alpha = 0.6f))
@@ -285,14 +280,14 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
     var live by remember(p) { mutableFloatStateOf(row?.rating ?: 0f) }
     var dragging by remember { mutableStateOf(false) }
     var stamps by remember { mutableIntStateOf(0) }
-    var value by remember(p) { mutableStateOf(TextFieldValue(storedWords, TextRange(storedWords.length))) }
+    val field = remember(p) { NoteFieldState(storedWords) }
     var saved by remember(p) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     fun keepWords() {
         if (saved) return
         saved = true
         // Android persists the draft on close when it was edited; unchanged words leave the row alone.
-        if (value.text.trim() != storedWords.trim()) app.setAlbumReview(p.album, value.text)
+        if (field.text.trim() != storedWords.trim()) app.setAlbumReview(p.album, field.text)
     }
     fun close() {
         keepWords()
@@ -364,7 +359,7 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
                 },
                 modifier = Modifier.testTag(AlbumRateTags.BAR),
             )
-            ReviewField(app, value, { value = reconcileNoteEdit(value, it) }, focus)
+            ReviewField(app, field, focus)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 Tip(stringResource(Res.string.done), "$CMD $RETURN_KEY", above = true) {
                     PopFilledButton(stringResource(Res.string.done), Modifier.testTag(AlbumRateTags.DONE)) { close() }
@@ -380,13 +375,12 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
  * [AlbumReviewLength.SHORT_COMMENT_MAX] characters ("12 / 360"), a review beyond ("412").
  */
 @Composable
-private fun ReviewField(app: YoinApp, value: TextFieldValue, onValue: (TextFieldValue) -> Unit, focus: FocusRequester) {
+private fun ReviewField(app: YoinApp, field: NoteFieldState, focus: FocusRequester) {
     val c = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
-    val text = value.text
+    val text = field.text
     val open = focused || text.isNotEmpty()
     val corner by animateDpAsState(if (open) 20.dp else 28.dp, YoinMotion.spatialSpring(), label = "reviewFieldCorner")
-    val transformation = remember(c.primary, c.onSurfaceVariant) { NoteEditorTransformation(NoteInk(c.primary), c.onSurfaceVariant) }
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Column(
@@ -401,14 +395,15 @@ private fun ReviewField(app: YoinApp, value: TextFieldValue, onValue: (TextField
             if (text.isEmpty()) {
                 Text(stringResource(Res.string.album_review_hint), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             }
-            BasicTextField(
-                value, onValue,
+            NoteField(
+                field,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface),
-                cursorBrush = SolidColor(c.primary),
-                visualTransformation = transformation,
+                ink = NoteInk(c.primary),
+                quiet = c.onSurfaceVariant,
+                cursor = c.primary,
+                onFocus = { focused = it; app.typing = it },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 220.dp).testTag(AlbumRateTags.FIELD)
-                    .focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused; app.typing = it.isFocused },
+                    .focusRequester(focus),
             )
         }
         AnimatedVisibility(

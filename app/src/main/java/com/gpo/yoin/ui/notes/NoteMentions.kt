@@ -33,6 +33,8 @@ sealed interface NoteDestination {
  * resolved in the background ([MentionResolver]). Unresolved ones draw as plain text and take no tap (owner
  * 2026-11-22). One another account on this device owns (YOI-94) draws as a mention and its tap goes through
  * [openElsewhere] (which switches to that account first). The cache is the account's: a profile switch starts over.
+ * A 被提及 clipping written in another account (YOI-100) shows that account's cover ([sourceCoverUrl]) and opens
+ * through [openSourceElsewhere], which switches there first too.
  */
 @Stable
 class NoteMentionController(
@@ -42,13 +44,19 @@ class NoteMentionController(
     private val trackAlbum: suspend (MediaId) -> MediaId?,
     private val navigate: (Context, NoteDestination) -> Unit,
     private val resolveCover: (coverKey: String?) -> String? = { null },
-    // A resolved mention's artwork: a song's or album's cover, an artist's picture (null: none known).
-    private val artwork: suspend (MentionResolution.Resolved) -> String? = { null },
+    // A mention's artwork: a song's or album's cover, an artist's picture (null: none known). Asked for one the
+    // account in use resolves and for one another account owns (YOI-100: that account's cover), never for one
+    // nothing answers to.
+    private val artwork: suspend (MentionResolution) -> String? = { null },
     // The account in use as it changes: answers for other accounts are dropped then (not in composition).
     accountChanges: Flow<String?>? = null,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     // A tap on a mention another account owns: switch there, then open it (YoinActivityRoot asks first).
     private val openElsewhere: (Context, MentionResolution.Elsewhere) -> Unit = { _, _ -> },
+    // A tap on a clipping written in another account (YOI-100): switch there (after asking), then open it.
+    private val openSourceElsewhere: (Context, BacklinkSource) -> Unit = { _, _ -> },
+    // Another account's cover key (a Subsonic cover id needs that account's server) as a URL; null: none.
+    private val otherAccountCover: suspend (profileId: String, coverKey: String) -> String? = { _, _ -> null },
 ) {
     /** Which mention under which account: the account it names (`acc`) is part of what it is. */
     private data class Key(val profileId: String, val ref: MentionRef, val account: String?)
@@ -62,6 +70,10 @@ class NoteMentionController(
     /** Artwork by (account, mention); a missing key is not asked yet, [NoArtwork] is asked with no answer. */
     private val artworks = mutableStateMapOf<Key, String>()
     private val artworkAsked = HashSet<Key>()
+
+    /** Other accounts' clipping covers by (account, cover key); [NoArtwork]: asked with no answer. */
+    private val otherCovers = mutableStateMapOf<Pair<String, String>, String>()
+    private val otherCoversAsked = HashSet<Pair<String, String>>()
     private var openJob: Job? = null
     private var openedAt: Long? = null
 
@@ -101,7 +113,7 @@ class NoteMentionController(
         artworks[key]?.let { return it.takeIf { url -> url != NoArtwork } }
         if (artworkAsked.add(key)) {
             scope.launch {
-                val resolution = resolver.resolve(mention) as? MentionResolution.Resolved
+                val resolution = resolver.resolve(mention).takeUnless { it is MentionResolution.Unresolved }
                 val url = try {
                     resolution?.let { artwork(it) }
                 } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
@@ -132,8 +144,18 @@ class NoteMentionController(
 
     fun open(context: Context, destination: NoteDestination) = launchOpen(context) { destination }
 
-    /** Opens where a 被提及 clipping was written: that album's scrapbook (a song note: on its song). */
-    fun openSource(context: Context, source: BacklinkSource) = launchOpen(context) { destinationOf(source, trackAlbum) }
+    /**
+     * Opens where a 被提及 clipping was written: that album's scrapbook (a song note: on its song). One written in
+     * another account goes to [openSourceElsewhere].
+     */
+    fun openSource(context: Context, source: BacklinkSource) {
+        val owner = source.profileId
+        if (owner != null && owner != account()?.profileId) {
+            openSourceElsewhere(context, source)
+            return
+        }
+        launchOpen(context) { destinationOf(source, trackAlbum) }
+    }
 
     /**
      * One open at a time: a second tap while one is being looked up, or right after one opened (the new
@@ -151,6 +173,31 @@ class NoteMentionController(
 
     /** A clipping's cover, from the storage key Yoin's plays kept. */
     fun coverUrl(coverKey: String?): String? = coverKey?.let(resolveCover)
+
+    /**
+     * [source]'s cover: the account in use's through [coverUrl]; another account's (YOI-100) on that account —
+     * a URL as it is, a cover id asked for in the background (read in composition like [artworkUrl]).
+     */
+    fun sourceCoverUrl(source: BacklinkSource): String? {
+        val key = source.coverKey?.takeIf(String::isNotBlank) ?: return null
+        val owner = source.profileId?.takeIf { it != account()?.profileId } ?: return coverUrl(key)
+        if (key.startsWith("http://", ignoreCase = true) || key.startsWith("https://", ignoreCase = true)) return key
+        val asked = owner to key
+        otherCovers[asked]?.let { return it.takeIf { url -> url != NoArtwork } }
+        if (otherCoversAsked.add(asked)) {
+            scope.launch {
+                val url = try {
+                    otherAccountCover(owner, key)
+                } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                otherCovers[asked] = url?.takeIf(String::isNotBlank) ?: NoArtwork
+            }
+        }
+        return null
+    }
 
     companion object {
         /** How long after opening a page another tap is taken as the same one. */

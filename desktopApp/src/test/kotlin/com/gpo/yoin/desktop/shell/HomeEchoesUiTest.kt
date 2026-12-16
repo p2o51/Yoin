@@ -58,6 +58,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
 import javax.imageio.ImageIO
+import androidx.compose.ui.test.performScrollTo
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -302,7 +303,7 @@ class HomeEchoesUiTest {
                 val handle = EditHomeTags.handle(HomeSection.RecentlyPlayed.id)
                 onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { moveTo(center); press() }
                 frames(100)
-                val step = 68f * SCALE / 8f
+                val step = 92f * SCALE / 8f // a shown row: 92 dp (its size and width keys under the words)
                 repeat(16) {
                     onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { moveBy(androidx.compose.ui.geometry.Offset(0f, step)) }
                     frames(50)
@@ -327,6 +328,76 @@ class HomeEchoesUiTest {
                 click(EditHomeTags.RESET)
                 frames(400)
                 assertNull(app.store.data.value.homeLayouts["nav"])
+            }
+        }
+    }
+
+    /**
+     * On Your Other Accounts: albums the Spotify account played here show under the Navidrome account's Home with the
+     * account's name, and a click asks before switching (Android's notice). Edit Home's size and width keys: Recently
+     * Played gets two rows, then goes beside 回响 and back to full width, each one edit of Android's document.
+     */
+    @Test
+    fun otherAccountsShelfAndEditHomeSizes() {
+        for (dark in listOf(false, true)) {
+            val now = at("2026-12-05T12:00:00Z")
+            val app = app(now)
+            app.store.update {
+                it.copy(
+                    accounts = it.accounts + Account("sp", AccountKind.SPOTIFY, "Spotify · kiri"),
+                    // The other accounts' row first, so it is on screen.
+                    homeLayouts = mapOf(
+                        "nav" to HomeLayoutRecord(
+                            HomeLayoutCodec.encode(HomeLayout.fromDocument(HomeLayoutCodec.decode(phoneLayout)).moved(HomeSection.OtherProfiles, 0).toDocument()),
+                            1_000L,
+                        ),
+                    ),
+                    plays = it.plays + listOf(
+                        PlayRecord(TrackSnapshot("spotify:track:1", DesktopSource.SPOTIFY_CONNECT, "Blue Hour", "Soda", "Soda Lights", "sp-al-1"), "sp", now - 3 * HOUR),
+                        PlayRecord(TrackSnapshot("spotify:track:2", DesktopSource.SPOTIFY_CONNECT, "Fizz", "Soda", "Soda Lights", "sp-al-1"), "sp", now - 4 * HOUR),
+                        PlayRecord(TrackSnapshot("spotify:track:3", DesktopSource.SPOTIFY_CONNECT, "Orchard", "Velvet Rooms", "Glass Orchard", "sp-al-2"), "sp", now - 5 * HOUR),
+                    ),
+                )
+            }
+            val mode = if (dark) "dark" else "light"
+            runDesktopComposeUiTest(W * SCALE.toInt(), H * SCALE.toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark, W) }
+                until("Home") { exists(EchoesTags.SECTION) }
+                val card = com.gpo.yoin.desktop.pages.HomeTags.other("sp", "sp-al-1")
+                until("the other account's shelf") { exists(card) }
+                onNodeWithTag(card, useUnmergedTree = true).performScrollTo()
+                frames(300)
+                shot("home-other-accounts-$mode", this)
+                click(card)
+                until("the switch notice") { app.dialog != null }
+                assertEquals("Switch to Spotify · kiri?", app.dialog!!.title)
+                assertEquals("Switch and open", app.dialog!!.confirm)
+                app.dialog = null
+                assertEquals("nav", app.store.data.value.activeAccountId, "nothing switches without the confirm")
+                // Edit Home: Recently Played two rows; Your Playlists beside the section before it, then full width again.
+                app.overlay = Overlay.EditHome
+                frames(900)
+                onNodeWithTag(EditHomeTags.more(HomeSection.RecentlyPlayed.id), useUnmergedTree = true).performScrollTo()
+                frames(200)
+                click(EditHomeTags.more(HomeSection.RecentlyPlayed.id))
+                frames(400)
+                var layout = HomeLayouts.of(app.store.data.value, "nav").forTwoColumn(app.homeTwoColumns)
+                assertEquals(2, layout.unitsOf(HomeSection.RecentlyPlayed))
+                onNodeWithTag(EditHomeTags.pair(HomeSection.RecentlyPlayed.id), useUnmergedTree = true).performScrollTo()
+                frames(200)
+                click(EditHomeTags.pair(HomeSection.RecentlyPlayed.id))
+                frames(400)
+                layout = HomeLayouts.of(app.store.data.value, "nav").forTwoColumn(app.homeTwoColumns)
+                assertTrue(layout.partnerOf(HomeSection.RecentlyPlayed) != null, layout.pairs.toString())
+                shot("home-edit-sizes-$mode", this)
+                click(EditHomeTags.pair(HomeSection.RecentlyPlayed.id))
+                frames(400)
+                layout = HomeLayouts.of(app.store.data.value, "nav").forTwoColumn(app.homeTwoColumns)
+                assertNull(layout.partnerOf(HomeSection.RecentlyPlayed))
+                app.overlay = null
+                frames(600)
+                shot("home-sizes-$mode", this)
             }
         }
     }

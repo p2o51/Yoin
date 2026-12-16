@@ -58,10 +58,13 @@ struct ShareCtx {
         Font(YoinFont.staticUIFont(size: size, weight: weight, script: script))
     }
 
-    /// Android GoogleSansFlexRounded (ROND 100) at SemiBold, or Medium.
-    func rounded(_ size: CGFloat, semibold: Bool = true) -> Font {
+    /// Android GoogleSansFlexRounded (ROND 100) at SemiBold, or Medium. [display]: a title, at the display optical
+    /// size from 24 pt up (D2, Android `lyricHeroStyle` → GoogleSansFlexRoundedDisplay).
+    func rounded(_ size: CGFloat, semibold: Bool = true, display: Bool = false) -> Font {
         let t = semibold ? Tokens.type.roundedSemiBold : Tokens.type.roundedMedium
-        return Font(YoinFont.uiFont(size: size, YoinFont.Axes(weight: CGFloat(t.weight), width: t.width.cg, round: t.round.cg),
+        let opsz: CGFloat? = display && YoinFont.isDisplaySize(size) ? Tokens.type.DISPLAY_OPTICAL_SIZE.cg : nil
+        return Font(YoinFont.uiFont(size: size, YoinFont.Axes(weight: CGFloat(t.weight), width: t.width.cg, round: t.round.cg,
+                                                              opticalSize: opsz),
                                     script: script))
     }
 
@@ -114,9 +117,11 @@ struct ShareCtx {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Hero text: GSF rounded SemiBold at [size], [lineHeight] × the size per line.
-    func hero(_ s: String, size: CGFloat, lineHeight: CGFloat, color: Color, semibold: Bool = true) -> some View {
-        text(s, rounded(size, semibold: semibold), size: size, lineHeight: size * lineHeight, color: color)
+    /// Hero text: GSF rounded SemiBold at [size], [lineHeight] × the size per line. [display]: the Poster lead and
+    /// About's title, at the display optical size from 24 pt up (Android lyricHeroStyle).
+    func hero(_ s: String, size: CGFloat, lineHeight: CGFloat, color: Color, semibold: Bool = true,
+              display: Bool = false) -> some View {
+        text(s, rounded(size, semibold: semibold, display: display), size: size, lineHeight: size * lineHeight, color: color)
     }
 }
 
@@ -537,7 +542,7 @@ private struct PosterBody: View {
                         .foregroundStyle(ctx.colors.content.opacity(0.35))
                         .fixedSize()
                         .frame(height: 44, alignment: .top)
-                    ctx.hero(poster.lead.text, size: lead, lineHeight: 1.18, color: ctx.colors.content)
+                    ctx.hero(poster.lead.text, size: lead, lineHeight: 1.18, color: ctx.colors.content, display: true)
                         .padding(.top, 8)
                     ForEach(Array(poster.rest.enumerated()), id: \.offset) { i, line in
                         ctx.hero(line.text, size: story ? 20 : 18, lineHeight: 1.35,
@@ -924,7 +929,7 @@ private struct LinerBody: View {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(alignment: .leading, spacing: 0) {
                             ctx.role(about.heading, Tokens.type.labelLarge, .semibold, color: ctx.colors.secondary)
-                            ctx.hero(ctx.song.title, size: 36, lineHeight: 1.12, color: ctx.colors.content)
+                            ctx.hero(ctx.song.title, size: 36, lineHeight: 1.12, color: ctx.colors.content, display: true)
                                 .padding(.top, 2)
                             if !ctx.song.artist.isBlank {
                                 ctx.role(ctx.song.artist, Tokens.type.bodyMedium, color: ctx.colors.secondary)

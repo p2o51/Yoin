@@ -24,6 +24,7 @@ import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
 import com.gpo.yoin.data.memory.AlbumMemoryTitleStore
 import com.gpo.yoin.data.migration.spotoolfy.SpotoolfyImporter
 import com.gpo.yoin.data.notes.MentionAccountDirectory
+import com.gpo.yoin.data.notes.MentionArtwork
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.offline.OfflineDownloads
@@ -262,6 +263,11 @@ class AppContainer(private val context: Context) {
     val aboutFollowUpGenerator: AboutFollowUpGenerator get() = featureGraph.aboutFollowUpGenerator
     val neoDbSyncService: NeoDBSyncService get() = featureGraph.neoDbSyncService
     val neoDbVoicesService: NeoDbVoicesService get() = featureGraph.neoDbVoicesService
+    val elsewhereLinksResolver: com.gpo.yoin.data.integration.neodb.ElsewhereLinksResolver
+        get() = featureGraph.elsewhereLinksResolver
+    val elsewhereSiteStore: com.gpo.yoin.data.integration.neodb.ElsewhereSiteStore by lazy {
+        com.gpo.yoin.data.integration.neodb.SharedPrefsElsewhereSiteStore(context)
+    }
     val memoriesDeckCoordinator: MemoriesDeckCoordinator get() = featureGraph.memoriesDeckCoordinator
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill get() = featureGraph.libraryAlbumDateBackfill
     val echoesRepository: EchoesRepository get() = featureGraph.echoesRepository
@@ -284,6 +290,7 @@ class AppContainer(private val context: Context) {
     }
     val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox get() = featureGraph.shareToInbox
     val inboxAudioFiles: com.gpo.yoin.data.inbox.InboxAudioFiles get() = featureGraph.inboxAudioFiles
+    val inboxImages: com.gpo.yoin.data.inbox.image.InboxImages get() = featureGraph.inboxImages
 
     /** The application's context, for the Inbox's own audio (its names, the file picker's writes). */
     val appContext: Context get() = context
@@ -320,6 +327,7 @@ class AppContainer(private val context: Context) {
     val albumMemoryTitleResolver: AlbumMemoryTitleResolver get() = featureGraph.albumMemoryTitleResolver
     val mentionResolver: MentionResolver get() = featureGraph.mentionResolver
     val mentionAccounts: MentionAccountDirectory get() = featureGraph.mentionAccounts
+    val mentionArtwork: MentionArtwork get() = featureGraph.mentionArtwork
     val noteBacklinks: NoteBacklinkRepository get() = featureGraph.noteBacklinks
 
     // Startup lifecycle & runtime status

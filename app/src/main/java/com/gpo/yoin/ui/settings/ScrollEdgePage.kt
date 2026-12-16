@@ -36,6 +36,8 @@ import com.gpo.yoin.ui.component.currentSeamTopStyle
 import com.gpo.yoin.ui.component.descriptionRes
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.nameRes
+import com.gpo.yoin.ui.component.seamBoundary
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -105,6 +107,8 @@ private fun StyleCard(
         contentColor = content,
         modifier = Modifier
             .fillMaxWidth()
+            // Under the page's bar the card breaks up whole, its preview with it; its words fade.
+            .seamDissolve()
             .semantics { this.selected = selected }
             .handPointer()
             // Clipped first: a Surface clips after its modifier, so the ripple would draw square.
@@ -118,15 +122,17 @@ private fun StyleCard(
                     style = style,
                     playing = true,
                     columns = (maxWidth / PreviewColumnWidth).toInt().coerceIn(3, 8),
+                    // Its own seams, not the card's: the covers dissolve under its own bar.
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(PreviewHeight),
+                        .height(PreviewHeight)
+                        .seamBoundary(),
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 8.dp, end = 8.dp),
+                modifier = Modifier.padding(top = 8.dp, end = 8.dp).seamFade(),
             ) {
                 RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(start = 2.dp).handPointer())
                 Text(
@@ -150,7 +156,7 @@ private fun StyleCard(
                 text = stringResource(style.descriptionRes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = content.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 44.dp, end = 8.dp),
+                modifier = Modifier.padding(start = 44.dp, end = 8.dp).seamFade(),
             )
         }
     }
