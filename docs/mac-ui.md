@@ -312,7 +312,7 @@ PNGs light and dark).
 
   Without `--delay` the whole read took 0.25 s. Before this package the same mock showed 2,000 albums at most, Songs
   was 100 random songs, and every visit to Library read everything again.
-- Not here yet: Library sorts beyond Recents / A–Z, a list view and fast scroller; Spotify's lists are read whole once
+- Not here yet: Spotify's lists are read whole once
   a session (as before; Spotify pages internally).
 
 Tests: `LibraryPagingTest` (2,600 Subsonic albums in 500s; the Songs pager's pages and each song once; a broken album
@@ -450,7 +450,7 @@ place, so the song that plays never stops or jumps (`docs/mac-player.md`, "Queue
 | **Play next** (track menu; album / playlist / artist menu for all its songs): right after the current song; several in a row → the last one added plays first; snackbar "N songs will play next" | the same (`YoinApp.playNext`, `DesktopPlayer.playNext`), same snackbar |
 | **Add to queue**: after the user-added songs that follow the current one ("Next in queue"), before the rest of the album / playlist; snackbar "Added N songs to the queue". Apple Music on Android can only append there (MusicKit for Android: after current or at the end) | the same for every source — MusicKit on macOS can insert anywhere in its entries, so Apple Music follows the Subsonic rule |
 | Nothing playing: the songs go into the idle player, nothing starts | the same: they become the queue, paused; Play starts them |
-| **Queue sheet**: Now playing · Next in queue (Clear) · Next from: album / Next up; played songs hidden | the queue card: Now playing · Next in queue (Clear) · Next up (the Mac doesn't track "playing from" yet, so no album name) |
+| **Queue sheet**: Now playing · Next in queue (Clear) · Next from: album / Next up; played songs hidden | the queue card: Playing from <album or playlist> · Now playing · Next in queue (Clear) · Next from: <name> / Next up (Next up once the queue holds songs the album didn't bring) |
 | **Remove**: swipe a row left; any song but the current one | hover ✕, right-click → Remove from queue, or Delete / ⌫ over the row; not the current song |
 | **Move**: drag a row's handle within its part (queued or the rest); Media3 `moveMediaItem(from, to)` | drag the row (hover shows the handle) within its part; same semantics |
 | **Clear** (Next in queue): removes every user-added song still to play | the same (`clearQueued`) |
@@ -607,6 +607,10 @@ longer rows (`AppleMusicMapper.song`).
   a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
   lost. “…” carries on from here when it's back." and resumes where it was.
 - **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
+- **OpenSubsonic `reportPlayback`** (as Android): a server that lists the `playbackReport` extension hears each song
+  start, play, pause, seek and stop with its position (ignoreScrobble=true; the play itself still goes through
+  `scrobble`); a plain Subsonic server keeps hearing "now playing" only. The extension is asked once a session, a no
+  again after ten minutes.
 - **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs, and on Apple Music
   songs since YOI-34 (MusicKit's entries rewritten in place); repeat one loops in the engine without a reload or a gap
   (`docs/mac-player.md`, "Routing and queues").
@@ -869,9 +873,16 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   the account's layout at Home's width (`forTwoColumn`: a never-customized layout shows Android's large-screen default
   in two columns), then the sections the Mac draws that have something today (Android's per-section `hasContent`),
   then the rows `homeFeedRows` makes of the layout's pairs (Activities | Jump Back In by default). All Memories' slot
-  shows the Mac's Memories deck; Lyric Cards (Gemini Nano), Made For You and On Your Other Accounts aren't drawn on the
-  Mac (their place and switch still sync; Edit Home says "Shows on your phone").
-- **Edit Home** (`shell/Overlays.kt`): On Home (the shown sections in order, ↑ ↓, a switch) and Hidden (a switch brings
+  shows the Mac's Memories deck. Made For You shows Apple Music's personal mixes (`/v1/me/recommendations`, `pl.pm-…`,
+  read again after ten minutes); Spotify's are phone-only (App Remote; the public Web API answers 404 for Spotify-made
+  playlists since 2024-11-27), so a Spotify account's Home has no such row. On Your Other Accounts shows the albums the
+  other accounts here played in the last 90 days (most played first, six an account, twelve in all, in turn), with the
+  account's name; a click asks before switching (Android's notice), then plays it there. Lyric Cards (Gemini Nano)
+  aren't drawn on the Mac (their place and switch still sync; Edit Home says "Shows on your phone"). Each row's size
+  (Android's S–XL as rows) is drawn for Activities, Jump Back In, Recently Added and the shelves; 回响 and the Memories
+  deck keep theirs.
+- **Edit Home** (`shell/Overlays.kt`): On Home (the shown sections in order, ↑ ↓, a switch; under the words ‹ n rows ›
+  and, in two columns, Place beside previous / Make full width — Android's resize handle and pairing) and Hidden (a switch brings
   one back to its place), each with Android's supporting line; Restore default (Android's reset at Home's width: no
   row, which syncs as a delete — a layout holding a newer build's sections keeps them, as on Android). Edits are
   Android's edit steps at Home's width (two columns remember the pairs they show), written stamped now.
@@ -1037,8 +1048,9 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
 - **Sync**: your titles both ways, the phone's AI titles and narrations kept and relayed (the cloud sync table above).
 - **Differs from Android**: the Mac learns a song's album from its own plays (no song → album table), so a note or score on a
   song this Mac never played counts toward its album only once the album's songs are loaded (the account in use; another
-  account's albums aren't loaded, Android reads their disk cache); no Groove award ceremony, emblem rings or haptics; the
-  diary doesn't write reviews (the album page's Rate and comment does) and has no NeoDB line or "What others say"; no
+  account's albums aren't loaded, Android reads their disk cache); the Groove emblem is simplified to rings
+  round the score seal (one per song, up to twelve; the share scored cut solid, the rest dotted), with no award ceremony,
+  tilt or haptics; the diary writes a review only on its blank Today page (as Android) and has no NeoDB line or "What others say"; no
   gestures (pull to deal, swipe up to Home) — keys and dots instead; no AI (titles and narrations come from the phone);
   the wall's month cells are six to a row; the timeline is one column.
 - Tests: `MemoriesTest` (eligibility and seeds, the pool's order and the deal, the card — title precedence, score kinds,
@@ -1096,11 +1108,13 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
 - **Choice chips** (also in this round): Settings' Streaming quality, Volume leveling, Translate into, Appearance and Library's
   filters are Android's FilterChip — unselected outlined (outlineVariant, no fill), selected secondaryContainer with a leading
   check — so the choice reads in the dark scheme too (it was two close fills).
-- **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); no fast scroller or its sections; the
+- **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); the fast scroller (`pages/LibraryFastScroller.kt`, sections
+  in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
+  (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
   grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, share sheet, clipboard links,
   per-account match panel or unlimited Inbox / archived section (the Mac finds entries in the account in use only); the
-  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); no Explicit on Spotify
-  library albums (their list carries no flag).
+  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); a Spotify library album is
+  marked Explicit when any of its songs is (its list carries the album's songs, not an album flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
   the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
@@ -1264,8 +1278,7 @@ Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
-album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
-"Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
+album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
 AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization (the pipeline is ready, the owner's `notarytool` profile isn't: "Release
 DMG"); a VoiceOver pass and

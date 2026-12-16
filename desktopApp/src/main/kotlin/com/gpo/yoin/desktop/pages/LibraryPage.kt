@@ -1,5 +1,11 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.res.library_index_month_pattern
+import com.gpo.yoin.desktop.res.library_index_short_month_pattern
+import com.gpo.yoin.desktop.res.library_recents_not_opened
+import com.gpo.yoin.desktop.res.library_recents_this_month
+import com.gpo.yoin.desktop.res.library_recents_this_week
+import com.gpo.yoin.desktop.res.library_recents_today
 import com.gpo.yoin.desktop.shell.itemPlacement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.desktop.shell.desktopClickable
@@ -336,8 +342,17 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                     if (query.isBlank()) base else base.filter { it.track.title.contains(query, true) || it.track.artist.contains(query, true) }
                 }
                 val paging = filter == LibraryFilter.SONGS && query.isBlank()
+                // The fast scroller's sections for this order (Android LibraryIndex): letters, months, Today / This week ….
+                val words = rememberIndexWords()
+                val sections = remember(cells, sort, lastSeen, words) {
+                    LibraryIndex.of(
+                        cells, sort, source == DesktopSource.SUBSONIC, lastSeen, app.clock(), app.zone,
+                        java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek, words,
+                    )
+                }
                 CollectionGrid(
                     app, cells, songs,
+                    sections = sections,
                     layout = layout,
                     inAll = filter == LibraryFilter.ALL,
                     onNearEnd = if (paging && !view.songsEnd) ({ app.libraryFeed.loadMoreSongs() }) else null,
@@ -417,6 +432,8 @@ private fun CollectionGrid(
     benchKey: Any? = null,
     /** Changes when a read ends (the feed refreshed, a page landed): still near the end, the next page is asked for. */
     pageAgain: Any? = null,
+    /** The fast scroller's sections ([LibraryIndex]); the collections' grid only (Songs pages on, with the plain bar). */
+    sections: List<ScrollSection> = emptyList(),
 ) {
     val labels = menuLabels()
     val grid = rememberLazyGridState()
@@ -486,7 +503,31 @@ private fun CollectionGrid(
             }
         }
     }
-    PageScrollbar(grid)
+    if (songs.isEmpty() && footer == null) LibraryFastScroller(grid, cells.size, sections) else PageScrollbar(grid)
+    }
+}
+
+/** The fast scroller's words in the app's language: Recents' relative sections and the month formats. */
+@Composable
+private fun rememberIndexWords(): LibraryIndex.Words {
+    val today = stringResource(Res.string.library_recents_today)
+    val week = stringResource(Res.string.library_recents_this_week)
+    val month = stringResource(Res.string.library_recents_this_month)
+    val never = stringResource(Res.string.library_recents_not_opened)
+    val monthPattern = stringResource(Res.string.library_index_month_pattern)
+    val shortPattern = stringResource(Res.string.library_index_short_month_pattern)
+    return remember(today, week, month, never, monthPattern, shortPattern) {
+        val locale = java.util.Locale.getDefault()
+        val long = java.time.format.DateTimeFormatter.ofPattern(monthPattern, locale)
+        val short = java.time.format.DateTimeFormatter.ofPattern(shortPattern, locale)
+        object : LibraryIndex.Words {
+            override val today = today
+            override val thisWeek = week
+            override val thisMonth = month
+            override val notOpened = never
+            override fun month(ms: Long, zone: java.time.ZoneId) = long.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+            override fun shortMonth(ms: Long, zone: java.time.ZoneId) = short.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+        }
     }
 }
 
