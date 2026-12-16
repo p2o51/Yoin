@@ -483,8 +483,8 @@ private fun Color.readableOn(container: Color, fallback: Color): Color {
 private fun echoesTileSize(width: Float): Dp = ((width - 24f) / 3f).coerceIn(96f, 128f).dp
 
 /**
- * The row: tiles in one line that scrolls sideways. Click opens (or plays a Rediscover song); double-click plays the
- * album and right-click is its menu, when it is the account in use's.
+ * The row: tiles in one line that scrolls sideways. Click opens (or plays a Rediscover song: a song has no page);
+ * right-click is the album's menu, when it is the account in use's. No double-click to play (that is the left Library's).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
