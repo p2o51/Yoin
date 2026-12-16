@@ -24,6 +24,7 @@ import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
 import com.gpo.yoin.data.memory.AlbumMemoryTitleStore
 import com.gpo.yoin.data.migration.spotoolfy.SpotoolfyImporter
 import com.gpo.yoin.data.notes.MentionAccountDirectory
+import com.gpo.yoin.data.notes.MentionArtwork
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.offline.OfflineDownloads
@@ -325,6 +326,7 @@ class AppContainer(private val context: Context) {
     val albumMemoryTitleResolver: AlbumMemoryTitleResolver get() = featureGraph.albumMemoryTitleResolver
     val mentionResolver: MentionResolver get() = featureGraph.mentionResolver
     val mentionAccounts: MentionAccountDirectory get() = featureGraph.mentionAccounts
+    val mentionArtwork: MentionArtwork get() = featureGraph.mentionArtwork
     val noteBacklinks: NoteBacklinkRepository get() = featureGraph.noteBacklinks
 
     // Startup lifecycle & runtime status

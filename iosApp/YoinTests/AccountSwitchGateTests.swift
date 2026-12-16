@@ -53,6 +53,20 @@ final class AccountSwitchGateTests: XCTestCase {
         XCTAssertNil(g.pending)
     }
 
+    func test_should_ask_before_every_switch_when_a_mention_asks_even_once_seen() {
+        // YOI-100: Home's notice was seen; a mention still asks, every time.
+        AccountSwitchNoticeStore(defaults: defaults).seen = true
+        let g = AccountSwitchGate.everyTime()
+        var switched = 0
+        for round in 1...2 {
+            g.request(from: "note", account: "Spotify", subject: "Charm", opensAlbum: true) { switched += 1 }
+            XCTAssertEqual(switched, round - 1, "nothing switches before it is confirmed")
+            XCTAssertEqual(g.pending?.subject, "Charm")
+            g.confirm()
+            XCTAssertEqual(switched, round)
+        }
+    }
+
     func test_should_drop_the_switch_and_ask_again_when_dismissed() {
         let g = gate()
         var switched = 0

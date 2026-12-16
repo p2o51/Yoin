@@ -577,6 +577,7 @@ class MacDesktopPlayer(
     private fun failCurrent(message: String) {
         val network = message.startsWith(MacPlayerEvent.NETWORK_PREFIX)
         val restricted = message.startsWith(MacPlayerEvent.RESTRICTED_PREFIX)
+        val unavailableIn = MacPlayerEvent.unavailableIn(message)
         val s = _state.value
         val track = s.current ?: return
         val what = "[MacPlayer] ${segment?.engine} can't play ${s.index} (${who(track)}): $message"
@@ -603,11 +604,11 @@ class MacDesktopPlayer(
                 )
             }
             syncNowPlaying()
-            _notices.tryEmit(PlayerNotice.Stopped(track, count, restricted))
+            _notices.tryEmit(PlayerNotice.Stopped(track, count, restricted, unavailableIn))
             return
         }
         log("$what — skipped to $next")
-        _notices.tryEmit(PlayerNotice.Skipped(track, restricted))
+        _notices.tryEmit(PlayerNotice.Skipped(track, restricted, unavailableIn))
         load(next, 0, autoplay = true)
     }
 

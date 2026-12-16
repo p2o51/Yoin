@@ -86,7 +86,7 @@ struct ScrapBacklinkCard: View {
 
     @ViewBuilder
     private var cover: some View {
-        if let palette = Self.palette(link.source) {
+        if let palette = Self.palette(link) {
             CoverArt(palette: palette, cornerRadius: 0)
         } else {
             scheme.surfaceContainerHighest.overlay {
@@ -122,6 +122,15 @@ struct ScrapBacklinkCard: View {
         }
         out.append(NotesStore.formatDate(link.at, nowMs: nowMs))
         return out
+    }
+
+    /// The clipping's cover: one from another account (YOI-100) on that account, else [palette(_:)] of its source.
+    @MainActor
+    static func palette(_ link: NoteBacklink) -> CoverPalette? {
+        if let elsewhere = link.elsewhere {
+            return OtherAccountCovers.palette(coverKey: elsewhere.coverKey, owner: elsewhere.owner)
+        }
+        return palette(link.source)
     }
 
     /// The source's cover: the mock's mesh, the loaded album's, else a play's stored cover.

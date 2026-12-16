@@ -7,6 +7,10 @@ import YoinShared
  * the album's own provider counts by id (and, on Spotify / Apple Music, by name when the id differs: library vs
  * catalogue ids, reissues); one on another provider by name (MentionMatcher through YoinNoteReader). Writings
  * on the album itself (its review, its album notes, its songs' notes) are left out: they are on that page.
+ *
+ * YOI-100: another account's writings on this device count too, but only for a mention that clearly names this
+ * account's item ([countsAcrossAccounts]: the same service and a catalogue id, or an `acc` naming this account);
+ * such a clipping carries its account ([BacklinkElsewhere]): its cover is read there and a tap switches there first.
  */
 
 /// The album a Mentioned in section is for; [tracks] count toward it.
@@ -61,12 +65,20 @@ enum BacklinkSource: Hashable {
     }
 }
 
-/// One writing as the backlink search reads it.
+/// Another account a writing was written in (YOI-100): who it is (the switch notice names it) and the cover key
+/// that account's plays kept for the writing's song or album.
+struct BacklinkElsewhere: Equatable {
+    var owner: NoteMentionOwner
+    var coverKey: String?
+}
+
+/// One writing as the backlink search reads it. [elsewhere]: another account's; nil: the account in use's.
 struct BacklinkWriting: Equatable {
     var source: BacklinkSource
     var text: String
     /// Epoch ms.
     var at: Int64
+    var elsewhere: BacklinkElsewhere? = nil
 }
 
 /// One Mentioned in clipping: the writing, a one-line [snippet] and where the names pointing here sit in it
@@ -77,28 +89,52 @@ struct NoteBacklink: Identifiable, Equatable {
     var snippet: String
     var at: Int64
     var marks: [Range<Int>]
+    /// Written in another account (YOI-100); nil: the account in use's.
+    var elsewhere: BacklinkElsewhere? = nil
 
-    var id: String { source.sortKey }
+    var id: String { (elsewhere.map { "\($0.owner.profileId)|" } ?? "") + source.sortKey }
 }
 
 enum NoteBacklinks {
     /// Services whose same-service mentions with another id are matched by name too (Android BacklinkNameMatchedServices).
     static let nameMatchedServices: Set<String> = [SpotifyMapping.provider, AppleMusicMapping.provider]
 
-    /// The writings among [writings] that mention [album], newest first. Pure.
-    static func find(_ writings: [BacklinkWriting], album: BacklinkAlbum) -> [NoteBacklink] {
+    /// The writings among [writings] that mention [album], newest first. Pure. [accountKey]: the account in use's
+    /// key (MentionAccountKeys), what another account's mention has to name ([countsAcrossAccounts]).
+    static func find(_ writings: [BacklinkWriting], album: BacklinkAlbum, accountKey: String? = nil) -> [NoteBacklink] {
+        find(writings, owns: { owns(album, $0) }) { writing, mention in
+            (writing.elsewhere == nil || countsAcrossAccounts(mention, provider: album.provider, accountKey: accountKey))
+                && isMentioned(album, by: mention)
+        }
+    }
+
+    /// Whether [mention], written in another account on this device, names an item of the account in use (YOI-100,
+    /// Android BacklinkTarget.countsAcrossAccounts): [provider]'s service, and an id that is the same item on every
+    /// account (Spotify, an Apple Music catalogue id) or an `acc` naming this account. A Subsonic id without `acc`
+    /// meant the writer's own server; another service's item is another account's thing, never matched by name.
+    static func countsAcrossAccounts(_ mention: YoinNoteMention, provider: String, accountKey: String?) -> Bool {
+        guard mention.provider == provider else { return false }
+        if MentionAccounts.shared.idIsGlobal(provider: mention.provider, id: mention.id) { return true }
+        guard let accountKey else { return false }
+        return mention.account == accountKey
+    }
+
+    /// The writings that [points] at, newest first; one on the target's own page ([owns]) only when it is another
+    /// account's.
+    private static func find(_ writings: [BacklinkWriting], owns: (BacklinkSource) -> Bool,
+                             points: (BacklinkWriting, YoinNoteMention) -> Bool) -> [NoteBacklink] {
         let reader = YoinNoteReader.shared
         return writings
-            .filter { !owns(album, $0.source) && reader.hasMentions(text: $0.text) }
+            .filter { ($0.elsewhere != nil || !owns($0.source)) && reader.hasMentions(text: $0.text) }
             .compactMap { writing -> NoteBacklink? in
-                guard reader.mentions(text: writing.text).contains(where: { isMentioned(album, by: $0) }) else { return nil }
+                guard reader.mentions(text: writing.text).contains(where: { points(writing, $0) }) else { return nil }
                 let snippet = reader.snippetWithMentions(text: writing.text)
-                let marks = snippet.mentions.filter { isMentioned(album, by: $0.mention) }
+                let marks = snippet.mentions.filter { points(writing, $0.mention) }
                     .map { Int($0.start)..<Int($0.end) }
                 return NoteBacklink(source: writing.source, text: writing.text, snippet: snippet.text, at: writing.at,
-                                    marks: marks)
+                                    marks: marks, elsewhere: writing.elsewhere)
             }
-            .sorted { $0.at != $1.at ? $0.at > $1.at : $0.source.sortKey < $1.source.sortKey }
+            .sorted { $0.at != $1.at ? $0.at > $1.at : $0.id < $1.id }
     }
 
     /// Whether [mention] points at [album] or one of its songs (Android BacklinkTarget.isMentionedBy).
@@ -128,19 +164,11 @@ enum NoteBacklinks {
     }
 
     /// The writings among [writings] that mention [track], newest first. Pure.
-    static func find(_ writings: [BacklinkWriting], track: BacklinkTrack) -> [NoteBacklink] {
-        let reader = YoinNoteReader.shared
-        return writings
-            .filter { !owns(track, $0.source) && reader.hasMentions(text: $0.text) }
-            .compactMap { writing -> NoteBacklink? in
-                guard reader.mentions(text: writing.text).contains(where: { isMentioned(track, by: $0) }) else { return nil }
-                let snippet = reader.snippetWithMentions(text: writing.text)
-                let marks = snippet.mentions.filter { isMentioned(track, by: $0.mention) }
-                    .map { Int($0.start)..<Int($0.end) }
-                return NoteBacklink(source: writing.source, text: writing.text, snippet: snippet.text, at: writing.at,
-                                    marks: marks)
-            }
-            .sorted { $0.at != $1.at ? $0.at > $1.at : $0.source.sortKey < $1.source.sortKey }
+    static func find(_ writings: [BacklinkWriting], track: BacklinkTrack, accountKey: String? = nil) -> [NoteBacklink] {
+        find(writings, owns: { owns(track, $0) }) { writing, mention in
+            (writing.elsewhere == nil || countsAcrossAccounts(mention, provider: track.provider, accountKey: accountKey))
+                && isMentioned(track, by: mention)
+        }
     }
 
     /// Whether [mention] points at [track] (Android BacklinkTarget.Track.isMentionedBy).
@@ -208,7 +236,75 @@ enum NoteBacklinks {
         return out
     }
 
-    /// The Mentioned in clippings for [album] on the account in use (the mock library reads its own "mock" notes).
+    /// Every other account's song notes, album notes and reviews holding a mention (YOI-100), each marked with its
+    /// account. [here]: the account in use's own writings (one already there isn't read twice).
+    @MainActor
+    static func elsewhereWritings(excluding here: [BacklinkWriting]) -> [BacklinkWriting] {
+        let model = AppModel.shared
+        guard model.store.isReal else { return [] }
+        let profiles = model.profiles
+        let history = HistoryStore.shared
+        var out: [BacklinkWriting] = []
+        for p in profiles.profiles where p.id != profiles.activeId {
+            guard let account = MemoryLedgerSource.account(of: p) else { continue }
+            let owner = NoteMentionOwner(profileId: p.id, provider: PlaylistBackups.provider(of: p),
+                                         key: MentionAccountKeys.key(of: p), name: p.title)
+            out += writings(owner: owner, account: account, notes: NotesStore.shared.everyAccount,
+                            albumNotes: AlbumNotesStore.shared.everyAccount, reviews: AlbumMemoryStore.shared.everyAlbum,
+                            plays: history.plays(scope: MemoryLedgerSource.historyScope(account), provider: account.provider))
+        }
+        let seen = Set(here.map(\.source.sortKey))
+        return out.filter { !seen.contains($0.source.sortKey) }
+    }
+
+    /// [account]'s writings holding a mention among every account's rows, marked as [owner]'s. Pure.
+    static func writings(owner: NoteMentionOwner, account: LedgerAccount, notes: [SongNote],
+                         albumNotes: [AlbumNote], reviews: [AlbumMemoryStore.AlbumRecord],
+                         plays: [PlayEvent]) -> [BacklinkWriting] {
+        let reader = YoinNoteReader.shared
+        func mine(_ provider: String, _ scope: String?) -> Bool { provider == account.provider && scope == account.scope }
+        func album(_ id: String?) -> String? { id.flatMap { $0.isEmpty || $0.hasPrefix("song:") ? nil : $0 } }
+        let lastSongPlay = Dictionary(plays.map { ($0.songId, $0) }, uniquingKeysWith: { a, b in a.startedAt >= b.startedAt ? a : b })
+        let lastAlbumPlay = Dictionary(plays.compactMap { p in album(p.albumId).map { ($0, p) } },
+                                       uniquingKeysWith: { a, b in a.startedAt >= b.startedAt ? a : b })
+        var out: [BacklinkWriting] = []
+        for n in notes where mine(n.provider, n.scope) && reader.hasMentions(text: n.content) {
+            let play = lastSongPlay[n.trackId]
+            out.append(BacklinkWriting(source: .songNote(noteId: n.id, trackId: n.trackId, title: n.title, artist: n.artist,
+                                                         positionMs: n.positionMs, albumId: album(play?.albumId),
+                                                         coverKey: play?.coverKey),
+                                       text: n.content, at: n.createdAt,
+                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: play?.coverKey)))
+        }
+        let ownNotes = albumNotes.filter { mine($0.provider, $0.scope) }
+        for n in ownNotes where reader.hasMentions(text: n.content) {
+            out.append(BacklinkWriting(source: .albumNote(noteId: n.id, albumId: n.albumId, albumName: n.albumName,
+                                                          artist: n.artist),
+                                       text: n.content, at: n.createdAt,
+                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: lastAlbumPlay[n.albumId]?.coverKey)))
+        }
+        for r in reviews where mine(r.provider, r.scope) {
+            guard let review = r.review, reader.hasMentions(text: review) else { continue }
+            let play = lastAlbumPlay[r.albumId]
+            let note = ownNotes.first { $0.albumId == r.albumId }
+            let name = play?.album.nonBlank ?? note?.albumName.nonBlank
+            let artist = play?.artist.nonBlank ?? note?.artist.nonBlank
+            out.append(BacklinkWriting(source: .review(albumId: r.albumId, albumName: name, artist: artist),
+                                       text: review, at: r.reviewUpdatedAt ?? r.updatedAt,
+                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: play?.coverKey)))
+        }
+        return out
+    }
+
+    /// The account in use's key (what another account's mention names with `acc`); nil when not known.
+    @MainActor
+    private static func activeKey() -> String? {
+        let profiles = AppModel.shared.profiles
+        return profiles.activeId.flatMap { profiles.profile($0) }.flatMap { MentionAccountKeys.key(of: $0) }
+    }
+
+    /// The Mentioned in clippings for [album] on the account in use (the mock library reads its own "mock" notes),
+    /// other accounts' writings that name it included (YOI-100).
     @MainActor
     static func current(_ album: Album) -> [NoteBacklink] {
         let store = AppModel.shared.store
@@ -216,7 +312,8 @@ enum NoteBacklinks {
         guard provider == (store.isReal ? store.provider : "mock") else { return [] }
         let target = BacklinkAlbum(provider: provider, id: album.id.rawId, title: album.title, artist: album.artist,
                                    tracks: album.tracks.map { .init(id: $0.id.rawId, title: $0.title, artist: $0.artist) })
-        return find(writings(provider: provider, scope: store.isReal ? store.historyScope : ""), album: target)
+        let here = writings(provider: provider, scope: store.isReal ? store.historyScope : "")
+        return find(here + elsewhereWritings(excluding: here), album: target, accountKey: activeKey())
     }
 
     /// The Mentioned in clippings for a single track on the account in use (Now Playing empty Note pane).
@@ -225,6 +322,7 @@ enum NoteBacklinks {
         let store = AppModel.shared.store
         guard !id.isEmpty, provider == (store.isReal ? store.provider : "mock") else { return [] }
         let target = BacklinkTrack(provider: provider, id: id, title: title, artist: artist, album: album)
-        return find(writings(provider: provider, scope: store.isReal ? store.historyScope : ""), track: target)
+        let here = writings(provider: provider, scope: store.isReal ? store.historyScope : "")
+        return find(here + elsewhereWritings(excluding: here), track: target, accountKey: activeKey())
     }
 }
