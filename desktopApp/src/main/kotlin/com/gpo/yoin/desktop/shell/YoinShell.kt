@@ -44,6 +44,7 @@ import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.notes.noteMentions
 import com.gpo.yoin.desktop.pages.AlbumPage
 import com.gpo.yoin.desktop.pages.ArtistPage
 import com.gpo.yoin.desktop.pages.HomePage
@@ -68,6 +69,7 @@ fun YoinShell(app: YoinApp) {
     CompositionLocalProvider(
         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         LocalMenuLabels provides labels,
+        com.gpo.yoin.desktop.notes.LocalNoteMentions provides app.noteMentions,
     ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),

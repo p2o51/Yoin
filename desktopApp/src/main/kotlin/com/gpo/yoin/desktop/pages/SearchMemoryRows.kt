@@ -79,6 +79,7 @@ object SearchTags {
     const val SHOW_ALL_MEMORIES = "search.memories.all"
     fun filter(f: SearchFilter) = "search.filter.${f.name}"
     fun hit(key: String) = "search.hit.$key"
+    fun noted(key: String) = "search.noted.$key"
 }
 
 /**

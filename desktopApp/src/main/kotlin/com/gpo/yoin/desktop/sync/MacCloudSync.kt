@@ -190,6 +190,11 @@ class MacCloudSync(
 
     suspend fun uploadAgain() = action { core.uploadAgain() }
 
+    /** [localProfileId]'s active sync binding id (Android `AccountKeys`: what a mention's `acc` names), or null. */
+    suspend fun activeBindingId(localProfileId: String): String? = runCatching {
+        syncStore.bindingFor(localProfileId)?.takeIf { it.state == com.gpo.yoin.shared.sync.SyncBindingEntity.STATE_ACTIVE }?.syncProfileId
+    }.getOrNull()
+
     /** `com.googleusercontent.apps.…:/oauthredirect` came back from the browser. True when it was Google's. */
     fun handleCallback(uri: String): Boolean = signIn.handleCallback(uri)
 
