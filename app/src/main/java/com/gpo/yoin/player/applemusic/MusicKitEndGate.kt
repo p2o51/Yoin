@@ -20,6 +20,8 @@ internal class MusicKitEndGate {
         private set
     var startItem: MusicKitItemIdentity? = null
         private set
+    val hasCandidate: Boolean
+        get() = candidate != null
 
     private var expectedCatalogIds = emptyList<String>()
     private val retiredIds = mutableSetOf<Long>()
@@ -117,24 +119,37 @@ internal class MusicKitEndGate {
         }
         val end = candidate
         if (end != null) {
-            if (!known || !sample.permitProgress || !sample.repeatOff) {
+            if (!sample.permitProgress || !sample.repeatOff ||
+                sample.nowMs - end.atMs !in 0..END_SETTLE_MS
+            ) {
                 progress = null
                 lastAdvancing = null
                 candidate = null
                 return
             }
-            if (item != end.item || !sample.finalItem ||
-                sample.nowMs - end.atMs !in 0..END_SETTLE_MS
-            ) {
+            if (item == null || sample.stopped || sample.buffering) {
+                // Transient MusicKit teardown (STOPPED / null item / re-buffering) before PAUSED settles.
+                return
+            }
+            if (!known || item != end.item || !sample.finalItem) {
+                progress = null
+                lastAdvancing = null
                 candidate = null
-            } else if (!sample.stopped && !sample.playing && !sample.buffering &&
-                end.queueEpoch == queueEpoch && end.commandEpoch == commandEpoch
-            ) {
+                return
+            }
+            if (!sample.playing && end.queueEpoch == queueEpoch && end.commandEpoch == commandEpoch) {
                 ended = true
                 completedPositionMs = end.durationMs
                 return
             }
-        } else if (!known || !sample.permitProgress || !sample.repeatOff) {
+        } else if (!sample.permitProgress || !sample.repeatOff) {
+            progress = null
+            lastAdvancing = null
+            return
+        } else if (item == null && sample.stopped) {
+            progress = null
+            return
+        } else if (!known) {
             progress = null
             lastAdvancing = null
             return

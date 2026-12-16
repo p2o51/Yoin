@@ -293,4 +293,18 @@ class MusicKitEndGateTest {
         assertTrue(gate.ended)
         assertEquals(185_000L, gate.completedPositionMs)
     }
+
+    @Test
+    fun should_end_when_musicKitBrieflyReportsNullItemWhileStoppedAroundOnItemEnded() {
+        val gate = gate(first)
+        tail(gate)
+        // Transient STOPPED with null currentItem both before and after onItemEnded.
+        sample(gate, 1_990, -1, item = null, playing = false, stopped = true)
+        gate.onItemEnded(first, 10_000, 2_000, permitted = true)
+        sample(gate, 2_040, -1, item = null, playing = false, stopped = true)
+        assertFalse(gate.ended)
+        sample(gate, 2_075, 0, item = first, playing = false)
+        assertTrue(gate.ended)
+        assertEquals(10_000L, gate.completedPositionMs)
+    }
 }

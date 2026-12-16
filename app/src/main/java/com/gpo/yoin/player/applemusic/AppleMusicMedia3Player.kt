@@ -139,13 +139,23 @@ class AppleMusicMedia3Player(
             }
             val identity = item.identity()
             onPlayerThread {
+                val permitted = completionPermitted()
                 endGate.onItemEnded(
                     item = identity,
                     endPositionMs = end,
                     nowMs = SystemClock.elapsedRealtime(),
-                    permitted = completionPermitted()
+                    permitted = permitted
                 )
                 publish()
+                if (BuildConfig.DEBUG) {
+                    Log.i(
+                        "YoinPlaylistProbe",
+                        "apple_end_check item=${identity?.catalogId} perm=$permitted " +
+                            "cand=${endGate.hasCandidate} ended=${endGate.ended} " +
+                            "cur=${controller.currentItem?.item?.subscriptionStoreId} " +
+                            "st=${controller.playbackState} buf=${controller.isBuffering}"
+                    )
+                }
             }
         }
         override fun onMetadataUpdated(c: MediaPlayerController, item: PlayerQueueItem) = publish()
