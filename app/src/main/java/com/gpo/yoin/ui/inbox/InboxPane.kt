@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -148,6 +149,9 @@ private const val FoldStartFraction = 0.97f
 private const val FoldHoldMs = 120L
 
 private val RowCover = 64.dp
+
+/** An opened row's panel spans the row, inset as the row's cover is (YOI-97). */
+private val PanelInset = 16.dp
 private val RowGap = 4.dp
 
 /** Wider windows lay the rows out in columns at least this wide. */
@@ -848,6 +852,9 @@ internal fun InboxRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val title = rowTitle(row)
+                // The cover's press is its own squeeze (elasticPress), never a ripple: a ripple fills the cover's
+                // square box and read as a square shadow under the shaped cover (YOI-97).
+                val coverPress = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .size(RowCover)
@@ -865,7 +872,12 @@ internal fun InboxRow(
                         .then(
                             if (row.canPlay) {
                                 Modifier
-                                    .clickable(role = Role.Button, onClickLabel = playLabel) {
+                                    .clickable(
+                                        interactionSource = coverPress,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClickLabel = playLabel,
+                                    ) {
                                         haptics.performClick()
                                         actions.play(row.id)
                                     }
@@ -881,6 +893,7 @@ internal fun InboxRow(
                         contentDescription = title,
                         extractBackdropColors = true,
                         requestSizePx = 256,
+                        interactionSource = coverPress.takeIf { row.canPlay },
                         pressMorph = false,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -960,7 +973,8 @@ internal fun InboxRow(
                     InboxOriginalPanel(
                         row = row,
                         original = original,
-                        startInset = 16.dp + RowCover + 14.dp,
+                        // The row's full width, not under its words only (YOI-97: it read as a sliver).
+                        startInset = PanelInset,
                         onPlayOriginal = { actions.playOriginal(row.id) },
                         onRename = { title, artist -> actions.rename(row.id, title, artist) },
                         onDownload = { actions.download(row.id) },
@@ -1175,7 +1189,7 @@ private fun InboxMatchPanel(
     Surface(
         shape = YoinContainerShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp + RowCover + 14.dp, end = 16.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = PanelInset, end = PanelInset, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
             if (accounts.isNotEmpty() || playlistAccounts.isNotEmpty()) {

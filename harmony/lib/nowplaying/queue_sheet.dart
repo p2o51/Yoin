@@ -505,7 +505,8 @@ class _EditableQueueRowState extends State<_EditableQueueRow> with TickerProvide
                     width: _width,
                     height: SheetTokens.queueRowHeight,
                     child: Material(
-                      elevation: SheetTokens.queueLiftElevation,
+                      // Held, it takes the brighter container, never a shadow (YOI-97).
+                      elevation: 0,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShapeTokens.panel)),
                       clipBehavior: Clip.antiAlias,
                       color: colors.surfaceContainerHighest,

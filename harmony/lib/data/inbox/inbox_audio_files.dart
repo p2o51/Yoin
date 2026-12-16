@@ -135,10 +135,20 @@ class InboxAudioFiles {
   static const _mimeFormats = {
     'audio/mpeg': 'mp3',
     'audio/mp3': 'mp3',
+    'audio/x-mp3': 'mp3',
+    'audio/mpeg3': 'mp3',
+    'audio/x-mpeg': 'mp3',
     'audio/mp4': 'm4a',
     'audio/x-m4a': 'm4a',
     'audio/m4a': 'm4a',
+    'audio/mp4a-latm': 'm4a',
+    'audio/x-m4b': 'm4a',
     'audio/aac': 'aac',
+    'audio/x-aac': 'aac',
+    'audio/aacp': 'aac',
+    'audio/aac-adts': 'aac',
+    'audio/x-hx-aac-adts': 'aac',
+    'audio/vnd.dlna.adts': 'aac',
     'audio/flac': 'flac',
     'audio/x-flac': 'flac',
     'audio/ogg': 'ogg',
@@ -149,16 +159,73 @@ class InboxAudioFiles {
     'audio/wave': 'wav',
   };
 
+  /// Other names the kept formats go by ("02.m4b" is an .m4a).
+  static const _extensionFormats = {'m4b': 'm4a', 'mp4a': 'm4a', 'oga': 'ogg', 'wave': 'wav'};
+
   /// The file's format by its name, else its type; null when it isn't audio Yoin keeps.
   static String? formatOf(String? name, String? mimeType) {
     if (name != null) {
       final dot = name.lastIndexOf('.');
       final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
       if (formats.contains(ext)) return ext;
+      final other = _extensionFormats[ext];
+      if (other != null) return other;
     }
     if (mimeType == null) return null;
     final type = mimeType.toLowerCase().split(';').first.trim();
     return _mimeFormats[type];
+  }
+
+  /// [path]'s format by its first bytes (Android InboxAudioFiles.sniff); null
+  /// when they say nothing Yoin keeps, or it can't be read.
+  static Future<String?> sniffFile(String path) async {
+    RandomAccessFile? raf;
+    try {
+      raf = await File(path).open();
+      final head = await raf.read(64);
+      final tag = _id3Size(head);
+      if (tag == null) return sniff(head);
+      // An ID3 tag (a cover can make it large) comes before MP3 frames, and
+      // now and then before FLAC or AAC.
+      await raf.setPosition(tag);
+      return sniff(await raf.read(64)) ?? 'mp3';
+    } catch (_) {
+      return null;
+    } finally {
+      await raf?.close();
+    }
+  }
+
+  /// The container [head] begins: an MP4 (an .m4a), FLAC, Ogg / Opus, WAV,
+  /// ADTS AAC, MP3.
+  static String? sniff(List<int> head) {
+    bool at(int offset, String text) {
+      if (head.length < offset + text.length) return false;
+      for (var i = 0; i < text.length; i++) {
+        if (head[offset + i] != text.codeUnitAt(i)) return false;
+      }
+      return true;
+    }
+
+    if (at(4, 'ftyp')) return 'm4a';
+    if (at(0, 'fLaC')) return 'flac';
+    if (at(0, 'OggS')) return at(28, 'OpusHead') ? 'opus' : 'ogg';
+    if (at(0, 'RIFF') && at(8, 'WAVE')) return 'wav';
+    if (_id3Size(head) != null) return 'mp3';
+    if (head.length >= 2 && head[0] == 0xFF && head[1] & 0xF0 == 0xF0 && head[1] & 0x06 == 0) return 'aac';
+    if (head.length >= 2 && head[0] == 0xFF && head[1] & 0xE0 == 0xE0 && head[1] & 0x06 != 0) return 'mp3';
+    return null;
+  }
+
+  /// Where the audio begins after an ID3v2 tag at the start of [head]; null
+  /// when there is none.
+  static int? _id3Size(List<int> head) {
+    if (head.length < 10 || head[0] != 0x49 || head[1] != 0x44 || head[2] != 0x33) return null;
+    var size = 0;
+    for (var i = 6; i <= 9; i++) {
+      size = (size << 7) | (head[i] & 0x7F);
+    }
+    return 10 + size + (head[5] & 0x10 != 0 ? 10 : 0);
   }
 
   /// A file's name without its extension, as a title ("02 晴天.flac" → "02 晴天").
@@ -172,8 +239,12 @@ class InboxAudioFiles {
 
   /// Keeps [audio] (already copied in by the platform); [appName] is the app it came from as it names itself.
   Future<InboxImport> import(SharedAudio audio, {String? appName}) async {
-    final format = formatOf(audio.name, audio.mimeType) ?? formatOf(audio.path, null);
+    final claimed = formatOf(audio.name, audio.mimeType) ?? formatOf(audio.path, null);
     final path = audio.path;
+    // The bytes have the last word (YOI-97): an .m4a shared under another name or
+    // type is kept, and named, as the .m4a it is.
+    final sniffed = path == null ? null : await sniffFile(path);
+    final format = sniffed ?? claimed;
     if (format == null) {
       await _delete(path);
       await _delete(audio.coverPath);
@@ -185,9 +256,18 @@ class InboxAudioFiles {
       return const InboxImportTooLarge();
     }
     if (path == null || !await File(path).exists()) return const InboxImportFailed();
-    final size = await File(path).length();
+    var copyPath = path;
+    if (sniffed != null && formatOf(path, null) != sniffed) {
+      final dot = path.lastIndexOf('.');
+      final slash = path.lastIndexOf(Platform.pathSeparator);
+      final stem = dot > slash ? path.substring(0, dot) : path;
+      try {
+        copyPath = (await File(path).rename('$stem.$sniffed')).path;
+      } catch (_) {}
+    }
+    final size = await File(copyPath).length();
     if (size <= 0) {
-      await _delete(path);
+      await _delete(copyPath);
       return const InboxImportFailed();
     }
     final cover = audio.coverPath != null && await File(audio.coverPath!).exists()
@@ -216,13 +296,13 @@ class InboxAudioFiles {
             artist: artist,
             album: audio.album,
             durationSec: audio.durationSec,
-            source: path.substring(path.lastIndexOf(Platform.pathSeparator) + 1),
+            source: copyPath.substring(copyPath.lastIndexOf(Platform.pathSeparator) + 1),
           ),
         ],
         coverUrl: cover,
         format: format,
         appName: appName,
-        filePath: path,
+        filePath: copyPath,
         sizeBytes: size,
         readAt: now,
       ),
