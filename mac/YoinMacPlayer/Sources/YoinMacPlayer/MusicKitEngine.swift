@@ -53,6 +53,11 @@ final class MusicKitEngine {
     /// MusicKit fail the one before ("Queue was interrupted by another queue"): an older request's failure is then
     /// dropped (the song is fine; the newer request decides), and it never sets the queue again over the newer one.
     private var request: Int64 = 0
+    /// The last skip the JVM asked for (YOI-138), until MusicKit has done it: its [req]uest, the segment [index] it goes
+    /// to, whether it was already set again once ([corrected]), and when it came ([since]). Meanwhile MusicKit's current
+    /// entry and time are the song before (or one an older request is still finishing), so no state is sent, and a skip
+    /// that follows never steps relative to that entry ([skipStep]).
+    private var settling: (req: Int64, index: Int, corrected: Bool, since: Date)?
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {}
@@ -67,6 +72,7 @@ final class MusicKitEngine {
         lastEmitted = ""
         endAfterPending = false
         cut = false
+        settling = nil
         if repeatOne { setRepeatOne(false) }
         queuedSongs = []
         queuedIndices = []
@@ -85,6 +91,8 @@ final class MusicKitEngine {
 
     private func load(start: Int, positionMs: Int64, autoplay: Bool, gen: Int64, req: Int64) async {
         var step = "resolve"
+        // A skip that reloads the segment (skipNow) settles when its load is over, however it ends.
+        defer { if settling?.req == req { settling = nil } }
         do {
             try await resolve(ids)
             guard gen == generation else { return }
@@ -120,6 +128,7 @@ final class MusicKitEngine {
                 startingUntil = Date().addingTimeInterval(3)
                 try await player.play()
             }
+            if settling?.req == req { settling = nil }
             ticker.start()
             tick(force: true)
         } catch {
@@ -330,6 +339,7 @@ final class MusicKitEngine {
 
     func stop() {
         active = false
+        settling = nil
         if repeatOne { setRepeatOne(false) }
         loadTask?.cancel()
         ticker.stop()
@@ -347,8 +357,10 @@ final class MusicKitEngine {
             guard index >= 0, index < ids.count else { return }
             let gen = generation
             let req = newRequest()
+            settling = (req, index, false, Date())
             userPaused = false
             endedEmitted = false
+            wasPlaying = false
             loadTask?.cancel()
             loadTask = Task { @MainActor [weak self] in
                 await self?.load(start: index, positionMs: 0, autoplay: true, gen: gen, req: req)
@@ -357,19 +369,74 @@ final class MusicKitEngine {
         }
         userPaused = false
         endedEmitted = false
+        wasPlaying = false
         startingUntil = Date().addingTimeInterval(3)
-        let cur = currentIndex()
-        if let ck = queuedIndices.firstIndex(of: cur), k == ck + 1 {
+        let step = Self.skipStep(to: k, current: queuedIndices.firstIndex(of: currentIndex()), settling: settling != nil)
+        if step == .next {
             let req = newRequest()
+            settling = (req, index, false, Date())
             Task { @MainActor in
-                do { try await player.skipToNextEntry(); try await player.play() } catch { report(error, "next", req: req) }
+                var failed = false
+                do {
+                    try await player.skipToNextEntry()
+                    if req == request { try await player.play() }
+                } catch {
+                    failed = true
+                    report(error, "next", req: req)
+                }
+                settle(req, failed: failed)
                 // The load this skip interrupted may not have started the ticker.
                 if active { ticker.start() }
                 tick(force: true)
             }
         } else {
-            restart(at: queuedSongs[k])
+            let req = restart(at: queuedSongs[k])
+            settling = (req, index, false, Date())
         }
+    }
+
+    enum SkipStep: Equatable { case next, restart }
+
+    /// How a skip reaches MusicKit queue position [k]. MusicKit's own `skipToNextEntry` moves relative to whatever entry
+    /// is current when it runs, so it is used only for the entry right after the current one with no earlier skip still
+    /// in flight ([settling]); otherwise that entry may be the song before an older request lands (next → previous →
+    /// next clicked fast stepped from the wrong song and ended on it, YOI-138). Everything else sets the queue again,
+    /// starting at [k]: absolute, and the newest request interrupts the older ones.
+    static func skipStep(to k: Int, current ck: Int?, settling: Bool) -> SkipStep {
+        if !settling, let ck, k == ck + 1 { return .next }
+        return .restart
+    }
+
+    /// Whether MusicKit, done with the latest skip, isn't on the song it asked for (landed at [current], wanted [target])
+    /// and the queue is to be set again there: once ([corrected] after that), so a MusicKit that won't go there can't
+    /// loop.
+    static func needsCorrection(target: Int, current: Int, corrected: Bool) -> Bool {
+        !corrected && current != target
+    }
+
+    /// Whether a state tick goes to the JVM: not while a skip is still settling (MusicKit's current entry and time
+    /// are from before it), unless it has taken longer than [settleTimeout] (then MusicKit's word goes).
+    static func sendsState(settlingSince since: Date?, now: Date = Date()) -> Bool {
+        guard let since else { return true }
+        return now.timeIntervalSince(since) >= settleTimeout
+    }
+
+    /// How long a skip may hold the state ticks back.
+    static let settleTimeout: TimeInterval = 10
+
+    /// Request [req] is over. If it is the latest skip's, the skip has settled: if MusicKit isn't on the song asked
+    /// for, the queue is set again there, once ([needsCorrection]).
+    private func settle(_ req: Int64, failed: Bool) {
+        guard let s = settling, req == request else { return }
+        settling = nil
+        // The latest request wasn't a skip (Play after the segment finished): nothing to check.
+        guard s.req == req, !failed, active else { return }
+        let cur = currentIndex()
+        guard Self.needsCorrection(target: s.index, current: cur, corrected: s.corrected),
+              let k = queuedIndices.firstIndex(of: s.index) else { return }
+        say("mk: skip to \(s.index) landed on \(cur); setting the queue there again")
+        let r = restart(at: queuedSongs[k])
+        settling = (r, s.index, true, Date())
     }
 
     /// Removes the entries after the current one from MusicKit's queue (and from ours, so the "finished"
@@ -400,23 +467,33 @@ final class MusicKitEngine {
         }
     }
 
-    private func restart(at song: Song) {
+    /// Sets the queue again starting at [song] and plays it; returns its request.
+    @discardableResult
+    private func restart(at song: Song) -> Int64 {
         let gen = generation
         let req = newRequest()
         startingUntil = Date().addingTimeInterval(3)
         // Kept as the load: queue edits wait for it.
         loadTask = Task { @MainActor in
+            var failed = false
             do {
                 let k = queuedSongs.firstIndex(where: { $0.id == song.id }) ?? 0
                 try await prepareQueue(queuedSongs, queuedIndices, startAt: k, req: req)
                 guard gen == generation else { return }
+                // A newer request came while this one prepared: that one decides, so this one doesn't play its song.
+                guard req == request else { say("mk: skip to \(song.id) superseded before play"); return }
                 try await player.play()
             } catch where !(error is CancellationError) {
+                failed = true
                 report(error, "skip", req: req)
-            } catch {}
+            } catch {
+                failed = true
+            }
+            settle(req, failed: failed)
             if active { ticker.start() }
             tick(force: true)
         }
+        return req
     }
 
     func seek(toMs positionMs: Int64) {
@@ -653,6 +730,9 @@ final class MusicKitEngine {
 
     private func tick(force: Bool) {
         guard active, !queuedSongs.isEmpty else { return }
+        // A skip still settling: MusicKit's entry and time are from before it (sending them moved the JVM back, and a
+        // click then stepped from the wrong song, YOI-138). No "ended" inferred from them either.
+        if !Self.sendsState(settlingSince: settling?.since) { return }
         let status = player.state.playbackStatus
         var playing = status == .playing || status == .seekingForward || status == .seekingBackward
         if status == .playing { startingUntil = .distantPast }
