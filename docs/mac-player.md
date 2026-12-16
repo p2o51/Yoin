@@ -97,6 +97,11 @@ Background: `docs/mac-compose-spike.md`.
   library single's `playParams.catalogId` in jp) no longer fails the whole load: the storefront's equivalent is asked
   for once (`filter[equivalents]`, used only when it streams); without one the message starts `unavailable(<sf>): `
   and the toast says the song isn't in the Apple Music catalogue for that region (`playback_unavailable_region`).
+  Next / previous clicked fast (YOI-138): each skip is a new MusicKit queue request, and MusicKit fails the one
+  before it with MPMusicPlayerControllerErrorDomain 2, "Queue was interrupted by another queue". The engine counts
+  its requests: an older request's failure is dropped (and it never sets the queue again over the newer one), and
+  one that is still the latest is sent starting `superseded: ` (`isQueueInterrupted`). The JVM never skips or toasts
+  for it: it loads the current song once more, and if that is dropped too it waits paused.
 - Play reporting (WP5, `player/MacScrobbler.kt`, Android's `ScrobbleReporter` without OpenSubsonic `reportPlayback`):
   `scrobble` submission=false once a Subsonic song is playing, submission=true with its start time once it counts by
   :shared `ScrobbleRule` (over 30 s, half its length or 4 minutes listened, pauses and seeks not counted; a repeat is

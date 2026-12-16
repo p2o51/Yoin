@@ -103,6 +103,30 @@ func isContentRestricted(_ error: Error) -> Bool {
 
 private let restrictionWords = ["explicit", "parental", "content restriction", "restricted content", "content_restricted"]
 
+/// How an Apple Music error's message starts when MusicKit dropped the request because another queue request replaced
+/// it (next / previous clicked fast): not the song's failure, so the JVM neither skips nor says "Can't play"
+/// (MacPlayerEvent.Error.superseded).
+let supersededPrefix = "superseded: "
+
+/// Whether [error], or an error under it, is MusicKit giving up a request (prepareToPlay, a skip, play) because a newer
+/// queue request interrupted it: MPMusicPlayerControllerErrorDomain 2, "Queue was interrupted by another queue".
+func isQueueInterrupted(_ error: Error) -> Bool {
+    var current: NSError? = error as NSError
+    var depth = 0
+    while let e = current, depth < 8 {
+        if e.domain == "MPMusicPlayerControllerErrorDomain", e.code == 2 { return true }
+        current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        depth += 1
+    }
+    return false
+}
+
+/// The start of a MusicKit failure's message for the JVM: [supersededPrefix], [restrictedPrefix] or nothing.
+func musicKitErrorPrefix(_ error: Error) -> String {
+    if isQueueInterrupted(error) { return supersededPrefix }
+    return isContentRestricted(error) ? restrictedPrefix : ""
+}
+
 /// An item error as the JVM gets it (and the log shows): "network: <domain> <code>" for a network failure (the JVM
 /// waits and reloads the song; MacPlayerEvent.Error.network), else the error's and its underlying errors' domains and
 /// codes with the first description. Never the userInfo: it holds the failing URL, and stream URLs carry auth.
