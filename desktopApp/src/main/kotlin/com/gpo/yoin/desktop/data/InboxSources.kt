@@ -303,12 +303,51 @@ object InboxTextLists {
     }
 }
 
+/** What an audio file's tags say (Android `InboxAudioTags`); each null when the file doesn't say. */
+class InboxAudioTags(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val durationSec: Int? = null,
+    val picture: ByteArray? = null,
+)
+
+/** Reads a file's tags; never throws (a file it can't read has none). */
+fun interface InboxAudioTagReader {
+    fun read(file: Path): InboxAudioTags
+
+    companion object {
+        /** jaudiotagger (LGPL-2.1, the unmodified jar): ID3, MP4, Vorbis comments, FLAC, WAV / AIFF, WMA. */
+        val Jaudiotagger = InboxAudioTagReader { file ->
+            runCatching {
+                quietJaudiotagger
+                val audio = org.jaudiotagger.audio.AudioFileIO.read(file.toFile())
+                val tag = audio.tag
+                fun key(k: org.jaudiotagger.tag.FieldKey) = runCatching { tag?.getFirst(k) }.getOrNull()?.trim()?.takeIf(String::isNotEmpty)
+                InboxAudioTags(
+                    title = key(org.jaudiotagger.tag.FieldKey.TITLE),
+                    artist = key(org.jaudiotagger.tag.FieldKey.ARTIST) ?: key(org.jaudiotagger.tag.FieldKey.ALBUM_ARTIST),
+                    album = key(org.jaudiotagger.tag.FieldKey.ALBUM),
+                    durationSec = runCatching { audio.audioHeader?.trackLength }.getOrNull()?.takeIf { it > 0 },
+                    picture = runCatching { tag?.firstArtwork?.binaryData }.getOrNull()?.takeIf { it.isNotEmpty() },
+                )
+            }.getOrDefault(InboxAudioTags())
+        }
+
+        /** jaudiotagger logs every frame it reads at INFO; kept (a strong reference) at SEVERE. */
+        private val quietJaudiotagger: java.util.logging.Logger by lazy {
+            java.util.logging.Logger.getLogger("org.jaudiotagger").apply { level = java.util.logging.Level.SEVERE }
+        }
+    }
+}
+
 /**
  * Audio files from this computer kept in the Inbox (Android `InboxAudioFiles`): copied into Yoin's own folder so they play
- * at once, whatever account is in use, the title and artist from the file's name ("Artist - Title"). A copy whose entry
- * has left the list is swept after [GRACE_MS] (the archive's Undo has had its time).
+ * at once, whatever account is in use; the title, artist, album, length and cover from the file's tags (else the title is
+ * the file's name), the cover kept beside the copy. A copy whose entry has left the list is swept after [GRACE_MS] (the
+ * archive's Undo has had its time).
  */
-class InboxAudioFiles(private val dir: Path?) {
+class InboxAudioFiles(private val dir: Path?, private val tags: InboxAudioTagReader = InboxAudioTagReader.Jaudiotagger) {
     /** The audio file kept, or why not. */
     sealed interface Imported {
         data class Kept(val entry: InboxEntryRecord) : Imported
@@ -324,19 +363,25 @@ class InboxAudioFiles(private val dir: Path?) {
         return runCatching {
             if (Files.size(source) > MAX_BYTES) return Imported.TooLarge
             Files.createDirectories(dir)
-            val copy = dir.resolve("${UUID.randomUUID()}.$format")
+            val stem = UUID.randomUUID().toString()
+            val copy = dir.resolve("$stem.$format")
             Files.copy(source, copy, StandardCopyOption.REPLACE_EXISTING)
-            val (title, artist) = tagsOf(name)
+            val read = tags.read(copy)
+            val cover = read.picture?.let { bytes ->
+                runCatching { dir.resolve("$stem.cover").also { Files.write(it, bytes) }.toUri().toString() }.getOrNull()
+            }
             Imported.Kept(
                 InboxEntryRecord(
-                    kind = InboxEntries.KIND_SONG, title = title, artist = artist, origin = InboxEntries.ORIGIN_FILE,
-                    addedAt = now, audioUrl = copy.toUri().toString(), originService = format.uppercase(Locale.ROOT),
+                    kind = InboxEntries.KIND_SONG, title = read.title ?: nameOf(name) ?: format.uppercase(Locale.ROOT),
+                    artist = read.artist.orEmpty(), album = read.album, durationSec = read.durationSec, artworkUrl = cover,
+                    origin = InboxEntries.ORIGIN_FILE, addedAt = now, audioUrl = copy.toUri().toString(),
+                    originService = format.uppercase(Locale.ROOT),
                 ),
             )
         }.getOrElse { Imported.Failed }
     }
 
-    /** Deletes kept copies no entry refers to ([referenced]: the entries' audio URLs), older than [graceMs]. */
+    /** Deletes kept copies and covers no entry refers to ([referenced]: the entries' audio and cover URLs), older than [graceMs]. */
     fun sweep(referenced: Set<String>, now: Long, graceMs: Long = GRACE_MS) {
         val dir = dir?.takeIf { Files.isDirectory(it) } ?: return
         runCatching {
@@ -360,12 +405,9 @@ class InboxAudioFiles(private val dir: Path?) {
 
         fun formatOf(name: String): String? = name.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in FORMATS }
 
-        /** "Kiri Ono - Night Ferry.flac" → (Night Ferry, Kiri Ono); "02 Night Ferry.mp3" → (02 Night Ferry, ""). */
-        fun tagsOf(fileName: String): Pair<String, String> {
-            val stem = fileName.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').trim()
-            val parts = stem.split(" - ", " – ", " — ", limit = 2)
-            return if (parts.size == 2 && parts.all { it.isNotBlank() }) parts[1].trim() to parts[0].trim() else stem to ""
-        }
+        /** A file's name without its extension, as a title ("02 晴天.flac" → "02 晴天"; Android `InboxAudioFiles.nameOf`). */
+        fun nameOf(fileName: String): String? =
+            fileName.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').trim().takeIf(String::isNotEmpty)
     }
 }
 

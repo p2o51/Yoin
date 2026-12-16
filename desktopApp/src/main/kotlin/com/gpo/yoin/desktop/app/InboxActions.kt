@@ -452,7 +452,7 @@ suspend fun YoinApp.inboxAddFile(path: Path) {
 private fun YoinApp.sweepInboxAudioLater() {
     launch {
         delay(InboxAudioFiles.GRACE_MS + 1_000L)
-        val referenced = store.data.value.inbox.mapNotNull { it.audioUrl }.toSet()
+        val referenced = store.data.value.inbox.flatMap { listOfNotNull(it.audioUrl, it.artworkUrl) }.toSet()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { inboxAudio.sweep(referenced, clock()) }
     }
 }

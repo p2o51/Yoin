@@ -1107,8 +1107,9 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   stream: plays at once in any account, never scrobbled; a share of your own server, a sign-in page and an expired share
   say so) and **text split into a song list** (:shared `YoinTextSongListParser`: a card to name it, pick songs, swap title
   and artist one by one or all; kept as a playlist "From text" whose songs are looked for in the account in use on Play).
-  **Paste link** reads the clipboard; **Add an audio file…** copies a file into Yoin's folder (title and artist from
-  "Artist - Title" in its name; the copy is swept 30 s after its entry leaves). Song, album and artist menus have **Add to
+  **Paste link** reads the clipboard; **Add an audio file…** copies a file into Yoin's folder (title, artist, album,
+  length and cover from its tags, as Android's MediaMetadataRetriever reads them — here jaudiotagger, LGPL-2.1, the
+  unmodified jar; no tags → the file's name is the title; the copy and its cover are swept 30 s after the entry leaves). Song, album and artist menus have **Add to
   Inbox** ("Added in Yoin"). A row's chevron shows **In your accounts**: the entry looked for in every account (another
   account's library opened for the search and closed after; Apple Music only on a Mac), Found / Not found / In Library,
   and Add to Library in that account. The **unlimited Inbox** (no cap, Archived with its search and Back to Inbox) is what a
@@ -1118,7 +1119,7 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.
 - **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); no fast scroller or its sections; the
   grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, song recognition or share
-  sheet; an audio file's tags aren't read (its name is); a text list's songs aren't matched one by one with Replace (they
+  sheet; a text list's songs aren't matched one by one with Replace (they
   are looked for on Play); the artist page has no "Show all"; no Explicit on Spotify library albums (their list carries
   no flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,

@@ -209,23 +209,63 @@ class InboxPhase2Test {
     }
 
     @Test
-    fun should_copyAnAudioFile_readItsName_andSweepCopiesNoEntryKeeps() {
+    fun should_copyAnAudioFile_readItsTags_andSweepCopiesNoEntryKeeps() {
         val home = Files.createTempDirectory("yoin-inbox-audio")
         try {
-            val src = Files.writeString(home.resolve("Kiri Ono - Night Ferry.flac"), "fLaC")
-            val files = InboxAudioFiles(home.resolve("kept"))
+            val src = Files.writeString(home.resolve("02 Night Ferry.flac"), "fLaC")
+            val tagged = InboxAudioTagReader { InboxAudioTags("Night Ferry", "Kiri Ono", "Harbor Lights", 201, byteArrayOf(1, 2, 3)) }
+            val files = InboxAudioFiles(home.resolve("kept"), tagged)
             val kept = assertIs<InboxAudioFiles.Imported.Kept>(files.import(src, now)).entry
             assertEquals("Night Ferry", kept.title)
             assertEquals("Kiri Ono", kept.artist)
+            assertEquals("Harbor Lights", kept.album)
+            assertEquals(201, kept.durationSec)
             assertEquals(InboxEntries.ORIGIN_FILE, kept.origin)
             assertTrue(files.exists(kept.audioUrl!!))
+            assertTrue(files.exists(kept.artworkUrl!!), "the cover kept beside the copy")
             assertEquals(InboxAudioFiles.Imported.NotAudio, files.import(Files.writeString(home.resolve("notes.txt"), "x"), now))
-            files.sweep(setOf(kept.audioUrl!!), System.currentTimeMillis(), graceMs = 0)
-            assertTrue(files.exists(kept.audioUrl!!), "a copy an entry keeps stays")
+
+            // No tags (or a file the reader can't read): the title is the file's name, as Android's.
+            val untagged = assertIs<InboxAudioFiles.Imported.Kept>(InboxAudioFiles(home.resolve("kept"), InboxAudioTagReader.Jaudiotagger).import(src, now)).entry
+            assertEquals("02 Night Ferry", untagged.title)
+            assertEquals("", untagged.artist)
+            assertNull(untagged.artworkUrl)
+
+            val referenced = setOf(kept.audioUrl!!, kept.artworkUrl!!)
+            files.sweep(referenced, System.currentTimeMillis() + 10, graceMs = 0)
+            assertTrue(files.exists(kept.audioUrl!!) && files.exists(kept.artworkUrl!!), "what an entry keeps stays")
+            assertFalse(files.exists(untagged.audioUrl!!), "a copy no entry keeps goes")
             files.sweep(emptySet(), System.currentTimeMillis() + 10, graceMs = 0)
-            assertFalse(files.exists(kept.audioUrl!!), "a copy no entry keeps goes")
-            assertEquals("02 Night Ferry" to "", InboxAudioFiles.tagsOf("02 Night Ferry.mp3"))
+            assertFalse(files.exists(kept.audioUrl!!))
+            assertFalse(files.exists(kept.artworkUrl!!))
+            assertEquals("02 晴天", InboxAudioFiles.nameOf("02 晴天.flac"))
             assertEquals(InboxAudioFiles.Imported.Failed, InboxAudioFiles(null).import(src, now))
+        } finally {
+            home.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun should_readARealFilesTags_throughJaudiotagger() {
+        val home = Files.createTempDirectory("yoin-inbox-tags")
+        try {
+            // A one-second silent WAV with an ID3 chunk written by jaudiotagger itself, read back.
+            val wav = home.resolve("tone.wav")
+            javax.sound.sampled.AudioSystem.write(
+                javax.sound.sampled.AudioInputStream(java.io.ByteArrayInputStream(ByteArray(16_000)), javax.sound.sampled.AudioFormat(8_000f, 16, 1, true, false), 8_000),
+                javax.sound.sampled.AudioFileFormat.Type.WAVE, wav.toFile(),
+            )
+            val audio = org.jaudiotagger.audio.AudioFileIO.read(wav.toFile())
+            val tag = audio.tagOrCreateAndSetDefault
+            tag.setField(org.jaudiotagger.tag.FieldKey.TITLE, "Slow Tide")
+            tag.setField(org.jaudiotagger.tag.FieldKey.ARTIST, "Kiri Ono")
+            tag.setField(org.jaudiotagger.tag.FieldKey.ALBUM, "Harbor Lights")
+            audio.commit()
+            val read = InboxAudioTagReader.Jaudiotagger.read(wav)
+            assertEquals("Slow Tide", read.title)
+            assertEquals("Kiri Ono", read.artist)
+            assertEquals("Harbor Lights", read.album)
+            assertEquals(1, read.durationSec)
         } finally {
             home.toFile().deleteRecursively()
         }
