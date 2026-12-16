@@ -93,6 +93,8 @@ class MacDesktopPlayer(
     private var released = false
     private var nowPlaying: NowPlayingSnapshot? = null
     private var quality: StreamQuality = StreamQuality.Original
+    /** Songs kept on this computer, played from their file ([LocalAudio]); null = always the stream. */
+    private var localAudio: LocalAudio? = null
     private var replayGainMode: ReplayGainMode = ReplayGainMode.DEFAULT
     /** The gain table last sent to the AV engine (sent again only when it changes). */
     private var sentGains: Map<String, Float>? = null
@@ -254,6 +256,10 @@ class MacDesktopPlayer(
         this.quality = quality
     }
 
+    override fun setLocalAudio(local: LocalAudio?) = locked {
+        localAudio = local
+    }
+
     /** Volume leveling: the new gains go to the AV engine now, so the song playing and the preloaded ones follow. */
     override fun setReplayGainMode(mode: ReplayGainMode) = locked {
         replayGainMode = mode
@@ -265,7 +271,18 @@ class MacDesktopPlayer(
      * when it changed. Keyed by song id, so it holds whatever the engine has or will be given from this queue.
      */
     private fun sendGains() {
-        val table = ReplayGainRules.table(pq.tracks, replayGainMode)
+        val byId = ReplayGainRules.table(pq.tracks, replayGainMode)
+        // A song played from its file is looked up by the file's URI (no `id` on it): the same gain under that key.
+        val local = localAudio
+        val table = if (local == null || byId.isEmpty()) {
+            byId
+        } else {
+            byId + pq.tracks.mapNotNull { t ->
+                val v = byId[t.id] ?: return@mapNotNull null
+                if (engineFor(t) != MacEngine.AV) return@mapNotNull null
+                itemFor(t).takeUnless { it.startsWith("http", ignoreCase = true) }?.let { it to v }
+            }
+        }
         if (table == sentGains) return
         sentGains = table
         native.setGains(table)
@@ -708,7 +725,7 @@ class MacDesktopPlayer(
     private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
 
     /** [track]'s engine item at the quality chosen now. */
-    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality, playable)
+    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality, playable, localAudio)
 
     internal companion object {
         const val RESTART_THRESHOLD_MS = 3_000L
@@ -725,14 +742,21 @@ class MacDesktopPlayer(
             DesktopSource.SPOTIFY_CONNECT -> null
         }
 
-        /** What the engine gets for [track]: the Apple Music id, or the stream URL at [quality] ([MacStreams]). */
+        /**
+         * What the engine gets for [track]: the Apple Music id, or the stream URL at [quality] ([MacStreams]) — or the
+         * song's file when [local] keeps it (a download, the audio cache).
+         */
         fun itemFor(
             track: DesktopTrack,
             quality: StreamQuality = StreamQuality.Original,
             playable: (suffix: String?, contentType: String?) -> Boolean = MacStreams::avPlayable,
+            local: LocalAudio? = null,
         ): String = when (engineFor(track)) {
             MacEngine.MUSIC_KIT -> track.id
-            MacEngine.AV -> MacStreams.streamUrl(track, quality, playable)!!
+            MacEngine.AV -> {
+                val url = MacStreams.streamUrl(track, quality, playable)!!
+                local?.let { runCatching { it.localUri(track, url, playable) }.getOrNull() } ?: url
+            }
             null -> error("unplayable")
         }
 
