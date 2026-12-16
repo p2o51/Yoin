@@ -388,7 +388,8 @@ struct LibraryView: View {
                                     needsReconnect: model.activeNeedsReconnect, error: scheme.error)
                     .opacity(AccountSwitcher.shared.shown ? 0 : 1)
             }
-            .buttonStyle(.plain).pointerHighlight()
+            // The pointer's highlight round the avatar, not a square behind it (YOI-97).
+            .buttonStyle(.plain).contentShape(.hoverEffect, Circle()).pointerHighlight()
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { accountFrame = $0 }
             #if DEBUG
             // `-accountCardOpen library`: the card, a beat after Library shows (QA screenshots).

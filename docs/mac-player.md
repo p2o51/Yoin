@@ -85,6 +85,15 @@ Background: `docs/mac-compose-spike.md`.
   `DesktopPlaybackState.reconnecting`) and loads the song again at its position after 2, 4, 8, 15, then every 30 s
   until it plays (Pause stops trying; Play tries at once). Item errors reach the log and the JVM as domains, codes
   and a description only — never the userInfo, which holds the stream URL and its auth.
+- Apple Music failures: every engine error is written to the app log by the JVM (`MacDesktopPlayer.log` → stderr →
+  `yoin.log`, redacted: engine, queue index, source, id, title, the engine's message and what the player did); the
+  Swift side's own stderr doesn't reach that log. MusicKit's messages name the id kind (catalog / library), the Mac's
+  storefront, the song MusicKit resolved it to, `explicit` and missing `playParameters`. A catalog id that Apple
+  answers under another id (a re-delivered single) is cached under the id asked for (`matchCatalogIds`, then up to
+  10 single lookups) instead of failing "not found". A failure the Swift side classes as the account's content
+  restrictions (`isContentRestricted`: Apple's code 3082, or a description naming explicit / parental / restricted
+  content) starts `restricted: `; its toast names the restriction (`playback_restricted`, Android
+  `player_apple_music_content_restricted`).
 - Play reporting (WP5, `player/MacScrobbler.kt`, Android's `ScrobbleReporter` without OpenSubsonic `reportPlayback`):
   `scrobble` submission=false once a Subsonic song is playing, submission=true with its start time once it counts by
   :shared `ScrobbleRule` (over 30 s, half its length or 4 minutes listened, pauses and seeks not counted; a repeat is
