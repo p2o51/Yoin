@@ -158,6 +158,21 @@ class DesktopSingController(
         if (enabled) native.setLevel(level.gain, SingLiveMixCore.SLIDER_RAMP_MS, SingRampCurve.Linear)
     }
 
+    /**
+     * One step of the level, up (+1) or down (-1): VoiceOver's increment / decrement and the capsule's ↑ / ↓. A step that
+     * the snap to 12 % would undo goes on to the next one, so stepping always gets past the default.
+     */
+    fun stepVocalLevel(direction: Int) {
+        val from = level.position
+        var to = from
+        var steps = 1
+        while (to == from && steps <= 1f / LEVEL_STEP) {
+            to = SingGainCurve.snap((from + direction * LEVEL_STEP * steps).coerceIn(0f, 1f))
+            steps++
+        }
+        setVocalLevel(to)
+    }
+
     /** Settings › Playback › Sing cache: what's kept, and Clear. */
     fun cacheBytes(): Long = engine.cache.sizeBytes()
 
@@ -246,5 +261,8 @@ class DesktopSingController(
 
         /** How often the playhead goes to the engine while Sing is on (and on every change of the player's state). */
         const val TICK_MS = 500L
+
+        /** A step of the level ([stepVocalLevel]), of the capsule's travel. */
+        const val LEVEL_STEP = 0.05f
     }
 }

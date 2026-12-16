@@ -299,7 +299,7 @@ object MacMenus {
             MenuSeparator("playback.s4"),
             MenuCommand(
                 "playback.sing", Res.string.mb_sing, enabled = sing.enabled || sing.availability is SingAvailability.Available,
-                checked = sing.enabled, action = sing::toggle,
+                checked = sing.enabled, action = app::toggleSing,
             ),
         )
     }

@@ -200,8 +200,15 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     val currentLine by remember(mine) { derivedStateOf { mine?.lyrics?.lineIndexAt(tools.previewMs ?: pos.value) ?: -1 } }
     val selection = rememberLyricsSelection(app, mine)
     when {
-        ly?.first == item.key && mine == null -> Hint(stringResource(Res.string.lyrics_loading), modifier)
-        lines.isEmpty() -> NoLyrics(app, Anchors.LYRICS_TOOLS_PANEL, modifier)
+        // No lines, so no tool pill: Sing keeps its own at the foot, where the pill would be.
+        ly?.first == item.key && mine == null -> Box(modifier.fillMaxSize()) {
+            Hint(stringResource(Res.string.lyrics_loading))
+            SingPill(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+        }
+        lines.isEmpty() -> Box(modifier.fillMaxSize()) {
+            NoLyrics(app, Anchors.LYRICS_TOOLS_PANEL)
+            SingPill(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+        }
         else -> Box(modifier.fillMaxSize()) {
             LyricsList(
                 lines = lines,

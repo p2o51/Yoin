@@ -929,6 +929,19 @@ class YoinApp(
         store.settings { it.copy(panelOpen = panelOpen) }
     }
 
+    /**
+     * Playback › Sing: on or off for the playing song. Turning it on also brings up the Lyrics tab (Android opens its lyrics
+     * page on Sing), so the capsule — the state and the vocal level — is on screen; Focus already shows it.
+     */
+    fun toggleSing() {
+        val s = sing ?: return
+        if (s.enabled) {
+            s.exit()
+            return
+        }
+        if (s.enter() && !focusMode) openPanel(PanelTab.LYRICS)
+    }
+
     fun openPanel(tab: PanelTab) {
         selectTab(tab)
         if (!panelOpen) {

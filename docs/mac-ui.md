@@ -925,8 +925,17 @@ Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idi
   tip says "Preparing Sing…"; once the vocal covers the next 4 s it turns solid and the vocal glides out over 950 ms.
   With Sing on and an Apple Music song playing, the capsule stays, its tip "Sing works with Navidrome and downloaded
   songs."; the next Navidrome song is sung. The key shows only for a Navidrome / Subsonic song (or with Sing already on):
-  none for Apple Music or Spotify, as on Android; none on Windows (Sing there is phase 2). Playback › Sing toggles it
-  (checked while on); Settings › Playback › Sing cache shows the separated vocals kept and Clear. A failure turns Sing
+  none for Apple Music or Spotify, as on Android; none on Windows (Sing there is phase 2). A song without lyrics (and
+  one whose lyrics are loading) has no tool pill, so the Lyrics tab keeps a pill of just the Sing key at its foot
+  (`SingPill`): the state and the vocal level stay reachable, as Android keeps them in the player's rating column.
+  Playback › Sing toggles it (checked while on); turning it on there also opens the panel on Lyrics (Android opens its
+  lyrics page), unless Focus is showing it already. Accessibility: the capsule is a slider, "Vocal volume", whose value
+  is the fill in percent (0–100; macOS reads a slider's value as a whole number), VoiceOver's increment / decrement
+  step it 5 % (they reach Compose only as the node's first two actions, so they are its click / long-click semantics),
+  as do ↑ / ↓ once it has focus (← → stay seek); the mic is a separate "Exit Sing" button. Tests: `SingUiTest` (the
+  empty state's pill off → on → off, PNGs `sing-no-lyrics-{off,on}-{light,dark}`; the menu opening the tab; the
+  slider's value, steps, set value, keys and the exit button). Settings › Playback › Sing cache shows the separated
+  vocals kept and Clear. A failure turns Sing
   off with a toast (Android's "Couldn't prepare Sing for this song." / "Couldn't load the Sing model.") and a red mic for
   a moment. Engine and audio: [`mac-player.md`](mac-player.md#sing).
 - Tests: `DesktopLyricsTest` (pick rules, copy text, apply kept and preferred, manual, prefetch, follow),
