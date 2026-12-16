@@ -914,6 +914,7 @@
     <string name="lyrics_copy_line">复制这句</string>
     <string name="lyrics_copy_picked">复制选中的歌词</string>
     <string name="lyrics_select_line">选择</string>
+    <string name="lyrics_share_image">分享为图片…</string>
     <string name="lyrics_find_hint">歌名或艺术家</string>
     <string name="lyrics_searching">正在搜索…</string>
     <string name="lyrics_no_results">没有结果</string>

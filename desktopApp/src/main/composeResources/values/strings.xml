@@ -940,6 +940,7 @@
     <string name="lyrics_copy_line">Copy line</string>
     <string name="lyrics_copy_picked">Copy picked lines</string>
     <string name="lyrics_select_line">Select</string>
+    <string name="lyrics_share_image">Share as image…</string>
     <string name="lyrics_find_hint">Song or artist</string>
     <string name="lyrics_searching">Searching…</string>
     <string name="lyrics_no_results">No results</string>

@@ -836,8 +836,8 @@ Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idi
   step is refused. The pill turns into the pick bar: Done (Esc) · count · Copy (⌘C, also Edit › Copy) · Lyrics card ·
   Edit lyrics. Copy text is Android's: a blank line where the pick skips part of the song, the translation under its
   line while shown, then "— Title / Artist"; select mode ends; toast "Copied N lines".
-- **Right-click a line**: Play from here (synced) · Copy line / Copy picked lines · Select · Translate · Find lyrics… ·
-  Edit lyrics….
+- **Right-click a line**: Play from here (synced) · Copy line / Copy picked lines · Share as image… (that line, or the
+  pick it is in, as the lyrics card) · Select · Translate · Find lyrics… · Edit lyrics….
 - **Find lyrics** (popover, 380): the title + artist query, one section per provider (QQ Music, NetEase, Huawei Music,
   LRCLIB; searching / no results / couldn't search per section), the one in use marked "In use", ↑↓ ↵, Paste lyrics….
   Apply fetches the result (`LyricsRegistry.fetchSelected`), keeps it as your pick for the song (LocalStore

@@ -63,6 +63,7 @@ import com.gpo.yoin.desktop.res.lyrics_select
 import com.gpo.yoin.desktop.res.lyrics_select_count
 import com.gpo.yoin.desktop.res.lyrics_select_hint
 import com.gpo.yoin.desktop.res.lyrics_select_line
+import com.gpo.yoin.desktop.res.lyrics_share_image
 import com.gpo.yoin.desktop.res.lyrics_tools
 import com.gpo.yoin.desktop.res.lyrics_translate
 import com.gpo.yoin.symbols.YoinSymbols
@@ -239,6 +240,7 @@ class LyricLineLabels(
     val copyLine: String,
     val copyPicked: String,
     val select: String,
+    val share: String,
     val find: String,
     val edit: String,
     val translate: String,
@@ -248,11 +250,15 @@ class LyricLineLabels(
 fun lyricLineLabels() = LyricLineLabels(
     stringResource(Res.string.lyrics_play_from_here), stringResource(Res.string.lyrics_copy_line),
     stringResource(Res.string.lyrics_copy_picked), stringResource(Res.string.lyrics_select_line),
+    stringResource(Res.string.lyrics_share_image),
     stringResource(Res.string.lyrics_find) + "…", stringResource(Res.string.lyrics_edit) + "…",
     stringResource(Res.string.lyrics_translate),
 )
 
-/** A lyric line's menu: Play from here (synced) · Copy line / Copy picked lines · Select · Find lyrics… · Edit lyrics…. */
+/**
+ * A lyric line's menu: Play from here (synced) · Copy line / Copy picked lines · Share as image… (the line, or the pick it
+ * is in, as a lyrics card) · Select · Translate · Find lyrics… · Edit lyrics….
+ */
 fun lyricLineMenu(app: YoinApp, l: LyricLineLabels, lyrics: TrackLyrics, line: Int, at: Offset): MenuSpec {
     val tools = app.lyricTools
     val ln = lyrics.lyrics?.lines?.getOrNull(line)
@@ -268,6 +274,10 @@ fun lyricLineMenu(app: YoinApp, l: LyricLineLabels, lyrics: TrackLyrics, line: I
                     MenuAction(YoinSymbols.Copy, l.copyPicked, keys = "$CMD C") { tools.copy() }
                 } else {
                     MenuAction(YoinSymbols.Copy, l.copyLine) { tools.copy(setOf(line)) }
+                },
+                MenuAction(YoinSymbols.Image, l.share) {
+                    if (!(tools.selecting && line in tools.selected)) tools.enterSelect(line)
+                    app.openLyricsCard(Anchors.MENU_POINT)
                 },
                 if (tools.selecting) null else MenuAction(YoinSymbols.Check, l.select) { tools.enterSelect(line) },
                 MenuAction(null, l.translate, keys = "$CMD T", checked = app.showTranslation) { app.translateLyrics() },

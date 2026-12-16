@@ -160,8 +160,8 @@ class LyricToolsUiTest {
                 test.frames(800)
                 test.shot("lyrics-selected-$mode")
 
-                // Copy: the lines, a gap where the pick skips, the credit; select mode ends.
-                test.tap(LyricsToolTags.COPY)
+                // ⌘C (Ctrl+C on Windows): the lines, a gap where the pick skips, the credit; select mode ends.
+                test.key(java.awt.event.KeyEvent.VK_C, shortcut = true)
                 test.until("copied") { copied.isNotEmpty() }
                 assertEquals(
                     "Every light a little slower\nI keep the harbor in my pocket\nFold it when the ferry's gone\n\nSing it back the way you found it\n\n— Paper Lanterns\nKiri Ono",
@@ -183,6 +183,7 @@ class LyricToolsUiTest {
                 test.until("the line's menu") { app.menu != null }
                 assertTrue(test.exists(MenuTags.row("Play from here")))
                 assertTrue(test.exists(MenuTags.row("Select")))
+                assertTrue(test.exists(MenuTags.row("Share as image…")))
                 assertTrue(test.exists(MenuTags.row("Find lyrics…")))
                 test.frames(400)
                 test.shot("lyrics-line-menu-$mode")
@@ -251,6 +252,18 @@ class LyricToolsUiTest {
                 test.until("the toast") { app.snack?.text == "Lyrics card copied" }
                 assertFalse(app.lyricTools.selecting)
                 if (!dark) ImageIO.write(images.single(), "png", File(shots, "lyrics-card-export.png"))
+
+                // A line's right-click Share as image…: that line alone as a card.
+                test.until("the card closed") { app.popover == null }
+                test.rightTap(LyricsTags.line(4))
+                test.until("the line's menu") { app.menu != null }
+                test.tap(MenuTags.row("Share as image…"))
+                test.until("the card for one line") { (app.popover as? com.gpo.yoin.desktop.app.Popover.LyricsCard)?.card?.lines == listOf("Morning static, morning static") }
+                assertEquals(setOf(4), app.lyricTools.selected)
+                // The pick bar's Copy key copies too.
+                test.key(java.awt.event.KeyEvent.VK_ESCAPE)
+                test.tap(LyricsToolTags.COPY)
+                test.until("copied from the key") { copied.lastOrNull()?.startsWith("Morning static, morning static") == true }
             }
         }
     }
@@ -357,8 +370,13 @@ class LyricToolsUiTest {
             frames(450)
         }
 
-        fun key(code: Int) {
-            val e = java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, 0, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
+        fun key(code: Int, shortcut: Boolean = false) {
+            val mods = when {
+                !shortcut -> 0
+                com.gpo.yoin.desktop.DesktopOs.isMac -> java.awt.event.InputEvent.META_DOWN_MASK
+                else -> java.awt.event.InputEvent.CTRL_DOWN_MASK
+            }
+            val e = java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, mods, code, java.awt.event.KeyEvent.CHAR_UNDEFINED)
             check(handleShortcut(app!!, e)) { "key $code not taken" }
             frames(300)
         }
