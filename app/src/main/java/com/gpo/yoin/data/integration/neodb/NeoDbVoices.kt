@@ -98,7 +98,7 @@ internal object NeoDbVoicesParsing {
      * contains the other is another release: for "范特西" by 周杰伦 neodb.social answers with "范特西plus" and
      * "依然范特西" (2026-11-13), and "Luv Is Rage 2" is not "Luv Is Rage".
      */
-    private fun isEditionOf(a: String, b: String): Boolean {
+    internal fun isEditionOf(a: String, b: String): Boolean {
         val (shorter, longer) = if (a.length <= b.length) a to b else b to a
         if (!longer.startsWith(shorter)) return false
         val added = longer.substring(shorter.length)
@@ -115,16 +115,25 @@ internal object NeoDbVoicesParsing {
     /** Edition words, with a year ("2011 Remaster") or a count ("20th Anniversary", "25周年紀念版") among them. */
     private val EditionAdded = Regex("""(?:$EDITION_WORD|(?:19|20)\d{2}|\d{1,3}(?:st|nd|rd|th|周年|週年))+""")
 
-    private enum class ArtistAgreement { Same, Differs, Unknown }
+    internal enum class ArtistAgreement { Same, Differs, Unknown }
 
     /** "A, B & C feat. D" → each name, normalized like a title. */
-    private fun artistKeys(artistName: String?): List<String> =
-        artistName.orEmpty()
-            .split(Regex("""\s*(?:,|&|/|、|;|＆|，|\bfeat\.?|\bft\.|\bwith\b|\bx\b)\s*""", RegexOption.IGNORE_CASE))
+    internal fun artistKeys(artistName: String?): List<String> =
+        artistNames(artistName)
             .map { normalizeName(it) }
             .filter { it.isNotEmpty() }
 
-    private fun artistAgreement(keys: List<String>, itemArtists: List<String>): ArtistAgreement {
+    /** "A, B & C feat. D" → "A", "B", "C", "D", as written. */
+    internal fun artistNames(artistName: String?): List<String> =
+        artistName.orEmpty()
+            .split(ArtistSeparators)
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+
+    private val ArtistSeparators =
+        Regex("""\s*(?:,|&|/|、|;|＆|，|\bfeat\.?|\bft\.|\bwith\b|\bx\b)\s*""", RegexOption.IGNORE_CASE)
+
+    internal fun artistAgreement(keys: List<String>, itemArtists: List<String>): ArtistAgreement {
         val names = itemArtists.map { normalizeName(it) }.filter { it.isNotEmpty() }
         if (keys.isEmpty() || names.isEmpty()) return ArtistAgreement.Unknown
         val same = keys.any { key -> names.any { name -> name == key || name.contains(key) || key.contains(name) } }
@@ -139,14 +148,19 @@ internal object NeoDbVoicesParsing {
      * album could match nothing.
      */
     fun normalizeTitle(title: String): String {
+        val lowered = withoutTrailingBrackets(title).lowercase()
+        return lowered.filter { it.isLetterOrDigit() }.ifEmpty { lowered.filterNot { it.isWhitespace() } }
+    }
+
+    /** "OK Computer (Remastered) [Deluxe]" → "OK Computer"; a title that is only brackets stays as it is. */
+    fun withoutTrailingBrackets(title: String): String {
         var t = title.trim()
         while (true) {
             val stripped = t.replace(Regex("""\s*[(\[（【][^()\[\]（）【】]*[)\]）】]\s*$"""), "")
             if (stripped == t || stripped.isBlank()) break
             t = stripped
         }
-        val lowered = t.lowercase()
-        return lowered.filter { it.isLetterOrDigit() }.ifEmpty { lowered.filterNot { it.isWhitespace() } }
+        return t
     }
 
     fun albumVoices(instance: String, item: ShelfItem.Item): NeoDbAlbumVoices? {

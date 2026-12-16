@@ -40,19 +40,52 @@ final class NeoDBVoicesModel {
     let albumName: String
     let artistName: String?
     private(set) var state: NeoDBVoicesState = .loading
+    /// The album's own pages on RYM, AOTY, Discogs, AllMusic and Wikipedia, for the Split Button at the
+    /// bottom. Apart from NeoDB's state: the button is there whatever NeoDB answers, with searches until (and
+    /// unless) the pages are found.
+    private(set) var elsewhere: ElsewhereLinks = .none
+    /// The site the Split Button's leading part opens: RYM, or the one last picked from its menu (kept on
+    /// this device, for every album).
+    private(set) var lead: ElsewhereSite
+
+    /// Where the lead is kept (Android SharedPreferences `yoin_neodb_voices`).
+    static let leadKey = "neoDBVoices.elsewhereSite"
+    @ObservationIgnored private let defaults: UserDefaults
 
     @ObservationIgnored private let service: any NeoDBVoicesReading
+    @ObservationIgnored private let elsewhereResolver: (any ElsewhereLinksResolving)?
+    @ObservationIgnored private var elsewhereTask: Task<Void, Never>?
     @ObservationIgnored private var nextPage = 1
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var pageTask: Task<Void, Never>?
     /// Bumped by every load: a page from an earlier load never lands on a later one.
     @ObservationIgnored private var generation = 0
 
-    init(albumName: String, artistName: String?, service: any NeoDBVoicesReading) {
+    init(albumName: String, artistName: String?, service: any NeoDBVoicesReading,
+         elsewhere: (any ElsewhereLinksResolving)? = nil, defaults: UserDefaults = .standard) {
         self.albumName = albumName
         let artist = artistName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.artistName = artist?.isEmpty == false ? artist : nil
         self.service = service
+        self.elsewhereResolver = elsewhere
+        self.defaults = defaults
+        self.lead = ElsewhereSite.from(defaults.string(forKey: Self.leadKey))
+    }
+
+    /// A site picked from the Split Button's menu: it leads from now on.
+    func choose(_ site: ElsewhereSite) {
+        lead = site
+        defaults.set(site.rawValue, forKey: Self.leadKey)
+    }
+
+    /// Looks the album up elsewhere, once per page (the resolver keeps what it found for later visits).
+    func lookElsewhere() {
+        guard elsewhereTask == nil, let resolver = elsewhereResolver else { return }
+        elsewhereTask = Task { [albumName, artistName] in
+            let links = await resolver.resolve(albumName: albumName, artist: artistName)
+            guard !Task.isCancelled else { return }
+            self.elsewhere = links
+        }
     }
 
     var content: NeoDBVoicesState.Content? {
@@ -138,5 +171,6 @@ final class NeoDBVoicesModel {
     func settle() async {
         await loadTask?.value
         await pageTask?.value
+        await elsewhereTask?.value
     }
 }

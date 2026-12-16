@@ -3048,8 +3048,18 @@ abstract final class NeoDbTokens {
   static const double waysOutGap = 8;
   static const double waysOutTop = 8;
   static const double waysOutBottom = 12;
-  static const double openNeoDbHeight = 52;
-  static const double otherWayOutHeight = 40;
+
+  /// NeoDB's pill, as tall as the split button beside it.
+  static const double openNeoDbHeight = 40;
+
+  /// The other places' split button (RYM, AOTY, Discogs, AllMusic, Wikipedia): the old row's height, and
+  /// the Yoin press squeeze (YoinButtonDefaults.PressedScale).
+  static const double elsewhereSplitHeight = 40;
+
+  /// Between the site's pill and the ▾ circle, and the pill's side padding (51's sketch).
+  static const double elsewhereSplitGap = 4;
+  static const double elsewhereSplitLeadingPadding = 20;
+  static const double elsewhereSplitPressedScale = 0.97;
 
   // ---- the rate sheet's line ----
   /// Between the review field and the line (the sheet's column spacing).

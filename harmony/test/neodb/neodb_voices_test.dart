@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/neodb/elsewhere_links_resolver.dart';
 import 'package:yoin/data/neodb/neodb_api.dart';
 import 'package:yoin/data/neodb/neodb_config.dart';
 import 'package:yoin/data/neodb/neodb_voices.dart';
@@ -13,6 +15,8 @@ import 'package:yoin/neodb/neodb_providers.dart';
 import 'package:yoin/neodb/neodb_voices_screen.dart';
 import 'package:yoin/neodb/neodb_voices_view_model.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/ui/component/expressive/expressive_split_button.dart';
+import 'package:yoin/ui/component/expressive/expressive_surface_button.dart';
 
 const _album = NeoDbAlbumVoices(
   itemUuid: 'u1',
@@ -158,10 +162,20 @@ void main() {
   });
 
   group('page', () {
-    Future<List<String>> pump(WidgetTester tester, NeoDbVoicesUiState state) async {
+    Future<List<String>> pump(
+      WidgetTester tester,
+      NeoDbVoicesUiState state, {
+      ElsewhereLinks elsewhere = ElsewhereLinks.none,
+      Locale? locale,
+      ElsewhereSite leadSite = ElsewhereSite.lead,
+      ValueChanged<ElsewhereSite>? onLeadSiteChanged,
+    }) async {
       final opened = <String>[];
       await tester.pumpWidget(
         MaterialApp(
+          locale: locale,
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: NeoDbVoicesView(
             state: state,
             albumName: 'Blue',
@@ -169,11 +183,25 @@ void main() {
             onRetry: () {},
             onLoadMore: () {},
             onOpenUrl: opened.add,
+            elsewhere: elsewhere,
+            leadSite: leadSite,
+            onLeadSiteChanged: onLeadSiteChanged,
           ),
         ),
       );
       await tester.pumpAndSettle();
       return opened;
+    }
+
+    final lead = find.byKey(const ValueKey('elsewhere-lead'));
+    Finder more() => find.bySemanticsLabel('More sites');
+
+    /// Opens the split button's ▾ and picks [name].
+    Future<void> pickSite(WidgetTester tester, String name) async {
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
     }
 
     testWidgets('should_showSpreadVoicesAndWaysOut_when_content', (tester) async {
@@ -196,16 +224,62 @@ void main() {
       expect(find.text('A long review'), findsOneWidget);
       expect(find.text('2 comments in all'), findsOneWidget);
 
-      await tester.tap(find.text('See all on NeoDB'));
-      await tester.tap(find.text('Douban'));
-      await tester.tap(find.text('RYM'));
+      // Douban and the 在别处看看 line are gone: NeoDB's button, then the one split button.
+      expect(find.text('Douban'), findsNothing);
+      expect(find.textContaining('Look elsewhere'), findsNothing);
+      await tester.tap(find.text('View on NeoDB'));
+      await tester.tap(lead);
       await tester.tap(find.text('Short words.'));
       expect(opened, [
         'https://neodb.social/album/u1',
-        'https://music.douban.com/subject/1/',
         'https://rateyourmusic.com/search?searchtype=l&searchterm=Blue+Joni+Mitchell',
         'https://neodb.social/p/1',
       ]);
+    });
+
+    /// The rects of the site's pill and the ▾ circle.
+    (Rect, Rect) splitParts(WidgetTester tester) => (
+      tester.getRect(find.ancestor(of: lead, matching: find.byType(ExpressiveSurfaceButton))),
+      tester.getRect(find.ancestor(of: find.byType(ExpandChevron), matching: find.byType(ExpressiveSurfaceButton))),
+    );
+
+    testWidgets('should_sitSideBySideInTheMiddle_when_neoDbHasTheAlbum', (tester) async {
+      await pump(tester, NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true));
+      final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;
+      final neoDb = tester.getRect(find.widgetWithText(FilledButton, 'View on NeoDB'));
+      final (site, chevron) = splitParts(tester);
+      // One row (51's sketch): NeoDB's pill, 8, the site's pill, 4, the ▾ circle; all 40 tall on one centre line.
+      for (final r in [neoDb, site, chevron]) {
+        expect(r.height, 40);
+        expect(r.center.dy, closeTo(neoDb.center.dy, 0.5));
+        // Each as wide as its content.
+        expect(r.width, lessThan(pageWidth / 2));
+      }
+      expect(chevron.width, chevron.height, reason: 'the ▾ is a circle');
+      expect(site.left - neoDb.right, closeTo(8, 0.5));
+      expect(chevron.left - site.right, closeTo(4, 0.5));
+      // The row centred.
+      expect(neoDb.left, closeTo(pageWidth - chevron.right, 0.5));
+    });
+
+    testWidgets('should_pointTheChevronUp_when_theMenuIsClosed', (tester) async {
+      await pump(tester, const NeoDbVoicesFailed());
+      // The menu opens upward from the page's foot.
+      expect(tester.widget<ExpandChevron>(find.byType(ExpandChevron)).expanded, isTrue);
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      expect(tester.widget<ExpandChevron>(find.byType(ExpandChevron)).expanded, isFalse);
+    });
+
+    testWidgets('should_centreTheSplitButtonAlone_when_neoDbHasNoItem', (tester) async {
+      await pump(tester, const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'));
+      final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;
+      expect(find.widgetWithText(FilledButton, 'View on NeoDB'), findsNothing);
+      final (site, chevron) = splitParts(tester);
+      expect(site.height, 40);
+      expect(chevron.width, chevron.height);
+      expect(chevron.right - site.left, lessThan(pageWidth / 2));
+      expect(site.left, closeTo(pageWidth - chevron.right, 0.5));
     });
 
     testWidgets('should_unfoldNotOpen_when_foldedVoiceTapped', (tester) async {
@@ -237,7 +311,8 @@ void main() {
       // The name stronger, the instance quieter beside it: no dot between them.
       expect(tester.widget<Text>(find.text('Bob')).style?.color, colors.onSurface);
       expect(tester.widget<Text>(find.text('mastodon.social')).style?.color, colors.onSurfaceVariant);
-      expect(find.textContaining('·'), findsNothing);
+      final byline = find.ancestor(of: find.text('Bob'), matching: find.byType(Row)).last;
+      expect(find.descendant(of: byline, matching: find.textContaining('·')), findsNothing);
       // The page's own instance isn't named.
       expect(find.text('Listener 1'), findsOneWidget);
       expect(find.text('neodb.social'), findsNothing);
@@ -271,13 +346,102 @@ void main() {
       expect(find.text('No one on NeoDB has written about this album yet.'), findsOneWidget);
     });
 
+    testWidgets('should_leadWithRym_when_nothingWasPicked', (tester) async {
+      final opened = await pump(tester, const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'));
+      expect(tester.widget<Text>(lead).data, 'RYM');
+      expect(find.text('AOTY'), findsNothing, reason: 'the other sites wait in the menu');
+      await tester.tap(lead);
+      expect(opened, ['https://rateyourmusic.com/search?searchtype=l&searchterm=Blue+Joni+Mitchell']);
+    });
+
+    testWidgets('should_listEverySiteWithTheLeadChecked_when_theMenuOpens', (tester) async {
+      await pump(tester, const NeoDbVoicesFailed(), leadSite: ElsewhereSite.allMusic);
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      for (final name in ['RYM', 'AOTY', 'Discogs', 'Wikipedia']) {
+        expect(find.text(name), findsOneWidget);
+      }
+      // AllMusic is both the lead's label and a menu row.
+      expect(find.text('AllMusic'), findsNWidgets(2));
+      final top = <String, double>{
+        for (final name in ['RYM', 'AOTY', 'Discogs', 'Wikipedia']) name: tester.getRect(find.text(name)).top,
+      };
+      expect(
+        top['RYM']! < top['AOTY']! && top['AOTY']! < top['Discogs']! && top['Discogs']! < top['Wikipedia']!,
+        isTrue,
+      );
+    });
+
+    testWidgets('should_openAndLeadWithIt_when_aSiteIsPicked', (tester) async {
+      final picked = <ElsewhereSite>[];
+      var site = ElsewhereSite.lead;
+      final opened = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => NeoDbVoicesView(
+              state: const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'),
+              albumName: 'Blue',
+              artistName: 'Joni Mitchell',
+              onRetry: () {},
+              onLoadMore: () {},
+              onOpenUrl: opened.add,
+              leadSite: site,
+              onLeadSiteChanged: (s) {
+                picked.add(s);
+                setState(() => site = s);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pickSite(tester, 'Discogs');
+      expect(picked, [ElsewhereSite.discogs]);
+      expect(tester.widget<Text>(lead).data, 'Discogs');
+      await tester.tap(lead);
+      expect(opened, [
+        'https://www.discogs.com/search/?q=Blue+Joni+Mitchell&type=master',
+        'https://www.discogs.com/search/?q=Blue+Joni+Mitchell&type=master',
+      ]);
+    });
+
+    testWidgets('should_openTheAlbumsPages_when_theyAreFound', (tester) async {
+      final content = NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true);
+      final opened = await pump(
+        tester,
+        content,
+        locale: const Locale('zh'),
+        elsewhere: const ElsewhereLinks(
+          rym: 'https://rateyourmusic.com/release/album/joni-mitchell/blue/',
+          discogs: 'https://www.discogs.com/master/1',
+          wikipedia: {'zh': 'https://zh.wikipedia.org/wiki/Blue', 'en': 'https://en.wikipedia.org/wiki/Blue'},
+        ),
+      );
+      expect(find.text('在别处看看'), findsNothing);
+      await tester.tap(lead);
+      for (final name in ['AOTY', 'Discogs', 'AllMusic', 'Wikipedia']) {
+        await tester.tap(find.bySemanticsLabel('更多网站'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
+      }
+      expect(opened, [
+        'https://rateyourmusic.com/release/album/joni-mitchell/blue/',
+        'https://www.albumoftheyear.org/search/albums/?q=Blue+Joni+Mitchell',
+        'https://www.discogs.com/master/1',
+        'https://www.allmusic.com/search/albums/Blue%20Joni%20Mitchell',
+        'https://zh.wikipedia.org/wiki/Blue',
+      ]);
+    });
+
     testWidgets('should_offerRetry_when_failed', (tester) async {
       await pump(tester, const NeoDbVoicesFailed());
       expect(find.text("Couldn't reach NeoDB."), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
-      // No item yet: NeoDB's own button stays folded; the other ways out are there.
-      expect(find.text('See all on NeoDB'), findsNothing);
-      expect(find.text('AOTY'), findsOneWidget);
+      // No item yet: NeoDB's own button stays folded; the split button is there.
+      expect(find.text('View on NeoDB'), findsNothing);
+      expect(tester.widget<Text>(lead).data, 'RYM');
     });
   });
 
@@ -287,6 +451,9 @@ void main() {
       ProviderScope(
         overrides: [
           neoDbVoicesServiceProvider.overrideWithValue(fake),
+          elsewhereLinksResolverProvider.overrideWithValue(
+            ElsewhereLinksResolver(client: MockClient((_) async => http.Response('', 503))),
+          ),
           keyValueStoreProvider.overrideWithValue(InMemoryStore()),
         ],
         child: MaterialApp(
@@ -306,5 +473,40 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.byType(NeoDbVoicesScreen), findsNothing);
+  });
+
+  group('lead site', () {
+    Future<ElsewhereSite> settled(ProviderContainer c) async {
+      c.read(neoDbElsewhereSiteProvider);
+      await Future<void>.delayed(Duration.zero);
+      return c.read(neoDbElsewhereSiteProvider);
+    }
+
+    test('should_leadWithRym_when_nothingIsStored', () async {
+      final c = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(InMemoryStore())]);
+      addTearDown(c.dispose);
+      expect(await settled(c), ElsewhereSite.rym);
+    });
+
+    test('should_keepThePick_when_theAppStartsAgain', () async {
+      final store = InMemoryStore();
+      final first = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(store)]);
+      await settled(first);
+      first.read(neoDbElsewhereSiteProvider.notifier).pick(ElsewhereSite.discogs);
+      await Future<void>.delayed(Duration.zero);
+      first.dispose();
+      expect(store.values[neoDbElsewhereSiteKey], 'discogs');
+
+      final next = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(store)]);
+      addTearDown(next.dispose);
+      expect(await settled(next), ElsewhereSite.discogs);
+    });
+
+    test('should_leadWithRym_when_theStoredSiteIsUnknown', () async {
+      final store = InMemoryStore()..values[neoDbElsewhereSiteKey] = 'douban';
+      final c = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(store)]);
+      addTearDown(c.dispose);
+      expect(await settled(c), ElsewhereSite.rym);
+    });
   });
 }
