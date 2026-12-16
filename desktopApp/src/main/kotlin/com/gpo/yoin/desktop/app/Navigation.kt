@@ -6,10 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gpo.yoin.desktop.player.DesktopSource
 
-/** The one main page the window shows. */
+/**
+ * The one main page the window shows. Library isn't a route (YOI-93): it is the panel beside the page, which can also
+ * fill the whole content area ([Navigator.libraryFullScreen]).
+ */
 sealed interface Route {
     data object Home : Route
-    data object Library : Route
     /**
      * An album page; [focusTrackId] opens its scrapbook on that song's entries, [scrapbook] opens the scrapbook at its
      * start (回响's written echoes open the album there, as Android's scrapbook page).
@@ -39,7 +41,10 @@ sealed interface Route {
  * saved state can go.
  */
 class Navigator(start: Route = Route.Home) {
-    private class Entry(val route: Route, val key: Long)
+    /** A place in the history: its page, and whether the Library filled the content area over it (YOI-93). */
+    private class Entry(val route: Route, val key: Long) {
+        var libraryFullScreen by mutableStateOf(false)
+    }
 
     private var nextKey = 0L
     private var entry by mutableStateOf(Entry(start, nextKey++))
@@ -57,11 +62,41 @@ class Navigator(start: Route = Route.Home) {
     val canGoBack: Boolean get() = backStack.isNotEmpty()
     val canGoForward: Boolean get() = forwardStack.isNotEmpty()
 
+    /**
+     * YOI-93: the Library fills the content area (its full screen) over the current place. A property of the place, not
+     * a place of its own: [setLibraryFullScreen] changes it where you are, so it never fills the history; every page
+     * opened ([go], [replace]) starts without it; Back / Forward bring a place back as it was left (an album opened from
+     * the full-screen Library → Back → the full-screen Library again).
+     */
+    val libraryFullScreen: Boolean get() = entry.libraryFullScreen
+
+    /** The last change of [libraryFullScreen] was a toggle where you are (it glides), not a page change (it snaps, YOI-61). */
+    var libraryChangeAnimates by mutableStateOf(false)
+        private set
+
+    fun setLibraryFullScreen(on: Boolean) {
+        if (entry.libraryFullScreen == on) return
+        libraryChangeAnimates = true
+        entry.libraryFullScreen = on
+    }
+
+    private fun show(next: Entry) {
+        libraryChangeAnimates = false
+        entry = next
+    }
+
     fun go(route: Route) {
-        if (route == current) return
+        if (route == current) {
+            // The page already under the full-screen Library: opening it shows it, no new place.
+            if (entry.libraryFullScreen) {
+                libraryChangeAnimates = false
+                entry.libraryFullScreen = false
+            }
+            return
+        }
         // Typing in Search replaces the search page instead of stacking a page per keystroke (one place, one scroll).
         if (route is Route.Search && current is Route.Search) {
-            entry = Entry(route, entry.key)
+            show(Entry(route, entry.key))
             return
         }
         backStack += entry
@@ -69,10 +104,10 @@ class Navigator(start: Route = Route.Home) {
         val dropped = forwardStack.map { it.key }
         forwardStack.clear()
         dropped.forEach(onForget)
-        entry = Entry(route, nextKey++)
+        show(Entry(route, nextKey++))
     }
 
-    /** Back to the root pages (Home / Library): the history starts over from there. */
+    /** Back to the root page (Home). */
     fun root(route: Route) {
         if (route == current) return
         go(route)
@@ -81,21 +116,21 @@ class Navigator(start: Route = Route.Home) {
     fun back(): Boolean {
         val prev = backStack.removeLastOrNull() ?: return false
         forwardStack += entry
-        entry = prev
+        show(prev)
         return true
     }
 
     fun forward(): Boolean {
         val next = forwardStack.removeLastOrNull() ?: return false
         backStack += entry
-        entry = next
+        show(next)
         return true
     }
 
     /** Replace the current page (sign-in finished → Home), dropping it from history. */
     fun replace(route: Route) {
         val old = entry.key
-        entry = Entry(route, nextKey++)
+        show(Entry(route, nextKey++))
         onForget(old)
     }
 

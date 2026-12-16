@@ -1,5 +1,6 @@
 package com.gpo.yoin.player
 
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import android.media.AudioManager
@@ -63,6 +64,19 @@ internal fun mediaCacheKey(spec: DataSpec): String {
     val url = spec.uri.toString()
     return SubsonicCacheKey.of(url) ?: url
 }
+
+/**
+ * How the local player opens a song: file:// (a cached Sing stream, an Inbox file's copy) from disk, everything else
+ * through [streams] (the downloads, the stream cache, the network). Every container is sniffed from its bytes, so a
+ * file plays whatever its name says.
+ */
+@OptIn(UnstableApi::class)
+internal fun localMediaSourceFactory(context: Context, streams: DataSource.Factory): DefaultMediaSourceFactory =
+    DefaultMediaSourceFactory(
+        DefaultDataSource.Factory(context, streams),
+        // A transcoded mp3 is constant bit rate with no seek table of its own.
+        DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
+    )
 
 class PlaybackService : MediaSessionService() {
 
@@ -133,9 +147,6 @@ class PlaybackService : MediaSessionService() {
         val singController = container.singController
         val singMixer = SingMixerAudioProcessor(singController.mixControl)
 
-        // A transcoded mp3 is constant bit rate with no seek table of its own.
-        val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
-
         // Multichannel songs are left to the system Spatializer (behaviour AUTO)
         // unless the listener turned spatial audio off (SpatialAudio.kt).
         val spatialAudio = container.spatialAudio
@@ -143,8 +154,7 @@ class PlaybackService : MediaSessionService() {
 
         val player = ExoPlayer.Builder(this)
             .setRenderersFactory(replayGainRenderersFactory(this, singMixer, replayGain))
-            // file:// (a cached Sing stream) opens from disk; everything else goes on as before.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, dataSourceFactory), extractors))
+            .setMediaSourceFactory(localMediaSourceFactory(this, dataSourceFactory))
             .setAudioAttributes(musicAudioAttributes(spatialMode), true)
             .setHandleAudioBecomingNoisy(true)
             .build()

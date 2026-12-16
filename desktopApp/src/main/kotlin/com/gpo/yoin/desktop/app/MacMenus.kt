@@ -184,8 +184,8 @@ object MacMenus {
             TopMenu(
                 "view", Res.string.mb_view,
                 listOf(
-                    MenuCommand("view.home", Res.string.mb_home, MenuKey(KeyEvent.VK_1), action = main { app.nav.root(Route.Home) }),
-                    MenuCommand("view.library", Res.string.mb_library, MenuKey(KeyEvent.VK_2), action = main { app.nav.root(Route.Library) }),
+                    MenuCommand("view.home", Res.string.mb_home, MenuKey(KeyEvent.VK_1), action = main { app.showHome() }),
+                    MenuCommand("view.library", Res.string.mb_library, MenuKey(KeyEvent.VK_2), action = main { app.showLibrary() }),
                     MenuCommand("view.memories", Res.string.mb_memories, MenuKey(KeyEvent.VK_3), action = main { app.nav.go(Route.Memories()) }),
                     MenuCommand("view.allMemories", Res.string.mb_all_memories, MenuKey(KeyEvent.VK_4), action = main { app.nav.go(Route.MemoryLedger) }),
                     MenuCommand("view.search", Res.string.mb_search, MenuKey(KeyEvent.VK_F), action = main { app.startSearch() }),
@@ -194,8 +194,8 @@ object MacMenus {
                     MenuCommand("view.forward", Res.string.mb_forward, MenuKey(KeyEvent.VK_CLOSE_BRACKET), enabled = app.nav.canGoForward, action = main { app.nav.forward() }),
                     MenuSeparator("view.s2"),
                     MenuCommand(
-                        "view.rail", if (app.railExpanded) Res.string.mb_collapse_rail else Res.string.mb_expand_rail, MenuKey(KeyEvent.VK_B),
-                        action = main { app.toggleRail() },
+                        "view.rail", if (app.libraryOpen) Res.string.mb_collapse_rail else Res.string.mb_expand_rail, MenuKey(KeyEvent.VK_B),
+                        action = main { app.toggleLibrary() },
                     ),
                     MenuCommand(
                         "view.panel", if (app.panelOpen) Res.string.mb_hide_panel else Res.string.mb_show_panel, MenuKey(KeyEvent.VK_P, shift = true),
