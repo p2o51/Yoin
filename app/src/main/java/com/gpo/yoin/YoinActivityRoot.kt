@@ -41,12 +41,14 @@ import com.gpo.yoin.data.notes.MentionAccount
 import com.gpo.yoin.ui.notes.LocalNoteBacklinks
 import com.gpo.yoin.ui.notes.LocalNoteMentions
 import com.gpo.yoin.ui.notes.NoteMentionController
-import com.gpo.yoin.ui.memories.MemorySwitchNotice
-import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
 import com.gpo.yoin.ui.notes.editor.ContainerMentionPickerSource
 import com.gpo.yoin.ui.notes.editor.LocalMentionPicker
 import com.gpo.yoin.ui.notes.editor.MentionPickerSource
+import com.gpo.yoin.ui.notes.MentionSwitchNotice
+import com.gpo.yoin.ui.notes.openBacklinkElsewhere
 import com.gpo.yoin.ui.notes.openMentionElsewhere
+import com.gpo.yoin.ui.notes.otherAccountCoverUrl
+import com.gpo.yoin.ui.notes.rememberMentionSwitchGate
 import com.gpo.yoin.ui.notes.openNoteDestination
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -242,8 +244,9 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
 
     // Notes: mentions resolve for the account in use and open what they name; editors' @ rows.
     val noteScope = rememberCoroutineScope()
-    // A mention another account owns opens there: the one-off switch notice first (YOI-94).
-    val mentionSwitchGate = rememberMemorySwitchGate()
+    // A mention another account owns, or a clipping written in another account, opens there: Yoin asks first,
+    // every time (YOI-100).
+    val mentionSwitchGate = rememberMentionSwitchGate()
     val noteMentions = remember(app) {
         app?.container?.let { container ->
             NoteMentionController(
@@ -257,13 +260,15 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                 trackAlbum = { container.repository.findTrackAlbum(it) },
                 navigate = ::openNoteDestination,
                 resolveCover = { key -> container.repository.resolveCoverUrl(CoverRef.fromStorageKey(key), 120) },
-                artwork = { resolved ->
-                    container.repository.mentionArtworkUrl(resolved.mention.kind, resolved.id, MentionArtworkSizePx)
-                },
+                artwork = { resolution -> container.mentionArtwork.urlOf(resolution) },
                 accountChanges = container.profileManager.activeProfileId,
                 openElsewhere = { context, elsewhere ->
                     openMentionElsewhere(container, noteScope, mentionSwitchGate, context, elsewhere)
                 },
+                openSourceElsewhere = { context, source ->
+                    openBacklinkElsewhere(container, noteScope, mentionSwitchGate, context, source)
+                },
+                otherAccountCover = { profileId, key -> otherAccountCoverUrl(container, profileId, key) },
             )
         }
     }
@@ -332,15 +337,12 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                     )
                 }
             }
-            MemorySwitchNotice(mentionSwitchGate)
+            MentionSwitchNotice(mentionSwitchGate)
             // Last, over everything: the gesture handle's strip takes its own touches (YOI-89).
             GestureBarTapGuard()
         }
     }
 }
-
-/** The mention thumbnail and peek card's cover, requested once at the larger (peek) size. */
-private const val MentionArtworkSizePx = 240
 
 /** What the root's playback art reads from [PlaybackState]: the cover, whether the queue is empty, the neighbours. */
 internal data class RootArtworkSnapshot(

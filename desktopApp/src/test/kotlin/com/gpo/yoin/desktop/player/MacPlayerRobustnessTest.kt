@@ -199,6 +199,29 @@ class MacPlayerRobustnessTest {
     }
 
     @Test
+    fun aSongMissingFromTheStorefrontsCatalogNamesTheRegion() {
+        // Build 4242's log: the library single's catalog id answered 404 in the jp storefront.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1824309845")), 0)
+        native.emit(
+            MacPlayerEvent.Error(
+                MacEngine.MUSIC_KIT, gen(), 0,
+                "unavailable(jp): Apple Music song 1824309845 isn't in the jp catalog (404, no equivalent)",
+            ),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1824309845"), 1, unavailableIn = "jp")), notices)
+        assertTrue("unavailable(jp)" in lines.single() && "1824309845" in lines.single(), lines.toString())
+    }
+
+    @Test
+    fun onlyTheUnavailablePrefixNamesARegion() {
+        assertEquals("jp", MacPlayerEvent.unavailableIn("unavailable(jp): x"))
+        assertNull(MacPlayerEvent.unavailableIn("resolve: unavailable(jp): x"))
+        assertNull(MacPlayerEvent.unavailableIn("Apple Music song 1 not found (library)"))
+    }
+
+    @Test
     fun aRestrictedSongAheadIsSkippedSayingSoWhenReached() {
         player.play(listOf(am("a"), am("b"), am("c")), 0)
         native.emit(MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), 1, "${MacPlayerEvent.RESTRICTED_PREFIX}play: 3082"))

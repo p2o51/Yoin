@@ -229,6 +229,8 @@
     <string name="queue_now">正在播放</string>
     <string name="queue_queued">队列中接下来</string>
     <string name="queue_next_up">接下来</string>
+    <string name="queue_next_from">接下来：%1$s</string>
+    <string name="queue_playing_from">播放自</string>
     <string name="queue_clear">清除</string>
     <string name="queue_remove">从队列移除</string>
     <string name="queue_move">拖动来移动</string>
@@ -526,6 +528,7 @@
     <string name="playback_stopped">连续 %1$d 首无法播放，已停止播放。</string>
     <string name="playback_stopped_one">无法播放「%1$s」。</string>
     <string name="playback_restricted">你的 Apple 账号的内容限制不允许其他 App 播放「%1$s」。请在 music.apple.com 的「家长控制」里允许不良内容，然后重试。</string>
+    <string name="playback_unavailable_region">「%1$s」在你所在地区（%2$s）的 Apple Music 里已经没有了。</string>
     <string name="playback_reconnecting">网络断开了。恢复后「%1$s」会从这里接着播放。</string>
     <string name="album_about">关于</string>
     <string name="album_about_read_all">阅读全部</string>
@@ -718,6 +721,9 @@
     <string name="home_other_profiles">在你的其他资料里</string>
     <string name="home_lyric_highlight">歌词卡片</string>
     <string name="home_made_for_you">为你推荐</string>
+    <string name="home_other_switch_title">切换到「%1$s」？</string>
+    <string name="home_other_switch_body">播放「%1$s」要先切换到这个账号，正在播放的内容会停下。</string>
+    <string name="home_other_switch_confirm">切换并播放</string>
     <string name="home_section_activities_supporting">近期播放与访问记录</string>
     <string name="home_section_jump_back_in_supporting">专辑、歌曲与播放列表</string>
     <string name="home_section_recently_added_supporting">本月添加至资料库</string>
@@ -744,6 +750,13 @@
     <string name="album_write_comment">写评论</string>
     <string name="album_rated">已评 %1$d/%2$d</string>
     <string name="edit_home_drag">拖动排序</string>
+    <string name="edit_home_beside_previous">放到上一个旁边</string>
+    <string name="edit_home_full_width">改为整行</string>
+    <string name="edit_home_fewer_rows">减少行数</string>
+    <string name="edit_home_more_rows">增加行数</string>
+    <plurals name="edit_home_rows">
+        <item quantity="other">%1$d 行</item>
+    </plurals>
     <!-- 音量平衡（Mac 0.8 WP15；Android strings_volume_leveling.xml） -->
     <string name="settings_volume_leveling">音量平衡</string>
     <string name="settings_volume_leveling_off">关</string>
@@ -763,6 +776,8 @@
     <string name="mem_review_yours">你的评论</string>
     <string name="mem_note_yours">你的笔记</string>
     <string name="mem_review_today">今天</string>
+    <string name="mem_cd_write_review">写评论</string>
+    <string name="mem_review_placeholder">写下评论</string>
     <string name="mem_emblem_unrated">未评分</string>
     <string name="mem_emblem_average">均分</string>
     <string name="mem_cd_emblem_album">专辑评分 %1$s</string>
@@ -841,6 +856,12 @@
     <string name="library_sort_recently_added">最近添加</string>
     <string name="library_sort_alphabetical">字母顺序</string>
     <string name="library_sort_creator">创建者</string>
+    <string name="library_recents_today">今天</string>
+    <string name="library_recents_this_week">本周</string>
+    <string name="library_recents_this_month">本月</string>
+    <string name="library_recents_not_opened">未打开过</string>
+    <string name="library_index_month_pattern">y年M月</string>
+    <string name="library_index_short_month_pattern">M月</string>
     <string name="library_sort_action">排序</string>
     <string name="library_layout_show_list">以列表显示</string>
     <string name="library_layout_show_grid">以网格显示</string>

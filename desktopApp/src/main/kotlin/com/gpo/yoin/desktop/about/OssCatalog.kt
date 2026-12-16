@@ -144,6 +144,7 @@ object OssCatalog {
         // Code Yoin's shared module ports (each file keeps its header).
         extra("mcu", "Material Color Utilities (ported in Yoin's shared code)", "Copyright 2022 Google LLC", OssSection.PORTED, "Apache-2.0", APACHE, url = "https://github.com/material-foundation/material-color-utilities"),
         extra("palette", "AndroidX Palette (ported in Yoin's shared code)", "Copyright 2014 The Android Open Source Project", OssSection.PORTED, "Apache-2.0", APACHE),
+        extra("icu-data", "ICU data: Traditional to Simplified Chinese and Han to pinyin tables", "Copyright Unicode, Inc. and others", OssSection.PORTED, "Unicode License v3", OssText("Unicode License v3 and third-party notices", "icu.txt"), url = "https://icu.unicode.org"),
     )
 
     /** The Maven modules the build listed (oss/modules.tsv on the classpath). */

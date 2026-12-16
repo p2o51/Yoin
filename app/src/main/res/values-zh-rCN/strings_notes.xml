@@ -3,6 +3,7 @@
     <string name="notes_mention_search_hint">搜索要提及的内容</string>
     <string name="notes_mention_picker_recent">最近播放</string>
     <string name="notes_mention_picker_type_to_search">输入名字，在 %1$s 里搜索</string>
+    <string name="notes_mention_switch_body">「%1$s」在另一个账号里。要打开它，Yoin 会先切换到「%2$s」，正在播放的内容会停下。</string>
     <string name="notes_mention_cd_track">歌曲：%1$s</string>
     <string name="notes_mention_cd_album">专辑：%1$s</string>
     <string name="notes_mention_cd_artist">艺术家：%1$s</string>
