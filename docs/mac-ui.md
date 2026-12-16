@@ -368,7 +368,7 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | Album scores and reviews (`album_rating`, `album_review`) | one `album_ratings` row per account + album, two kinds over it (each writes only its own field), LWW for the score, the review KEEP_BOTH_TEXT (concurrent edits keep both texts); a cleared score (0) or review (null) is a value, never a delete | **the same** (Mac 0.8 WP14: `StoreData.albumRatings`, :shared `AlbumRatingSyncAdapter` / `AlbumReviewSyncAdapter` over `MacSyncDomain`); written on the album page's Rate and comment, shown on the page, the scrapbook, Home's Jump Back In marks, 回响 / Echoes and Rediscover |
 | Memory titles (`album_title`) | `album_memory_titles`, per account, LWW, a restore of Yoin's title deletes the row (a tombstone) | **the same** (Mac 0.8 WP16: `StoreData.albumMemoryTitles`, :shared `AlbumTitleSyncAdapter` over `MacSyncDomain`); written in Memories' title editor, shown on the card, the diary, Home's deck and All Memories |
 | Memory copy and AI titles (`memory_copy`, `memory_title`) | `memory_copy_cache`, per account, two kinds over one row (the Gemini narration + its key; the AI title), LWW, never deleted | **kept and shown, never written** (Mac 0.8 WP16: `StoreData.memoryCopies`, :shared `MemoryCopySyncAdapter` / `MemoryTitleSyncAdapter`): the AI title stands under your own; the narration speaks in the diary when its key is today's brief, as on Android; the Mac relays the phone's versions unchanged |
-| translations, song About, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| translations, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -861,6 +861,33 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   `LyricsLinksUiTest` (⋯ menu, Copy link, Rename popover, Remove + Undo, delete dialog; PNGs light / dark).
 - **Not done** (rest of WP12): save / remove an album in the library (Spotify, Apple Music); the Share elsewhere panel
   (song.link); Open in Yoin / incoming links.
+
+## Share, share images and album links (2026-12-16)
+
+- **Share…** in a song's and an album's menu (`shell/SharePopover.kt`, `Popover.Share`): Copy link (above), **Copy
+  song.link / album.link** (Android `AggregateLinkClient.pageUrlFor`: `https://song.link/s/<spotify id>` or
+  `/i/<apple id>`, album.link for albums; only items with a Spotify or Apple Music catalog page), and **Share as image**:
+  the phone's images for the song (About as the Receipt, the note as Big type) and the album (About, your review and
+  score), in the phone's tones and Card / Story, with a live preview; **Copy image** puts a PNG on the clipboard, **Save
+  image…** opens the save dialog (`Yoin - <title> - <ms>.png`, Pictures). Rules and sizes are `:shared`
+  `YoinShareCards` (Card 1440 px wide, Story 1080 × 1920).
+- **The share-card kit** (`share/`): `ShareCardFrame`, `ShareCardTheme`, `ShareTone.colors`, `ShareHead` / `ShareFoot`
+  / `ShareCover` / `ShareMark`, and `ShareCardExport` (`render` / `renderNow` off-screen through `ImageComposeScene`,
+  `copy`, `save`, `writeTo`). The lyrics card builds on it.
+- **Album links** on the album's scrapbook, under its notes (`pages/AlbumLinks.kt`, `data/AlbumLinkOptions.kt`):
+  Android's hint ("You have 3 notes and a rating on another version", Not the same / Link them), the linked line with
+  Unlink, and Link to… (likely matches first, search). Pairs use Android's ids, per account, synced both ways as
+  `album_link` (`:shared` `AlbumLinkSyncAdapter`). The Mac has no `track_album_links`, so a song's notes and scores
+  count toward an album only when the Mac saw the song played from it. **A linked copy's records show on the other
+  copy** (Android `mergeLinkedScrapbook` / `linkedMarks`; `AlbumLinkData.view`, read only): its song scores and notes
+  on the same songs (`mapTracks`; this copy's own score wins, notes add up), its album notes, its About where this
+  copy has none, and its album score and review where this copy has none. Edits land where a note lives (note edits
+  find a note by its id). Not merged: the copy's plays and Memory titles.
+- **Song About** (`song_about`) syncs read only, every language kept (`sync/MacSongAboutSyncAdapter.kt`): shown under
+  the song's About receipt ("From your phone") and used for the About image.
+- **Not done**: no outbound Open in Yoin link (decided 2026-12-16: the phone has none either); no macOS share menu
+  for now; the Share elsewhere tiles wait for PR #603; the other song layouts and the lyrics layouts (the lyrics card
+  is built separately).
 
 ## Home: Echoes, Recently Played, the phone's layout (Mac 0.8 WP13, 2026-12-05)
 

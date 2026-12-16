@@ -11,28 +11,27 @@ import org.junit.Test
  * ("Spotify\'s"). Apostrophes in desktopApp's strings are plain.
  */
 class StringResourcesTest {
-    /** The folder's string files: strings.xml and any strings_<area>.xml beside it. */
-    private fun stringFiles(folder: String) = Files.list(Paths.get("src/main/composeResources", folder)).use { s ->
-        s.filter { it.name.startsWith("strings") && it.name.endsWith(".xml") }.sorted().toList()
+    /** name → texts (a string's one text, a plural's items), per locale folder: every strings*.xml in it. */
+    private fun entries(folder: String): Map<String, List<String>> {
+        val files = Files.list(Paths.get("src/main/composeResources", folder)).use { s ->
+            s.filter { it.name.startsWith("strings") && it.name.endsWith(".xml") }.sorted().toList()
+        }
+        val out = LinkedHashMap<String, List<String>>()
+        files.forEach { f -> read(f.toFile(), out) }
+        return out
     }
 
-    /** name → texts (a string's one text, a plural's items), per locale folder (every strings*.xml in it). */
-    private fun entries(folder: String): Map<String, List<String>> {
-        val out = LinkedHashMap<String, List<String>>()
-        stringFiles(folder).forEach { file ->
-            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile())
-            val root = doc.documentElement
-            for (i in 0 until root.childNodes.length) {
-                val n = root.childNodes.item(i) as? org.w3c.dom.Element ?: continue
-                val name = n.getAttribute("name")
-                assertTrue(name !in out, "$folder: $name is defined twice")
-                out[name] = when (n.tagName) {
-                    "plurals" -> (0 until n.getElementsByTagName("item").length).map { n.getElementsByTagName("item").item(it).textContent }
-                    else -> listOf(n.textContent)
-                }
-            }
+    private fun read(file: java.io.File, out: MutableMap<String, List<String>>) {
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val root = doc.documentElement
+        for (i in 0 until root.childNodes.length) {
+            val n = root.childNodes.item(i) as? org.w3c.dom.Element ?: continue
+            val name = n.getAttribute("name")
+            out[name] = when (n.tagName) {
+                "plurals" -> (0 until n.getElementsByTagName("item").length).map { n.getElementsByTagName("item").item(it).textContent }
+                else -> listOf(n.textContent)
+            }.also { assertTrue(name !in out, "$name is defined twice ($file)") }
         }
-        return out
     }
 
     /** Mac 0.8 WP9: every string the Mac shows exists in English and Chinese, none of them empty, with the same placeholders. */

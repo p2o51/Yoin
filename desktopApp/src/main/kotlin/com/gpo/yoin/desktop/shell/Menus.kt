@@ -46,6 +46,7 @@ import com.gpo.yoin.desktop.app.setAlbumSaved
 import com.gpo.yoin.desktop.app.inboxAddItem
 import com.gpo.yoin.desktop.app.inboxAddSong
 import com.gpo.yoin.desktop.app.canAddToInbox
+import com.gpo.yoin.desktop.res.share_menu
 import com.gpo.yoin.symbols.YoinSymbols
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -76,6 +77,7 @@ class MenuLabels(
     val saveToLibrary: String = "Save to library",
     val removeFromLibrary: String = "Remove from library",
     val addToInbox: String = "Add to Inbox",
+    val share: String = "Share…",
 )
 
 /** Provided once by [YoinShell] so cards, rows and bars never re-resolve 26 Compose string resources per cell. */
@@ -98,6 +100,7 @@ internal fun readMenuLabels() = MenuLabels(
     stringResource(Res.string.menu_rename), stringResource(Res.string.menu_delete_playlist), stringResource(Res.string.menu_remove_from_playlist),
     saveToLibrary = stringResource(Res.string.menu_save_to_library), removeFromLibrary = stringResource(Res.string.menu_remove_from_library),
     addToInbox = stringResource(Res.string.menu_add_to_inbox),
+    share = stringResource(Res.string.share_menu),
 )
 
 /** The same labels outside composition (dev hooks). */
@@ -113,6 +116,7 @@ suspend fun menuLabelsNow(): MenuLabels {
         g(Res.string.menu_rename), g(Res.string.menu_delete_playlist), g(Res.string.menu_remove_from_playlist),
         saveToLibrary = g(Res.string.menu_save_to_library), removeFromLibrary = g(Res.string.menu_remove_from_library),
         addToInbox = g(Res.string.menu_add_to_inbox),
+        share = g(Res.string.share_menu),
     )
 }
 
@@ -183,6 +187,7 @@ fun trackMenu(
                     null
                 },
                 openInAction(l, app.webService(ItemKind.SONG, t.id, t.source)) { app.openIn(ItemKind.SONG, t.id, t.source) },
+                MenuAction(YoinSymbols.Share, l.share) { app.requestShare(com.gpo.yoin.desktop.share.ShareSubject.Song(item, t.coverUrl), at) },
             ),
             listOfNotNull(
                 playlist?.takeIf { it.editable }?.let { p ->
@@ -279,6 +284,7 @@ fun itemMenu(
                     null
                 },
                 openInAction(l, app.webService(item.kind, item.id, item.source)) { app.openIn(item.kind, item.id, item.source) },
+                if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Share, l.share) { app.requestShare(com.gpo.yoin.desktop.share.ShareSubject.Album(item), at) } else null,
             ),
             // A playlist of the user's own (Android's overflow: Rename, Delete).
             listOfNotNull(

@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.sync
 
 import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.AlbumLinkRecord
 import com.gpo.yoin.desktop.data.AlbumRatingRecord
 import com.gpo.yoin.desktop.data.AlbumTitleRecord
 import com.gpo.yoin.desktop.data.MemoryCopyRecord
@@ -22,6 +23,7 @@ import com.gpo.yoin.shared.sync.SyncAdapter
 import com.gpo.yoin.shared.sync.SyncSettingKeys
 import com.gpo.yoin.shared.sync.SyncProviders
 import com.gpo.yoin.shared.sync.adapters.AlbumAboutEntryRow
+import com.gpo.yoin.shared.sync.adapters.AlbumLinkRow
 import com.gpo.yoin.shared.sync.adapters.AlbumNoteRow
 import com.gpo.yoin.shared.sync.adapters.AlbumRatingRow
 import com.gpo.yoin.shared.sync.adapters.AlbumTitleRow
@@ -60,7 +62,12 @@ import kotlinx.serialization.json.JsonObject
  *   a restore is a delete) both ways, and the phone's AI lines (`memory_copy`, `memory_title` over one
  *   [com.gpo.yoin.desktop.data.StoreData.memoryCopies] row, each kind its own half) kept to show and relayed.
  *
- * Everything else (translations, song About, album links, playlist
+ * - **album links** (`album_link`, per account): [com.gpo.yoin.desktop.data.StoreData.albumLinks], both ways through
+ *   :shared's AlbumLinkSyncAdapter (never deleted: an unlink is the pair's `removed` state).
+ * - **song About** (`song_about`, read only, every language): through [MacSongAboutSyncAdapter], which reads and writes
+ *   [com.gpo.yoin.desktop.data.StoreData.songAbouts] itself (the methods here stay empty).
+ *
+ * Everything else (translations, playlist
  * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
  * nothing Android wrote is lost or rewritten. Their methods here are never called.
  *
@@ -295,6 +302,24 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
 
     private fun MemoryCopyRecord.toRow() =
         MemoryCopyRow(provider, entityType, entityId, copyText, promptHash, generatedAt, title, titlePromptHash)
+
+    // ------------------------------------------------------------------ album links (both ways; :shared AlbumLinkSyncAdapter)
+
+    /** [profileId]'s pairs as stored, every state (a newer client's state too: the adapter leaves those alone). */
+    override fun albumLinks(profileId: String): List<AlbumLinkRow> =
+        data.albumLinks.filter { it.accountId == profileId }.map { it.toRow() }
+
+    override fun albumLink(profileId: String, provider: String, albumIdA: String, albumIdB: String): AlbumLinkRow? =
+        data.albumLinks.firstOrNull { it.accountId == profileId && it.provider == provider && it.albumIdA == albumIdA && it.albumIdB == albumIdB }?.toRow()
+
+    /** A pair from another device, as the shared adapter wrote it (its state and time). */
+    override fun putAlbumLink(profileId: String, row: AlbumLinkRow): Boolean {
+        val record = AlbumLinkRecord(profileId, row.provider, row.albumIdA, row.albumIdB, row.state, row.updatedAt)
+        store.update { d -> d.copy(albumLinks = d.albumLinks.filterNot { it.samePair(record) } + record) }
+        return true
+    }
+
+    private fun AlbumLinkRecord.toRow() = AlbumLinkRow(provider, albumIdA, albumIdB, state, updatedAt)
 
     // ------------------------------------------------------------------ kinds the Mac doesn't keep (no adapter)
 

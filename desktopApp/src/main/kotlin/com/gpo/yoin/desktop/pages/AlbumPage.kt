@@ -249,7 +249,9 @@ private fun CollectionPage(
     waiting: Load<TrackCollection>? = null,
     onRetry: () -> Unit = {},
 ) {
-    val store by app.store.data.collectAsState()
+    val stored by app.store.data.collectAsState()
+    // Album links: the linked copies' records shown on this copy, as Android's scrapbook (pages/AlbumLinks.kt).
+    val store = rememberLinkedStore(app, c, stored)
     // YOI-61 phase 4: observe only the playing track id so volume drags, position samples and play/pause don't recompose the page.
     val playingId by remember(app) { app.playback.map { it.current?.id }.distinctUntilChanged() }
         .collectAsState(app.playback.value.current?.id)
@@ -714,6 +716,8 @@ private fun Scrapbook(
                     } else {
                         Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }, label = stringResource(Res.string.scrap_album_note)) }
                     }
+                    // Album links (Android's link hint, linked line and Link to…): pages/AlbumLinks.kt.
+                    AlbumLinkPiece(app, c, colors)
                 }
             }
             // Android's order: the About right after the opening, before the songs.

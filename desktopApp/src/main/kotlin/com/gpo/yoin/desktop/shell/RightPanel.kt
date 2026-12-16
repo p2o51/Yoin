@@ -303,6 +303,8 @@ fun AboutTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
         } else {
             AboutReceipt(rows, others, notices, moreFmt, stringResource(Res.string.about_less))
         }
+        // The phone's About for the song (cloud sync, read only): shell/PhoneSongAbout.kt.
+        PhoneSongAbout(app, item)
     }
 }
 
