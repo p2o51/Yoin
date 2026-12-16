@@ -37,6 +37,7 @@ import com.gpo.yoin.desktop.res.menu_open_apple_music
 import com.gpo.yoin.desktop.res.menu_rename
 import com.gpo.yoin.desktop.res.menu_delete_playlist
 import com.gpo.yoin.desktop.res.menu_remove_from_playlist
+import com.gpo.yoin.desktop.res.share_menu
 import com.gpo.yoin.symbols.YoinSymbols
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -64,6 +65,7 @@ class MenuLabels(
     val rename: String = "Rename…",
     val deletePlaylist: String = "Delete playlist…",
     val removeFromPlaylist: String = "Remove from playlist",
+    val share: String = "Share…",
     /** Download / Remove download (Navidrome / Subsonic; `offline/DownloadUi.kt`). */
     val download: com.gpo.yoin.desktop.offline.DownloadLabels = com.gpo.yoin.desktop.offline.DownloadLabels(),
 )
@@ -86,6 +88,7 @@ internal fun readMenuLabels() = MenuLabels(
     stringResource(Res.string.menu_add_to_playlist), stringResource(Res.string.menu_clear_score), stringResource(Res.string.menu_clear_album_scores),
     stringResource(Res.string.menu_copy_link), stringResource(Res.string.menu_open_spotify), stringResource(Res.string.menu_open_apple_music),
     stringResource(Res.string.menu_rename), stringResource(Res.string.menu_delete_playlist), stringResource(Res.string.menu_remove_from_playlist),
+    share = stringResource(Res.string.share_menu),
     download = com.gpo.yoin.desktop.offline.readDownloadLabels(),
 )
 
@@ -100,6 +103,7 @@ suspend fun menuLabelsNow(): MenuLabels {
         g(Res.string.menu_clear_album_scores),
         g(Res.string.menu_copy_link), g(Res.string.menu_open_spotify), g(Res.string.menu_open_apple_music),
         g(Res.string.menu_rename), g(Res.string.menu_delete_playlist), g(Res.string.menu_remove_from_playlist),
+        share = g(Res.string.share_menu),
         download = com.gpo.yoin.desktop.offline.downloadLabelsNow(),
     )
 }
@@ -171,6 +175,7 @@ fun trackMenu(
                     null
                 },
                 openInAction(l, app.webService(ItemKind.SONG, t.id, t.source)) { app.openIn(ItemKind.SONG, t.id, t.source) },
+                MenuAction(YoinSymbols.Share, l.share) { app.requestShare(com.gpo.yoin.desktop.share.ShareSubject.Song(item, t.coverUrl), at) },
             ),
             listOfNotNull(
                 playlist?.takeIf { it.editable }?.let { p ->
@@ -255,6 +260,7 @@ fun itemMenu(
                     null
                 },
                 openInAction(l, app.webService(item.kind, item.id, item.source)) { app.openIn(item.kind, item.id, item.source) },
+                if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Share, l.share) { app.requestShare(com.gpo.yoin.desktop.share.ShareSubject.Album(item), at) } else null,
             ),
             // A playlist of the user's own (Android's overflow: Rename, Delete).
             listOfNotNull(

@@ -31,8 +31,11 @@ class MacSyncKindsTest {
             // What the sheet used to call "kept in your Drive" — they sync both ways on the Mac.
             listOf(SyncKinds.ALBUM_RATING, SyncKinds.ALBUM_REVIEW, SyncKinds.HOME_LAYOUT).forEach { assertTrue(it in MacSyncKinds.bothWays, it) }
             assertTrue(SyncKinds.ALBUM_ABOUT in MacSyncKinds.shownOnly)
+            // Album links sync both ways; the phone's song About is kept to show and share.
+            assertTrue(SyncKinds.ALBUM_LINK in MacSyncKinds.bothWays)
+            assertTrue(SyncKinds.SONG_ABOUT in MacSyncKinds.shownOnly)
             // Still only carried (the sheet's "Kept in your Drive" line).
-            listOf(SyncKinds.LYRICS_TRANSLATION, SyncKinds.SONG_ABOUT, SyncKinds.ALBUM_LINK, SyncKinds.PLAYLIST_BACKUP).forEach { assertTrue(it !in kinds, it) }
+            listOf(SyncKinds.LYRICS_TRANSLATION, SyncKinds.PLAYLIST_BACKUP).forEach { assertTrue(it !in kinds, it) }
         } finally {
             scope.cancel()
             tmp.toFile().deleteRecursively()
