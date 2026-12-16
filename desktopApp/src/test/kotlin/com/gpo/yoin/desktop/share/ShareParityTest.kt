@@ -208,6 +208,46 @@ class ShareParityTest {
         assertEquals("removed", d.albumLinks.single().state)
     }
 
+    @Test
+    fun should_showALinkedCopysScoresNotesAndReview_onTheOtherCopy_withoutWritingThem() {
+        val src = DesktopSource.SUBSONIC
+        fun t(id: String, title: String, n: Int, album: String) = TrackItem(DesktopTrack(id, src, title, "Band"), number = n, albumId = album)
+        val here = listOf(t("n1", "Harbor", 1, "new"), t("n2", "Lights", 2, "new"), t("n3", "Bonus", 3, "new"))
+        val there = listOf(t("o1", "Harbor", 1, "old"), t("o2", "Lights", 2, "old"))
+        val head = LibraryItem("new", ItemKind.ALBUM, src, "Harbor", "Band")
+        val oldRef = AlbumRef("subsonic", "old")
+        var d = StoreData(
+            accounts = listOf(subsonic), activeAccountId = "s1",
+            localRatings = listOf(
+                com.gpo.yoin.desktop.data.LocalRating("s1", "subsonic", "o1", 8.5f, 4),
+                com.gpo.yoin.desktop.data.LocalRating("s1", "subsonic", "o2", 6f, 3),
+                com.gpo.yoin.desktop.data.LocalRating("s1", "subsonic", "n2", 9f, 5),
+            ),
+            notes = mapOf("subsonic:o2" to listOf(Note(id = "on", atMs = 5_000L, text = "theirs", accountId = "s1"))),
+            albumNotes = mapOf("subsonic:album:old" to listOf(Note(id = "oa", text = "album note", accountId = "s1"))),
+            albumRatings = listOf(AlbumRatingRecord("s1", "subsonic", "old", rating = 7.5f, review = "Good.", reviewUpdatedAt = 3L, updatedAt = 4L)),
+        )
+        d = AlbumLinkData.link(d, src, AlbumLinkData.refOf(head), oldRef, 1L)
+        assertEquals(listOf(oldRef), AlbumLinkData.linkedTo(d, head))
+        val view = AlbumLinkData.view(d, head, here, listOf(com.gpo.yoin.desktop.data.LinkedCopy(src, "old", there)))
+        assertEquals(8.5f, view.ratings["subsonic:n1"], "the copy's score on the same song")
+        assertEquals(9f, view.ratings["subsonic:n2"], "this copy's own score wins")
+        assertNull(view.ratings["subsonic:n3"])
+        assertEquals(listOf("on"), view.notes["subsonic:n2"]?.map { it.id })
+        assertEquals(listOf("oa"), view.albumNotes["subsonic:album:new"]?.map { it.id })
+        val shown = assertNotNull(view.albumRatingOf(src, "new"))
+        assertEquals(7.5f to "Good.", shown.score to shown.words)
+        // Nothing written: the store keeps each copy's own records.
+        assertNull(d.ratings["subsonic:n1"])
+        assertNull(d.albumRatingOf(src, "new"))
+        // An edit or delete from this copy's page lands on the note where it lives.
+        val store = LocalStore(null, scope).also { s -> s.update { d } }
+        store.editNote("subsonic:n2", "on", "edited")
+        assertEquals("edited", store.data.value.notes["subsonic:o2"]?.single()?.text)
+        assertEquals("subsonic:o2", store.deleteNote("subsonic:n2", "on")?.key)
+        assertEquals("subsonic:album:old", store.deleteAlbumNote("subsonic:album:new", "oa")?.key)
+    }
+
     // ── song About ────────────────────────────────────────────────────────────────────────────────────────
 
     @Test

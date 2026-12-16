@@ -1301,12 +1301,13 @@ class YoinApp(
      */
     fun editNote(ref: NoteRef, text: String, atMs: Long? = null) {
         val change = if (ref.album) store.editAlbumNote(ref.key, ref.id, text) else store.editNote(ref.key, ref.id, text, atMs)
-        if (change?.deleted == true) noteDeleted(ref, change.before)
+        if (change?.deleted == true) noteDeleted(ref.copy(key = change.key ?: ref.key), change.before)
     }
 
     /** A song note re-filed at the playhead's second (Align to now), its words kept. */
     fun alignNoteToNow(ref: NoteRef) {
-        val note = store.data.value.notes[ref.key]?.firstOrNull { it.id == ref.id } ?: return
+        // A linked album copy's note shown here lives under its own song (pages/AlbumLinks.kt).
+        val note = store.data.value.notes.values.asSequence().flatten().firstOrNull { it.id == ref.id } ?: return
         store.editNote(ref.key, ref.id, note.text, atMs = positionNow() / 1_000L * 1_000L)
     }
 
@@ -1314,7 +1315,7 @@ class YoinApp(
     fun deleteNote(ref: NoteRef) {
         val change = if (ref.album) store.deleteAlbumNote(ref.key, ref.id) else store.deleteNote(ref.key, ref.id)
         if (editingNote == ref) editingNote = null
-        change?.let { noteDeleted(ref, it.before) }
+        change?.let { noteDeleted(ref.copy(key = it.key ?: ref.key), it.before) }
     }
 
     private fun noteDeleted(ref: NoteRef, before: Note) {

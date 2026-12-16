@@ -873,13 +873,16 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   Android's hint ("You have 3 notes and a rating on another version", Not the same / Link them), the linked line with
   Unlink, and Link to… (likely matches first, search). Pairs use Android's ids, per account, synced both ways as
   `album_link` (`:shared` `AlbumLinkSyncAdapter`). The Mac has no `track_album_links`, so a song's notes and scores
-  count toward an album only when the Mac saw the song played from it. A linked copy's records aren't shown on the
-  other copy yet.
+  count toward an album only when the Mac saw the song played from it. **A linked copy's records show on the other
+  copy** (Android `mergeLinkedScrapbook` / `linkedMarks`; `AlbumLinkData.view`, read only): its song scores and notes
+  on the same songs (`mapTracks`; this copy's own score wins, notes add up), its album notes, its About where this
+  copy has none, and its album score and review where this copy has none. Edits land where a note lives (note edits
+  find a note by its id). Not merged: the copy's plays and Memory titles.
 - **Song About** (`song_about`) syncs read only, every language kept (`sync/MacSongAboutSyncAdapter.kt`): shown under
   the song's About receipt ("From your phone") and used for the About image.
-- **Not done**: an outbound Open in Yoin link (Android has none: a product decision), the Share elsewhere tiles (PR
-  #603 is reworking them), the macOS share menu (`NSSharingServicePicker` needs native code), the other song layouts
-  and the lyrics layouts (the lyrics card is built separately).
+- **Not done**: no outbound Open in Yoin link (decided 2026-12-16: the phone has none either); no macOS share menu
+  for now; the Share elsewhere tiles wait for PR #603; the other song layouts and the lyrics layouts (the lyrics card
+  is built separately).
 
 ## Home: Echoes, Recently Played, the phone's layout (Mac 0.8 WP13, 2026-12-05)
 

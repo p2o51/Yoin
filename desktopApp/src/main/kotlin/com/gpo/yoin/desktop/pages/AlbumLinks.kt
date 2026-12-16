@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.AlbumLinkData
 import com.gpo.yoin.desktop.data.AlbumLinkOption
 import com.gpo.yoin.desktop.data.ItemKind
+import com.gpo.yoin.desktop.data.LinkedCopy
 import com.gpo.yoin.desktop.data.StoreData
 import com.gpo.yoin.desktop.data.TrackCollection
 import com.gpo.yoin.desktop.image.CoverImage
@@ -96,6 +98,33 @@ object AlbumLinkTags {
     fun row(macId: String) = "album.link.row.$macId"
 }
 
+/** The songs of the copies [head] is linked to (each read like any album page; a copy that can't be read has none). */
+suspend fun YoinApp.linkedCopies(head: com.gpo.yoin.desktop.data.LibraryItem, d: StoreData = store.data.value): List<LinkedCopy> =
+    AlbumLinkData.linkedTo(d, head).map { ref ->
+        val macId = com.gpo.yoin.desktop.data.macAlbumId(head.source, ref.albumId)
+        val tracks = try {
+            loadDetail<TrackCollection>(ItemKind.ALBUM, macId).await().tracks
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        LinkedCopy(head.source, macId, tracks)
+    }
+
+/**
+ * [stored] as [c]'s page shows it: the linked copies' song scores and notes, album notes, About, score and review laid
+ * on ([AlbumLinkData.view], Android's linked scrapbook). [stored] itself until the copies' songs are read.
+ */
+@Composable
+fun rememberLinkedStore(app: YoinApp, c: TrackCollection, stored: StoreData): StoreData {
+    val linked = remember(stored.albumLinks, stored.accounts, stored.activeAccountId, c.head) { AlbumLinkData.linkedTo(stored, c.head) }
+    val copies by androidx.compose.runtime.produceState(emptyList<LinkedCopy>(), linked, c.head) {
+        value = if (linked.isEmpty()) emptyList() else app.linkedCopies(c.head, stored)
+    }
+    return remember(stored, c, copies) { AlbumLinkData.view(stored, c.head, c.tracks, copies) }
+}
+
 /** What the listener left on a copy, as words: "3 notes and a rating" ([list] = false), or "3 notes · a rating". */
 @Composable
 fun albumLinkRecords(notes: Int, ratings: Int, plays: Int, list: Boolean = false): String {
@@ -119,7 +148,9 @@ fun albumLinkRecords(notes: Int, ratings: Int, plays: Int, list: Boolean = false
 
 /** The album's links on its scrapbook: the hint, the linked line with Unlink, and Link to…. Nothing off an album. */
 @Composable
-fun AlbumLinkPiece(app: YoinApp, c: TrackCollection, store: StoreData, colors: ScrapbookColors, modifier: Modifier = Modifier) {
+fun AlbumLinkPiece(app: YoinApp, c: TrackCollection, colors: ScrapbookColors, modifier: Modifier = Modifier) {
+    // The album's own records (not the page's view with the linked copies laid on): the hint asks only on an empty copy.
+    val store by app.store.data.collectAsState()
     val head = c.head
     if (head.kind != ItemKind.ALBUM || store.accountFor(head.source) == null) return
     val source = head.source

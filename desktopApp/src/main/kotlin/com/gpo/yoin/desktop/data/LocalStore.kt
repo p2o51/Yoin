@@ -68,7 +68,12 @@ data class Note(
 }
 
 /** What a note edit or delete did: [before] is the note as it was (Undo puts it back); [deleted] when it went. */
-data class NoteChange(val before: Note, val deleted: Boolean)
+data class NoteChange(
+    val before: Note,
+    val deleted: Boolean,
+    /** Where the note lives: the key asked for, or a linked album copy's (an album page shows its notes too). */
+    val key: String? = null,
+)
 
 @Serializable
 data class PlayRecord(
@@ -736,15 +741,16 @@ class LocalStore(
         var change: NoteChange? = null
         update { d ->
             change = null
-            val list = shelf.get(d)[key].orEmpty()
+            val home = homeOf(shelf, d, key, id) ?: return@update d
+            val list = shelf.get(d)[home].orEmpty()
             val i = list.indexOfFirst { it.id == id }
             val old = list.getOrNull(i) ?: return@update d
             val newAt = atMs?.coerceAtLeast(0L) ?: old.atMs
             if (old.text == words && old.atMs == newAt) return@update d
-            change = NoteChange(old, deleted = false)
+            change = NoteChange(old, deleted = false, key = home)
             // Android writes the clock as it is (`updatedAt = clock()`), not "newer than the last edit".
             val edited = old.copy(text = words, atMs = newAt, updatedAt = now)
-            shelf.put(d, shelf.get(d) + (key to list.toMutableList().also { it[i] = edited }))
+            shelf.put(d, shelf.get(d) + (home to list.toMutableList().also { it[i] = edited }))
         }
         return change
     }
@@ -753,13 +759,24 @@ class LocalStore(
         var change: NoteChange? = null
         update { d ->
             change = null
-            val list = shelf.get(d)[key].orEmpty()
+            val home = homeOf(shelf, d, key, id) ?: return@update d
+            val list = shelf.get(d)[home].orEmpty()
             val old = list.firstOrNull { it.id == id } ?: return@update d
-            change = NoteChange(old, deleted = true)
+            change = NoteChange(old, deleted = true, key = home)
             val rest = list.filterNot { it.id == id }
-            shelf.put(d, if (rest.isEmpty()) shelf.get(d) - key else shelf.get(d) + (key to rest))
+            shelf.put(d, if (rest.isEmpty()) shelf.get(d) - home else shelf.get(d) + (home to rest))
         }
         return change
+    }
+
+    /**
+     * The key note [id] is filed under: [key], or (a linked album copy's note shown on this album's page, pages/AlbumLinks)
+     * wherever a note with that id is. Note ids are unique (UUIDs, Android's ids).
+     */
+    private fun homeOf(shelf: NoteShelf, d: StoreData, key: String, id: String): String? {
+        val notes = shelf.get(d)
+        if (notes[key].orEmpty().any { it.id == id }) return key
+        return notes.entries.firstOrNull { (_, list) -> list.any { it.id == id } }?.key
     }
 
     private fun restore(shelf: NoteShelf, key: String, note: Note, now: Long) = update { d ->

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -127,6 +126,42 @@ class ShareShotsUiTest {
         return YoinApp(store, InMemorySecretStore(), NoTokens, player).also { it.knowItems(listOf(song)) }
     }
 
+    // ── a Spotify account (catalog items: Copy link and song.link / album.link show) ──
+
+    private val spotifyServer = com.gpo.yoin.desktop.spotify.FakeSpotifyServer()
+
+    @AfterTest
+    fun closeSpotify() = spotifyServer.close()
+
+    private val spotifySong = TrackItem(
+        DesktopTrack("spotify:track:4uLU6hMCjMI75M1A2tKUQC", DesktopSource.SPOTIFY_CONNECT, "Harbor Lights", "Lin Jian", "Night Ferry", null, 247_000L),
+        number = 3, albumId = "1DFixLWuPkv3KT3TnV35m3", year = 2024, composer = "Lin Jian",
+    )
+    private val spotifyAlbum = LibraryItem("1DFixLWuPkv3KT3TnV35m3", ItemKind.ALBUM, DesktopSource.SPOTIFY_CONNECT, "Night Ferry", "Lin Jian", year = 2024)
+
+    private fun spotifyApp(): YoinApp {
+        val store = LocalStore(null)
+        val secrets = InMemorySecretStore().apply {
+            put("sp", com.gpo.yoin.desktop.spotify.SpotifyTokens("at-1", "rt-1", Long.MAX_VALUE, emptyList(), "c").encode())
+        }
+        val base = app().store.data.value
+        store.update {
+            it.copy(
+                accounts = listOf(Account("sp", AccountKind.SPOTIFY, "Spotify · Test User", plan = "premium")),
+                activeAccountId = "sp",
+                songAbouts = base.songAbouts,
+                notes = mapOf(spotifySong.key to base.notes.values.single().map { n -> n.copy(accountId = "sp") }),
+                albumRatings = base.albumRatings.map { r -> r.copy(accountId = "sp", provider = "spotify", albumId = spotifyAlbum.id) },
+            )
+        }
+        val player = FakeDesktopPlayer(DesktopPlaybackState(queue = listOf(spotifySong.track), index = 0, isPlaying = false, positionMs = 0, durationMs = 247_000))
+        return YoinApp(
+            store, secrets, NoTokens, player,
+            spotifyHttp = com.gpo.yoin.desktop.spotify.JdkSpotifyHttp(),
+            spotifyAuthBase = spotifyServer.base, spotifyApiBase = spotifyServer.base,
+        ).also { it.knowItems(listOf(spotifySong)) }
+    }
+
     @Composable
     private fun Harness(app: YoinApp, dark: Boolean, content: @Composable () -> Unit = {}) {
         CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
@@ -139,9 +174,16 @@ class ShareShotsUiTest {
         }
     }
 
-    private fun shot(name: String, w: Int = 520, h: Int = 900, content: @Composable (YoinApp) -> Unit = {}, block: DesktopComposeUiTest.(YoinApp) -> Unit) {
+    private fun shot(
+        name: String,
+        w: Int = 520,
+        h: Int = 900,
+        make: () -> YoinApp = ::app,
+        content: @Composable (YoinApp) -> Unit = {},
+        block: DesktopComposeUiTest.(YoinApp) -> Unit,
+    ) {
         for (dark in listOf(false, true)) {
-            val app = app()
+            val app = make()
             runDesktopComposeUiTest((w * SCALE).toInt(), (h * SCALE).toInt()) {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, dark) { content(app) } }
@@ -194,6 +236,28 @@ class ShareShotsUiTest {
         frames(800)
     }
 
+    /** A Spotify song: Copy link and Copy song.link above the image. */
+    @Test
+    fun songSharePopoverWithLinks() = shot("popover-song-links", h = 1000, make = ::spotifyApp) { app ->
+        until("the library") { app.canCopyLink(ItemKind.SONG, spotifySong.track.id, DesktopSource.SPOTIFY_CONNECT) }
+        app.openShare(ShareSubject.Song(spotifySong, null))
+        until("the song.link row") { exists(ShareTags.SONG_LINK) }
+        until("the image") { exists(ShareTags.PREVIEW) }
+        assertTrue(exists(ShareTags.COPY_LINK), "Copy link")
+        frames(800)
+    }
+
+    /** A Spotify album: Copy link and Copy album.link above the image. */
+    @Test
+    fun albumSharePopoverWithLinks() = shot("popover-album-links", h = 1000, make = ::spotifyApp) { app ->
+        until("the library") { app.canCopyLink(ItemKind.ALBUM, spotifyAlbum.id, DesktopSource.SPOTIFY_CONNECT) }
+        app.openShare(ShareSubject.Album(spotifyAlbum))
+        until("the album.link row") { exists(ShareTags.SONG_LINK) }
+        until("the image") { exists(ShareTags.PREVIEW) }
+        assertTrue(exists(ShareTags.COPY_LINK), "Copy link")
+        frames(800)
+    }
+
     @Test
     fun albumSharePopover() = shot("popover-album") { app ->
         app.openShare(ShareSubject.Album(album))
@@ -206,7 +270,7 @@ class ShareShotsUiTest {
         "album-links", w = 520, h = 620,
         content = { app ->
             val c = TrackCollection(otherCopy, listOf(song))
-            Column(Modifier.padding(24.dp).width(440.dp)) { AlbumLinkPiece(app, c, app.store.data.collectAsStateValue(), scrapbookColors()) }
+            Column(Modifier.padding(24.dp).width(440.dp)) { AlbumLinkPiece(app, c, scrapbookColors()) }
         },
     ) { _ ->
         until("the hint") { exists(AlbumLinkTags.HINT) }
@@ -220,7 +284,7 @@ class ShareShotsUiTest {
         "album-linked", w = 520, h = 260,
         content = { app ->
             val c = TrackCollection(otherCopy, listOf(song))
-            Column(Modifier.padding(24.dp).width(440.dp)) { AlbumLinkPiece(app, c, app.store.data.collectAsStateValue(), scrapbookColors()) }
+            Column(Modifier.padding(24.dp).width(440.dp)) { AlbumLinkPiece(app, c, scrapbookColors()) }
         },
     ) { _ ->
         until("the hint") { exists(AlbumLinkTags.HINT) }
@@ -268,6 +332,3 @@ class ShareShotsUiTest {
         const val SEED = 0xFF6750A4.toInt()
     }
 }
-
-@Composable
-private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateValue(): T = collectAsState().value

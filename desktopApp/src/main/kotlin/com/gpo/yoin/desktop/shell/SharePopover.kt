@@ -51,6 +51,7 @@ import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.TrackCollection
+import com.gpo.yoin.desktop.pages.linkedCopies
 import com.gpo.yoin.desktop.image.CoverImages
 import com.gpo.yoin.desktop.ported.component.albumCreditLabels
 import com.gpo.yoin.desktop.theme.LocalYoinDark
@@ -189,9 +190,11 @@ fun SharePopover(app: YoinApp, p: Popover.Share, anchor: Rect, visible: Boolean,
                 val detail = runCatching { app.loadDetail<TrackCollection>(ItemKind.ALBUM, subject.id).await() }.getOrNull()
                     ?: TrackCollection(subject.item, emptyList())
                 val tracks = detail.tracks
-                val average = com.gpo.yoin.desktop.pages.albumScore(tracks, store.ratings)
-                val rated = tracks.count { store.ratings[it.key] != null }
-                Loaded(null, albumShareContent(detail, store, creditLabels, appleName, average, rated, cover), seed)
+                // As the album page shows it: a linked copy's score, review and About where this one has none.
+                val shown = com.gpo.yoin.desktop.data.AlbumLinkData.view(store, detail.head, tracks, app.linkedCopies(detail.head, store))
+                val average = com.gpo.yoin.desktop.pages.albumScore(tracks, shown.ratings)
+                val rated = tracks.count { shown.ratings[it.key] != null }
+                Loaded(null, albumShareContent(detail, shown, creditLabels, appleName, average, rated, cover), seed)
             }
         }
     }
