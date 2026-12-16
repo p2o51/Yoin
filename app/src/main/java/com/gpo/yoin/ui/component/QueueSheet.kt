@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -396,10 +395,9 @@ private fun LazyItemScope.QueueEditableRow(
             .graphicsLayer { translationY = if (dragging) state.offset else shiftShown },
     ) {
         Box(
+            // Held, it takes the brighter container (lifted), never a shadow (YOI-97).
             modifier = if (dragging) {
-                Modifier
-                    .shadow(8.dp, MaterialTheme.shapes.large)
-                    .clip(MaterialTheme.shapes.large)
+                Modifier.clip(MaterialTheme.shapes.large)
             } else {
                 Modifier
             },

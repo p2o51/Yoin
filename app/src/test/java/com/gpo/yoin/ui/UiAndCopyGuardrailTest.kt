@@ -265,6 +265,40 @@ class UiAndCopyGuardrailTest {
         )
     }
 
+    /**
+     * YOI-97 (51: "find every shadow and take them all out"): no shadow grows with a press, a hover or a drag (a lift,
+     * a held row), and a cover's press never draws a ripple or a hover wash in its square box under the shaped
+     * cover; the cover's own squeeze (elasticPress) answers instead.
+     */
+    @Test
+    fun should_castNoShadow_when_pressedHoveredOrDragged() {
+        val root = resolveProjectRoot()
+        val appMain = root.resolve("app/src/main/java")
+        val interaction = """\b(?:lift|lifted|pressed|isPressed|hovered|isHovered|dragging|isDragging|held)\b"""
+        val growingShadow = Regex("""(?:shadowElevation\s*=|\.shadow\()[^\n]*$interaction""")
+        val shadowWhileDragging = Regex("""if\s*\(\s*(?:dragging|isDragging|lifted|pressed|isPressed)\s*\)\s*\{?\s*\n?\s*Modifier\s*\n?\s*\.shadow\(""")
+        val coverRipple = Regex(
+            """\.size\(\s*RowCover\s*\)[\s\S]{0,800}?\.clickable\((?![^)]*indication\s*=\s*null)""",
+        )
+        val violations = mutableListOf<String>()
+        walkKotlinFiles(appMain).forEach { file ->
+            val rel = file.rel(root)
+            val code = file.readLines().joinToString("\n") { line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("*") || trimmed.startsWith("/*") || trimmed.startsWith("import ")) "" else line.substringBefore("//")
+            }
+            fun lineOf(index: Int) = code.substring(0, index).count { it == '\n' } + 1
+            (growingShadow.findAll(code) + shadowWhileDragging.findAll(code)).forEach { match ->
+                violations += "$rel:${lineOf(match.range.first)}: a shadow that grows with a press, hover or drag"
+            }
+            coverRipple.findAll(code).forEach { match ->
+                violations += "$rel:${lineOf(match.range.first)}: a cover's clickable with a ripple (indication = null and " +
+                    "the cover's interactionSource for its squeeze)"
+            }
+        }
+        assertTrue("Press / drag shadows:\n${violations.joinToString("\n")}", violations.isEmpty())
+    }
+
     @Test
     fun should_enforceBilingualParityAndForbiddenTerms_when_scanningStringResources() {
         val root = resolveProjectRoot()

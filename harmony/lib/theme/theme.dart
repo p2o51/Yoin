@@ -22,6 +22,16 @@ ThemeData yoinTheme(Brightness brightness, {Color seed = yoinSeed}) {
     fontFamily: _family,
     textTheme: textTheme,
     splashFactory: InkSparkle.splashFactory,
+    // No shadow on hover or press anywhere (YOI-97; Android YoinButtons.kt): a filled button's hover lift, a FAB's
+    // rise from 6 to 8, a chip's press elevation, all held at rest.
+    filledButtonTheme: const FilledButtonThemeData(style: ButtonStyle(elevation: WidgetStatePropertyAll(0))),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      elevation: 6,
+      focusElevation: 6,
+      hoverElevation: 6,
+      highlightElevation: 6,
+    ),
+    chipTheme: const ChipThemeData(pressElevation: 0),
   );
 }
 

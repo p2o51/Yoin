@@ -9,6 +9,9 @@ enum PointerHover {
     /// M3 StateLayer hovered opacity (Android's ripple hover alpha).
     static let layer: Double = 0.08
 
+    /// How far a pressable card grows under the pointer (Android HoverLiftScale).
+    static let growScale: CGFloat = 1.01
+
     /// iPad, and the iPad app on a Mac. Fixed for the run, so a branch on it never changes a view.
     @MainActor static let available = UIDevice.current.userInterfaceIdiom != .phone
 
@@ -50,6 +53,13 @@ extension View {
         modifier(PointerHighlightModifier(effect: effect))
     }
 
+    /// What PressScale does under a pointer (Android elasticPress's hover): on an iPad the control grows a touch
+    /// (1.01, on the fast spatial spring), with no system lift and so no shadow (YOI-97); on a Mac its pixels light
+    /// up a step as `pointerHighlight` does. Nothing for a finger or an iPhone.
+    func pointerGrow() -> some View {
+        modifier(PointerGrowModifier())
+    }
+
     /// [action] with true when a pointer enters this view and false when it leaves; never on an
     /// iPhone, never for a finger.
     func onPointerHover(perform action: @escaping (Bool) -> Void) -> some View {
@@ -85,6 +95,28 @@ private struct PointerHighlightModifier: ViewModifier {
                 .onHover { hovered = $0 }
         } else {
             content.hoverEffect(effect)
+        }
+    }
+}
+
+private struct PointerGrowModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let on = hovered || PointerHover.preview
+        if !PointerHover.available {
+            content
+        } else if Platform.current.isMac {
+            content
+                .brightness(on ? PointerHover.macHoverBrightness(dark: colorScheme == .dark) : 0)
+                .animation(Yoin.effects, value: on)
+                .onHover { hovered = $0 }
+        } else {
+            content
+                .scaleEffect(on ? PointerHover.growScale : 1)
+                .animation(Yoin.spatialFast, value: on)
+                .onHover { hovered = $0 }
         }
     }
 }
