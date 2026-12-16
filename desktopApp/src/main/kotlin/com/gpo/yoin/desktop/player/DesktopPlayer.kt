@@ -174,6 +174,9 @@ interface DesktopPlayer {
     /** Settings › Volume leveling: applies at once, to the song playing too (the AV player; others level themselves). */
     fun setReplayGainMode(mode: ReplayGainMode) {}
 
+    /** Downloads and the audio cache: songs kept on this computer play from their file (from the next song that loads). */
+    fun setLocalAudio(local: LocalAudio?) {}
+
     /** What the player says by itself (a song skipped after an error, a stream reconnecting). */
     val notices: kotlinx.coroutines.flow.Flow<PlayerNotice> get() = kotlinx.coroutines.flow.emptyFlow()
 

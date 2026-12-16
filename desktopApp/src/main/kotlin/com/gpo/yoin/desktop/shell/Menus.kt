@@ -66,6 +66,8 @@ class MenuLabels(
     val deletePlaylist: String = "Delete playlist…",
     val removeFromPlaylist: String = "Remove from playlist",
     val share: String = "Share…",
+    /** Download / Remove download (Navidrome / Subsonic; `offline/DownloadUi.kt`). */
+    val download: com.gpo.yoin.desktop.offline.DownloadLabels = com.gpo.yoin.desktop.offline.DownloadLabels(),
 )
 
 /** Provided once by [YoinShell] so cards, rows and bars never re-resolve 26 Compose string resources per cell. */
@@ -87,6 +89,7 @@ internal fun readMenuLabels() = MenuLabels(
     stringResource(Res.string.menu_copy_link), stringResource(Res.string.menu_open_spotify), stringResource(Res.string.menu_open_apple_music),
     stringResource(Res.string.menu_rename), stringResource(Res.string.menu_delete_playlist), stringResource(Res.string.menu_remove_from_playlist),
     share = stringResource(Res.string.share_menu),
+    download = com.gpo.yoin.desktop.offline.readDownloadLabels(),
 )
 
 /** The same labels outside composition (dev hooks). */
@@ -101,6 +104,7 @@ suspend fun menuLabelsNow(): MenuLabels {
         g(Res.string.menu_copy_link), g(Res.string.menu_open_spotify), g(Res.string.menu_open_apple_music),
         g(Res.string.menu_rename), g(Res.string.menu_delete_playlist), g(Res.string.menu_remove_from_playlist),
         share = g(Res.string.share_menu),
+        download = com.gpo.yoin.desktop.offline.downloadLabelsNow(),
     )
 }
 
@@ -157,6 +161,7 @@ fun trackMenu(
                     app.writeNoteNow()
                 },
                 heartAction,
+                com.gpo.yoin.desktop.offline.downloadAction(app, l.download, item),
             ),
             listOfNotNull(
                 onViewScrapbook?.let { MenuAction(YoinSymbols.Note, l.viewScrapbook, onClick = it) },
@@ -242,6 +247,7 @@ fun itemMenu(
                 } else {
                     null
                 },
+                com.gpo.yoin.desktop.offline.downloadAction(app, l.download, item),
             ),
             listOfNotNull(
                 item.artistId?.takeIf { item.kind != ItemKind.ARTIST }?.let { id ->

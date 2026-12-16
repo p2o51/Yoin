@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 下载：菜单、专辑 / 歌单页的按钮、提示（Android strings_offline.xml） -->
+    <string name="offline_download">下载</string>
+    <string name="offline_remove">移除下载</string>
+    <string name="offline_cancel">取消下载</string>
+    <string name="offline_retry">重新下载</string>
+    <string name="offline_downloading">正在下载 %1$d / %2$d</string>
+    <string name="offline_downloaded">已下载</string>
+    <string name="offline_failed">有些歌没下载成功</string>
+    <string name="offline_queued">开始下载 %1$d 首歌</string>
+    <string name="offline_queued_song">开始下载《%1$s》</string>
+    <string name="offline_removed">已移除下载</string>
+    <string name="offline_nothing">这里没有可以下载的歌</string>
+    <string name="offline_key_downloading">正在下载 %1$d / %2$d，点一下取消</string>
+
+    <!-- 资料库 › 已下载 -->
+    <string name="filter_downloaded">已下载</string>
+    <string name="downloads_empty_title">还没有下载</string>
+    <string name="downloads_empty_body">在专辑、歌单或歌曲上点右键，选“下载”。下载的音乐不联网也能播放。</string>
+    <string name="downloads_on_computer">本机已存 %1$s</string>
+    <string name="downloads_kind_song">歌曲</string>
+    <string name="downloads_waiting">等待下载</string>
+    <string name="downloads_play">播放</string>
+    <string name="downloads_open">打开</string>
+
+    <!-- 设置 › 下载与存储 -->
+    <string name="settings_storage">下载与存储</string>
+    <string name="settings_download_quality">下载音质</string>
+    <string name="settings_download_quality_note">只影响之后下载的歌，已下载的保持原来的音质。只有 Navidrome 和 Subsonic 的歌可以下载。</string>
+    <string name="settings_downloads">下载</string>
+    <string name="settings_downloads_none">还没有下载</string>
+    <string name="settings_downloads_where">存在 %1$s</string>
+    <string name="settings_downloads_remove_all">删除全部下载</string>
+    <string name="settings_downloads_remove_all_title">删除全部下载？</string>
+    <string name="settings_downloads_remove_all_body">会删掉本机所有账号下载的歌。之后可以重新下载。</string>
+    <string name="settings_downloads_remove_all_confirm">删除</string>
+    <string name="settings_downloads_removed_all">已删除全部下载</string>
+    <string name="settings_cache">音频缓存</string>
+    <string name="settings_cache_note">播放过的歌会存在这里，下次开播更快，也更省流量。存满后，先删最早听过的歌。</string>
+    <string name="settings_cache_used">已用 %1$s，上限 %2$s</string>
+    <string name="settings_cache_size">缓存上限</string>
+    <string name="settings_cache_clear">清除缓存</string>
+    <string name="settings_cache_cleared">已清除缓存</string>
+    <string name="size_mb">%1$s MB</string>
+    <string name="size_gb">%1$s GB</string>
+</resources>

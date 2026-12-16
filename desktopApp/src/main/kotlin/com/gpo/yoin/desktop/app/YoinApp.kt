@@ -125,6 +125,7 @@ import com.gpo.yoin.desktop.res.playback_unavailable_region
 import com.gpo.yoin.desktop.res.playback_stopped
 import com.gpo.yoin.desktop.res.playback_stopped_one
 import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.offline.wireDownloads
 import com.gpo.yoin.desktop.player.MacScrobbler
 import com.gpo.yoin.desktop.player.PendingScrobble
 import com.gpo.yoin.desktop.player.PlayerNotice
@@ -185,6 +186,8 @@ class YoinApp(
     val cloudSync: com.gpo.yoin.desktop.sync.MacCloudSync? = null,
     /** Shows a file selected in Finder (the store notice's Show in Finder) — only on that click. */
     private val revealFile: (java.nio.file.Path) -> Unit = {},
+    /** Downloads and the audio cache (Navidrome / Subsonic; `offline/`): null folders keep nothing, as in tests. */
+    val downloads: com.gpo.yoin.desktop.offline.DesktopDownloads = com.gpo.yoin.desktop.offline.DesktopDownloads(null, null),
     /** Library's kept lists (memory + a snapshot per account on disk; null dir = memory only, as in tests). */
     private val libraryCache: com.gpo.yoin.desktop.data.LibraryCache = com.gpo.yoin.desktop.data.LibraryCache(null),
     /** The lyrics providers (:shared's registry; tests pass a fake that never reaches the network). */
@@ -463,6 +466,7 @@ class YoinApp(
         }
         storeNotices()
         connectActiveAccount()
+        wireDownloads()
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
         player.notices.onEach(::playerNotice).launchIn(scope)
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
@@ -1697,8 +1701,12 @@ class YoinApp(
         const val SPOTIFY_DOWNLOAD_URL = "https://www.spotify.com/download/mac/"
     }
 
+    /** Shows [path] in Finder / File Explorer (Settings › Downloads and storage) — only on that click. */
+    fun reveal(path: java.nio.file.Path) = revealFile(path)
+
     fun shutdown() {
         store.flush()
+        downloads.close()
         player.release()
     }
 }

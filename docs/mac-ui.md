@@ -1363,6 +1363,37 @@ Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar
 | ⌘] Forward to album (`auto,nav`) | 26.3 ms | **19.1 ms** (1.38×) |
 | Open hovered card (`auto,nav`) | 32.2 ms | **25.5 ms** (1.26×) |
 
+## Downloads and the audio cache (parity with Android, 2026-12-16)
+
+Android's offline downloads and playback cache (`data/offline/`, `player/OfflineFirstDataSource.kt`) on Mac and Windows,
+Navidrome / Subsonic only (`offline/`).
+
+- **Download**: a song, an album or a playlist. Right-click › Download (track, album and playlist menus; Cancel / Remove /
+  Retry download by state; a song already kept by an album or playlist has no row, as on Android), and the Download key
+  beside ⋯ on the album / playlist page: a ring fills round it while the songs come down (a click cancels), a tick once
+  they're here (a click removes them). Downloaded songs carry a small tick in the list.
+- **Library › Downloaded** (a chip for Navidrome / Subsonic accounts): what the account downloaded, newest first, with
+  progress or size. Click opens the page, double-click or ▶ plays from disk (offline too), right-click Play / Open /
+  Remove download.
+- **Settings › Downloads and storage**: Download quality (Original / 320 / 192 / 128, 320 by default as Android), what the
+  downloads take and where (Show in Finder / File Explorer), Remove all downloads (asks first); the audio cache's use,
+  its size (250 MB – 5 GB, 500 MB by default as Android) and Clear cache.
+- **Keys and files**: a song is kept under its server + user + id (Android's `OfflineKeys`: no token, so any streaming
+  quality finds it and two accounts never share one); another account's downloads wait for it. Downloads are in
+  `<data dir>/Downloads` with `offline.json` (no credential: the URL is signed by the account as each download starts);
+  on Windows in `%LOCALAPPDATA%\Yoin\Downloads`, not the roaming `%APPDATA%`, and a roaming `Downloads` folder from an
+  earlier build is moved there once (if a file can't move, the old folder stays in use until it can). The cache is in
+  `<cache dir>/audio`. A quit mid-song downloads that song again next launch.
+- **Playback**: `MacDesktopPlayer.itemFor` asks `LocalAudio` first, so AVFoundation (Mac) and libVLC (Windows) open the
+  `file:` URI: a download at the quality it was kept, else a cached copy of the very stream it would ask for. ReplayGain
+  is sent under the file's URI too. The Mac downloads what AVFoundation can't open (Ogg, Opus…) as an MP3 transcode.
+- **Differs from Android**: the cache can't tee the engine's stream (AVFoundation and libVLC keep their bytes), so a
+  song that plays 10 s from the network is fetched once more into the cache. No mobile-data switch, no notification;
+  album pages don't open offline (the page cache is in memory), Library › Downloaded plays them instead.
+- Tests: `DesktopDownloadsTest` (keys, signing, the Mac's transcode, removing, accounts, failures, a relaunch, the cache's
+  size, the player opening the file with its gain; against a `stream` double), `DownloadsUiTest` (the key's ring and
+  tick, the menu, Library › Downloaded, Settings and Remove all; PNGs light / dark).
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
