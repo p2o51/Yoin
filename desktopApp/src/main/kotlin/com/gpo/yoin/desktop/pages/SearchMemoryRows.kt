@@ -190,7 +190,7 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
             }
             Text(name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
             (note?.fragment ?: memory?.fragment)?.let { f ->
-                Text(marked(f), style = MaterialTheme.typography.bodyMedium, color = c.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(marked(f, c.onPrimaryContainer), style = MaterialTheme.typography.bodyMedium, color = c.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
             if (otherAccount && owner != null) {
                 Text(stringResource(Res.string.memory_ledger_from, from(owner)), style = MaterialTheme.typography.labelSmall, color = c.onPrimaryContainer.copy(alpha = 0.75f), modifier = Modifier.padding(top = 4.dp))
@@ -199,22 +199,26 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
     }
 }
 
-/** A hit's words with the part the query met in the accent colour (UTF-16 offsets, :shared's). */
+/**
+ * A hit's words with the part the query met marked (UTF-16 offsets, :shared's): in the row's own [ink], heavier, on a
+ * marker of that ink. The row is primaryContainer in both themes, so `primary` read as a pale tint on it in dark; the
+ * row's ink keeps the mark as readable as the words around it in light and dark alike.
+ */
 @Composable
-private fun marked(f: SearchFragment): AnnotatedString {
-    val accent = MaterialTheme.colorScheme.primary
-    return remember(f, accent) {
-        val r = f.highlight
-        if (r.isEmpty() || r.first < 0 || r.last >= f.text.length) {
-            AnnotatedString(f.text)
-        } else {
-            buildAnnotatedString {
-                append(f.text)
-                addStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold), r.first, r.last + 1)
-            }
-        }
+private fun marked(f: SearchFragment, ink: androidx.compose.ui.graphics.Color): AnnotatedString =
+    remember(f, ink) { markedFragment(f, ink) }
+
+internal fun markedFragment(f: SearchFragment, ink: androidx.compose.ui.graphics.Color): AnnotatedString {
+    val r = f.highlight
+    if (r.isEmpty() || r.first < 0 || r.last >= f.text.length) return AnnotatedString(f.text)
+    return buildAnnotatedString {
+        append(f.text)
+        addStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold, background = ink.copy(alpha = MARK_ALPHA)), r.first, r.last + 1)
     }
 }
+
+/** The marker behind a search hit's matched words: the row's ink, faint. */
+internal const val MARK_ALPHA = 0.14f
 
 /**
  * Follows a hit: a note on a returned song plays the search's songs from it, shows the Note panel and seeks to the
