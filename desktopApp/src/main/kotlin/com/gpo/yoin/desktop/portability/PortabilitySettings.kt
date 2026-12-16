@@ -176,7 +176,7 @@ fun BackupSettingsSection(app: YoinApp) {
         EntryRow(YoinSymbols.Folder, stringResource(Res.string.port_import_title), stringResource(Res.string.port_import_summary), PortabilityTags.IMPORT_ROW) {
             scope.launch { app.startImport() }
         }
-        EntryRow(YoinSymbols.Memory, stringResource(Res.string.port_xfer_title), stringResource(Res.string.port_xfer_summary), PortabilityTags.TRANSFER_ROW) {
+        EntryRow(YoinSymbols.Forward, stringResource(Res.string.port_xfer_title), stringResource(Res.string.port_xfer_summary), PortabilityTags.TRANSFER_ROW) {
             app.startTransfer()
         }
     }
@@ -195,7 +195,7 @@ private fun EntryRow(icon: ImageVector, title: String, summary: String, tag: Str
             Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(YoinSymbols.Forward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(YoinSymbols.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

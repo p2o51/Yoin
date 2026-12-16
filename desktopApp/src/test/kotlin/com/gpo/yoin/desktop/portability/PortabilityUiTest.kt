@@ -203,8 +203,6 @@ class PortabilityUiTest {
             mainClock.autoAdvance = false
             setContent { Harness(app, dark) { SettingsPage(app) } }
             until("the section") { has(PortabilityTags.SETTINGS_SECTION) }
-            frames(1500)
-            assertNull(app.tip, "no tip while the section is below the fold")
             scrollTo(PortabilityTags.SETTINGS_SECTION)
             until("the tip") { app.tip?.anchor == Anchors.SETTINGS_BACKUP }
             assertTrue(hasWords("Transfer Memories"))
@@ -214,6 +212,21 @@ class PortabilityUiTest {
             frames()
             assertTrue(app.store.data.value.settings.backupTipShown)
             shoot("port-settings-$mode")
+        }
+    }
+
+    @Test
+    fun tip_waitsUntilTheSectionIsOnScreen() {
+        val app = app(tipShown = false)
+        // A short window: the section starts below the fold.
+        runDesktopComposeUiTest((W * SCALE).toInt(), (SHORT * SCALE).toInt()) {
+            mainClock.autoAdvance = false
+            setContent { Harness(app, dark = false) { SettingsPage(app) } }
+            until("the section") { has(PortabilityTags.SETTINGS_SECTION) }
+            frames(1500)
+            assertNull(app.tip, "no tip while the section is below the fold")
+            scrollTo(PortabilityTags.SETTINGS_SECTION)
+            until("the tip") { app.tip?.anchor == Anchors.SETTINGS_BACKUP }
         }
     }
 
@@ -279,6 +292,7 @@ class PortabilityUiTest {
     private companion object {
         const val W = 1280
         const val H = 820
+        const val SHORT = 400
         const val SCALE = 2f
         const val SEED = 0xFF6750A4.toInt()
     }

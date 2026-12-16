@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.portability
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -384,7 +385,7 @@ fun TransferSheet(app: YoinApp, flow: TransferFlow, maxHeight: Dp = 720.dp) {
     val closeable = !state.busy
     SheetFrame(
         title = stringResource(Res.string.port_xfer_title),
-        icon = YoinSymbols.Memory,
+        icon = YoinSymbols.Forward,
         tag = PortabilityTags.TRANSFER_SHEET,
         maxHeight = maxHeight,
         onClose = if (!closeable) null else ({ if (state.step == TransferStep.Done) flow.finish() else flow.cancel() }),
@@ -754,7 +755,7 @@ private fun ReviewLine(row: ReviewRow, match: TransferTrackMatch?, flow: Transfe
                 .padding(horizontal = 14.dp, vertical = 8.dp).testTag(PortabilityTags.row(row.position)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CheckMark(row.checked, enabled = row.checkable) { flow.setChecked(row.position, !row.checked) }
+            CheckMark(row.checked, enabled = row.checkable, uncertain = uncertain) { flow.setChecked(row.position, !row.checked) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, color = if (notFound) c.onSurfaceVariant else c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -796,12 +797,23 @@ private fun ReviewLine(row: ReviewRow, match: TransferTrackMatch?, flow: Transfe
 }
 
 @Composable
-private fun CheckMark(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+private fun CheckMark(checked: Boolean, enabled: Boolean, uncertain: Boolean = false, onToggle: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (checked) c.primary else Color.Transparent, YoinMotion.fastEffectsSpec())
+    // Android ReviewMark's fills (primary / tertiaryContainer when unsure / surfaceContainerHighest); unchecked also gets
+    // the outline so it reads on the review card's lilac in light.
+    val bg by animateColorAsState(
+        when {
+            checked -> c.primary
+            uncertain -> c.tertiaryContainer
+            enabled -> c.surfaceContainerHighest
+            else -> c.surfaceContainer
+        },
+        YoinMotion.fastEffectsSpec(),
+    )
+    val shape = RoundedCornerShape(6.dp)
     Box(
-        Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(bg)
-            .then(if (checked) Modifier else Modifier.background(if (enabled) c.surfaceContainerHigh else c.surfaceContainer))
+        Modifier.size(22.dp).clip(shape).background(bg)
+            .then(if (checked) Modifier else Modifier.border(1.5.dp, if (enabled) c.outline else c.outlineVariant, shape))
             .handCursor(enabled).clickable(enabled = enabled, onClick = onToggle),
         contentAlignment = Alignment.Center,
     ) {
@@ -853,7 +865,7 @@ private fun ColumnScope.DoneStep(state: TransferState, flow: TransferFlow, onCle
                         Text(stringResource(Res.string.port_xfer_clean), style = MaterialTheme.typography.bodyLarge, color = c.error)
                         Text(stringResource(Res.string.port_xfer_clean_summary, target.account.displayName, source.account.displayName), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
-                    Icon(YoinSymbols.Forward, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+                    Icon(YoinSymbols.ChevronRight, null, Modifier.size(20.dp), tint = c.onSurfaceVariant)
                 }
             }
         }

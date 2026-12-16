@@ -1419,8 +1419,8 @@ Navidrome / Subsonic only (`offline/`).
 
 ## Backup and migration (parity with Android, 2026-12-16)
 
-Settings › **Backup and migration**, the page's last section, after Theme (Android Cloud sync's 备份与迁移 group; shown
-with sync on or off; last so the sections above keep their places):
+Settings › **Backup and migration**, right after Cloud sync (Android Cloud sync's 备份与迁移 group; shown with sync on
+or off), with Android's row symbols (Download, Folder, Forward; a chevron):
 **Download all data** (sync off: "Download this computer's data"), **Import from backup**, **Transfer Memories**. Each
 opens a sheet like Cloud sync's (`portability/PortabilitySheets.kt`). The rules and the file format are `:shared`
 `portability/` unchanged (`BackupExport`, `BackupParser`, `SnapshotAssembler`, `ImportPlanner` + `BackupMerger`,
