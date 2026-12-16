@@ -1805,11 +1805,11 @@ private struct SignalCard: View {
     private func ratingColumn(_ s: CoverScheme, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             // Row(verticalAlignment = Bottom): the basis sits 3 dp off the score's line-box bottom.
-            // No score (N/A) stays quiet: regular weight in the secondary text colour,
-            // never louder than a real score (YOI-101).
+            // The score is set in the regular weight; no score (N/A) is in the secondary
+            // text colour instead of the cover's ink (YOI-101).
             HStack(alignment: .bottom, spacing: 6) {
                 Text(signal.score)
-                    .homeType(Tokens.type.headlineSmall, signal.isUnscored ? .regular : .bold, digits: true)
+                    .homeType(Tokens.type.headlineSmall, .regular, digits: true)
                 if let basis = signal.basis {
                     Text(basis)
                         .homeType(Tokens.type.labelSmall, digits: true)

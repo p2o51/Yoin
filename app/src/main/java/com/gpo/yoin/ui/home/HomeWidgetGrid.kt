@@ -827,9 +827,9 @@ private fun WidgetRatingColumn(
         card.shownRating()?.let { rating ->
             // The palette's base tone (L* capped at 0.62) reads fine on a
             // light surface but sinks into a dark one — use the brighter
-            // accent tone there, same hue family. No score (N/A) stays quiet:
-            // regular weight in the secondary text colour, never louder than
-            // a real score (YOI-101).
+            // accent tone there, same hue family. The score is set in the
+            // regular weight; no score (N/A) is in the secondary text colour
+            // instead of the tint (YOI-101).
             val ratingColor = when {
                 card.ratingUnavailable -> MaterialTheme.colorScheme.onSurfaceVariant
                 isSystemInDarkTheme() -> backdropColors.accentColor
@@ -842,7 +842,7 @@ private fun WidgetRatingColumn(
                 Text(
                     text = rating,
                     style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = if (card.ratingUnavailable) FontWeight.Normal else FontWeight.Bold,
+                        fontWeight = FontWeight.Normal,
                     ).withTabularFigures(),
                     color = ratingColor,
                 )

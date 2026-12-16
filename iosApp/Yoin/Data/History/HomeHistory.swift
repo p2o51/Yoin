@@ -15,7 +15,7 @@ struct JBISignal: Hashable, Sendable {
     var subtitle: String
     /// "%.1f", or "N/A".
     var score: String
-    /// No score: the card's N/A, set quieter than a score (YOI-101).
+    /// No score: the card's N/A, in the secondary text colour (YOI-101).
     var isUnscored: Bool { score == HomeHistory.noScoreText }
     /// A date ("Nov 1") or "Based on 4/10 tracks"; nil hides it.
     var basis: String?

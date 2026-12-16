@@ -25,8 +25,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Review renders of Jump Back In's 1×2s with and without a score (YOI-101): the unscored card's N/A sits beside
- * a scored one, so the two weights can be compared. Not a check: skipped unless YOIN_RENDER_OUT names a folder.
+ * Review renders of Jump Back In's 1×2s with and without a score (YOI-101): both in the regular weight, the score
+ * in the cover's tint and N/A in the secondary text colour, side by side. Not a check: skipped unless
+ * YOIN_RENDER_OUT names a folder.
  * Files are `<YOIN_RENDER_OUT>/<YOIN_RENDER_TAG>-no-score-<theme>-<lang>.png` (tag defaults to "now").
  *
  * `YOIN_RENDER_OUT=/path YOIN_RENDER_TAG=after ./gradlew :app:testDebugUnitTest --tests '*HomeNoScoreCardRenders'`
