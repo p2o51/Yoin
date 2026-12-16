@@ -36,11 +36,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -142,9 +144,13 @@ fun InboxImageScreen(
     BackHandler(enabled = state.fix != null) { actions.closeFix() }
     BackHandler(enabled = state.fix == null && state.bigBang != null) { actions.closeBigBang() }
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Workbench(state, actions, onBack, ImageTools(onLens, onGoogle, onCopy))
-        val fix = state.fix
-        if (fix != null) FixPanel(fix, actions)
+        // The page draws its own surface, not a Surface: icons and text without a colour of their own take the
+        // theme's on-surface (the default is black, lost on the dark theme).
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Workbench(state, actions, onBack, ImageTools(onLens, onGoogle, onCopy))
+            val fix = state.fix
+            if (fix != null) FixPanel(fix, actions)
+        }
     }
 }
 
@@ -217,7 +223,12 @@ private fun TopRow(state: InboxImageScreenState, actions: InboxImageActions, onB
         if (!state.gone && state.loaded) {
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.handPointer()) {
-                    Icon(YoinSymbols.MoreVertical, contentDescription = stringResource(R.string.inbox_image_more))
+                    // Its own colour: nothing above it sets one, and the default is black, lost on the dark theme.
+                    Icon(
+                        YoinSymbols.MoreVertical,
+                        contentDescription = stringResource(R.string.inbox_image_more),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
                 YoinDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     val text = state.text
@@ -240,7 +251,7 @@ private fun TopRow(state: InboxImageScreenState, actions: InboxImageActions, onB
                             actions.reread()
                         },
                     )
-                    if (!state.cleared && state.reading != InboxImageReading.Working) {
+                    if (!state.cleared && state.reading != InboxImageReading.Working && state.reading != InboxImageReading.Downloading) {
                         YoinDropdownMenuItem(
                             text = stringResource(R.string.inbox_image_clear),
                             leadingIcon = { Icon(YoinSymbols.DeleteSweep, contentDescription = null) },
@@ -373,6 +384,7 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
     }
     val quiet = when {
         state.reading == InboxImageReading.NoText -> stringResource(R.string.inbox_image_no_text_body)
+        state.reading == InboxImageReading.Downloading -> stringResource(R.string.inbox_image_downloading_body)
         state.cleared -> stringResource(R.string.inbox_image_cleared_body)
         state.failed -> stringResource(R.string.inbox_image_failed_body)
         state.reading == InboxImageReading.Done && state.songs.isEmpty() -> stringResource(R.string.inbox_image_none_body)
@@ -469,9 +481,15 @@ private fun PrivacyLine(state: InboxImageScreenState) {
             color = scheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        if (state.reading == InboxImageReading.Working) {
+        if (state.reading == InboxImageReading.Working || state.reading == InboxImageReading.Downloading) {
             Text(
-                stringResource(if (state.text == null) R.string.inbox_image_reading else R.string.inbox_image_looking),
+                stringResource(
+                    when {
+                        state.reading == InboxImageReading.Downloading -> R.string.inbox_image_downloading
+                        state.text == null -> R.string.inbox_image_reading
+                        else -> R.string.inbox_image_looking
+                    },
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.primary,
             )
@@ -556,7 +574,7 @@ private fun SongRow(song: ImageSongUi, actions: InboxImageActions) {
     }
 }
 
-/** A name read but not found: the words, 改 (search them here) and 在 Yoin 里搜. */
+/** A name read but not found: the words, 改 (search them here) and Library search (a round button: the row is narrow). */
 @Composable
 private fun NotFoundRow(song: ImageSongUi, actions: InboxImageActions) {
     val scheme = MaterialTheme.colorScheme
@@ -574,8 +592,9 @@ private fun NotFoundRow(song: ImageSongUi, actions: InboxImageActions) {
             modifier = Modifier.weight(1f).squeezeClick { actions.highlight(song.key) },
         )
         SmallAction(stringResource(R.string.inbox_image_fix)) { actions.openFix(song.key) }
-        Spacer(Modifier.width(6.dp))
-        SmallAction(stringResource(R.string.inbox_image_elsewhere)) { actions.searchElsewhere(song.candidate) }
+        IconButton(onClick = { actions.searchElsewhere(song.candidate) }, modifier = Modifier.handPointer()) {
+            Icon(YoinSymbols.Search, contentDescription = stringResource(R.string.inbox_image_elsewhere), tint = scheme.primary)
+        }
         IconButton(onClick = { actions.tearOff(song.key) }, modifier = Modifier.handPointer()) {
             Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.inbox_image_tear_off), tint = scheme.onSurfaceVariant)
         }
@@ -1011,10 +1030,11 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
             )
         }
         Spacer(Modifier.height(8.dp))
-        FlowRow(
+        // The picked words' own actions on one line, the two searches on the next, each half the width: tidy at any
+        // width the pane has (a tablet's right pane is narrow).
+        Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
         ) {
             val all = bang.tiles.isNotEmpty() && bang.picked.size == bang.tiles.size
@@ -1022,10 +1042,23 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
             if (bang.query.isNotBlank()) {
                 SmallAction(stringResource(R.string.inbox_bigbang_copy)) { tools.onCopy(bang.query) }
             }
-            Spacer(Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
             val ready = bang.query.isNotBlank()
-            SearchButton(stringResource(R.string.inbox_image_google_search), primary = false, enabled = ready) { tools.onGoogle(bang.query.trim()) }
-            SearchButton(stringResource(R.string.inbox_image_yoin_search), primary = true, enabled = ready, onClick = actions::searchBigBang)
+            SearchButton(
+                stringResource(R.string.inbox_image_google_search),
+                primary = false,
+                enabled = ready,
+                modifier = Modifier.weight(1f),
+            ) { tools.onGoogle(bang.query.trim()) }
+            SearchButton(
+                stringResource(R.string.inbox_image_yoin_search),
+                primary = true,
+                enabled = ready,
+                modifier = Modifier.weight(1f),
+                onClick = actions::searchBigBang,
+            )
         }
         Box(Modifier.padding(end = 8.dp, top = 6.dp)) {
             SearchResults(state.search, actions, onPick = null)
@@ -1034,7 +1067,7 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
 }
 
 @Composable
-private fun SearchButton(label: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun SearchButton(label: String, primary: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val container = when {
         !enabled -> scheme.surfaceContainerHighest
@@ -1047,15 +1080,15 @@ private fun SearchButton(label: String, primary: Boolean, enabled: Boolean, onCl
         else -> scheme.onSecondaryContainer
     }
     Box(
-        Modifier
+        modifier
             .heightIn(min = 48.dp)
             .then(if (enabled) Modifier.squeezeClick(label = label, onClick = onClick) else Modifier)
             .clip(CircleShape)
             .background(container)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = content)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

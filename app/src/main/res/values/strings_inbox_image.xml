@@ -20,6 +20,7 @@
     </plurals>
     <string name="inbox_image_reading">Reading the words</string>
     <string name="inbox_image_looking">Looking for songs</string>
+    <string name="inbox_image_downloading">Downloading the text reader…</string>
     <plurals name="inbox_image_found">
         <item quantity="one">%d song found</item>
         <item quantity="other">%d songs found</item>
@@ -52,7 +53,7 @@
     <string name="inbox_image_torn">Taken off</string>
     <string name="inbox_image_confirm">That\'s it</string>
     <string name="inbox_image_fix">Fix</string>
-    <string name="inbox_image_elsewhere">Search in Yoin</string>
+    <string name="inbox_image_elsewhere">Open in Library search</string>
     <string name="inbox_image_fix_title">Pick the right song</string>
     <string name="inbox_image_fix_none">Nothing found for these words.</string>
     <string name="inbox_image_tag_live">Live</string>
@@ -63,7 +64,8 @@
     <string name="inbox_image_lens_chooser">Look up this picture</string>
     <string name="inbox_image_lens_failed">Couldn\'t hand the picture over.</string>
     <string name="inbox_image_no_text_body">No words in this picture. Google Lens can look at what\'s in it.</string>
-    <string name="inbox_image_failed_body">Couldn\'t read it yet. The text reader may still be downloading.</string>
+    <string name="inbox_image_downloading_body">The first time, the text reader has to download. It takes a minute or two, and the picture is read as soon as it\'s here.</string>
+    <string name="inbox_image_failed_body">Couldn\'t read it. Try Read again in the ⋮ menu.</string>
     <string name="inbox_image_cleared_body">What was read is cleared.</string>
     <string name="inbox_image_none_body">No song names found in the words.</string>
     <string name="inbox_image_reread">Read again</string>

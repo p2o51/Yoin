@@ -437,6 +437,7 @@ private fun ImageCaption(row: InboxRowUi, image: InboxImageUi, now: Long) {
         InboxImageReading.Working -> stringResource(
             if (image.stickers.isEmpty() && image.reviewCount == 0) R.string.inbox_image_reading else R.string.inbox_image_looking,
         )
+        InboxImageReading.Downloading -> stringResource(R.string.inbox_image_downloading)
         InboxImageReading.NoText -> stringResource(R.string.inbox_image_no_text)
         InboxImageReading.NotRead -> stringResource(R.string.inbox_image_not_read)
         InboxImageReading.Done -> when {

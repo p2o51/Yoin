@@ -27,7 +27,8 @@ data class InboxImageRow(
     /** The app it was shared from, as it names itself ("微博"); null when picked or not known. */
     val appName: String?,
     /**
-     * [TEXT_PENDING], [TEXT_READ], [TEXT_NONE] (read, nothing there), [TEXT_FAILED], or [TEXT_CLEARED] (清除识别结果:
+     * [TEXT_PENDING], [TEXT_READ], [TEXT_NONE] (read, nothing there), [TEXT_WAITING] (no text recognizer on the device
+     * yet: Play services is still fetching them; read once one is), [TEXT_FAILED], or [TEXT_CLEARED] (清除识别结果:
      * the listener took what was read away; read again only when asked).
      */
     val textState: String,
@@ -51,6 +52,7 @@ data class InboxImageRow(
         const val TEXT_PENDING = "pending"
         const val TEXT_READ = "read"
         const val TEXT_NONE = "none"
+        const val TEXT_WAITING = "waiting"
         const val TEXT_FAILED = "failed"
         const val TEXT_CLEARED = "cleared"
 

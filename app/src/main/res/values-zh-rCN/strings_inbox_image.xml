@@ -19,6 +19,7 @@
     </plurals>
     <string name="inbox_image_reading">正在读图里的字</string>
     <string name="inbox_image_looking">正在找歌</string>
+    <string name="inbox_image_downloading">正在下载识字模型…</string>
     <plurals name="inbox_image_found">
         <item quantity="other">找到 %d 首</item>
     </plurals>
@@ -49,7 +50,7 @@
     <string name="inbox_image_torn">已撕掉</string>
     <string name="inbox_image_confirm">就是这首</string>
     <string name="inbox_image_fix">改</string>
-    <string name="inbox_image_elsewhere">在 Yoin 里搜</string>
+    <string name="inbox_image_elsewhere">去资料库搜索</string>
     <string name="inbox_image_fix_title">选对的那首</string>
     <string name="inbox_image_fix_none">这些字没搜到歌。</string>
     <string name="inbox_image_tag_live">现场</string>
@@ -60,7 +61,8 @@
     <string name="inbox_image_lens_chooser">用这张图搜</string>
     <string name="inbox_image_lens_failed">没能把图片交出去。</string>
     <string name="inbox_image_no_text_body">这张图里没有字。可以交给 Google Lens 看看画面里有什么。</string>
-    <string name="inbox_image_failed_body">暂时没读出来，文字识别可能还在下载。</string>
+    <string name="inbox_image_downloading_body">第一次用要先下载识字模型，一两分钟。下好了会自动读这张图。</string>
+    <string name="inbox_image_failed_body">没读出来。可以在右上角 ⋮ 里重新识别。</string>
     <string name="inbox_image_cleared_body">识别结果已清除。</string>
     <string name="inbox_image_none_body">字里没找到歌名。</string>
     <string name="inbox_image_reread">重新识别</string>

@@ -72,7 +72,7 @@ class InboxScrapbookRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    enum class Screen { Scrapbook, Opened, Words, WordsOpen, Lens }
+    enum class Screen { Scrapbook, Opened, Words, WordsOpen, WordsNone, Downloading, Lens }
 
     private sealed interface Phase {
         data object Blank : Phase
@@ -159,6 +159,14 @@ class InboxScrapbookRenders {
             Screen.Opened -> InboxImageScreen(xhsState(cover), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.Words -> InboxImageScreen(wordsState(cover, open = false), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.WordsOpen -> InboxImageScreen(wordsState(cover, open = true), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.WordsNone -> InboxImageScreen(
+                wordsState(cover, open = true).let { it.copy(search = it.search.copy(hits = emptyList())) },
+                object : InboxImageActions {},
+                onBack = {},
+                onLens = {},
+                onCopy = {},
+            )
+            Screen.Downloading -> InboxImageScreen(downloadingState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.Lens -> InboxImageScreen(photoState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
         }
     }
@@ -345,6 +353,21 @@ class InboxScrapbookRenders {
                     ImageHitUi("h3", "nav", "さよーならまたいつか！", "米津玄師", "LOST CORNER", cover("al1", 21), "Navidrome", emptyList(), saved = true),
                 ),
             ),
+        )
+    }
+
+    /** A fresh install: the text reader is still downloading, and the page says so instead of failing. */
+    private fun downloadingState(): InboxImageScreenState {
+        val p = pictures.getValue("weibo")
+        return InboxImageScreenState(
+            loaded = true,
+            filePath = p.path,
+            mimeType = "image/png",
+            width = p.width,
+            height = p.height,
+            screenshot = true,
+            appName = "微博",
+            reading = InboxImageReading.Downloading,
         )
     }
 

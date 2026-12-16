@@ -120,6 +120,7 @@ class InboxImageViewModel internal constructor(
         }
         val reading = when (image.textState) {
             InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
+            InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
             InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
             InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
             else -> if (image.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
@@ -297,6 +298,8 @@ class InboxImageViewModel internal constructor(
 
     init {
         viewModelScope.launch { profiles.collect { profilesNow = it } }
+        // A read that failed or waited for the text reader is tried again as the page opens.
+        viewModelScope.launch { images.opened(entryId) }
     }
 
     private fun noAccounts(): Boolean = profilesNow.isEmpty()

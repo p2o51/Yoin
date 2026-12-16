@@ -270,8 +270,15 @@ interface InboxDao {
     )
     suspend fun listedImagesToWork(): List<InboxImageRow>
 
-    @Query("UPDATE inbox_images SET textState = 'pending' WHERE textState = 'failed'")
+    @Query("UPDATE inbox_images SET textState = 'pending' WHERE textState = 'failed' OR textState = 'waiting'")
     suspend fun retryFailedImages()
+
+    @Query("UPDATE inbox_images SET textState = 'pending' WHERE textState = 'waiting'")
+    suspend fun retryWaitingImages()
+
+    /** One image read again if its last read failed or waited for the recognizers; true when it was. */
+    @Query("UPDATE inbox_images SET textState = 'pending' WHERE entryId = :entryId AND (textState = 'failed' OR textState = 'waiting')")
+    suspend fun retryImage(entryId: String): Int
 
     @Query("SELECT * FROM inbox_images WHERE contentHash = :hash LIMIT 1")
     suspend fun imageByHash(hash: String): InboxImageRow?

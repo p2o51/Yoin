@@ -595,8 +595,14 @@ class InboxRepository(
 
     suspend fun imagesToWork(): List<InboxImageRow> = dao.listedImagesToWork()
 
-    /** Reads that failed (the models still downloading) are tried again. */
+    /** Reads that failed or waited for the text recognizers are tried again. */
     suspend fun retryFailedImages() = dao.retryFailedImages()
+
+    /** Reads that waited for the text recognizers are tried again (more of them are here now). */
+    suspend fun retryWaitingImages() = dao.retryWaitingImages()
+
+    /** [entryId] read again if its last read failed or waited; true when it will be. */
+    suspend fun retryImage(entryId: String): Boolean = dao.retryImage(entryId) > 0
 
     suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?) =
         dao.setImageText(entryId, state, text, linesJson, clock())

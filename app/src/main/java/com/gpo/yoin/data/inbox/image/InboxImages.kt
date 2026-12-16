@@ -146,22 +146,25 @@ class InboxImages(
 
     /**
      * The worker: on each poke (and once now), every listed image not yet read is read, and every one read whose
-     * names weren't looked for yet is checked. One at a time, off the main thread. A read that fails (the models
-     * still downloading) is kept as failed and tried again on the next poke after [RETRY_MS].
+     * names weren't looked for yet is checked. One at a time, off the main thread. A read that finds no text
+     * recognizer on the device yet waits ([InboxImageRow.TEXT_WAITING]) while [models] asks Play services for them
+     * and reads it the moment one is here; one read while some were still missing is read again once all are. A read
+     * that fails otherwise is kept as failed and tried again after [RETRY_DELAYS], and when its page is opened.
      */
     fun start(scope: CoroutineScope): Job = scope.launch {
+        workScope = this
         launch { watch(this) }
-        // What failed last time (the models were still downloading) is tried again.
+        // What failed or waited last time is tried again.
         repository.retryFailedImages()
         poke()
         var retries = 0
         for (signal in work) {
             failedThisRound = false
             runCatching { workAll() }.onFailure { if (it is CancellationException) throw it }
-            if (failedThisRound && retries < MAX_RETRIES) {
-                retries++
+            if (failedThisRound && retries < RETRY_DELAYS.size) {
+                val wait = RETRY_DELAYS[retries++]
                 launch {
-                    delay(RETRY_MS)
+                    delay(wait)
                     repository.retryFailedImages()
                     poke()
                 }
@@ -171,6 +174,41 @@ class InboxImages(
 
     @Volatile
     private var failedThisRound = false
+
+    @Volatile
+    private var workScope: CoroutineScope? = null
+
+    /** Entries read while some recognizers were still downloading: read again once all are here. */
+    private val partial: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
+
+    private var watches = 0
+
+    private val models = TextModelWatch(reader, onMore = { _, all -> modelsArrived(all) })
+
+    /** Waits for the recognizers still missing (one watch at a time, [MAX_WATCHES] in one run of the app). */
+    private fun watchModels(ready: Set<OcrScript>) {
+        val scope = workScope ?: return
+        synchronized(models) {
+            if (models.watching || watches >= MAX_WATCHES) return
+            watches++
+            models.start(scope, ready)
+        }
+    }
+
+    /** More recognizers are here: what waited is read now; once all are, what was read without some is read again. */
+    private suspend fun modelsArrived(all: Boolean) {
+        repository.retryWaitingImages()
+        if (all) {
+            val again = synchronized(partial) { partial.toList().also { partial.clear() } }
+            for (entryId in again) {
+                val row = repository.image(entryId) ?: continue
+                // Not when the listener has worked on its songs since (saved, torn off or picked one).
+                val touched = ImageSong.decode(row.songsJson).any { it.saved || it.dismissed || it.fixed }
+                if (row.textState == InboxImageRow.TEXT_READ && !touched) repository.rereadImage(entryId)
+            }
+        }
+        poke()
+    }
 
     private suspend fun workAll() {
         for (row in repository.imagesToWork()) {
@@ -188,18 +226,31 @@ class InboxImages(
             repository.setImageText(row.entryId, InboxImageRow.TEXT_FAILED, null, null)
             return
         }
-        val read = try {
-            reader.read(file)
+        val outcome = try {
+            Result.success(reader.read(file))
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Exception) {
-            failedThisRound = true
-            null
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-        when {
-            read == null -> repository.setImageText(row.entryId, InboxImageRow.TEXT_FAILED, null, null)
-            read.isEmpty -> repository.setImageText(row.entryId, InboxImageRow.TEXT_NONE, null, null)
-            else -> repository.setImageText(row.entryId, InboxImageRow.TEXT_READ, read.text, OcrText.encode(read.lines))
+        val read = outcome.getOrNull()
+        when (val state = textStateOf(outcome)) {
+            InboxImageRow.TEXT_READ -> {
+                repository.setImageText(row.entryId, state, read!!.text.text, OcrText.encode(read.text.lines))
+                if (read.partial) {
+                    partial += row.entryId
+                    watchModels(OcrScript.entries.toSet() - read.missing)
+                }
+            }
+            InboxImageRow.TEXT_WAITING -> {
+                repository.setImageText(row.entryId, state, null, null)
+                watchModels(OcrScript.entries.toSet() - (read?.missing ?: OcrScript.entries.toSet()))
+            }
+            InboxImageRow.TEXT_FAILED -> {
+                failedThisRound = true
+                repository.setImageText(row.entryId, state, null, null)
+            }
+            else -> repository.setImageText(row.entryId, state, null, null)
         }
     }
 
@@ -223,6 +274,11 @@ class InboxImages(
     suspend fun reread(entryId: String) {
         repository.rereadImage(entryId)
         poke()
+    }
+
+    /** Its page opened: a read that failed or waited for the recognizers is tried again now. */
+    suspend fun opened(entryId: String) {
+        if (repository.retryImage(entryId)) poke()
     }
 
     /** 清除识别结果: the text read and the songs found go; the picture stays. */
@@ -373,9 +429,26 @@ class InboxImages(
         /** How long a copy outlives its entry leaving the list: the archive's Undo has had its time. */
         const val GRACE_MS: Long = 30_000L
 
-        /** How long after a failed read the worker tries again, and how many times in one run of the app. */
-        const val RETRY_MS: Long = 60_000L
-        private const val MAX_RETRIES = 5
+        /** How long after a failed read the worker tries again: once after each, in one run of the app. */
+        val RETRY_DELAYS: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L)
+
+        /** Most watches for the recognizers in one run of the app (one that came and went keeps it from looping). */
+        private const val MAX_WATCHES = 8
+
+        /**
+         * What a read comes to: read (some recognizers may be missing), nothing there, waiting for the recognizers
+         * (none here yet; or only some, and they found nothing: the missing ones may), or failed.
+         */
+        internal fun textStateOf(outcome: Result<InboxTextRead>): String {
+            val read = outcome.getOrElse { e ->
+                return if (e is TextModelsMissing) InboxImageRow.TEXT_WAITING else InboxImageRow.TEXT_FAILED
+            }
+            return when {
+                !read.text.isEmpty -> InboxImageRow.TEXT_READ
+                read.partial -> InboxImageRow.TEXT_WAITING
+                else -> InboxImageRow.TEXT_NONE
+            }
+        }
 
         /** The largest picture taken in. */
         const val MAX_INPUT_BYTES: Long = 40L * 1024 * 1024

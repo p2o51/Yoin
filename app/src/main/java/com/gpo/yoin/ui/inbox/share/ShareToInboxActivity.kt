@@ -64,7 +64,9 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Share to Yoin (YOI-46): Yoin in another app's share sheet ("存入收件箱 / Save to Inbox"), for text with a music
@@ -116,8 +118,19 @@ class ShareToInboxActivity : ComponentActivity() {
         show(startFiles(files, again = true))
     }
 
+    /**
+     * Files are read through the grant the share came with, and that grant lasts only as long as this activity: the
+     * copy into the app must be done before it finishes ([finishWhenCopied]).
+     */
+    private var copying: StateFlow<ShareToInboxState>? = null
+
+    private var finishing = false
+
     /** Pictures (YOI-97) go in as image entries; anything else as audio. */
-    private fun startFiles(files: List<Uri>, again: Boolean = false): StateFlow<ShareToInboxState> {
+    private fun startFiles(files: List<Uri>, again: Boolean = false): StateFlow<ShareToInboxState> =
+        startFilesNow(files, again).also { copying = it }
+
+    private fun startFilesNow(files: List<Uri>, again: Boolean): StateFlow<ShareToInboxState> {
         val images = files.filter { isImage(it) }
         return if (images.isNotEmpty()) {
             model.startImages(images.map { sharedImageOf(contentResolver, it, intent?.type) }, sourceAppName(), again)
@@ -168,7 +181,7 @@ class ShareToInboxActivity : ComponentActivity() {
                     ShareToInboxHost(
                         state = state,
                         onOpen = { shown -> open(shown) },
-                        onFinished = { finish() },
+                        onFinished = ::finishWhenCopied,
                         onKeepText = ::keepText,
                     )
                 }
@@ -235,6 +248,26 @@ class ShareToInboxActivity : ComponentActivity() {
         finish()
     }
 
+    /**
+     * The sheet is done. Shared files still being copied in (the sheet dismissed at once, a large picture): the
+     * window goes now, out of the way, but the activity — and with it the share's grant to read them — stays until
+     * the copy is done ([COPY_WAIT_MS] at most).
+     */
+    private fun finishWhenCopied() {
+        val session = copying
+        if (session == null || session.value != ShareToInboxState.Saving) {
+            finish()
+            return
+        }
+        if (finishing) return
+        finishing = true
+        moveTaskToBack(true)
+        lifecycleScope.launch {
+            withTimeoutOrNull(COPY_WAIT_MS) { session.first { it != ShareToInboxState.Saving } }
+            finish()
+        }
+    }
+
     override fun finish() {
         super.finish()
         // The sheet's own fall is the motion: no window animation on top of it.
@@ -271,6 +304,9 @@ class ShareToInboxActivity : ComponentActivity() {
         @VisibleForTesting
         @Volatile
         var testDependencies: Dependencies? = null
+
+        /** The longest the activity outlives its sheet for shared files still being copied in. */
+        const val COPY_WAIT_MS = 60_000L
 
         /** Settled and untouched this long, the sheet goes (TalkBack asks for longer: the system's own time). */
         const val IDLE_DISMISS_MS = 2_500L

@@ -112,6 +112,9 @@ enum class InboxImageReading {
     /** Its text is being read, or its names looked for. */
     Working,
 
+    /** Waiting for the text reader: Play services is still downloading it (a fresh install); read once it is here. */
+    Downloading,
+
     /** Read; songs found, likely, or none. */
     Done,
 
@@ -137,6 +140,7 @@ internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxIm
     val songs = ImageSong.decode(row.songsJson).filterNot { it.dismissed }
     val reading = when (row.textState) {
         InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
+        InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
         InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
         InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
         else -> if (row.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
