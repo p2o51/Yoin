@@ -128,6 +128,7 @@ internal fun AlbumStickiesDemo(playing: Boolean) {
             scrollState = scroll,
             backlinks = emptyList(),
             modifier = Modifier.fillMaxSize().demoTarget("scrapPaper"),
+            shareable = false,
         )
     }
 }
@@ -223,6 +224,7 @@ internal fun MentionedInDemo(playing: Boolean) {
                         onEditReview = {},
                         backlinks = emptyList(),
                         modifier = Modifier.fillMaxSize(),
+                        shareable = false,
                     )
                 } else {
                     AlbumScrapbookPage(
@@ -237,6 +239,7 @@ internal fun MentionedInDemo(playing: Boolean) {
                         scrollState = scroll,
                         backlinks = backlinks,
                         modifier = Modifier.fillMaxSize().demoTarget("scrapPage"),
+                        shareable = false,
                     )
                 }
             }
@@ -446,6 +449,7 @@ internal fun AlbumAboutDemo(playing: Boolean) {
             onEditReview = {},
             backlinks = emptyList(),
             modifier = Modifier.fillMaxSize(),
+            shareable = false,
         )
         // The card opens its sheet in a window of its own: over the card's band, the phone's sheet opens instead.
         Box(

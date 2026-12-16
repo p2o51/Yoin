@@ -129,7 +129,7 @@
     <string name="detail_playlist_cancel_rename">取消</string>
     <string name="detail_playlist_empty_hero">此播放列表为空。</string>
     <string name="detail_playlist_empty_list">此播放列表为空。</string>
-    <string name="detail_playlist_tracks_unavailable">Spotify 只向本应用提供你创建或参与协作的歌单里的歌曲。要播放这个歌单，请从 ▾ 菜单在 Spotify 中打开。</string>
+    <string name="detail_playlist_tracks_unavailable">Spotify 只让 Yoin 读取你创建或协作的歌单里的歌。要播放这个歌单，请从 ▾ 菜单在 Spotify 中打开。</string>
     <string name="detail_playlist_length">时长</string>
     <plurals name="detail_playlist_tracks">
         <item quantity="other">%1$d 首曲目</item>
@@ -299,4 +299,9 @@
     <string name="detail_album_link_picker_others">其他专辑</string>
     <string name="detail_album_link_picker_empty">你还没有在其他专辑上留过记录。</string>
     <string name="detail_album_link_picker_no_match">没有符合的专辑。</string>
+    <!-- YOI-94: the album About and the review as share images. -->
+    <string name="album_share_about_eyebrow">关于这张专辑</string>
+    <string name="album_share_from_service">来自 %1$s</string>
+    <string name="album_share_about">把关于分享为图片</string>
+    <string name="album_share_review">把评论分享为图片</string>
 </resources>

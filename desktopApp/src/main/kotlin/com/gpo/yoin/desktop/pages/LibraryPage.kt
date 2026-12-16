@@ -1,5 +1,11 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.res.library_index_month_pattern
+import com.gpo.yoin.desktop.res.library_index_short_month_pattern
+import com.gpo.yoin.desktop.res.library_recents_not_opened
+import com.gpo.yoin.desktop.res.library_recents_this_month
+import com.gpo.yoin.desktop.res.library_recents_this_week
+import com.gpo.yoin.desktop.res.library_recents_today
 import com.gpo.yoin.desktop.shell.itemPlacement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.desktop.shell.desktopClickable
@@ -111,6 +117,7 @@ object LibraryTags {
     const val SORT = "library.sort"
     const val LAYOUT = "library.layout"
     const val GRID = "library.grid"
+    const val EXIT_FULL_SCREEN = "library.exitFullScreen"
     fun chip(f: LibraryFilter) = "library.chip.${f.name}"
     fun cell(key: String) = "library.cell.$key"
 }
@@ -178,9 +185,13 @@ private data class LibraryStoreSlice(
     val plays: List<com.gpo.yoin.desktop.data.PlayRecord>,
 )
 
+/**
+ * The one Library's full screen (YOI-93): the Library panel filling the content area. [onExitFullScreen] puts a key at
+ * the head's end that gives the page back (⌘2).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryPage(app: YoinApp) {
+fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     LibraryBench.pageOpened()
     val view by app.libraryFeed.state.collectAsState()
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
@@ -235,7 +246,15 @@ fun LibraryPage(app: YoinApp) {
                 }
                 Spacer(Modifier.width(16.dp))
             }
-            LibraryStatus(view, Modifier.weight(1f))
+            // The status line takes the rest of the row (it may be empty), so the collapse key keeps the row's end.
+            Box(Modifier.weight(1f)) { LibraryStatus(view) }
+            if (onExitFullScreen != null) {
+                RoundKey(
+                    YoinSymbols.CloseFullscreen, stringResource(Res.string.library_exit_full_screen), onExitFullScreen,
+                    modifier = Modifier.testTag(LibraryTags.EXIT_FULL_SCREEN), keys = "${com.gpo.yoin.desktop.shell.CMD} 2", size = 36.dp, iconSize = 18.dp,
+                    fire = ClickFire.Press,
+                )
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.popAnchor(app, Anchors.LIBRARY_CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -323,8 +342,17 @@ fun LibraryPage(app: YoinApp) {
                     if (query.isBlank()) base else base.filter { it.track.title.contains(query, true) || it.track.artist.contains(query, true) }
                 }
                 val paging = filter == LibraryFilter.SONGS && query.isBlank()
+                // The fast scroller's sections for this order (Android LibraryIndex): letters, months, Today / This week ….
+                val words = rememberIndexWords()
+                val sections = remember(cells, sort, lastSeen, words) {
+                    LibraryIndex.of(
+                        cells, sort, source == DesktopSource.SUBSONIC, lastSeen, app.clock(), app.zone,
+                        java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek, words,
+                    )
+                }
                 CollectionGrid(
                     app, cells, songs,
+                    sections = sections,
                     layout = layout,
                     inAll = filter == LibraryFilter.ALL,
                     onNearEnd = if (paging && !view.songsEnd) ({ app.libraryFeed.loadMoreSongs() }) else null,
@@ -404,6 +432,8 @@ private fun CollectionGrid(
     benchKey: Any? = null,
     /** Changes when a read ends (the feed refreshed, a page landed): still near the end, the next page is asked for. */
     pageAgain: Any? = null,
+    /** The fast scroller's sections ([LibraryIndex]); the collections' grid only (Songs pages on, with the plain bar). */
+    sections: List<ScrollSection> = emptyList(),
 ) {
     val labels = menuLabels()
     val grid = rememberLazyGridState()
@@ -431,7 +461,8 @@ private fun CollectionGrid(
         if (list) GridCells.Adaptive(320.dp) else GridCells.Adaptive(116.dp),
         state = grid,
         modifier = Modifier.testTag(LibraryTags.GRID),
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        // The top 6: the first row's hover layer reaches past its cells (CellOutset).
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = CellOutset, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (list) 12.dp else 16.dp),
     ) {
@@ -472,7 +503,31 @@ private fun CollectionGrid(
             }
         }
     }
-    PageScrollbar(grid)
+    if (songs.isEmpty() && footer == null) LibraryFastScroller(grid, cells.size, sections) else PageScrollbar(grid)
+    }
+}
+
+/** The fast scroller's words in the app's language: Recents' relative sections and the month formats. */
+@Composable
+private fun rememberIndexWords(): LibraryIndex.Words {
+    val today = stringResource(Res.string.library_recents_today)
+    val week = stringResource(Res.string.library_recents_this_week)
+    val month = stringResource(Res.string.library_recents_this_month)
+    val never = stringResource(Res.string.library_recents_not_opened)
+    val monthPattern = stringResource(Res.string.library_index_month_pattern)
+    val shortPattern = stringResource(Res.string.library_index_short_month_pattern)
+    return remember(today, week, month, never, monthPattern, shortPattern) {
+        val locale = java.util.Locale.getDefault()
+        val long = java.time.format.DateTimeFormatter.ofPattern(monthPattern, locale)
+        val short = java.time.format.DateTimeFormatter.ofPattern(shortPattern, locale)
+        object : LibraryIndex.Words {
+            override val today = today
+            override val thisWeek = week
+            override val thisMonth = month
+            override val notOpened = never
+            override fun month(ms: Long, zone: java.time.ZoneId) = long.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+            override fun shortMonth(ms: Long, zone: java.time.ZoneId) = short.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+        }
     }
 }
 
@@ -493,7 +548,7 @@ fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.
 private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover)) {
-        CoverWithPlay(app, a, hover) {
+        CoverWithPlay(app, a, morphs = false) {
             CoverImage(
                 a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
                 if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
@@ -523,10 +578,10 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
     val v = MaterialTheme.colorScheme.onSurfaceVariant
     val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a, hover).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, a, hover, keySize = 28.dp) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
+        CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = 56.dp, interactionSource = m) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {

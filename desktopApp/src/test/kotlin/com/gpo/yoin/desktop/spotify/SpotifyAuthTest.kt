@@ -57,7 +57,7 @@ class SpotifyAuthTest {
     @Test
     fun should_signInWithPkce_when_theCallbackComesBack() = runBlocking {
         lateinit var signIn: SpotifySignIn
-        signIn = SpotifySignIn(http, openUrl = { url -> Thread { signIn.handleCallback(followAuthorize(url)) }.start() }, authBase = server.base, apiBase = server.base)
+        signIn = SpotifySignIn(http, openUrl = { url -> Thread { signIn.handleCallback(followAuthorize(url)) }.start() }, authBase = server.base, apiBase = server.base, loopback = false)
         val r = signIn.signIn("client-123")
         assertIs<SpotifySignIn.Result.Success>(r)
         assertEquals("user1", r.me.id)
@@ -72,7 +72,7 @@ class SpotifyAuthTest {
         lateinit var signIn: SpotifySignIn
         signIn = SpotifySignIn(http, openUrl = { url ->
             Thread { signIn.handleCallback(followAuthorize(url).replace(Regex("state=[^&]+"), "state=forged")) }.start()
-        }, authBase = server.base, apiBase = server.base)
+        }, authBase = server.base, apiBase = server.base, loopback = false)
         val r = signIn.signIn("client-123")
         assertIs<SpotifySignIn.Result.Failed>(r)
         assertTrue(r.message.contains("state"))
@@ -81,8 +81,58 @@ class SpotifyAuthTest {
     @Test
     fun should_beCancelled_when_theUserDeclines() = runBlocking {
         lateinit var signIn: SpotifySignIn
-        signIn = SpotifySignIn(http, openUrl = { Thread { signIn.handleCallback("yoin://auth/spotify/callback?error=access_denied&state=x") }.start() }, authBase = server.base, apiBase = server.base)
+        signIn = SpotifySignIn(http, openUrl = { Thread { signIn.handleCallback("yoin://auth/spotify/callback?error=access_denied&state=x") }.start() }, authBase = server.base, apiBase = server.base, loopback = false)
         assertEquals(SpotifySignIn.Result.Cancelled, signIn.signIn("client-123"))
+    }
+
+    @Test
+    fun should_useTheRegisteredLoopbackRedirect_onEveryOs() {
+        assertEquals("http://127.0.0.1:${SpotifyAuthConfig.LOOPBACK_PORT}/callback", SpotifyAuthConfig.LOOPBACK_REDIRECT_URI)
+        // YOI-95: the Mac too (yoin:// went to an old iPad build of Yoin); the URL scheme only on request.
+        assertTrue(SpotifyAuthConfig.usesLoopback)
+        assertEquals(SpotifyAuthConfig.LOOPBACK_REDIRECT_URI, SpotifyAuthConfig.redirectUri, "Settings shows the URI this OS signs in with")
+        if (com.gpo.yoin.desktop.DesktopOs.isMac) {
+            System.setProperty("yoin.spotify.urlScheme", "1")
+            try {
+                assertEquals(SpotifyAuthConfig.REDIRECT_URI, SpotifyAuthConfig.redirectUri)
+            } finally {
+                System.clearProperty("yoin.spotify.urlScheme")
+            }
+        }
+        val url = SpotifyAuthService(http, "https://accounts.example").authorizeUrl("c", "chal", "st8", redirectUri = SpotifyAuthConfig.LOOPBACK_REDIRECT_URI)
+        assertTrue("redirect_uri=http%3A%2F%2F127.0.0.1%3A${SpotifyAuthConfig.LOOPBACK_PORT}%2Fcallback" in url, url)
+    }
+
+    @Test
+    fun should_signInThroughTheLoopbackListener_when_offTheMac() = runBlocking {
+        val urls = mutableListOf<String>()
+        val signIn = SpotifySignIn(http, openUrl = { url ->
+            urls += url
+            Thread {
+                val redirect = followAuthorize(url)
+                assertTrue(com.gpo.yoin.desktop.auth.LoopbackRedirect.isLoopback(redirect), redirect)
+                com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(redirect)
+            }.start()
+        }, authBase = server.base, apiBase = server.base, loopback = true, loopbackPort = 0)
+        val r = signIn.signIn("client-123")
+        assertIs<SpotifySignIn.Result.Success>(r)
+        assertEquals("user1", r.me.id)
+        val redirect = java.net.URLDecoder.decode(Regex("redirect_uri=([^&]+)").find(urls.single())!!.groupValues[1], Charsets.UTF_8)
+        assertTrue(Regex("http://127\\.0\\.0\\.1:\\d+/callback").matches(redirect), redirect)
+        assertEquals(redirect, server.lastTokenRedirect, "the token request names the same redirect")
+    }
+
+    @Test
+    fun should_useAnotherPort_when_theRegisteredOneIsTaken() = runBlocking {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { taken ->
+            val urls = mutableListOf<String>()
+            val signIn = SpotifySignIn(http, openUrl = { url ->
+                urls += url
+                Thread { com.gpo.yoin.desktop.auth.LoopbackRedirect.deliver(followAuthorize(url)) }.start()
+            }, authBase = server.base, apiBase = server.base, loopback = true, loopbackPort = taken.localPort)
+            assertIs<SpotifySignIn.Result.Success>(signIn.signIn("client-123"))
+            assertTrue(":${taken.localPort}" !in java.net.URLDecoder.decode(urls.single(), Charsets.UTF_8))
+        }
     }
 
     private fun transport(tokens: SpotifyTokens, now: () -> Long = System::currentTimeMillis, onTokens: (SpotifyTokens) -> Unit = {}, onRevoked: () -> Unit = {}) =

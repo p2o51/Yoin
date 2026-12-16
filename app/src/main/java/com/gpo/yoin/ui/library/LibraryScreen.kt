@@ -2,7 +2,7 @@ package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
-import com.gpo.yoin.ui.component.pointerPressPreview
+import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -283,6 +283,12 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
     val landing by viewModel.landing.collectAsState()
     val landingTarget = remember { com.gpo.yoin.ui.inbox.InboxLandingTarget() }
     var selected by rememberSaveable { mutableStateOf(false) }
+    // The kind picked in the chip's split pill (YOI-92), kept for the session; one no longer held reads as All.
+    var kind by rememberSaveable { mutableStateOf<com.gpo.yoin.data.inbox.InboxKind?>(null) }
+    val kinds = remember(state.rows, state.archived) {
+        inboxKindsOffered(state.rows.mapTo(HashSet()) { it.kind } + state.archived.map { it.kind })
+    }
+    val shownKind = kind?.takeIf { it in kinds }
     // 听歌识曲's haptics (the found confirm is the sheet's own, timed to its cover): out here, so the landing's tick
     // still plays once the sheet has gone.
     val haptics = com.gpo.yoin.ui.experience.rememberYoinHaptics()
@@ -311,6 +317,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
         full = state.full,
         onSelectedChange = { selected = it },
         onFullClick = openCapacity,
+        parts = inboxTabParts(kinds, shownKind) { kind = it },
     )
     return LibraryInboxSlot(chip) { modifier ->
         InboxPane(
@@ -334,6 +341,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
             addVisible = !sheet.open,
+            kindFilter = shownKind,
         )
         if (sheet.open) {
             InboxAddSheet(
@@ -868,6 +876,14 @@ private fun LibraryContentBody(
     // position outlives the views, each of which comes back where it was left.
     val collectionGrid = allGridState ?: rememberLazyGridState()
 
+    // The views' own sub-views, picked in the chip row's split pills (YOI-92) and kept for the session: Albums'
+    // kind (the tips' demo phone drives it from outside, LocalLibraryKindFilter) and Favorites' group. Playlists'
+    // By You is the view model's.
+    val ownKindFilter = rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
+    val kindFilter = LocalLibraryKindFilter.current ?: ownKindFilter
+    val favoritesSection = rememberSaveable { mutableStateOf<LibraryFavoritesSection?>(null) }
+    val tabParts = rememberLibraryTabParts(state, kindFilter, favoritesSection, onPlaylistsByYouChange)
+
     // M3 Expressive Search. The collapsed bar lives in the page header; tapping
     // it morphs the input into a full-screen results surface (the official
     // SearchBarState animation + predictive-back). The new InputField is driven
@@ -1095,8 +1111,7 @@ private fun LibraryContentBody(
                 tabs = state.availableTabs,
                 selectedTab = state.selectedTab,
                 onTabSelected = onTabSelected,
-                playlistsByYou = state.playlistsByYou,
-                onPlaylistsByYouChange = onPlaylistsByYouChange,
+                tabParts = tabParts,
                 onNavigateToSettings = onNavigateToSettings,
                 headerAction = headerAction,
                 inbox = inbox?.chip,
@@ -1115,8 +1130,7 @@ private fun LibraryContentBody(
                 tabs = state.availableTabs,
                 selectedTab = state.selectedTab,
                 onTabSelected = onTabSelected,
-                playlistsByYou = state.playlistsByYou,
-                onPlaylistsByYouChange = onPlaylistsByYouChange,
+                tabParts = tabParts,
                 onNavigateToSettings = onNavigateToSettings,
                 headerAction = headerAction,
                 inbox = inbox?.chip,
@@ -1194,8 +1208,7 @@ private fun LibraryContentBody(
                     tabs = state.availableTabs,
                     selectedTab = state.selectedTab,
                     onTabSelected = onTabSelected,
-                    playlistsByYou = state.playlistsByYou,
-                    onPlaylistsByYouChange = onPlaylistsByYouChange,
+                    tabParts = tabParts,
                     inbox = inbox?.chip,
                 )
             }
@@ -1255,6 +1268,8 @@ private fun LibraryContentBody(
                                 onLoadMoreSongs = onLoadMoreSongs,
                                 onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
                                 coverArtUrlBuilder = coverArtUrlBuilder,
+                                kindFilter = kindFilter.value,
+                                favoritesSection = favoritesSection.value,
                             )
                         }
                     }
@@ -1385,8 +1400,7 @@ private fun LibraryFilterChips(
     selectedTab: LibraryTab,
     onTabSelected: (LibraryTab) -> Unit,
     modifier: Modifier = Modifier,
-    playlistsByYou: PlaylistsByYou = PlaylistsByYou(),
-    onPlaylistsByYouChange: (Boolean) -> Unit = {},
+    tabParts: (LibraryTab) -> LibraryTabParts? = { null },
     inbox: LibraryInboxChip? = null,
 ) {
     // Render only tabs the active source supports (e.g. drop Playlists on a
@@ -1401,8 +1415,7 @@ private fun LibraryFilterChips(
         label = { labels.getValue(it) },
         onTabSelected = onTabSelected,
         modifier = modifier,
-        playlistsByYou = playlistsByYou,
-        onPlaylistsByYouChange = onPlaylistsByYouChange,
+        parts = tabParts,
         inbox = inbox
     )
 }
@@ -1520,8 +1533,7 @@ private fun LibraryWideHeaderRow(
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier,
     headerAction: (@Composable (Modifier) -> Unit)? = null,
-    playlistsByYou: PlaylistsByYou = PlaylistsByYou(),
-    onPlaylistsByYouChange: (Boolean) -> Unit = {},
+    tabParts: (LibraryTab) -> LibraryTabParts? = { null },
     inbox: LibraryInboxChip? = null,
     showTitle: Boolean = true,
     // Without the chips the pill takes the row between title and settings.
@@ -1565,8 +1577,7 @@ private fun LibraryWideHeaderRow(
                 selectedTab = selectedTab,
                 onTabSelected = onTabSelected,
                 modifier = Modifier.weight(1f),
-                playlistsByYou = playlistsByYou,
-                onPlaylistsByYouChange = onPlaylistsByYouChange,
+                tabParts = tabParts,
                 inbox = inbox,
             )
         }
@@ -1623,7 +1634,8 @@ private fun ArtistGridItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Column(
-        modifier = modifier.pointerPressPreview(interactionSource).noRippleClickable(interactionSource = interactionSource, onClick = onClick),
+        // The portrait lifts under the pointer itself (elasticPress); no rectangular wash over the circle (YOI-97).
+        modifier = modifier.handPointer().noRippleClickable(interactionSource = interactionSource, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // The shared artwork: its fallback icon on a failed load, and the retry
@@ -1703,41 +1715,6 @@ private fun AlbumGridItem(
         modifier = modifier.fillMaxWidth(),
         fixedWidth = null,
     )
-}
-
-@Composable
-internal fun RandomMixHeader(
-    onReshuffle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberYoinHaptics()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.library_songs_random_mix),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(
-            onClick = {
-                haptics.performTick()
-                onReshuffle()
-            },
-            modifier = Modifier.minimumTouchTarget().handPointer(),
-        ) {
-            Icon(
-                imageVector = YoinSymbols.Shuffle,
-                contentDescription = stringResource(R.string.library_cd_reshuffle),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
 }
 
 @Composable
@@ -1935,7 +1912,7 @@ internal fun PlaylistMeta(playlist: Playlist, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SearchResultsContent(
+internal fun SearchResultsContent(
     searchResults: SearchResults?,
     isSearching: Boolean,
     searchError: UiText? = null,

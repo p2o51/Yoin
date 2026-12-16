@@ -3,6 +3,8 @@ package com.gpo.yoin.desktop.app
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.mb_report_problem_win
+import com.gpo.yoin.desktop.res.app_about_title
 import com.gpo.yoin.desktop.res.mb_add_to_playlist
 import com.gpo.yoin.desktop.res.mb_back
 import com.gpo.yoin.desktop.res.mb_bring_all_to_front
@@ -179,8 +181,8 @@ object MacMenus {
             TopMenu(
                 "view", Res.string.mb_view,
                 listOf(
-                    MenuCommand("view.home", Res.string.mb_home, MenuKey(KeyEvent.VK_1), action = main { app.nav.root(Route.Home) }),
-                    MenuCommand("view.library", Res.string.mb_library, MenuKey(KeyEvent.VK_2), action = main { app.nav.root(Route.Library) }),
+                    MenuCommand("view.home", Res.string.mb_home, MenuKey(KeyEvent.VK_1), action = main { app.showHome() }),
+                    MenuCommand("view.library", Res.string.mb_library, MenuKey(KeyEvent.VK_2), action = main { app.showLibrary() }),
                     MenuCommand("view.memories", Res.string.mb_memories, MenuKey(KeyEvent.VK_3), action = main { app.nav.go(Route.Memories()) }),
                     MenuCommand("view.allMemories", Res.string.mb_all_memories, MenuKey(KeyEvent.VK_4), action = main { app.nav.go(Route.MemoryLedger) }),
                     MenuCommand("view.search", Res.string.mb_search, MenuKey(KeyEvent.VK_F), action = main { app.startSearch() }),
@@ -189,8 +191,8 @@ object MacMenus {
                     MenuCommand("view.forward", Res.string.mb_forward, MenuKey(KeyEvent.VK_CLOSE_BRACKET), enabled = app.nav.canGoForward, action = main { app.nav.forward() }),
                     MenuSeparator("view.s2"),
                     MenuCommand(
-                        "view.rail", if (app.railExpanded) Res.string.mb_collapse_rail else Res.string.mb_expand_rail, MenuKey(KeyEvent.VK_B),
-                        action = main { app.toggleRail() },
+                        "view.rail", if (app.libraryOpen) Res.string.mb_collapse_rail else Res.string.mb_expand_rail, MenuKey(KeyEvent.VK_B),
+                        action = main { app.toggleLibrary() },
                     ),
                     MenuCommand(
                         "view.panel", if (app.panelOpen) Res.string.mb_hide_panel else Res.string.mb_show_panel, MenuKey(KeyEvent.VK_P, shift = true),
@@ -263,8 +265,17 @@ object MacMenus {
                     MenuCommand("help.shortcuts", Res.string.mb_shortcuts, action = main { app.overlay = Overlay.Shortcuts }),
                     MenuSeparator("help.s1"),
                     MenuCommand("help.licenses", Res.string.mb_licenses, action = w::showLicenses),
-                    MenuCommand("help.report", Res.string.mb_report_problem, action = w::showLogs),
-                ),
+                    MenuCommand(
+                        "help.report",
+                        if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.mb_report_problem else Res.string.mb_report_problem_win,
+                        action = w::showLogs,
+                    ),
+                ) + if (com.gpo.yoin.desktop.DesktopOs.isMac) {
+                    emptyList()
+                } else {
+                    // The Mac's About is in the app menu; Windows has none, so it closes Help (YOI-75).
+                    listOf(MenuSeparator("help.s2"), MenuCommand("help.about", Res.string.app_about_title, action = w::showAbout))
+                },
             ),
         )
     }

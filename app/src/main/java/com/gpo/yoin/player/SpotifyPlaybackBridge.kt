@@ -371,7 +371,15 @@ internal class SpotifyPlaybackBridge(
             previous.connectionFailure == failure
         if (sameAsBefore) return
         val message = next.connectionErrorMessage ?: failure.userMessage(context.resources)
-        PlayTrace.log("spotify connect failed ${failure.javaClass.simpleName}")
+        val reason = when (failure) {
+            SpotifyConnectFailure.NoClientId -> "no_client_id"
+            SpotifyConnectFailure.SpotifyAppMissing -> "app_missing"
+            SpotifyConnectFailure.PremiumRequired -> "premium_required"
+            SpotifyConnectFailure.SpotifyAsleep -> "asleep"
+            is SpotifyConnectFailure.AuthFailure -> "auth"
+            is SpotifyConnectFailure.TransportFailure -> "transport"
+        }
+        PlayTrace.log("spotify connect failed $reason")
         onEmitEvent(PlaybackEvent.SpotifyConnectError(failure = failure, message = message))
     }
 

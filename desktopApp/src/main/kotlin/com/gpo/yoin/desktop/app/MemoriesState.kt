@@ -149,6 +149,12 @@ class MemoriesState(private val app: YoinApp, private val random: Random = Rando
         else app.store.setAlbumMemoryTitle(ref.accountId, ref.provider, ref.androidId, title, now = app.clock())
     }
 
+    /** Writes [memory]'s review from its diary (Android's diary writer): the album's review in its account, synced like one. */
+    fun saveReview(memory: MacMemory, text: String) {
+        val ref = memory.ref
+        app.store.setAlbumReview(ref.accountId, ref.provider, ref.androidId, text, now = app.clock())
+    }
+
     /** The library item for a card (its right-click menu), the account in use's only. */
     fun item(memory: MacMemory): LibraryItem? {
         if (memory.otherAccount != null || app.library.value?.source != memory.ref.source) return null
@@ -161,8 +167,7 @@ class MemoriesState(private val app: YoinApp, private val random: Random = Rando
         val lib = app.library.value
         return when {
             memory.otherAccount == null && lib?.source == memory.ref.source -> lib.coverUrl(ref, sizePx)
-            ref.startsWith("http") -> ref
-            else -> null
+            else -> com.gpo.yoin.desktop.image.ArtworkUrls.asUrl(ref, sizePx)
         }
     }
 }

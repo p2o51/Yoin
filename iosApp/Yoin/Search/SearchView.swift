@@ -442,42 +442,18 @@ struct SearchView: View {
             HStack(spacing: 8) {
                 // Same field as Library's header pill (icon 24, 12 gap,
                 // 16 type, 56 tall, 16 in), so from there nothing moves.
-                HStack(spacing: 12) {
-                    YoinIcon("search", size: 24).foregroundStyle(Yoin.inkVariant)
-                    ZStack(alignment: .leading) {
-                        TextField(scope == .library ? String(localized: "Search library") : String(localized: "Search \(catalogName)"), text: $query)
-                            .font(.gsf(16))
-                            .focused($focused)
-                            .submitLabel(.search)
-                            .opacity(activeRewrite == nil ? 1 : 0)
-                            .onSubmit {
-                                _ = startLinkResolve(query, allowEmbedded: true)
-                            }
-                        if let active = activeRewrite {
-                            // The field's whole height (Android matchParentSize): the sweep is a band 8 in from the
-                            // 56 pt field's top and bottom.
-                            SearchLinkRewriteText(fromQuery: active.from, toQuery: active.to, progress: rewriteProgress, scheme: scheme)
-                                .frame(maxHeight: .infinity)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    // Android InputField trailingIcon: Close (clear) once
-                    // there is text, nothing before. No mic: Android has
-                    // no voice search.
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            YoinIcon("close", size: 16).foregroundStyle(Yoin.inkVariant)
-                                .frame(width: 32, height: 32)
-                                .contentShape(.circle)
-                        }
-                        .buttonStyle(.plain).pointerHighlight()
-                        .accessibilityLabel("Clear search")
-                        .transition(.opacity.animation(Yoin.effects))
+                SearchFieldPill(placeholder: scope == .library ? String(localized: "Search library")
+                                    : String(localized: "Search \(catalogName)"),
+                                text: $query, focus: $focused, scheme: scheme, textHidden: activeRewrite != nil,
+                                onSubmit: { _ = startLinkResolve(query, allowEmbedded: true) }) {
+                    if let active = activeRewrite {
+                        // The field's whole height (Android matchParentSize): the sweep is a band 8 in from the
+                        // 56 pt field's top and bottom.
+                        SearchLinkRewriteText(fromQuery: active.from, toQuery: active.to, progress: rewriteProgress, scheme: scheme)
+                            .frame(maxHeight: .infinity)
+                            .allowsHitTesting(false)
                     }
                 }
-                .padding(.horizontal, 16)
-                .frame(height: Self.fieldHeight)
-                .labSearchGlass(scheme: scheme, in: .capsule)
                 // Until it has grown, it rides on the circle stand-in.
                 // Swapped with the stand-in in one frame, at the circle's size,
                 // where the magnifier sits at the same centre: one object.
@@ -820,7 +796,8 @@ struct SearchView: View {
     }
     private var cell: CGFloat { LibraryGrid.cell(width: width + 32, columns: columns) }
 
-    private func albumCount(_ n: Int?) -> String {
+    /// An artist's line: "N albums", or "Artist" where the service doesn't say.
+    static func albumCount(_ n: Int?) -> String {
         guard let n else { return String(localized: "Artist") }
         return n == 1 ? String(localized: "1 album") : String(localized: "\(n) albums")
     }
@@ -842,14 +819,8 @@ struct SearchView: View {
                     holdOpensMenu: true,
                     onPrimaryTap: { openArtist(a) }
                 ) {
-                    VStack(alignment: .center, spacing: 0) {
-                        EntityBackdrop(entity: .artist, palette: a.palette, seed: a.seed, size: cell, stroke: scheme.primary)
-                        Spacer().frame(height: Tokens.library.COVER_TO_TITLE.cg)
-                        Text(a.name).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
-                        Text(albumCount(a.albumCount)).lineLimit(1).yoinRole(Tokens.type.bodySmall)
-                            .foregroundStyle(scheme.onSurfaceVariant)
-                    }
-                    .frame(width: cell, alignment: .center)
+                    SearchArtistCellFace(name: a.name, palette: a.palette, seed: a.seed,
+                                         subtitle: Self.albumCount(a.albumCount), cell: cell, scheme: scheme)
                 }
                 .buttonStyle(PressScale())
             }
@@ -893,20 +864,10 @@ struct SearchView: View {
             holdOpensMenu: true,
             onPrimaryTap: openAction
         ) {
-            VStack(alignment: isArtist ? .center : .leading, spacing: 0) {
-                EntityBackdrop(entity: isArtist ? .artist : .album, palette: a.palette, seed: a.seed, size: cell,
-                               stroke: scheme.primary)
-                Spacer().frame(height: Tokens.library.COVER_TO_TITLE.cg)
-                Text(isArtist ? a.artist : a.title)
-                    .lineLimit(1)
-                    .yoinRole(Tokens.type.titleSmall)
-                    .foregroundStyle(scheme.onSurface)
-                Text(isArtist ? albumCount(model.library.albums().filter { $0.artist == a.artist }.count) : a.artist)
-                    .lineLimit(1)
-                    .yoinRole(Tokens.type.bodySmall)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-            }
-            .frame(width: cell, alignment: isArtist ? .center : .leading)
+            SearchAlbumCellFace(album: a, isArtist: isArtist,
+                                subtitle: isArtist ? Self.albumCount(model.library.albums().filter { $0.artist == a.artist }.count)
+                                    : a.artist,
+                                cell: cell, scheme: scheme)
         }
         .buttonStyle(PressScale())
     }

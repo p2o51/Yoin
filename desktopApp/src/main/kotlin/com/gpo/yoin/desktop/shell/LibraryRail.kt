@@ -72,10 +72,14 @@ import com.gpo.yoin.desktop.res.filter_all
 import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.kind_artist
+import com.gpo.yoin.desktop.res.kind_album
 import com.gpo.yoin.desktop.res.kind_playlist
-import com.gpo.yoin.desktop.res.rail_collapse
+import com.gpo.yoin.desktop.res.library_collapse
+import com.gpo.yoin.desktop.res.library_full_screen
+import com.gpo.yoin.desktop.res.library_search
+import com.gpo.yoin.desktop.res.library_title
+import com.gpo.yoin.desktop.res.library_empty
 import com.gpo.yoin.desktop.res.rail_expand
-import com.gpo.yoin.desktop.res.rail_title
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -85,6 +89,19 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyTarget
 import androidx.compose.foundation.LocalIndication
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.material3.Icon
 
 /** The rail's shelf: what was played lately first, then the playlists, then a few artists (loaded in parallel). */
 suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
@@ -100,78 +117,188 @@ suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
 }
 
 /**
- * The left library rail (prototype V1 .rail): collapsed, a column of covers on their Yoin shapes, the open
- * page's and the playing one's marked on the edge; expanded, the shelf with filters and titles. ⌘B toggles it.
+ * The Library panel's rail (YOI-93, collapsed): a column of covers on their Yoin shapes, the open page's and the playing
+ * one's marked on the edge; the handle at its foot (⌘B) opens the panel. [shelf] is the shell's, so the rail comes back
+ * drawn after the panel was open.
  */
 @Composable
-fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
+fun LibraryRail(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Modifier) {
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("rail") }
-    val (load, _) = rememberLoad(app.libraryEpoch) { loadShelf(app) }
-    val rawItems = (load as? Load.Ready)?.value.orEmpty()
-    // A playlist deleted here leaves at once; one renamed shows its new name (Mac 0.8 WP12).
-    val hiddenPlaylists = app.hiddenPlaylists.toSet()
-    val items = remember(rawItems, hiddenPlaylists, app.playlistsEpoch) {
-        rawItems.filterNot { it.kind == ItemKind.PLAYLIST && it.id in hiddenPlaylists }.map(app::shownPlaylist)
+    val items = shownShelf(app, shelf)
+    Box(modifier.fillMaxSize().testTag(RailTags.RAIL)) {
+        LibraryList(app, items, expanded = false, contentPadding = PaddingValues(top = 10.dp, bottom = 52.dp))
+        // The pull handle on the edge (prototype .rl-h): the panel opens.
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
+            RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.rail_expand), app::toggleLibrary, keys = "$CMD B", size = 32.dp, iconSize = 18.dp)
+        }
     }
-    // YOI-61 phase 4: narrow store & playback slices so clicks (libraryOpens), plays and volume drags never recompose the rail.
+}
+
+/** The shelf as the panel shows it: playlists deleted here gone at once, renamed ones by their new names (Mac 0.8 WP12). */
+@Composable
+private fun shownShelf(app: YoinApp, items: List<LibraryItem>): List<LibraryItem> {
+    val hiddenPlaylists = app.hiddenPlaylists.toSet()
+    return remember(items, hiddenPlaylists, app.playlistsEpoch) {
+        items.filterNot { it.kind == ItemKind.PLAYLIST && it.id in hiddenPlaylists }.map(app::shownPlaylist)
+    }
+}
+
+/** The panel's filters (Spotify's: playlists, albums, artists). */
+enum class PanelFilter { ALL, ALBUMS, PLAYLISTS, ARTISTS }
+
+/** Test tags of the open panel. */
+object LibraryPanelTags {
+    const val PANEL = "library.panel"
+    const val SEARCH = "library.panel.search"
+    const val SEARCH_FIELD = "library.panel.searchField"
+    const val FULL_SCREEN = "library.panel.fullScreen"
+    const val COLLAPSE = "library.panel.collapse"
+    fun chip(f: PanelFilter) = "library.panel.chip.${f.name}"
+    fun row(key: String) = "library.panel.row.$key"
+}
+
+/**
+ * Library's items for the panel: what was played lately first (the rail's shelf), then the rest of the library —
+ * playlists, albums, artists — once each; [filter] and the panel's [query] (title or artist) narrow them. Pure.
+ */
+fun panelItems(shelf: List<LibraryItem>, rest: List<LibraryItem>, filter: PanelFilter, query: String): List<LibraryItem> {
+    val all = (shelf + rest).distinctBy { it.key }
+    val q = query.trim()
+    return all.filter {
+        when (filter) {
+            PanelFilter.ALL -> true
+            PanelFilter.ALBUMS -> it.kind == ItemKind.ALBUM
+            PanelFilter.PLAYLISTS -> it.kind == ItemKind.PLAYLIST
+            PanelFilter.ARTISTS -> it.kind == ItemKind.ARTIST
+        }
+    }.filter { q.isEmpty() || it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
+}
+
+/**
+ * The open Library panel (YOI-93, Spotify's "Your Library"): its title and three keys — Search (a field that filters the
+ * panel; not the global search), Full screen (the Library fills the content area) and Collapse (back to the rail, ⌘B) —
+ * the filter chips, then the whole library as rows, what was played lately first.
+ */
+@Composable
+fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Modifier) {
+    val view by app.libraryFeed.state.collectAsState()
+    LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
+    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(PanelFilter.ALL) }
+    var searching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val c = view.contents
+    val rest = remember(c) { if (c == null) emptyList() else c.playlists + c.albums + c.artists }
+    val all = shownShelf(app, remember(shelf, rest) { (shelf + rest).distinctBy { it.key } })
+    val items = remember(all, filter, query) { panelItems(all, emptyList(), filter, query) }
+    val search = remember { FocusRequester() }
+    Column(modifier.fillMaxSize().testTag(LibraryPanelTags.PANEL)) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f),
+            )
+            RoundKey(
+                YoinSymbols.Search, stringResource(Res.string.library_search),
+                {
+                    searching = !searching
+                    if (!searching) query = ""
+                },
+                modifier = Modifier.testTag(LibraryPanelTags.SEARCH), selected = searching, size = 36.dp, iconSize = 20.dp, fire = ClickFire.Press,
+            )
+            RoundKey(
+                YoinSymbols.OpenInFull, stringResource(Res.string.library_full_screen), app::toggleLibraryFullScreen,
+                modifier = Modifier.testTag(LibraryPanelTags.FULL_SCREEN), keys = "$CMD 2", size = 36.dp, iconSize = 18.dp, fire = ClickFire.Press,
+            )
+            RoundKey(
+                YoinSymbols.ChevronLeft, stringResource(Res.string.library_collapse), app::toggleLibrary,
+                modifier = Modifier.testTag(LibraryPanelTags.COLLAPSE), keys = "$CMD B", size = 36.dp, iconSize = 20.dp, fire = ClickFire.Press,
+            )
+        }
+        if (searching) {
+            LaunchedEffect(Unit) { runCatching { search.requestFocus() } }
+            Row(
+                Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().height(36.dp).clip(YoinShapeTokens.Full)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(YoinSymbols.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.padding(start = 8.dp).weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(stringResource(Res.string.library_search), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    BasicTextField(
+                        query, { query = it }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth().testTag(LibraryPanelTags.SEARCH_FIELD).focusRequester(search)
+                            .onFocusChanged { app.typing = it.isFocused }
+                            .onPreviewKeyEvent { e ->
+                                if (e.key == Key.Escape) {
+                                    query = ""
+                                    searching = false
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                PanelFilter.ALL to Res.string.filter_all, PanelFilter.PLAYLISTS to Res.string.filter_playlists,
+                PanelFilter.ALBUMS to Res.string.filter_albums, PanelFilter.ARTISTS to Res.string.filter_artists,
+            ).forEach { (f, r) -> Box(Modifier.testTag(LibraryPanelTags.chip(f))) { Chip(stringResource(r), filter == f) { filter = f } } }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (items.isEmpty() && (query.isNotBlank() || c != null)) {
+                Text(
+                    stringResource(Res.string.library_empty), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp),
+                )
+            } else {
+                LibraryList(app, items, expanded = true, contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp))
+            }
+        }
+    }
+}
+
+/** The rail's covers or the panel's rows, with the scores, the playing album and the menus they need. */
+@Composable
+private fun LibraryList(app: YoinApp, items: List<LibraryItem>, expanded: Boolean, contentPadding: PaddingValues) {
+    // YOI-61 phase 4: narrow store & playback slices so clicks (libraryOpens), plays and volume drags never recompose the list.
     val shownAlbumScores by remember(app) { app.store.data.map { it.shownAlbumScores }.distinctUntilChanged() }
         .collectAsState(app.store.data.value.shownAlbumScores)
     val playingAlbum by remember(app) { app.playback.map { it.current?.let { t -> app.itemFor(t).albumId } }.distinctUntilChanged() }
         .collectAsState(app.playback.value.current?.let { app.itemFor(it).albumId })
-    var filter by remember { mutableStateOf("all") }
-    val shown = remember(items, m.railExpanded, filter) {
-        if (!m.railExpanded || filter == "all") items else items.filter {
-            when (filter) {
-                "albums" -> it.kind == ItemKind.ALBUM
-                "playlists" -> it.kind == ItemKind.PLAYLIST
-                else -> it.kind == ItemKind.ARTIST
-            }
-        }
-    }
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
-    Box(modifier.fillMaxHeight().width(m.railWidth.dp).clip(YoinShapeTokens.ExtraLarge).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.fillMaxSize()) {
-            AnimatedVisibility(m.railExpanded, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
-                Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(Res.string.rail_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                        RoundKey(YoinSymbols.ChevronLeft, stringResource(Res.string.rail_collapse), app::toggleRail, keys = "$CMD B", size = 36.dp)
-                    }
-                    Row(Modifier.padding(top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("all" to Res.string.filter_all, "albums" to Res.string.filter_albums, "playlists" to Res.string.filter_playlists, "artists" to Res.string.filter_artists)
-                            .forEach { (k, r) -> Chip(stringResource(r), filter == k) { filter = k } }
-                    }
-                }
-            }
-            val railList = androidx.compose.foundation.lazy.rememberLazyListState()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                Modifier.fillMaxSize(), state = railList,
-                contentPadding = PaddingValues(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
-            ) {
-                items(shown, key = { it.key }) { item ->
-                    // An album's score (yours, else the mean of its rated songs): the collapsed rail's tooltip only — the
-                    // rail itself shows no score, collapsed or expanded (YOI-43 round 2: "keep it minimal").
-                    val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
-                    val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
-                    RailItem(
-                        app, item, m.railExpanded, now, score,
-                        modifier = itemPlacement().latencyTarget("rail:" + item.key).contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
-                        onPlay = { scope.launch { app.playItem(item) } },
-                    )
-                }
-            }
-            if (m.railExpanded) PageScrollbar(railList)
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Wide (Spotify's wider library): each row says what it is at its end.
+        val wide = expanded && maxWidth >= 400.dp
+        LazyColumn(
+            Modifier.fillMaxSize(), state = list, contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(if (expanded) 2.dp else 8.dp),
+        ) {
+            items(items, key = { it.key }) { item ->
+                // An album's score: the rail's tooltip only — the list itself shows no score (YOI-43 round 2: "keep it minimal").
+                val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
+                val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
+                RailItem(
+                    app, item, expanded, now, score, wide = wide,
+                    modifier = itemPlacement().latencyTarget("rail:" + item.key)
+                        .then(if (expanded) Modifier.testTag(LibraryPanelTags.row(item.key)) else Modifier)
+                        .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
+                    onPlay = { scope.launch { app.playItem(item) } },
+                )
             }
         }
-        // The pull handle on the edge (prototype .rl-h).
-        if (!m.railExpanded) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
-                RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.rail_expand), app::toggleRail, keys = "$CMD B", size = 32.dp, iconSize = 18.dp)
-            }
-        }
+        if (expanded) PageScrollbar(list)
     }
 }
 
@@ -211,7 +338,7 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
  * One rail entry. The open page's entry is marked by the accent bar on the rail's edge only (YOI-43: no
  * tinted box behind it); the playing record, when it isn't the open one, by a short tick in the same place.
  * Each cover sits on its entity's Yoin shape (Home's backdrop), which morphs into the triangle on hover; no score
- * on the rail (the collapsed rail's tooltip carries it).
+ * on the rail (the collapsed rail's tooltip carries it). [expanded]: the open panel's row (the cover, the title and what it is).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -223,6 +350,7 @@ private fun RailItem(
     score: Float?,
     modifier: Modifier,
     onPlay: () -> Unit,
+    wide: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val open = when (val r = app.nav.current) {
@@ -302,6 +430,19 @@ private fun RailItem(
                     )
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (wide) {
+                    Text(
+                        stringResource(
+                            when (item.kind) {
+                                ItemKind.PLAYLIST -> Res.string.kind_playlist
+                                ItemKind.ARTIST -> Res.string.kind_artist
+                                else -> Res.string.kind_album
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -311,10 +452,11 @@ private fun RailItem(
 
 /** Test tags for the rail. */
 object RailTags {
+    const val RAIL = "rail"
     fun mark(key: String) = "rail.mark.$key"
     fun art(key: String) = "rail.art.$key"
 }
 
-/** The rail's artwork: the Yoin shape with the cover at 72 % in its corner (collapsed ≈ 40 dp cover, expanded ≈ 35). */
+/** The rail's artwork: the Yoin shape with the cover at 72 % in its corner (collapsed ≈ 40 dp cover, open ≈ 35). */
 val RAIL_ART_COLLAPSED = 56.dp
 val RAIL_ART_EXPANDED = 48.dp

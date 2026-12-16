@@ -59,21 +59,28 @@ final class LibraryCollectionModelTests: XCTestCase {
         XCTAssertEqual(keys(.playlists), [LibraryCell.head.key, "playlist:spotify:p1"])
     }
 
-    func test_should_offer_kind_tabs_and_narrow_when_albums_mix_kinds() {
+    func test_should_narrow_to_the_kind_picked_when_albums_mix_kinds() {
         let s = state(.albums)
         let offered = filters(s)
         let whole = LibraryCollection.model(s, kindFilters: offered, kindFilter: .all)
-        XCTAssertEqual(Array(whole.cells.prefix(2)), [.head, .kindFilter])
-        XCTAssertEqual(whole.leadingItems, 2)
+        // The kinds are the chip row's split pill (YOI-92): the grid opens on its head alone.
+        XCTAssertEqual(whole.cells.first, .head)
+        XCTAssertEqual(whole.leadingItems, 1)
         XCTAssertEqual(whole.sections.count, 1)
 
         let singles = offered.first { $0 != .all && $0.accepts(.single) }!
         let narrowed = LibraryCollection.model(s, kindFilters: offered, kindFilter: singles)
-        XCTAssertEqual(narrowed.cells.dropFirst(2).map(\.key), ["album:spotify:c"])
+        XCTAssertEqual(narrowed.cells.dropFirst(1).map(\.key), ["album:spotify:c"])
         // A narrowed shelf has no letter sections of its own.
         XCTAssertTrue(narrowed.sections.isEmpty)
         // A kind the shelf no longer offers reads as All.
         XCTAssertEqual(LibraryCollection.model(s, kindFilters: offered, kindFilter: .compilations).itemCount, 2)
+    }
+
+    func test_should_offer_the_groups_and_kinds_held_when_two_or_more() {
+        XCTAssertEqual(LibraryCollection.favoritesSectionsOffered(nil), [])
+        XCTAssertEqual(LibraryCollection.inboxKindsOffered([.playlist, .song, .song]), [.song, .playlist])
+        XCTAssertEqual(LibraryCollection.inboxKindsOffered([.album]), [])
     }
 
     func test_should_show_loading_then_empty_when_the_views_list_is_missing_or_empty() {
@@ -97,12 +104,23 @@ final class LibraryCollectionModelTests: XCTestCase {
         XCTAssertEqual(cells.last, .foot(.available))
     }
 
-    func test_should_say_random_mix_when_songs_are_a_sample() {
+    func test_should_keep_random_mix_on_the_head_line_when_songs_are_a_sample() {
         var s = state(.songs)
         s.canReshuffleSongs = true
         let model = LibraryCollection.model(s, kindFilters: [], kindFilter: .all)
-        XCTAssertEqual(Array(model.cells.prefix(2)), [.head, .randomMix])
-        XCTAssertEqual(model.leadingItems, 2)
+        // Random mix is the head line's order now (YOI-92): no line of its own.
+        XCTAssertEqual(model.cells.first, .head)
+        XCTAssertEqual(model.leadingItems, 1)
+    }
+
+    func test_should_list_only_the_group_picked_when_favorites_is_narrowed() {
+        let s = state(.favorites)
+        XCTAssertEqual(LibraryCollection.favoritesSectionsOffered(s.favorites), [.artists, .songs])
+        let cells = LibraryCollection.model(s, kindFilters: [], kindFilter: .all, favoritesSection: .songs).cells
+        XCTAssertEqual(cells, [.head, .song(song, index: 0, favorite: true)])
+        // A group the favorites don't hold reads as all of them.
+        XCTAssertEqual(LibraryCollection.model(s, kindFilters: [], kindFilter: .all, favoritesSection: .albums).cells,
+                       LibraryCollection.model(s, kindFilters: [], kindFilter: .all).cells)
     }
 
     func test_should_key_a_song_listed_twice_as_two_cells() {

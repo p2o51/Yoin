@@ -64,6 +64,12 @@ struct HomeView: View {
         return demo ? MockLibrary.shared.homeFeed() : nil
     }
 
+    /// Home has something concrete to paint under the cold-start splash (its feed, the connect prompt,
+    /// or its error view — never the loading skeleton).
+    private var isHomeReadyForSplash: Bool {
+        feed != nil || !model.store.isReal || model.store.homePhase == .failed
+    }
+
     private var memories: MemoriesPresentation { model.memories }
 
     /// What the bubble can say: the account's latest memory, its others, its notes.
@@ -167,6 +173,8 @@ struct HomeView: View {
         // back, an account change, Memories closing).
         .onChange(of: MemoryLedgerSource.shared.revision, initial: true) { EchoesSource.shared.reload(model: model) }
         .onAppear {
+            LaunchSplash.shared.onHomeShown()
+            if isHomeReadyForSplash { LaunchSplash.shared.onHomeReady() }
             edit.homesShown += 1
             edit.load(scope: model.store.homeScope)
             // ⌘[ ends edit mode (ShellBackOrder.exitHomeEdit).
@@ -174,6 +182,9 @@ struct HomeView: View {
             if model.store.madeForYou.isEmpty {
                 Task { await loadSpotifyMadeForYou() }
             }
+        }
+        .onChange(of: isHomeReadyForSplash, initial: true) { _, ready in
+            if ready { LaunchSplash.shared.onHomeReady() }
         }
         // One look each time the app opens or comes back; none outlives leaving or a switch.
         .task { spotifyElsewhere.look(model) }
@@ -798,7 +809,8 @@ struct HomeView: View {
                         // Up there as the card while it is open: steps aside in the same frame.
                         .opacity(AccountSwitcher.shared.shown ? 0 : 1)
                 }
-                .buttonStyle(.plain).pointerHighlight()
+                // The pointer's highlight round the avatar, not a square behind it (YOI-97).
+                .buttonStyle(.plain).contentShape(.hoverEffect, Circle()).pointerHighlight()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     accountFrameBox.rect = $0
                     #if DEBUG
@@ -1149,8 +1161,8 @@ struct HomeView: View {
                     }
                 }
         }
+        // PressScale's own hover grow; a highlight here filled the tile's square around the cover (YOI-97).
         .buttonStyle(PressScale())
-        .pointerHighlight()
         .yoinDraggable { YoinDrag.song(entry, model: model) }
     }
 

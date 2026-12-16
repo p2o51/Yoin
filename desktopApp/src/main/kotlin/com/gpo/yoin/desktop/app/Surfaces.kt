@@ -73,6 +73,9 @@ sealed interface Popover {
         /** Dev screenshots: the review field focused at once. */
         val focusReview: Boolean = false,
     ) : Popover
+
+    /** Share (Android's share sheet): Copy link, song.link, and the song's or album's images (shell/SharePopover.kt). */
+    data class Share(val subject: com.gpo.yoin.desktop.share.ShareSubject, override val anchor: String = Anchors.MENU_POINT) : Popover
 }
 
 /**

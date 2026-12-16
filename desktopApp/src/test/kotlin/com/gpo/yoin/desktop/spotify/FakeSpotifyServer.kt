@@ -32,6 +32,14 @@ class FakeSpotifyServer : AutoCloseable {
     val rateLimitNext = AtomicInteger(0)
     @Volatile var retryAfterSeconds = 1
     @Volatile var revoked = false
+
+    /** The redirect_uri of the last code exchange (it must be the one the authorize request named). */
+    @Volatile var lastTokenRedirect: String? = null
+    /**
+     * Library endpoints that answer an error (path after /v1/ → status), YOI-95: a development-mode ("Personal") app
+     * refused (403) or rate-limited (429, with [retryAfterSeconds]) on one endpoint while the others answer.
+     */
+    val failPaths = ConcurrentHashMap<String, Int>()
     @Volatile var failContext = false
     @Volatile var failLibrary = false
     val refreshes = AtomicInteger(0)
@@ -120,7 +128,22 @@ class FakeSpotifyServer : AutoCloseable {
         if (p.startsWith("me/player") && p != "me/player/devices" && !(m == "GET") && !premium) {
             return send(ex, 403, """{"error":{"status":403,"message":"Player command failed: Premium required","reason":"PREMIUM_REQUIRED"}}""")
         }
+        failPaths[p]?.let { status ->
+            if (status == 429) ex.responseHeaders.add("Retry-After", retryAfterSeconds.toString())
+            val reason = if (status == 403) "Insufficient client scope" else "API rate limit exceeded"
+            return send(ex, status, """{"error":{"status":$status,"message":"$reason"}}""")
+        }
         when {
+            p == "me/albums" -> send(
+                ex, 200,
+                """{"items":[${albums.keys.joinToString(",") { a -> """{"added_at":"2026-12-0${albums.keys.indexOf(a) + 1}T10:00:00Z","album":{"id":"$a","name":"Album $a","uri":"spotify:album:$a","images":[],"artists":[{"id":"ar1","name":"Artist One"}],"release_date":"2024-01-01","total_tracks":${albums.getValue(a).size}}}""" }}],"total":${albums.size}}""",
+            )
+            p == "me/tracks" -> send(ex, 200, """{"items":[${saved.filter { it.startsWith("spotify:track:") }.joinToString(",") { """{"added_at":"2026-12-01T10:00:00Z","track":${trackJson(it.substringAfterLast(':'))}}""" }}],"total":${saved.count { it.startsWith("spotify:track:") }}}""")
+            p == "me/following" -> send(ex, 200, """{"artists":{"items":[{"id":"ar1","name":"Artist One","uri":"spotify:artist:ar1","images":[]}],"next":null}}""")
+            p == "me/player/recently-played" -> send(
+                ex, 200,
+                """{"items":[${albums.values.map { it.first() }.joinToString(",") { """{"played_at":"2026-12-10T10:00:00Z","track":${trackJson(it)}}""" }}]}""",
+            )
             p == "me" -> send(ex, 200, """{"id":"user1","display_name":"Test User","product":"${if (premium) "premium" else "free"}"}""")
             p == "me/player" && m == "GET" -> {
                 val d = devices.firstOrNull { it.id == activeDevice }
@@ -264,6 +287,7 @@ class FakeSpotifyServer : AutoCloseable {
     private fun token(ex: HttpExchange, form: Map<String, String>) {
         when (form["grant_type"]) {
             "authorization_code" -> {
+                lastTokenRedirect = form["redirect_uri"]
                 val challenge = codes.remove(form["code"]) ?: return send(ex, 400, """{"error":"invalid_grant","error_description":"Invalid authorization code"}""")
                 if (SpotifyPkce.s256Challenge(form["code_verifier"].orEmpty()) != challenge) {
                     return send(ex, 400, """{"error":"invalid_grant","error_description":"code_verifier was incorrect"}""")

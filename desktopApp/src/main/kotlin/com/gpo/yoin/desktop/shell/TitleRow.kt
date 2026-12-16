@@ -1,5 +1,9 @@
 package com.gpo.yoin.desktop.shell
 
+import androidx.compose.runtime.LaunchedEffect
+
+import androidx.compose.ui.graphics.luminance
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -68,6 +72,7 @@ import com.gpo.yoin.desktop.res.greeting_night
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.nav_forward
 import com.gpo.yoin.desktop.res.nav_home
+import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_title
 import com.gpo.yoin.desktop.res.settings
@@ -88,11 +93,13 @@ import com.gpo.yoin.desktop.app.latencyTarget
 @Composable
 fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
     val bridge = LocalTitleBar.current
+    val dark = MaterialTheme.colorScheme.surfaceContainer.luminance() < 0.5f
+    LaunchedEffect(bridge, dark) { bridge?.setControlsDark(dark) }
     Box(modifier.fillMaxWidth().height(ShellLayout.TOP_ROW.dp)) {
         // The chrome under everything: drag / zoom where nothing else takes the press.
         Box(Modifier.fillMaxSize().dragRegion(bridge))
         Row(
-            Modifier.align(Alignment.CenterStart).padding(start = (bridge?.leftInset ?: 78f).dp + 6.dp),
+            Modifier.align(Alignment.CenterStart).padding(start = (bridge?.leftInset ?: 78f).dp + 6.dp).titleKeys(bridge),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -100,16 +107,16 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.nav_forward), { app.nav.forward() }, keys = "$CMD ]", enabled = app.nav.canGoForward, size = 36.dp, fire = ClickFire.Press)
         }
         Row(
-            Modifier.align(Alignment.Center),
+            Modifier.align(Alignment.Center).titleKeys(bridge),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val home = app.nav.current == Route.Home
-            HomeKey(home) { app.nav.root(Route.Home) }
+            // One Home key (YOI-93): the Library is the panel beside the page, never a page of its own.
+            HomeKey(app.nav.current == Route.Home && !app.libraryFullScreen) { app.showHome() }
             SearchBox(app, m)
         }
         Row(
-            Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+            Modifier.align(Alignment.CenterEnd).padding(end = 16.dp + (bridge?.rightInset ?: 0f).dp).titleKeys(bridge),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -126,6 +133,11 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             AccountAvatar(app)
         }
     }
+}
+
+/** Test tags of the top row. */
+object TitleTags {
+    const val HOME = "title.home"
 }
 
 @Composable
@@ -146,6 +158,7 @@ private fun HomeKey(selected: Boolean, onClick: () -> Unit) {
     RoundKey(
         if (selected) YoinSymbols.HomeFilled else YoinSymbols.Home,
         stringResource(Res.string.nav_home), onClick, keys = "$CMD 1", selected = selected, size = 44.dp, fire = ClickFire.Press,
+        modifier = Modifier.testTag(TitleTags.HOME),
     )
 }
 
@@ -233,8 +246,10 @@ private fun AccountAvatar(app: YoinApp) {
         Tip(account?.label ?: addAccount) {
             Avatar(
                 account,
+                // The open ring and the hover / press layer follow the avatar's own shape, not a square (YOI-75).
                 Modifier.popAnchor(app, Anchors.AVATAR)
-                    .then(if (open) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                    .then(if (open) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, avatarShape(account)) else Modifier)
+                    .clip(avatarShape(account))
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable {
                         if (open) {
@@ -260,7 +275,7 @@ fun accountMenu(app: YoinApp, addAccount: String, editHome: String, settings: St
             },
             listOf(
                 MenuAction(YoinSymbols.Add, addAccount) { app.nav.go(Route.SignIn) },
-                MenuAction(YoinSymbols.Edit, editHome) { app.nav.root(Route.Home); app.overlay = Overlay.EditHome },
+                MenuAction(YoinSymbols.Edit, editHome) { app.showHome(); app.overlay = Overlay.EditHome },
                 MenuAction(YoinSymbols.Settings, settings, "$CMD ,") { app.nav.go(Route.Settings) },
             ),
         ).filter { it.isNotEmpty() },
@@ -269,12 +284,21 @@ fun accountMenu(app: YoinApp, addAccount: String, editHome: String, settings: St
     )
 }
 
+/** The account's avatar shape: Ghostish for Apple Music, the four-sided cookie for Spotify, Gem for Navidrome / Subsonic. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun avatarShape(account: Account?): androidx.compose.ui.graphics.Shape = when (account?.kind) {
+    AccountKind.APPLE_MUSIC -> MaterialShapes.Ghostish
+    AccountKind.SPOTIFY -> MaterialShapes.Cookie4Sided
+    else -> MaterialShapes.Gem
+}.toShape()
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Avatar(account: Account?, modifier: Modifier = Modifier) {
     val apple = account?.kind == AccountKind.APPLE_MUSIC
     val spotify = account?.kind == AccountKind.SPOTIFY
-    val shape = (if (apple) MaterialShapes.Ghostish else if (spotify) MaterialShapes.Cookie4Sided else MaterialShapes.Gem).toShape()
+    val shape = avatarShape(account)
     // The service is its colour, as Android's account identity (Spotify green, Apple Music rose, Subsonic blue).
     val (bg, fg) = when {
         account == null -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant

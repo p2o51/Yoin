@@ -195,6 +195,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.notes.rememberNoteBacklinks
 import com.gpo.yoin.data.notes.BacklinkTarget
 import com.gpo.yoin.data.local.SongNote
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.repository.ActivityContext
@@ -331,7 +332,7 @@ fun NowPlayingScreen(
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -1163,7 +1164,7 @@ private fun PlayingContent(
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -1452,7 +1453,7 @@ private fun CompactPlayingContent(
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -2646,7 +2647,15 @@ private fun CompactPlayingContent(
                                                 Box(modifier = lead, contentAlignment = Alignment.BottomStart) {
                                                     AskGeminiBar(
                                                         askState = askState,
-                                                        onSubmit = onAskQuestion,
+                                                        onSubmit = { question, attached ->
+                                                            onAskQuestion(
+                                                                question,
+                                                                askContextOf(attached, state.lyrics, notesState, positionMs()),
+                                                            )
+                                                        },
+                                                        attachable = remember(state.lyrics, notesState) {
+                                                            askAttachable(state.lyrics, notesState)
+                                                        },
                                                         onFocus = onAskBarFocused,
                                                         onCollapseRequest = onAskBarCollapseRequested,
                                                         onDismissError = onDismissAskError,
@@ -2842,7 +2851,7 @@ private fun TwoColumnPlayingContent(
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -3385,7 +3394,10 @@ private fun TwoColumnPlayingContent(
                 Box(modifier = lead, contentAlignment = Alignment.BottomStart) {
                     AskGeminiBar(
                         askState = askState,
-                        onSubmit = onAskQuestion,
+                        onSubmit = { question, attached ->
+                            onAskQuestion(question, askContextOf(attached, state.lyrics, notesState, positionMs()))
+                        },
+                        attachable = remember(state.lyrics, notesState) { askAttachable(state.lyrics, notesState) },
                         onFocus = onAskBarFocused,
                         onCollapseRequest = onAskBarCollapseRequested,
                         onDismissError = onDismissAskError,
@@ -4740,7 +4752,8 @@ internal fun StageTopBar(
                             scaleX = coverScale
                             scaleY = coverScale
                         }
-                        .pointerPressPreview(backInteraction),
+                        // It squeezes with the back press (elasticPress): no square hover wash over the cover (YOI-97).
+                        .handPointer(),
                 )
             }
         }

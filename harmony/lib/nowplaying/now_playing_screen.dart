@@ -2507,25 +2507,46 @@ class _AboutFullPage extends ConsumerWidget {
   }
 }
 
-/// The Ask bar bound to the playing song's About.
+/// The Ask bar bound to the playing song's About; its @ attaches the song's lyrics (marking the line playing
+/// when the question is sent) and the listener's notes on it (YOI-94).
 class _AskAccessory extends ConsumerWidget {
-  const _AskAccessory({this.focusedHeight});
+  const _AskAccessory({required this.notes, required this.clock, this.focusedHeight});
 
   /// The open card's height at most (the two columns); null: the full card.
   final double? focusedHeight;
+
+  /// The song's notes, for the @ button.
+  final NowPlayingNotes notes;
+
+  /// The playhead, read when the question is sent.
+  final PlayheadClock clock;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final about = ref.watch(nowPlayingAboutProvider);
     final vm = ref.read(nowPlayingAboutProvider.notifier);
-    return AskGeminiBar(
-      state: about.ask,
-      onSubmit: vm.ask,
-      onFocus: vm.onAskFocused,
-      onCollapse: vm.onAskCollapse,
-      onDismissError: vm.dismissAskError,
-      asked: askedQuestions(about.about),
-      focusedHeight: focusedHeight,
+    final lyrics = ref.watch(
+      nowPlayingViewModelProvider.select(
+        (np) => np is NowPlayingContent && np.lyrics is LyricsReady
+            ? (np.lyrics as LyricsReady).sheet.rows
+            : const <LyricRow>[],
+      ),
+    );
+    return ListenableBuilder(
+      listenable: notes,
+      builder: (context, _) => AskGeminiBar(
+        state: about.ask,
+        onSubmit: (question, attached) => vm.ask(
+          question,
+          context: askContextOf(attached, lyrics: lyrics, notes: notes.notes, positionMs: clock.positionMs()),
+        ),
+        onFocus: vm.onAskFocused,
+        onCollapse: vm.onAskCollapse,
+        onDismissError: vm.dismissAskError,
+        asked: askedQuestions(about.about),
+        focusedHeight: focusedHeight,
+        attachable: askAttachable(lyrics: lyrics, notes: notes.notes),
+      ),
     );
   }
 }
@@ -2632,9 +2653,12 @@ class _Accessory extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
                             child: Align(alignment: AlignmentDirectional.bottomStart, child: const LyricToolsBar()),
                           ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                            child: Align(alignment: AlignmentDirectional.bottomStart, child: _AskAccessory()),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
+                            child: Align(
+                              alignment: AlignmentDirectional.bottomStart,
+                              child: _AskAccessory(notes: notes, clock: clock),
+                            ),
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(
@@ -3299,7 +3323,7 @@ class _DualTools extends StatelessWidget {
                         padding: EdgeInsets.symmetric(horizontal: inset),
                         child: Align(
                           alignment: AlignmentDirectional.bottomStart,
-                          child: _AskAccessory(focusedHeight: cap),
+                          child: _AskAccessory(notes: notes, clock: clock, focusedHeight: cap),
                         ),
                       ),
                       Padding(

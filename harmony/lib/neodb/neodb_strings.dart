@@ -67,5 +67,5 @@ class NeoDbStrings {
   String get tokenPlaceholder => zh ? '粘贴令牌' : 'Paste token'; // settings_neodb_token_placeholder
   String get saveToken => zh ? '保存令牌' : 'Save token'; // settings_neodb_save_token
   String get invalidUrl =>
-      zh ? '无效的 NeoDB 地址。请包含有效的主机名。' : 'Invalid NeoDB URL. Include a valid host.'; // settings_neodb_invalid_url
+      zh ? 'NeoDB 地址无效，需要包含主机名。' : 'Invalid NeoDB URL. Include a valid host.'; // settings_neodb_invalid_url
 }

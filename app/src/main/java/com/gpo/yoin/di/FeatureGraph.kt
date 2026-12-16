@@ -32,7 +32,9 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.notes.LocalMentionResolver
-import com.gpo.yoin.data.notes.MentionAccount
+import com.gpo.yoin.data.notes.MentionAccountDirectory
+import com.gpo.yoin.data.notes.MentionArtwork
+import com.gpo.yoin.data.notes.MentionCoverSource
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.notes.RoomMentionNameLookup
@@ -49,6 +51,7 @@ import com.gpo.yoin.data.sync.CloudSyncManager
 import com.gpo.yoin.data.sync.backup.MemoriesPortability
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.experience.ExperienceSessionStore
 import com.gpo.yoin.ui.library.PlaylistDeletions
@@ -56,9 +59,11 @@ import com.gpo.yoin.ui.memories.AlbumMemoryTitleResolver
 import com.gpo.yoin.ui.memories.MemoriesDeckCoordinator
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns domain repositories, on-device AI highlight/follow-up services, NeoDB integration, Echoes,
@@ -292,16 +297,64 @@ internal class FeatureGraph(
         )
     }
 
-    val mentionResolver: MentionResolver by lazy {
+    /** The accounts on this device as mentions name them (YOI-94: `acc`). */
+    val mentionAccounts: MentionAccountDirectory by lazy {
         val profiles = profileManager()
+        MentionAccountDirectory(
+            profiles = { profiles.profiles.first() },
+            activeProfileId = { profiles.activeProfileId.value },
+            computeKey = { profile -> withContext(Dispatchers.IO) { cloudSync().accountKeys.of(profile) } },
+        )
+    }
+
+    val mentionResolver: MentionResolver by lazy {
+        val directory = mentionAccounts
         LocalMentionResolver(
-            account = { profiles.activeProfile.value?.let { MentionAccount(it.id, it.provider) } },
+            account = { directory.current() },
             names = RoomMentionNameLookup(storage.database.noteMentionDao()),
+            accounts = { directory.all() },
+        )
+    }
+
+    /**
+     * Drawn mentions' covers (YOI-100): the account in use's through its plays and source; another account's
+     * (a mention it owns) through that account's plays, else a source borrowed for it.
+     */
+    val mentionArtwork: MentionArtwork by lazy {
+        val profiles = profileManager()
+        val dao = storage.database.noteMentionDao()
+        MentionArtwork(
+            here = { resolved -> repository.mentionArtworkUrl(resolved.mention.kind, resolved.id, MentionArtworkSizePx) },
+            played = { profileId, kind, id ->
+                when (kind) {
+                    MentionKind.Track -> dao.playedTrackCover(profileId, id.provider, id.rawId)
+                    MentionKind.Album -> dao.playedAlbumCover(profileId, id.provider, id.rawId)
+                    MentionKind.Artist -> null
+                }
+            },
+            onAccount = { profileId, block ->
+                profiles.withSourceFor(profileId) { source ->
+                    block(
+                        object : MentionCoverSource {
+                            override suspend fun cover(kind: MentionKind, id: MediaId): CoverRef? = when (kind) {
+                                MentionKind.Track -> source.library().getTrack(id)?.coverArt
+                                MentionKind.Album -> source.library().getAlbum(id)?.coverArt
+                                MentionKind.Artist -> source.library().getArtist(id)?.coverArt
+                            }
+
+                            override fun url(cover: CoverRef, size: Int): String? = source.resolveCoverUrl(cover, size)
+                        },
+                    )
+                }
+            },
+            size = MentionArtworkSizePx,
         )
     }
 
     val noteBacklinks: NoteBacklinkRepository by lazy {
-        NoteBacklinkRepository(storage.database.noteMentionDao(), profileManager().activeProfileId)
+        NoteBacklinkRepository(storage.database.noteMentionDao(), profileManager().activeProfileId) { profileId ->
+            mentionAccounts.keyOf(profileId)
+        }
     }
 
     /** The Inbox's store (docs/design.md › Inbox): this device only, never synced. */
@@ -440,3 +493,6 @@ internal class FeatureGraph(
         userRating = null,
     )
 }
+
+/** A mention's thumbnail and peek card's cover, requested once at the larger (peek) size. */
+internal const val MentionArtworkSizePx = 240

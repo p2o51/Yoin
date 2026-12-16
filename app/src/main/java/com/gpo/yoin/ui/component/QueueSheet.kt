@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,13 +116,14 @@ internal fun queueSections(queue: List<QueueItem>, currentIndex: Int, upcoming: 
 
 /**
  * Why the sheet can't do what it does elsewhere, in one line under its
- * header: Spotify's queue is read only, MusicKit's can't be reordered, and
- * nothing is reordered while shuffle plays (Gemini review 2026-10-20: the
- * handles and swipes used to just disappear). Null when everything works.
+ * header: MusicKit's queue can't be reordered, and nothing is reordered while
+ * shuffle plays (Gemini review 2026-10-20: the handles and swipes used to just
+ * disappear). Spotify's read-only queue says nothing unless it is shuffled
+ * (owner, YOI-90: the explanation went). Null when there's nothing to say.
  */
 @StringRes
 internal fun queueEditHint(edit: QueueEdit, shuffling: Boolean): Int? = when (edit) {
-    QueueEdit.None -> if (shuffling) R.string.cmp_queue_hint_spotify_shuffle else R.string.cmp_queue_hint_spotify
+    QueueEdit.None -> R.string.cmp_queue_hint_spotify_shuffle.takeIf { shuffling }
     QueueEdit.Remove -> R.string.cmp_queue_hint_remove_only
     QueueEdit.Full -> R.string.cmp_queue_hint_shuffle.takeIf { shuffling }
 }
@@ -395,10 +395,9 @@ private fun LazyItemScope.QueueEditableRow(
             .graphicsLayer { translationY = if (dragging) state.offset else shiftShown },
     ) {
         Box(
+            // Held, it takes the brighter container (lifted), never a shadow (YOI-97).
             modifier = if (dragging) {
-                Modifier
-                    .shadow(8.dp, MaterialTheme.shapes.large)
-                    .clip(MaterialTheme.shapes.large)
+                Modifier.clip(MaterialTheme.shapes.large)
             } else {
                 Modifier
             },

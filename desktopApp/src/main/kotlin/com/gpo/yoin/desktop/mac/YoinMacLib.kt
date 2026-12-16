@@ -47,6 +47,13 @@ interface YoinMacLib : Library {
     // Accessibility.swift: System Settings › Accessibility › Display › Reduce motion (1 on, 0 off).
     fun yoin_reduce_motion(): Int
 
+    // BackgroundApp.swift: another app (the Spotify app) started and kept in the background (spotify/SpotifyBackground.kt).
+    fun yoin_app_installed(bundleId: String): Int
+    fun yoin_app_launch_hidden(bundleId: String, timeoutMs: Int): Int
+    fun yoin_app_state(bundleId: String): Int
+    fun yoin_app_hide(bundleId: String): Int
+    fun yoin_seconds_since_input(): Double
+
     fun yoin_am_developer_token(timeout: Int): Pointer?
     fun yoin_am_user_token(timeout: Int): Pointer?
     fun yoin_free(p: Pointer?)

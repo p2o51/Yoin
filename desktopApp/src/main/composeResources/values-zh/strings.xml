@@ -24,6 +24,7 @@
     <string name="album_shuffle">随机播放</string>
     <string name="apple_denied">没有获得 Apple Music 授权。请在“系统设置 › 隐私与安全性 › 媒体与 Apple Music”里允许 Yoin。</string>
     <string name="apple_unavailable">Apple Music 需要 Yoin 的 Mac 播放库，这个版本没有加载它。</string>
+    <string name="apple_unavailable_win">Windows 版暂不支持 Apple Music。</string>
     <string name="artist_albums">专辑</string>
     <string name="artist_top">热门歌曲</string>
     <string name="bar_devices">设备</string>
@@ -66,14 +67,19 @@
     <string name="snack_rating_restored">已恢复评分</string>
     <string name="snack_undo">撤销</string>
     <string name="devices_note">AirPlay 为整台 Mac 选择扬声器，Yoin 跟随系统输出。</string>
+    <string name="devices_note_win">Yoin 跟随 Windows 的默认音频输出。</string>
     <string name="devices_this_mac">这台 Mac</string>
+    <string name="devices_this_mac_win">这台电脑</string>
     <string name="devices_title">播放到</string>
     <string name="done">完成</string>
     <string name="edit_home">编辑首页</string>
     <string name="edit_home_body">显示、隐藏或调整这个账号首页各区块的顺序，云同步会带到手机上。</string>
+    <string name="home_section_failed">这一部分暂时没能加载。</string>
+    <string name="home_section_retry">重试</string>
     <string name="error_load">这一页没能加载</string>
     <string name="error_sign_in_again">请重新登录后再试</string>
     <string name="error_unavailable">这台 Mac 上暂不可用</string>
+    <string name="error_unavailable_win">这台电脑上暂不可用</string>
     <string name="error_unreachable">连不上服务器</string>
     <string name="filter_albums">专辑</string>
     <string name="filter_all">全部</string>
@@ -116,6 +122,7 @@
     <string name="menu_write_note">写笔记</string>
     <string name="mouse_double">从这里播放</string>
     <string name="mouse_hold_heart">按住爱心：添加到播放列表</string>
+    <string name="mouse_cover">单击封面：播放 · 单击文字：打开</string>
     <string name="mouse_hover">悬停提示快捷键</string>
     <string name="mouse_move">唤出专注模式的控件</string>
     <string name="mouse_right">歌曲和唱片菜单</string>
@@ -137,9 +144,11 @@
     <string name="panel_note">笔记</string>
     <string name="queue_empty">队列是空的</string>
     <string name="queue_title">队列</string>
-    <string name="rail_collapse">收起</string>
-    <string name="rail_expand">展开</string>
-    <string name="rail_title">你的资料库</string>
+    <string name="library_collapse">收起资料库</string>
+    <string name="library_full_screen">全屏</string>
+    <string name="library_exit_full_screen">退出全屏</string>
+    <string name="library_resize">调整资料库宽度</string>
+    <string name="rail_expand">展开资料库</string>
     <string name="retry">重试</string>
     <string name="sc_esc">退回一层</string>
     <string name="sc_focus">专注</string>
@@ -151,7 +160,7 @@
     <string name="sc_play_pause">播放 / 暂停</string>
     <string name="sc_playback">播放</string>
     <string name="sc_prev_next">上一首 / 下一首</string>
-    <string name="sc_rail">收起 / 展开侧栏</string>
+    <string name="sc_rail">收起 / 展开资料库</string>
     <string name="sc_search">搜索</string>
     <string name="sc_seek">后退 / 前进 5 秒</string>
     <string name="sc_sheet">显示本页</string>
@@ -174,15 +183,19 @@
     <string name="search_show_all">显示全部</string>
     <string name="settings">设置</string>
     <string name="settings_about_mac">Yoin for Mac · Compose Multiplatform 预览版</string>
+    <string name="settings_about_win">Yoin for Windows · Compose Multiplatform 预览版</string>
     <string name="settings_accounts">账号</string>
     <string name="settings_active">使用中</string>
     <string name="settings_add_account">添加账号</string>
     <string name="settings_add_apple">添加 Apple Music</string>
     <string name="settings_add_subsonic">添加 Navidrome / Subsonic</string>
     <string name="settings_keychain_note">Yoin 把 Subsonic 令牌和 Spotify 的登录存进登录钥匙串，从不保存密码。</string>
+    <string name="settings_keychain_note_win">Yoin 把 Subsonic 令牌和 Spotify 的登录用 Windows 的加密保存在这台电脑上，从不保存密码。</string>
     <string name="settings_no_accounts">还没有账号。</string>
     <string name="settings_player_fake">播放器：静音预览（未加载 Mac 播放库）</string>
+    <string name="settings_player_fake_win">播放器：静音预览（未加载 VLC 播放内核）</string>
     <string name="settings_player_real">播放器：通过 Mac 播放库播放 Apple Music 和串流</string>
+    <string name="settings_player_real_win">播放器：通过内置的 VLC 播放内核播放串流</string>
     <string name="settings_reload">重新加载资料库</string>
     <string name="settings_sign_out">退出登录</string>
     <string name="settings_theme">外观</string>
@@ -191,8 +204,10 @@
     <string name="signin_button">登录</string>
     <string name="signin_err_credentials">用户名或密码不对</string>
     <string name="signin_err_keychain">没能存入钥匙串</string>
+    <string name="signin_err_keychain_win">没能加密保存登录信息</string>
     <string name="signin_err_unreachable">连不上服务器</string>
     <string name="signin_note">Yoin 只在钥匙串里保存 Subsonic 令牌，不保存密码。</string>
+    <string name="signin_note_win">Yoin 只加密保存 Subsonic 令牌，不保存密码。</string>
     <string name="signin_password">密码</string>
     <string name="signin_server">服务器地址</string>
     <string name="signin_title">登录 Navidrome 或 Subsonic</string>
@@ -214,6 +229,8 @@
     <string name="queue_now">正在播放</string>
     <string name="queue_queued">队列中接下来</string>
     <string name="queue_next_up">接下来</string>
+    <string name="queue_next_from">接下来：%1$s</string>
+    <string name="queue_playing_from">播放自</string>
     <string name="queue_clear">清除</string>
     <string name="queue_remove">从队列移除</string>
     <string name="queue_move">拖动来移动</string>
@@ -232,6 +249,14 @@
     <string name="spotify_reconnect">Spotify 授权已过期。请在设置中重新连接。</string>
     <string name="spotify_devices_permission">列出设备需要重新连接 Spotify（新权限）。</string>
     <string name="spotify_unavailable">Spotify 播放不可用。</string>
+    <string name="settings_spotify_background_title">在后台使用 Spotify 播放（隐藏窗口）</string>
+    <string name="settings_spotify_background_body">没有设备在播放时，Yoin 会在后台打开 Spotify，不显示窗口，在这台 Mac 上播放。程序坞里的 Spotify 图标会保留。</string>
+    <string name="settings_spotify_background_missing">需要这台 Mac 上装有 Spotify App，现在还没装。</string>
+    <string name="settings_spotify_get">下载 Spotify</string>
+    <string name="spotify_starting_background">正在后台打开 Spotify…</string>
+    <string name="spotify_background_failed">Spotify 没能在后台打开。打开它就能播放。</string>
+    <string name="devices_play_here">在这台 Mac 上播放</string>
+    <string name="devices_play_here_sub">在后台打开 Spotify，不显示窗口</string>
     <string name="settings_add_spotify">添加 Spotify</string>
     <string name="spotify_tagline">你的 Spotify 资料库，通过 Spotify 应用播放</string>
     <string name="spotify_intro_library_title">资料库</string>
@@ -244,7 +269,7 @@
     <string name="spotify_intro_extras_body">保存在 Yoin 本地</string>
     <string name="spotify_needs">Spotify Premium 与 Spotify 应用</string>
     <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并登记以下重定向 URI：</string>
+    <string name="spotify_client_help">在 developer.spotify.com 创建应用，并原样添加下面这个重定向 URI。登录后浏览器会回到这台电脑上的 Yoin。</string>
     <string name="spotify_continue">通过 Spotify 继续</string>
     <string name="spotify_need_client">请先在下方添加你的 Client ID。</string>
     <string name="spotify_waiting">在浏览器里完成登录，再回到这里。</string>
@@ -298,7 +323,7 @@
     <string name="sync_start_syncing">开始同步</string>
     <string name="sync_keep_before">继续按原账号同步</string>
     <string name="sync_start_fresh">作为新账号重新开始</string>
-    <string name="sync_fresh_body">“%1$s”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的 Drive 与其他设备仍保留旧数据。</string>
+    <string name="sync_fresh_body">“%1$s”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。</string>
     <string name="sync_link_to">关联到 %1$s</string>
     <string name="sync_resume">恢复同步</string>
     <string name="sync_from_device">来自 %1$s</string>
@@ -310,21 +335,22 @@
     <string name="sync_what_title">同步内容</string>
     <string name="sync_what_syncs">会同步</string>
     <string name="sync_what_notes">歌曲笔记</string>
-    <string name="sync_what_album_notes">专辑笔记</string>
+    <string name="sync_what_album_notes">专辑笔记和你链接的专辑</string>
     <string name="sync_what_ratings">歌曲与专辑评分、专辑评论</string>
     <string name="sync_what_memory_titles">你给 Memories 起的标题</string>
     <string name="sync_what_home">首页布局</string>
     <string name="sync_what_client_id">Spotify Client ID</string>
     <string name="sync_what_accounts">账号名称、服务器地址</string>
     <string name="sync_what_shown">来自手机，在这里显示</string>
-    <string name="sync_what_shown_body">专辑的“关于”，以及 Yoin 为你的 Memories 写的句子和标题。Mac 版 Yoin 只显示，不改动。</string>
+    <string name="sync_what_shown_body">专辑和歌曲的“关于”，以及 Yoin 为你的 Memories 写的句子和标题。Mac 版 Yoin 只显示，不改动。</string>
     <string name="sync_what_kept">留在 Drive 里给其他设备</string>
-    <string name="sync_what_kept_body">歌词翻译、歌曲的“关于”、关联的专辑、歌单备份和手机上的其他设置。Mac 版 Yoin 还用不到这些，会原样保留在你的 Drive 里。</string>
+    <string name="sync_what_kept_body">歌词翻译、歌单备份和手机上的其他设置。桌面版 Yoin 还用不到这些，会原样保留在你的 Drive 里。</string>
     <string name="sync_what_stays">仅保存在本地</string>
     <string name="sync_what_history">播放记录</string>
     <string name="sync_what_secrets">密码、登录状态与 API 密钥</string>
     <string name="sync_what_caches">缓存与下载</string>
     <string name="sync_read_only">第一次同步：正在读取你的 Drive 并在这台 Mac 上备份。完成之前不会上传任何内容。</string>
+    <string name="sync_read_only_win">第一次同步：正在读取你的 Drive 并在这台电脑上备份。完成之前不会上传任何内容。</string>
     <string name="sync_relative_just_now">刚刚</string>
     <string name="sync_relative_yesterday">昨天</string>
     <string name="sync_summary_off">关</string>
@@ -417,6 +443,7 @@
     <string name="dialog_esc_hint">取消</string>
     <string name="signout_title">退出 %1$s？</string>
     <string name="signout_body">Yoin 会从这台 Mac 上移除这个账号和它的登录信息。之后随时可以重新登录。</string>
+    <string name="signout_body_win">Yoin 会从这台电脑上移除这个账号和它的登录信息。之后随时可以重新登录。</string>
     <string name="sync_fresh_title">以新账号重新开始？</string>
     <string name="tip_eyebrow">提示</string>
     <string name="tip_album_title">歌曲有三种用法</string>
@@ -433,10 +460,14 @@
     <string name="devices_airplay_section">隔空播放和蓝牙</string>
     <string name="devices_choose_macos">在 macOS 中选择…</string>
     <string name="devices_follows_macos">跟随 macOS 声音设置</string>
+    <string name="devices_sound_section_win">声音输出</string>
+    <string name="devices_choose_win">在 Windows 中选择…</string>
     <string name="devices_open_spotify_sub">把这台 Mac 加为 Spotify 设备</string>
+    <string name="devices_open_spotify_sub_win">把这台电脑加为 Spotify 设备</string>
     <string name="devices_volume">音量</string>
     <string name="shortcuts_title">键盘和鼠标</string>
     <string name="shortcuts_lead">Yoin 在 Mac 上响应的所有操作</string>
+    <string name="shortcuts_lead_win">Yoin 在 Windows 上响应的所有操作</string>
     <string name="shortcuts_filter">输入以筛选</string>
     <string name="sc_add_to_playlist">添加到播放列表…</string>
     <string name="sc_back_forward">后退 / 前进</string>
@@ -466,6 +497,7 @@
     <string name="store_read_only">评分和笔记文件无法读取。Yoin 没有改动它，这次的更改不会保存。</string>
     <string name="store_save_failed">无法保存你的更改，Yoin 会继续重试。</string>
     <string name="store_show_file">在访达中显示</string>
+    <string name="store_show_file_win">在文件资源管理器中显示</string>
     <string name="already_running_title">Yoin 已经打开</string>
     <string name="already_running_body">另一个 Yoin 正在使用你的资料库，但没有响应。请先退出它，再重新打开 Yoin。</string>
     <!-- Note edit and delete (Mac 0.8 WP3) -->
@@ -491,9 +523,12 @@
     <string name="settings_stream_quality_original">原始</string>
     <string name="settings_stream_quality_kbps">%1$d kbps</string>
     <string name="settings_stream_quality_note">用于 Navidrome 和 Subsonic。“原始”按文件原样播放；选一个码率，服务器会转成不超过该码率的 MP3。Mac 播不了的格式（Ogg、Opus、APE、WMA 等）总是转成 MP3，选“原始”时为 320 kbps。改动从下一首开始生效。</string>
+    <string name="settings_stream_quality_note_win">用于 Navidrome 和 Subsonic。“原始”按文件原样播放；选一个码率，服务器会转成不超过该码率的 MP3。DSD 总是转成 MP3，选“原始”时为 320 kbps。改动从下一首开始生效。</string>
     <string name="playback_skipped">无法播放「%1$s」，已跳到下一首。</string>
     <string name="playback_stopped">连续 %1$d 首无法播放，已停止播放。</string>
     <string name="playback_stopped_one">无法播放「%1$s」。</string>
+    <string name="playback_restricted">你的 Apple 账号的内容限制不允许其他 App 播放「%1$s」。请在 music.apple.com 的「家长控制」里允许不良内容，然后重试。</string>
+    <string name="playback_unavailable_region">「%1$s」在你所在地区（%2$s）的 Apple Music 里已经没有了。</string>
     <string name="playback_reconnecting">网络断开了。恢复后「%1$s」会从这里接着播放。</string>
     <string name="album_about">关于</string>
     <string name="album_about_read_all">阅读全部</string>
@@ -531,8 +566,8 @@
     <string name="mb_search">搜索</string>
     <string name="mb_back">返回</string>
     <string name="mb_forward">前进</string>
-    <string name="mb_expand_rail">展开侧栏</string>
-    <string name="mb_collapse_rail">收起侧栏</string>
+    <string name="mb_expand_rail">展开资料库</string>
+    <string name="mb_collapse_rail">收起资料库</string>
     <string name="mb_show_panel">显示歌词、关于和笔记</string>
     <string name="mb_hide_panel">隐藏歌词、关于和笔记</string>
     <string name="mb_focus">专注</string>
@@ -559,6 +594,7 @@
     <string name="mb_shortcuts">键盘快捷键</string>
     <string name="mb_licenses">开源许可</string>
     <string name="mb_report_problem">在访达中显示错误日志</string>
+    <string name="mb_report_problem_win">在文件资源管理器中显示错误日志</string>
     <string name="mb_play_pause">播放 / 暂停</string>
     <string name="app_about_title">关于 Yoin</string>
     <string name="app_about_version">版本 %1$s（%2$s）</string>
@@ -570,7 +606,7 @@
     <string name="app_about_runtime">运行于 %1$s</string>
     <string name="app_about_commit">提交 %1$s</string>
     <string name="licenses_title">开源许可</string>
-    <string name="licenses_intro">Yoin for Mac 所含的他人作品，每项附完整许可文本。</string>
+    <string name="licenses_intro">Yoin 桌面版所含的他人作品，每项附完整许可文本。</string>
     <string name="licenses_section_runtime">Java 运行时</string>
     <string name="licenses_section_libraries">库</string>
     <string name="licenses_section_inside">库中所含</string>
@@ -581,6 +617,7 @@
     <string name="licenses_missing">此版本缺少这段文本。</string>
     <string name="settings_about_yoin">关于 Yoin</string>
     <string name="settings_licenses">开源许可</string>
+    <string name="settings_error_log">显示错误日志</string>
     <string name="sc_volume">增大 / 减小音量</string>
     <string name="sc_close_window">关闭窗口（音乐继续播放）</string>
     <string name="sc_settings">设置</string>
@@ -621,7 +658,7 @@
     <string name="lang_german">德语</string>
     <string name="settings_lyrics">歌词</string>
     <string name="settings_translation_language">歌词翻译成</string>
-    <string name="settings_translation_note">翻译（⌘T）使用 QQ 音乐、网易云和华为音乐随歌词提供的中文翻译。翻译成其他语言需要 AI，Mac 版 Yoin 暂时还没有。</string>
+    <string name="settings_translation_note">翻译（⌘T）使用 QQ 音乐、网易云和华为音乐随歌词提供的中文翻译。翻译成其他语言需要 AI，桌面版 Yoin 暂时还没有。</string>
     <string name="mb_translate_lyrics">翻译歌词</string>
     <string name="sc_translate">翻译歌词</string>
     <!-- 链接与播放列表编辑（Mac 0.8 WP12；Android detail_menu_open_*、share_elsewhere_copy_link / _copied、detail_share_link_failed、detail_playlist_*、track_menu_remove_from_playlist）。 -->
@@ -684,6 +721,9 @@
     <string name="home_other_profiles">在你的其他资料里</string>
     <string name="home_lyric_highlight">歌词卡片</string>
     <string name="home_made_for_you">为你推荐</string>
+    <string name="home_other_switch_title">切换到「%1$s」？</string>
+    <string name="home_other_switch_body">播放「%1$s」要先切换到这个账号，正在播放的内容会停下。</string>
+    <string name="home_other_switch_confirm">切换并播放</string>
     <string name="home_section_activities_supporting">近期播放与访问记录</string>
     <string name="home_section_jump_back_in_supporting">专辑、歌曲与播放列表</string>
     <string name="home_section_recently_added_supporting">本月添加至资料库</string>
@@ -710,6 +750,13 @@
     <string name="album_write_comment">写评论</string>
     <string name="album_rated">已评 %1$d/%2$d</string>
     <string name="edit_home_drag">拖动排序</string>
+    <string name="edit_home_beside_previous">放到上一个旁边</string>
+    <string name="edit_home_full_width">改为整行</string>
+    <string name="edit_home_fewer_rows">减少行数</string>
+    <string name="edit_home_more_rows">增加行数</string>
+    <plurals name="edit_home_rows">
+        <item quantity="other">%1$d 行</item>
+    </plurals>
     <!-- 音量平衡（Mac 0.8 WP15；Android strings_volume_leveling.xml） -->
     <string name="settings_volume_leveling">音量平衡</string>
     <string name="settings_volume_leveling_off">关</string>
@@ -729,6 +776,8 @@
     <string name="mem_review_yours">你的评论</string>
     <string name="mem_note_yours">你的笔记</string>
     <string name="mem_review_today">今天</string>
+    <string name="mem_cd_write_review">写评论</string>
+    <string name="mem_review_placeholder">写下评论</string>
     <string name="mem_emblem_unrated">未评分</string>
     <string name="mem_emblem_average">均分</string>
     <string name="mem_cd_emblem_album">专辑评分 %1$s</string>
@@ -807,6 +856,12 @@
     <string name="library_sort_recently_added">最近添加</string>
     <string name="library_sort_alphabetical">字母顺序</string>
     <string name="library_sort_creator">创建者</string>
+    <string name="library_recents_today">今天</string>
+    <string name="library_recents_this_week">本周</string>
+    <string name="library_recents_this_month">本月</string>
+    <string name="library_recents_not_opened">未打开过</string>
+    <string name="library_index_month_pattern">y年M月</string>
+    <string name="library_index_short_month_pattern">M月</string>
     <string name="library_sort_action">排序</string>
     <string name="library_layout_show_list">以列表显示</string>
     <string name="library_layout_show_grid">以网格显示</string>
@@ -851,7 +906,7 @@
     <string name="inbox_archive_note_ok">知道了</string>
     <string name="inbox_footnote_count">%1$d/%2$d</string>
     <string name="inbox_footnote_count_cd">收件箱里有 %1$d 首，可以放 %2$d 首</string>
-    <string name="inbox_full_body">免费的收件箱可以放 %1$d 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。</string>
+    <string name="inbox_full_body">免费的收件箱可以放 %1$d 首。满了以后，每加一首新的，最早的那首会被移出。</string>
     <string name="inbox_added_toast">已加入收件箱</string>
     <string name="tip_library_title">资料库的三种用法</string>
     <string name="tip_library_inbox">收件箱</string>

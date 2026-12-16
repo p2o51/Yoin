@@ -88,7 +88,7 @@
     <string name="settings_neodb_token_label">访问令牌</string>
     <string name="settings_neodb_token_placeholder">粘贴令牌</string>
     <string name="settings_neodb_save_token">保存令牌</string>
-    <string name="settings_neodb_invalid_url">无效的 NeoDB 地址。请包含有效的主机名。</string>
+    <string name="settings_neodb_invalid_url">NeoDB 地址无效，需要包含主机名。</string>
 
     <string name="settings_motion_scroll_edge">滚动边缘</string>
     <string name="settings_about_tips">小技巧</string>
@@ -218,9 +218,9 @@
     <string name="settings_apple_names_foot">适用于这个账号里的歌曲和专辑。那个商店没有的歌，会保留现在的名字。</string>
     <string name="settings_apple_connect">连接 Apple Music</string>
     <string name="settings_apple_status_connected_profiles">已连接</string>
-    <string name="settings_apple_status_need_service">将你的 Apple Music 账号连接至 Yoin。</string>
+    <string name="settings_apple_status_need_service">把你的 Apple Music 账号连接到 Yoin。</string>
     <string name="settings_apple_status_authorize">请在 Apple Music 中完成授权。</string>
-    <string name="settings_apple_auth_start">将你的 Apple Music 资料库与播放连接至 Yoin。</string>
+    <string name="settings_apple_auth_start">把你的 Apple Music 资料库和播放连接到 Yoin。</string>
     <string name="settings_apple_status_cancelled">无法连接</string>
     <string name="settings_apple_status_subscription">无法连接</string>
     <string name="settings_apple_status_auth_failed">无法连接</string>
@@ -240,7 +240,7 @@
     <string name="settings_sync_know_drive">保存在你 Google Drive 的隐藏 Yoin 文件夹中。由 Google 账号保护，不是端到端加密，并计入你的网盘存储空间。</string>
     <string name="settings_sync_know_secrets">仅同步服务器地址与用户名；密码、登录凭据与 API 密钥不会上传</string>
     <string name="settings_sync_know_history">播放记录仅留在此设备</string>
-    <string name="settings_sync_play_update">请更新 Google Play 服务以使用云同步。</string>
+    <string name="settings_sync_play_update">云同步需要更新 Google Play 服务。</string>
     <string name="settings_sync_play_missing">云同步需要 Google Play 服务，此设备未安装。</string>
     <string name="settings_sync_unavailable">当前版本的 Yoin 不支持云同步。</string>
     <string name="settings_sync_waiting_retry">正在等待 Google…</string>
@@ -308,11 +308,11 @@
     <string name="settings_sync_delete_confirm">删除</string>
     <string name="settings_sync_delete_cancel">取消</string>
     <string name="settings_sync_fresh_title">以此账号重新开始？</string>
-    <string name="settings_sync_fresh_body">“%1$s”现在登录了另一个账号。此前同步的笔记与评分将从此设备移除，后续将作为新账号同步。你的 Drive 与其他设备仍保留旧数据。</string>
+    <string name="settings_sync_fresh_body">“%1$s”现在登录的是另一个账号。之前同步的笔记和评分会从此设备移除，之后按新账号同步。你的 Drive 和其他设备仍保留旧数据。</string>
     <string name="settings_sync_fresh_confirm">重新开始</string>
     <string name="settings_sync_fresh_cancel">取消</string>
     <string name="settings_sync_remove_device_title">移除 %1$s？</string>
-    <string name="settings_sync_remove_device_body">删除该设备在云端的同步副本。若该设备仍在同步，下次会重新上传。</string>
+    <string name="settings_sync_remove_device_body">删除这台设备在云端的副本。如果它还在同步，下次会重新上传。</string>
     <string name="settings_sync_remove_device_confirm">移除</string>
     <string name="settings_sync_remove_device_cancel">取消</string>
     <string name="settings_sync_review_summary">%1$s</string>
@@ -473,9 +473,9 @@
     <string name="settings_sync_unit_mb">MB</string>
     <string name="settings_sync_remove_title">从云端移除 %1$s？</string>
     <string name="settings_sync_remove_body">将删除此账号在 %1$s 中的 %2$s。</string>
-    <string name="settings_sync_remove_body_local">此设备上的数据会保留，但该账号将停止同步。</string>
-    <string name="settings_sync_remove_body_cloud_device">其他仍登录该账号的设备（如 %1$s）也会停止上传其数据。</string>
-    <string name="settings_sync_remove_body_cloud">其他仍登录该账号的设备也会停止上传其数据。</string>
+    <string name="settings_sync_remove_body_local">此设备上的数据会保留，但这个账号不再同步。</string>
+    <string name="settings_sync_remove_body_cloud_device">其他还登录着这个账号的设备（如 %1$s）也不再上传它的数据。</string>
+    <string name="settings_sync_remove_body_cloud">其他还登录着这个账号的设备也不再上传它的数据。</string>
     <string name="settings_sync_remove_body_transferred">已转移到其他账号的内容不受影响。</string>
     <string name="settings_sync_remove_all_data">全部数据</string>
     <string name="settings_sync_remove_confirm">移除</string>
@@ -486,7 +486,7 @@
     <string name="settings_sync_list_last">%1$s和%2$s</string>
     <string name="settings_sync_changed_choose">选择处理方式</string>
     <string name="settings_sync_changed_title">已登录为另一个 %1$s 账号</string>
-    <string name="settings_sync_changed_body">这张卡片原本同步的是「%1$s」的数据，现已登录为另一个账号。同步已暂停，请选择处理方式：</string>
+    <string name="settings_sync_changed_body">这张卡片原本同步的是「%1$s」的数据，现在登录的是另一个账号。同步已暂停，选一种处理方式：</string>
     <string name="settings_sync_changed_keep_summary">仍同步到原账号的云端数据</string>
     <string name="settings_sync_changed_fresh_summary">清除此设备上的旧数据并作为新账号同步，云端数据保留</string>
     <string name="settings_sync_changed_transfer">转移原账号的 Memories</string>
@@ -499,7 +499,7 @@
     <string name="settings_sync_files_state">笔记、评分、布局、偏好与删除记录</string>
     <string name="settings_sync_files_artifacts">歌词翻译、歌曲关于与歌单备份（分片）</string>
     <string name="settings_sync_files_marker">同步标记</string>
-    <string name="settings_sync_files_footer">每台设备保存一份完整副本。移除设备只会删除它的云端副本；若该设备仍在同步，下次会重新上传。</string>
+    <string name="settings_sync_files_footer">每台设备保存一份完整副本。移除设备只会删除它的云端副本；如果那台设备还在同步，下次会重新上传。</string>
     <string name="settings_sync_files_loading">正在读取云端文件…</string>
     <string name="settings_sync_files_failed">无法读取云端文件，请检查网络后重试。</string>
     <string name="settings_sync_device_removed">已移除 %1$s 的副本</string>
@@ -523,7 +523,7 @@
     <string name="settings_sync_tab_translations">歌词翻译</string>
     <string name="settings_sync_tab_about">歌曲关于</string>
     <string name="settings_sync_backed_up_on">备份于 %1$s</string>
-    <string name="settings_sync_location_lead">选择云同步的存储位置。切换时将先导出校验、导入并核对数量，确认后再完成切换。</string>
+    <string name="settings_sync_location_lead">选择云同步存在哪里。切换时会先导出并校验，再导入并核对数量，确认无误后才切换。</string>
     <string name="settings_sync_location_section">同步服务</string>
     <string name="settings_sync_location_current">当前</string>
     <string name="settings_sync_location_soon">即将支持</string>
@@ -580,7 +580,7 @@
     <string name="settings_sync_import_verified_summary">SHA-256 一致，文件完整</string>
     <string name="settings_sync_import_merge_into">合并到 %1$s</string>
     <string name="settings_sync_import_same_account">合并到此设备上的同一账号</string>
-    <string name="settings_sync_import_cloud_only_note">此设备未登录该账号，数据将保留在云端，登录后自动关联</string>
+    <string name="settings_sync_import_cloud_only_note">此设备没有登录这个账号，数据会留在云端，登录后自动关联</string>
     <string name="settings_sync_import_choose">选择导入目标</string>
     <string name="settings_sync_import_keep_cloud">仅留在云端</string>
     <string name="settings_sync_import_skip">跳过</string>

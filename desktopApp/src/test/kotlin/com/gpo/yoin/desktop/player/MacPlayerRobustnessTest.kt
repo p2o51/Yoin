@@ -164,6 +164,89 @@ class MacPlayerRobustnessTest {
         assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(nd("b"))), notices)
     }
 
+    // ------------------------------------------------------------------ failures are logged
+
+    @Test
+    fun anAppleMusicSingleThatCantPlayStopsAndLogsWhy() {
+        // A single's cover clicked: a one-song queue; MusicKit can't find the song.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1440000001")), 0)
+        native.emit(
+            MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), 0, "Apple Music song 1440000001 not found (catalog, storefront us)"),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1440000001"), 1)), notices)
+        assertEquals(1, lines.size, lines.toString())
+        val line = lines.single()
+        assertTrue("MUSIC_KIT can't play 0 (APPLE_MUSIC 1440000001 \"AM 1440000001\")" in line, line)
+        assertTrue("not found (catalog, storefront us)" in line, line)
+        assertTrue("stopped" in line, line)
+    }
+
+    @Test
+    fun aSongTheAccountsContentRestrictionsBlockSaysSo() {
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1440000001")), 0)
+        native.emit(
+            MacPlayerEvent.Error(
+                MacEngine.MUSIC_KIT, gen(), 0,
+                "${MacPlayerEvent.RESTRICTED_PREFIX}prepareToPlay: NSError ICErrorDomain 3082 [song 1440000001 explicit, storefront jp]",
+            ),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1440000001"), 1, restricted = true)), notices)
+        assertTrue("restricted: prepareToPlay" in lines.single() && "explicit" in lines.single(), lines.toString())
+    }
+
+    @Test
+    fun aSongMissingFromTheStorefrontsCatalogNamesTheRegion() {
+        // Build 4242's log: the library single's catalog id answered 404 in the jp storefront.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1824309845")), 0)
+        native.emit(
+            MacPlayerEvent.Error(
+                MacEngine.MUSIC_KIT, gen(), 0,
+                "unavailable(jp): Apple Music song 1824309845 isn't in the jp catalog (404, no equivalent)",
+            ),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1824309845"), 1, unavailableIn = "jp")), notices)
+        assertTrue("unavailable(jp)" in lines.single() && "1824309845" in lines.single(), lines.toString())
+    }
+
+    @Test
+    fun onlyTheUnavailablePrefixNamesARegion() {
+        assertEquals("jp", MacPlayerEvent.unavailableIn("unavailable(jp): x"))
+        assertNull(MacPlayerEvent.unavailableIn("resolve: unavailable(jp): x"))
+        assertNull(MacPlayerEvent.unavailableIn("Apple Music song 1 not found (library)"))
+    }
+
+    @Test
+    fun aRestrictedSongAheadIsSkippedSayingSoWhenReached() {
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        native.emit(MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), 1, "${MacPlayerEvent.RESTRICTED_PREFIX}play: 3082"))
+        native.emit(MacPlayerEvent.State(MacEngine.MUSIC_KIT, gen(), true, 1, 0, null, "b"))
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(am("b"), restricted = true)), notices)
+        assertEquals(2, s.index)
+    }
+
+    @Test
+    fun skippedAheadAndStaleFailuresAreLoggedWithoutStreamUrls() {
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
+        val first = gen()
+        error(1, "AVFoundationErrorDomain -11828") // b, while preloading
+        error(0) // a, now
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(nd("a"))), notices)
+        native.emit(MacPlayerEvent.Error(MacEngine.AV, first, 0, "late")) // the old queue's
+        assertEquals(3, lines.size, lines.toString())
+        assertTrue("error ahead at 1 (SUBSONIC b \"ND b\"): AVFoundationErrorDomain -11828" in lines[0], lines[0])
+        assertTrue("can't play 0 (SUBSONIC a \"ND a\")" in lines[1] && "skipped to 1" in lines[1], lines[1])
+        assertTrue("ignored: stale queue $first" in lines[2], lines[2])
+        assertTrue(lines.none { "stream.view" in it || "salt" in it }, lines.toString())
+    }
+
     // ------------------------------------------------------------------ network loss
 
     @Test

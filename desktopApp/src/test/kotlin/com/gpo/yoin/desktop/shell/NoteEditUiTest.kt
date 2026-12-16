@@ -178,7 +178,9 @@ class NoteEditUiTest {
         run(app) {
             val shown = rowText("n1").replace("\u2060", "").replace('\u00A0', ' ')
             assertFalse("yoin:" in shown, shown)
-            assertTrue("Sounds like @Harbor Lights" in shown, shown)
+            // A mention reads as its pill: the name alone (no "@"), as Android's NoteMarkupText.
+            assertTrue("Sounds like Harbor Lights" in shown, shown)
+            assertFalse("@Harbor" in shown, shown)
             shoot("notes-panel-mention")
         }
     }
@@ -227,7 +229,7 @@ class NoteEditUiTest {
             runOnUiThread { app.editingNote = NoteRef(key, "n2") }
             frames(400)
             onNodeWithTag(NoteEditTags.FIELD).performTextInput(" (bridge)")
-            onNodeWithTag(NoteEditTags.FIELD).performKeyInput { withKeyDown(Key.MetaLeft) { pressKey(Key.Enter) } }
+            onNodeWithTag(NoteEditTags.FIELD).performKeyInput { withKeyDown(if (com.gpo.yoin.desktop.DesktopOs.isMac) Key.MetaLeft else Key.CtrlLeft) { pressKey(Key.Enter) } }
             frames(300)
             assertNull(app.editingNote)
             assertEquals("the hum under the second verse (bridge)", app.note("n2")!!.text)

@@ -468,6 +468,11 @@ class _FanRowState extends State<_FanRow> with TickerProviderStateMixin {
       builder: (context, _) {
         final lift = _lift.value;
         final shown = widget.shown;
+        // Under the finger: the name's pill and the avatar's ring turn primary, the name onPrimary. No lift
+        // shadow (owner 2026-12-15, D7; Android HomeAccountQuickSwitch.kt): the colour tells it from the rest.
+        final fill = _fill.value.clamp(0.0, 1.0);
+        final pill = Color.lerp(colors.surfaceContainerHigh, colors.primary, fill)!;
+        final ink = Color.lerp(colors.onSurface, colors.onPrimary, fill)!;
         final out = HomeAccountMetrics.labelOut + lift * HomeAccountMetrics.labelOutLift + (1 - shown) * HomeAccountMetrics.labelOutEnter;
         return Row(
           mainAxisSize: MainAxisSize.min,
@@ -477,9 +482,9 @@ class _FanRowState extends State<_FanRow> with TickerProviderStateMixin {
               child: Transform.translate(
                 offset: Offset(rtl ? out : -out, 0),
                 child: Material(
-                  color: Color.lerp(colors.surfaceContainerHigh, colors.secondaryContainer, _fill.value.clamp(0.0, 1.0)),
+                  color: pill,
                   shape: const StadiumBorder(),
-                  elevation: 1 + 3 * lift.clamp(0.0, 1.0),
+                  elevation: 1,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: HomeAccountMetrics.fanLabelMax),
                     child: Padding(
@@ -488,7 +493,7 @@ class _FanRowState extends State<_FanRow> with TickerProviderStateMixin {
                         widget.card.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelLarge!.copyWith(color: colors.onSurface),
+                        style: Theme.of(context).textTheme.labelLarge!.copyWith(color: ink),
                       ),
                     ),
                   ),
@@ -500,16 +505,16 @@ class _FanRowState extends State<_FanRow> with TickerProviderStateMixin {
               child: Transform.scale(
                 scale: (0.4 + 0.6 * shown) * (1 + 0.22 * lift),
                 child: Material(
-                  color: colors.surfaceContainerHigh,
+                  color: pill,
                   shape: const CircleBorder(),
-                  elevation: 3 + 5 * lift.clamp(0.0, 1.0),
+                  elevation: 3,
                   child: SizedBox.square(
                     dimension: HomeAccountMetrics.fanItem,
                     // An account that can't be used now: there, but quieter (letting go on it opens Settings).
                     child: Center(
                       child: Opacity(
                         opacity: widget.card.credentialsMissing ? HomeAccountMetrics.fanUnusableAlpha : 1,
-                        child: _avatarOf(widget.card, size: HomeAccountMetrics.fanAvatar, ring: colors.surfaceContainerHigh),
+                        child: _avatarOf(widget.card, size: HomeAccountMetrics.fanAvatar, ring: pill),
                       ),
                     ),
                   ),

@@ -9,6 +9,11 @@ struct InboxPane: View {
     @Environment(AppModel.self) private var model
     var width: CGFloat
     var scheme: CoverScheme
+    /// The kind the Inbox chip's split pill picked (YOI-92); nil = every kind. The rows and the archive narrow
+    /// to it; the cap, the footnote and which row rolls off next still count every row.
+    var kindFilter: InboxKind? = nil
+    /// The tools line's 已归档: Library scrolls to the archive, which it opens.
+    var onShowArchive: () -> Void = {}
     var onCapacity: () -> Void
 
     @State private var expanded: String?
@@ -50,9 +55,13 @@ struct InboxPane: View {
     }
 
     var body: some View {
-        let rows = rows
-        let archived = store.archived
+        let allRows = rows
+        let allArchived = store.archived
+        let rows = kindFilter.map { kind in allRows.filter { $0.entry.kind == kind } } ?? allRows
+        let archived = kindFilter.map { kind in allArchived.filter { $0.kind == kind } } ?? allArchived
         VStack(alignment: .leading, spacing: 0) {
+            // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive.
+            if !archived.isEmpty { toolsRow }
             if archiveNote {
                 InboxArchiveNote(scheme: scheme) {
                     store.entitlement.markArchiveNoteSeen()
@@ -61,7 +70,7 @@ struct InboxPane: View {
                 .padding(.top, 8)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            if rows.isEmpty && archived.isEmpty {
+            if allRows.isEmpty && allArchived.isEmpty {
                 DoodleColumn(marks: InboxDoodle.marks, scheme: scheme, drawKey: "inbox", reserve: 120) {
                     Text(InboxCopy.empty)
                         .yoinRole(Tokens.type.bodyLarge)
@@ -74,7 +83,7 @@ struct InboxPane: View {
                 .frame(maxWidth: .infinity)
                 .transition(.opacity)
             } else {
-                list(rows)
+                list(rows, oldest: store.full ? allRows.last?.id : nil)
                 if !archived.isEmpty { archivedSection(archived) }
                 if let limit = store.limit {
                     InboxCapacityFootnote(count: store.load, limit: limit, scheme: scheme, onLearnMore: onCapacity)
@@ -127,9 +136,31 @@ struct InboxPane: View {
         }
     }
 
-    private func list(_ rows: [InboxRowUI]) -> some View {
+    /// Android InboxToolsRow: 已归档 at the line's end, in the order's look; it opens the archive and goes to it.
+    private var toolsRow: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Button {
+                withAnimation(Yoin.spatial) { archiveOpen = true }
+                onShowArchive()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(InboxCopy.archived).yoinRole(Tokens.type.labelLarge).foregroundStyle(scheme.onSurface)
+                    YoinIcon("folder", size: 18).foregroundStyle(scheme.onSurfaceVariant)
+                }
+                .padding(.horizontal, Tokens.library.SORT_ROW_PRESS_BLEED.cg)
+                .padding(.vertical, 10)
+                .frame(minHeight: 48)
+                .contentShape(.rect(cornerRadius: 12))
+            }
+            .buttonStyle(.plain).pointerHighlight()
+            .offset(x: Tokens.library.SORT_ROW_PRESS_BLEED.cg)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func list(_ rows: [InboxRowUI], oldest: String?) -> some View {
         let columns = Self.columns(width: width)
-        let oldest = store.full ? rows.last?.id : nil
         return HStack(alignment: .top, spacing: 8) {
             ForEach(0..<columns, id: \.self) { c in
                 VStack(spacing: 0) {
@@ -775,7 +806,8 @@ struct InboxMatchPanel: View {
         }
         .padding(.vertical, 6)
         .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
-        .padding(.leading, 16 + InboxRowView.cover + 14)
+        // The row's full width, not under its words only (YOI-97: it read as a sliver).
+        .padding(.leading, 16)
         .padding(.trailing, 16)
         .padding(.bottom, 8)
     }

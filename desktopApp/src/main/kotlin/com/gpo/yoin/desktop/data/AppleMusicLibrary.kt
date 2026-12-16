@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.data
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.desktop.data.AppleMusicMapper.obj
 import com.gpo.yoin.desktop.data.AppleMusicMapper.str
 import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
 import com.gpo.yoin.shared.data.model.Lyrics
@@ -44,7 +45,7 @@ object NoAppleMusicTokens : AppleMusicTokenSource {
 object AppleMusicMapper {
     /** `{w}x{h}` artwork template → a URL at [px]. */
     fun artwork(attributes: JsonObject?, px: Int = 600): String? =
-        attributes?.obj("artwork")?.str("url")?.replace("{w}", "$px")?.replace("{h}", "$px")?.replace("{f}", "jpg")
+        attributes?.obj("artwork")?.str("url")?.let { com.gpo.yoin.desktop.image.ArtworkUrls.fill(it, px) }
 
     fun item(resource: JsonObject): LibraryItem? {
         val id = resource.str("id") ?: return null
@@ -163,6 +164,7 @@ class AppleMusicLibrary(
     private val confirmDelaysMs: List<Long> = listOf(0L, 500L, 1_000L, 2_000L, 4_000L),
     /** Waits before each retry of a read Apple Music answered 429 (without Retry-After) or 5xx. */
     private val retryDelaysMs: List<Long> = listOf(500L, 1_000L, 2_000L),
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : MusicLibrary {
     override val source = DesktopSource.APPLE_MUSIC
     private val json = Json { ignoreUnknownKeys = true }
@@ -182,9 +184,9 @@ class AppleMusicLibrary(
     }
 
     private fun fail(status: Int): Nothing = when (status) {
-        401, 403 -> throw LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, "Apple Music $status")
-        404 -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music 404")
-        else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status")
+        401, 403 -> throw LibraryException(LibraryException.Reason.SIGN_IN_AGAIN, "Apple Music $status", status = status)
+        404 -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music 404", status = status)
+        else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status", status = status)
     }
 
     /**
@@ -270,6 +272,31 @@ class AppleMusicLibrary(
         AppleMusicMapper.data(get("/v1/me/library/songs?limit=${count.coerceAtMost(100)}")).mapNotNull { AppleMusicMapper.song(it) }
 
     override suspend fun favorites() = SearchHits()
+
+    @Volatile private var madeForYouRead: Pair<Long, List<LibraryItem>>? = null
+
+    /**
+     * Made For You (Android `AppleMusicPlaylistReader.madeForYou`): the personal mixes (`pl.pm-…` catalog playlists) in
+     * `/v1/me/recommendations`, in Apple's order; mixes listed bare (no name) are read from the catalog by id. Read again
+     * after ten minutes, as Android does.
+     */
+    override suspend fun madeForYou(): List<LibraryItem> {
+        madeForYouRead?.takeIf { nowMs() - it.first < MADE_FOR_YOU_FRESH_MS }?.let { return it.second }
+        val listed = pages("/v1/me/recommendations?limit=10", { it })
+            .flatMap { group -> group.obj("relationships")?.obj("contents")?.let(AppleMusicMapper::data).orEmpty() }
+            .filter { it.str("type") == "playlists" && it.str("id")?.startsWith(PERSONAL_MIX_PREFIX) == true }
+            .distinctBy { it.str("id") }
+        val bare = listed.filter { it.obj("attributes")?.str("name").isNullOrBlank() }.mapNotNull { it.str("id") }
+        val read = if (bare.isEmpty()) {
+            emptyMap()
+        } else {
+            AppleMusicMapper.data(get("/v1/catalog/${sf()}/playlists?ids=${bare.joinToString(",")}"))
+                .mapNotNull(AppleMusicMapper::item).associateBy { it.id }
+        }
+        val mixes = listed.mapNotNull { r -> AppleMusicMapper.item(r) ?: read[r.str("id")] }
+        madeForYouRead = nowMs() to mixes
+        return mixes
+    }
 
     private suspend fun collection(path: String, kind: ItemKind): TrackCollection {
         val res = AppleMusicMapper.data(get(path)).firstOrNull()
@@ -369,7 +396,7 @@ class AppleMusicLibrary(
     }
 
     override fun coverUrl(coverRef: String?, sizePx: Int): String? =
-        coverRef?.replace("{w}", "$sizePx")?.replace("{h}", "$sizePx")?.replace("{f}", "jpg")
+        coverRef?.let { com.gpo.yoin.desktop.image.ArtworkUrls.fill(it, sizePx) }
 
     // ---- the heart slot: library membership (Android AppleMusicWriteCoordinator + AppleMusicApiClient).
     // Apple Music takes no rating and has no favorite here: setRating / setStarred stay unsupported.
@@ -454,6 +481,12 @@ class AppleMusicLibrary(
 
         /** A cursor that never ends stops here (100,000 items a list). */
         const val MAX_PAGES = 1_000
+
+        /** Apple Music's personal mixes are catalog playlists with this id prefix (Android `PERSONAL_MIX_PREFIX`). */
+        const val PERSONAL_MIX_PREFIX = "pl.pm-"
+
+        /** Made For You is read again after this long (Android's 10 minutes). */
+        const val MADE_FOR_YOU_FRESH_MS = 10L * 60 * 1_000
 
         /**
          * Apple's `next` as the path to read, or null at the end. Only a path on the same resource as [first] is

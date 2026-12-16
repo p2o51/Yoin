@@ -9,6 +9,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -44,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -66,11 +70,17 @@ import com.gpo.yoin.shared.home.HomeSection
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.shortcuts_lead_win
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.edit_home_body
+import com.gpo.yoin.desktop.res.edit_home_beside_previous
 import com.gpo.yoin.desktop.res.edit_home_drag
+import com.gpo.yoin.desktop.res.edit_home_fewer_rows
+import com.gpo.yoin.desktop.res.edit_home_full_width
+import com.gpo.yoin.desktop.res.edit_home_more_rows
+import com.gpo.yoin.desktop.res.edit_home_rows
 import com.gpo.yoin.desktop.res.home_activities
 import com.gpo.yoin.desktop.res.home_jump_back_in
 import com.gpo.yoin.desktop.res.home_all_memories
@@ -130,6 +140,7 @@ import com.gpo.yoin.desktop.res.kc_right_click
 import com.gpo.yoin.desktop.res.kc_hold_ring
 import com.gpo.yoin.desktop.res.kc_hold_heart
 import com.gpo.yoin.desktop.res.kc_hover
+import com.gpo.yoin.desktop.res.mouse_cover
 import com.gpo.yoin.desktop.res.kc_move
 import com.gpo.yoin.desktop.res.sc_settings
 import com.gpo.yoin.desktop.res.sc_close_window
@@ -231,23 +242,24 @@ private data class Shortcut(val label: StringResource, val keys: String)
  * Keyboard & mouse (the ? sheet): an overlay sheet 800 wide, three columns, type-to-filter (non-matches dim instead
  * of reflowing; the match is marked), and how menus and popovers take the keyboard.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShortcutsSheet(app: YoinApp) {
     val groups: List<Pair<StringResource, List<Shortcut>>> = listOf(
         Res.string.sc_playback to listOf(
-            Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD← $CMD→"),
-            Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "⇧ $CMD D"), Shortcut(Res.string.sc_note, "$CMD N"),
+            Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD ← →"),
+            Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "$CMD ⇧ D"), Shortcut(Res.string.sc_note, "$CMD N"),
             Shortcut(Res.string.sc_translate, "$CMD T"),
-            Shortcut(Res.string.sc_volume, "$CMD↑ $CMD↓"),
+            Shortcut(Res.string.sc_volume, "$CMD ↑ ↓"),
         ),
         Res.string.sc_window to listOf(
             Shortcut(Res.string.sc_rail, "$CMD B"), Shortcut(Res.string.sc_panel, "$CMD ⇧ P"), Shortcut(Res.string.sc_focus, "$CMD L"),
-            Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "${CMD}1 ${CMD}2 ${CMD}3 ${CMD}4"), Shortcut(Res.string.sc_back_forward, "$CMD[ $CMD]"),
+            Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "$CMD 1–4"), Shortcut(Res.string.sc_back_forward, "$CMD [ ]"),
             Shortcut(Res.string.sc_esc, "Esc"), Shortcut(Res.string.sc_sheet, "?"),
             Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
         ),
         Res.string.sc_mouse to listOf(
-            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(Res.string.kc_right_click)),
+            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_cover, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(Res.string.kc_right_click)),
             Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(Res.string.kc_hold_heart)), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
             Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)),
         ),
@@ -256,11 +268,11 @@ private fun ShortcutsSheet(app: YoinApp) {
     val focus = remember { FocusRequester() }
     DisposableEffect(Unit) { onDispose { app.typing = false } }
     val c = MaterialTheme.colorScheme
-    LargeDialogCard(800.dp, Modifier.testTag(OverlayTags.SHEET), PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 20.dp)) {
+    LargeDialogCard(880.dp, Modifier.testTag(OverlayTags.SHEET), PaddingValues(start = 28.dp, end = 28.dp, top = 24.dp, bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(Res.string.shortcuts_title), color = c.onSurface, style = MaterialTheme.typography.headlineSmall)
-                Text(stringResource(Res.string.shortcuts_lead), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.shortcuts_lead, Res.string.shortcuts_lead_win)), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             var focused by remember { mutableStateOf(false) }
             Row(
@@ -286,7 +298,11 @@ private fun ShortcutsSheet(app: YoinApp) {
             Spacer(Modifier.width(12.dp))
             RoundKey(YoinSymbols.Close, stringResource(Res.string.action_close), { app.overlay = null }, keys = "Esc")
         }
-        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        // The columns scroll inside the sheet when the window is short (Leon: the last row was cut off on Windows).
+        Row(
+            Modifier.padding(top = 16.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
             groups.forEach { (title, rows) ->
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.primary, modifier = Modifier.padding(bottom = 6.dp))
@@ -298,8 +314,14 @@ private fun ShortcutsSheet(app: YoinApp) {
                             Modifier.fillMaxWidth().heightIn(min = 32.dp).testTag(OverlayTags.shortcut(label)).graphicsLayer { alpha = if (hit) 1f else 0.3f },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // The keys wrap inside a bounded width, so a long chord (Windows' Ctrl Shift …) never squeezes
+                            // the name into a column one character wide (YOI-75).
                             Text(markMatch(label, q), color = c.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { r.keys.split(" ").forEach { Kbd(it) } }
+                            FlowRow(
+                                Modifier.widthIn(max = 128.dp).padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) { platformKeys(r.keys).split(" ").forEach { Kbd(it) } }
                         }
                     }
                 }
@@ -335,6 +357,55 @@ private fun markMatch(text: String, q: String): androidx.compose.ui.text.Annotat
 /** Every Edit Home row is this tall, so a drag reads its slot from its offset alone. */
 private val EditHomeRowHeight = 68.dp
 
+/** A shown section's row: its size and width keys under the words. */
+private val EditHomeShownRowHeight = 92.dp
+
+/**
+ * A shown section's size and width (Android's Edit Home: the row's resize handle, Place beside previous and Make full
+ * width): ‹ n rows › where the Mac draws the section's size ([HomeLayouts.SIZED]; a pair's row changes together, held
+ * in both sections' ranges), and in two columns the pairing. Each is one edit, as on Android.
+ */
+@Composable
+private fun EditHomeShape(app: YoinApp, layout: com.gpo.yoin.shared.home.HomeLayout, section: HomeSection, index: Int, two: Boolean) {
+    val partner = layout.partnerOf(section)
+    val range = com.gpo.yoin.shared.home.homeRowUnitRange(section, partner)
+    val sized = section in HomeLayouts.SIZED && (partner == null || partner in HomeLayouts.SIZED) && range.first < range.last
+    val previous = layout.enabledSections.getOrNull(index - 1)
+    val canPair = two && partner == null && previous != null && layout.partnerOf(previous) == null &&
+        com.gpo.yoin.shared.home.homeCanPair(previous, section)
+    val canUnpair = two && partner != null
+    if (!sized && !canPair && !canUnpair) return
+    Row(Modifier.padding(top = 4.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (sized) {
+            val units = layout.unitsOf(section).coerceIn(range)
+            RoundKey(
+                YoinSymbols.ChevronLeft, stringResource(Res.string.edit_home_fewer_rows), { app.editHome { it.withUnits(section, units - 1) } },
+                Modifier.testTag(EditHomeTags.fewer(section.id)), enabled = units > range.first, size = 28.dp, iconSize = 16.dp,
+            )
+            Text(
+                pluralStringResource(Res.plurals.edit_home_rows, units, units),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.widthIn(min = 48.dp).padding(horizontal = 4.dp).testTag(EditHomeTags.units(section.id)),
+            )
+            RoundKey(
+                YoinSymbols.ChevronRight, stringResource(Res.string.edit_home_more_rows), { app.editHome { it.withUnits(section, units + 1) } },
+                Modifier.testTag(EditHomeTags.more(section.id)), enabled = units < range.last, size = 28.dp, iconSize = 16.dp,
+            )
+        }
+        if (canPair || canUnpair) {
+            if (sized) Spacer(Modifier.width(8.dp))
+            val label = stringResource(if (canUnpair) Res.string.edit_home_full_width else Res.string.edit_home_beside_previous)
+            Text(
+                label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                modifier = Modifier.clip(YoinShapeTokens.Full).testTag(EditHomeTags.pair(section.id))
+                    .desktopClickable(onClickLabel = label) { app.editHome { if (canUnpair) it.withFull(section) else it.withBesidePrevious(section) } }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
 /** Edit Home's drag: the row held (its index among the shown sections), the slot it hovers, how far it moved. */
 private class EditHomeDrag {
     var dragging by mutableIntStateOf(-1)
@@ -356,6 +427,10 @@ object EditHomeTags {
     fun up(id: String) = "edithome.up.$id"
     fun down(id: String) = "edithome.down.$id"
     fun switch(id: String) = "edithome.switch.$id"
+    fun fewer(id: String) = "edithome.fewer.$id"
+    fun more(id: String) = "edithome.more.$id"
+    fun units(id: String) = "edithome.units.$id"
+    fun pair(id: String) = "edithome.pair.$id"
 }
 
 /** A section's name in Edit Home: the Mac's own title for what it draws, Android's for the rest. */
@@ -403,7 +478,7 @@ private fun EditHomeSheet(app: YoinApp) {
     // Drag a shown section by its handle (Android's Edit Home: long-press to drag): neighbours make way on the spatial
     // spring, the drop is Android's move (HomeLayout.moved at Home's width), the same edit as ↑ ↓.
     val drag = remember { EditHomeDrag() }
-    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { EditHomeRowHeight.toPx() }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { EditHomeShownRowHeight.toPx() }
     val latestShown by androidx.compose.runtime.rememberUpdatedState(shown)
     @Composable
     fun row(section: HomeSection, index: Int?) {
@@ -420,7 +495,7 @@ private fun EditHomeSheet(app: YoinApp) {
         )
         val lifted by androidx.compose.animation.core.animateFloatAsState(if (dragging) 1f else 0f, YoinMotion.spatialSpring(), label = "editHomeLift")
         Row(
-            Modifier.fillMaxWidth().height(EditHomeRowHeight).testTag(EditHomeTags.row(section.id))
+            Modifier.fillMaxWidth().height(if (index != null) EditHomeShownRowHeight else EditHomeRowHeight).testTag(EditHomeTags.row(section.id))
                 .zIndex(if (dragging) 1f else 0f)
                 .graphicsLayer {
                     translationY = if (dragging) drag.offset else shiftShown
@@ -467,7 +542,11 @@ private fun EditHomeSheet(app: YoinApp) {
                 Text(stringResource(sectionTitle(section)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
                 val supporting = stringResource(sectionSupporting(section))
                 val line = if (section in HomeLayouts.DRAWN) supporting else supporting + " · " + stringResource(Res.string.edit_home_phone_only)
-                Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (index != null) 1 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                if (index != null) EditHomeShape(app, layout, section, index, two)
             }
             if (index != null) {
                 RoundKey(

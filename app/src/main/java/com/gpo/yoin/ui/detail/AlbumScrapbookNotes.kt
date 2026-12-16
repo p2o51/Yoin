@@ -378,7 +378,7 @@ private fun BacklinkClipping(link: NoteBacklink, albumSeed: String, colors: Scra
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ExpressiveMediaArtwork(
-                model = controller?.coverUrl(source.coverKey),
+                model = controller?.sourceCoverUrl(source),
                 contentDescription = null,
                 shape = YoinArtworkShapes.Thumb,
                 fallbackIcon = if (source is BacklinkSource.SongNote) YoinSymbols.MusicNote else YoinSymbols.Album,

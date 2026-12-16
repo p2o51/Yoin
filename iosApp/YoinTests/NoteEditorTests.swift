@@ -2,41 +2,30 @@ import XCTest
 import YoinShared
 @testable import Yoin
 
-/// The @ editor (notes phase 1c): the shared ranking with the system's pinyin, the editor's mention state machine
-/// (typing, filtering, Return picking, leaving mention mode), the formatting row, and the text view's chips
-/// round-tripping the stored markup byte for byte.
+/// The @ editor (notes phase 1c; YOI-94's picker): the system's pinyin under the shared ranking, the editor's
+/// mention state machine (an `@` opens Library search as a picker, a pick takes the `@`'s place, a dismissal
+/// leaves it), the formatting row, and the text view's chips round-tripping the stored markup byte for byte.
 @MainActor
 final class NoteEditorTests: XCTestCase {
 
     // MARK: Fixtures
 
-    /// Rows as the account would offer them: the song playing first, then recent plays; a query searches.
+    /// The picker's rows: none needed by the model, which only inserts what is picked.
     private struct StubSource: MentionRowSource {
-        var known: MentionRows
-        var search: [String: MentionRows] = [:]
-
-        func rows(query: String, limit: Int) async -> MentionRows {
-            // As the account's source: a query gets the recent plays back with the service's hits.
-            query.isEmpty ? known : known.merge(search[query] ?? .empty)
-        }
+        func accounts() -> [MentionPickerAccount] { [] }
+        func recent(_ account: MentionPickerAccount?) -> SearchResultSet { SearchResultSet() }
+        func search(_ query: String, in account: MentionPickerAccount?) async throws -> SearchResultSet { SearchResultSet() }
+        func close() {}
     }
 
-    private static func track(_ title: String, artist: String? = nil, source: YoinMentionSource = .search,
-                              id: String? = nil) -> MentionRow {
-        MentionRow(kind: .track, provider: "subsonic", rawId: id ?? title, title: title, artist: artist, album: nil,
-                   cover: nil, source: source)
+    private static func track(_ title: String, artist: String? = nil, album: String? = nil, id: String? = nil,
+                              account: String? = nil) -> MentionRow {
+        MentionRow(kind: .track, provider: "subsonic", rawId: id ?? title, title: title, artist: artist, album: album,
+                   cover: nil, source: .search, account: account)
     }
 
-    private static func album(_ title: String, source: YoinMentionSource = .search) -> MentionRow {
-        MentionRow(kind: .album, provider: "subsonic", rawId: "al-\(title)", title: title, artist: nil, album: nil,
-                   cover: nil, source: source)
-    }
-
-    private let known = MentionRows(tracks: [track("Nothing", source: .current), track("Animal", source: .recent),
-                                             track("纽约", artist: "周杰伦", source: .recent)])
-
-    private func editor(_ text: String = "", search: [String: MentionRows] = [:]) -> NoteEditorModel {
-        let m = NoteEditorModel(text: text, source: StubSource(known: known, search: search), debounce: .zero)
+    private func editor(_ text: String = "") -> NoteEditorModel {
+        let m = NoteEditorModel(text: text, source: StubSource())
         m.focusChanged(true)
         return m
     }
@@ -52,104 +41,95 @@ final class NoteEditorTests: XCTestCase {
         }
     }
 
-    private func settle() async {
-        for _ in 0..<20 { await Task.yield() }
-        try? await Task.sleep(for: .milliseconds(20))
-        for _ in 0..<20 { await Task.yield() }
-    }
-
-    // MARK: Ranking and pinyin
+    // MARK: Pinyin
 
     func test_should_spellChineseNamesWithTheSystemsPinyin_andNothingElse() {
         let p = PinyinRomanizer.shared
         XCTAssertEqual(p.romanize(text: "纽约"), "niu yue")
         XCTAssertEqual(p.romanize(text: "晴天"), "qing tian")
         XCTAssertNil(p.romanize(text: "New York"))
-    }
-
-    func test_should_rankPrefixThenInitialsThenSubstringThenArtist_withPinyin() {
-        let rows = MentionRows(tracks: [Self.track("Holy York", artist: "Ny Band"), Self.track("Pony"),
-                                        Self.track("Night Yard"), Self.track("Nyx"), Self.track("纽约")])
-        let ranked = MentionRanking.rank("ny", rows, romanizer: PinyinRomanizer.shared)
-        XCTAssertEqual(ranked.tracks.map(\.title), ["Nyx", "Night Yard", "纽约", "Pony", "Holy York"])
-        // a pinyin keyboard still composing "niu'yue"
-        XCTAssertEqual(MentionRanking.rank("niu'yue", rows, romanizer: PinyinRomanizer.shared).tracks.first?.title, "纽约")
-        let tier = YoinMentionRanking.shared.tier(query: "zjl", title: "晴天", artist: "周杰伦", romanizer: PinyinRomanizer.shared)
+        let tier = YoinMentionRanking.shared.tier(query: "zjl", title: "晴天", artist: "周杰伦", romanizer: p)
         XCTAssertEqual(tier, .artist)
-    }
-
-    func test_should_listTheBestMatchsKindFirst() {
-        let rows = MentionRows(tracks: [Self.track("Hello Yorktown")], albums: [Self.album("New York")])
-        let ranked = MentionRanking.rank("new", rows, romanizer: PinyinRomanizer.shared)
-        XCTAssertEqual(ranked.all.first?.title, "New York")
-        XCTAssertEqual(ranked.order.first, .album)
     }
 
     // MARK: The mention state machine
 
-    func test_should_openThePopupOnAt_offeringWhatIsPlayingAndRecentPlays() async {
+    func test_should_openThePickerOnAt_withTheWordsAlreadyTypedAfterIt() {
         let m = editor("Sounds like ")
-        XCTAssertFalse(m.popupOpen)
+        XCTAssertFalse(m.pickerOpen)
         type("@", into: m)
-        XCTAssertTrue(m.popupOpen)
-        XCTAssertEqual(m.trigger?.query, "")
-        await settle()
-        XCTAssertEqual(m.rows.all.map(\.title), ["Nothing", "Animal", "纽约"])
+        XCTAssertTrue(m.pickerOpen)
+        XCTAssertEqual(m.pickerQuery, "")
+        // Words already after the @ (pasted with it) seed the picker's search.
+        let n = editor("Sounds like ")
+        n.textChanged("Sounds like @weyes", selection: NSRange(location: 18, length: 0), composing: nil)
+        XCTAssertTrue(n.pickerOpen)
+        XCTAssertEqual(n.pickerQuery, "weyes")
+        // Only an edit opens it: the caret put back on an old @, or the field focused, doesn't.
+        let old = NoteEditorModel(text: "Sounds like @weyes", source: StubSource())
+        old.focusChanged(true)
+        old.selectionChanged(NSRange(location: 3, length: 0), composing: nil)
+        old.selectionChanged(NSRange(location: 18, length: 0), composing: nil)
+        XCTAssertFalse(old.pickerOpen)
     }
 
-    func test_should_filterAtEveryLetter_thenRankTheSearchIn() async {
-        let m = editor(search: ["n": MentionRows(tracks: [Self.track("New York"), Self.track("Elsewhere")])])
-        type("@", into: m)
-        await settle()
-        type("n", into: m)
-        // at once, before the search answers: the rows already offered that match
-        XCTAssertEqual(m.rows.all.map(\.title), ["Nothing", "纽约", "Animal"])
-        await settle()
-        // the search's rows ranked in (within a tier: playing, recent, then the service's); its own "Elsewhere" stays, last
-        XCTAssertEqual(m.rows.all.map(\.title), ["Nothing", "纽约", "New York", "Animal", "Elsewhere"])
-        XCTAssertEqual(m.highlighted, 0)
-    }
-
-    func test_should_pickTheTopRowOnReturn_asAMentionLinkAndASpace() async {
+    func test_should_putThePickInPlaceOfTheAt_thenASpace_andGiveTheKeyboardBack() {
         let m = editor("Sounds like ")
-        type("@no", into: m)
-        await settle()
-        XCTAssertEqual(m.rows.all.first?.title, "Nothing")
-        type("\n", into: m)
+        m.textChanged("Sounds like @no", selection: NSRange(location: 15, length: 0), composing: nil)
+        XCTAssertTrue(m.pickerOpen)
+        // The picker's field takes the keyboard: the editor loses focus while it is up.
+        m.focusChanged(false)
+        XCTAssertTrue(m.pickerOpen)
+        let asked = m.focusRequest
+        m.pick(Self.track("Nothing"))
         let link = "[@Nothing](yoin:track/subsonic:Nothing)"
         XCTAssertEqual(m.text, "Sounds like \(link) ")
-        XCTAssertEqual(m.selection.location, ("Sounds like \(link) " as NSString).length)
-        XCTAssertFalse(m.popupOpen)
+        XCTAssertEqual(m.selection.location, ("Sounds like \(link) " as NSString).length, "the caret after the mention")
+        XCTAssertFalse(m.pickerOpen)
+        m.pickerGone()
+        XCTAssertEqual(m.focusRequest, asked + 1, "the sheet gone, the editor takes the keyboard back")
+        m.focusChanged(true)
+        XCTAssertFalse(m.pickerOpen, "nothing to pick for after the mention")
     }
 
-    func test_should_pickTheHighlightedRow_whenMoved() async {
+    func test_should_writeThePickedAccount_asTheMentionsAccLast() throws {
+        let key = "s-0123456789abcdef01234567"
         let m = editor()
         type("@", into: m)
-        await settle()
-        m.moveHighlight(1)
-        type("\n", into: m)
-        XCTAssertEqual(m.text, "[@Animal](yoin:track/subsonic:Animal) ")
+        m.pick(Self.track("Andromeda", artist: "Weyes Blood", album: "Titanic Rising", id: "tr-1", account: key))
+        XCTAssertEqual(m.text, "[@Andromeda](yoin:track/subsonic:tr-1?a=Weyes%20Blood&al=Titanic%20Rising&acc=\(key)) ")
+        let read = try XCTUnwrap(YoinNoteReader.shared.mentions(text: m.text).first)
+        XCTAssertEqual(read.account, key)
+        // Every kind Library search lists carries its account; an unknown key writes none.
+        let album = MockLibrary.allAlbums[0]
+        XCTAssertEqual(MentionRow.album(album, account: key).mention?.account, key)
+        XCTAssertEqual(MentionRow.song(album, album.tracks[0], account: key).mention?.account, key)
+        let artist = SearchView.ArtistHit(id: MediaId(provider: "subsonic", rawId: "ar-1"), name: "Weyes Blood",
+                                          serverId: "ar-1", palette: album.palette, seed: 0, albumCount: nil)
+        let artistMention = try XCTUnwrap(MentionRow.artist(artist, account: key).mention)
+        XCTAssertEqual(artistMention.link, "yoin:artist/subsonic:ar-1?acc=\(key)")
+        XCTAssertNil(MentionRow.album(album, account: nil).mention?.account)
+        XCTAssertFalse(MentionRow.album(album, account: nil).mention?.link.contains("acc=") ?? true)
     }
 
-    func test_should_endMentionMode_onASpaceADismissalOrFocusLoss() async {
+    func test_should_leaveTheAtAsTyped_andStayShut_whenThePickerIsDismissed() {
         let m = editor()
         type("@ab", into: m)
-        XCTAssertTrue(m.popupOpen)
-        type(" ", into: m)
-        XCTAssertFalse(m.popupOpen, "a committed space ends it")
-        type("@x", into: m)
-        XCTAssertTrue(m.popupOpen)
-        m.dismissPopup()
-        XCTAssertFalse(m.popupOpen)
-        type("y", into: m)
-        XCTAssertFalse(m.popupOpen, "the dismissed @ stays shut while the caret is on it")
-        type(" @", into: m)
-        XCTAssertTrue(m.popupOpen, "another @ opens it again")
+        XCTAssertTrue(m.pickerOpen)
         m.focusChanged(false)
-        XCTAssertFalse(m.popupOpen)
-        // Return with the popup shut is a newline
+        m.dismissPicker()
+        XCTAssertFalse(m.pickerOpen)
+        XCTAssertEqual(m.text, "@ab", "the @ and its words stay")
+        XCTAssertEqual(m.selection.location, 3, "the caret after them")
+        m.pickerGone()
         m.focusChanged(true)
-        m.dismissPopup()
+        XCTAssertFalse(m.pickerOpen, "the dismissed @ doesn't reopen it")
+        type("c", into: m)
+        XCTAssertFalse(m.pickerOpen, "nor do more words after it")
+        type(" @", into: m)
+        XCTAssertTrue(m.pickerOpen, "another @ opens it again")
+        // Return with the picker shut is a newline.
+        m.dismissPicker()
         type("\n", into: m)
         XCTAssertTrue(m.text.hasSuffix("\n"))
     }
@@ -188,7 +168,7 @@ final class NoteEditorTests: XCTestCase {
         m.selectionChanged(NSRange(location: (m.text as NSString).length, length: 0), composing: nil)
         m.apply(.mention)
         XCTAssertTrue(m.text.hasSuffix("@"))
-        XCTAssertTrue(m.popupOpen)
+        XCTAssertTrue(m.pickerOpen, "the @ tool opens the picker")
         // Enter on a to-do continues the list
         let n = editor("- [ ] one")
         type("\n", into: n)
@@ -241,7 +221,7 @@ final class NoteEditorTests: XCTestCase {
 
     /// The Notes page writes with the @ editor: a mention picked there is saved as its link, comes back from disk as
     /// the same text, reopens as a chip, and survives an edit around it.
-    func test_should_saveAndRestoreMentions_when_writingInTheTrackSheetsNotes() async throws {
+    func test_should_saveAndRestoreMentions_when_writingInTheTrackSheetsNotes() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -250,11 +230,10 @@ final class NoteEditorTests: XCTestCase {
         let album = MockLibrary.allAlbums[0]
         let track = album.tracks[0]
 
-        // Written: "@no" + Return picks the top row; the sheet saves the editor's stored text.
+        // Written: "@" opens the picker, Nothing is picked; the sheet saves the editor's stored text.
         let m = editor("Sounds like ")
-        type("@no", into: m)
-        await settle()
-        type("\n", into: m)
+        type("@", into: m)
+        m.pick(Self.track("Nothing"))
         type("here", into: m)
         let link = "[@Nothing](yoin:track/subsonic:Nothing)"
         XCTAssertEqual(m.text, "Sounds like \(link) here")
@@ -264,7 +243,7 @@ final class NoteEditorTests: XCTestCase {
         let saved = try XCTUnwrap(NotesStore(fileURL: url).notes(provider: track.id.provider, trackId: track.id.rawId).first)
         XCTAssertEqual(saved.content, "Sounds like \(link) here")
         XCTAssertEqual(saved.positionMs, 36_000)
-        let reopened = NoteEditorModel(text: saved.content, source: StubSource(known: known), debounce: .zero)
+        let reopened = NoteEditorModel(text: saved.content, source: StubSource())
         let style = NoteEditorStyle(size: 15, textColor: .black, mentionColor: .red)
         let (display, _) = NoteEditorDisplay.build(reopened.text, style: style)
         XCTAssertEqual(display.string.filter { $0 == "\u{FFFC}" }.count, 1, "the mention reopens as a chip")

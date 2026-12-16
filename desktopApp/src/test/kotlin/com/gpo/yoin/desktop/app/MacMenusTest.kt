@@ -68,7 +68,7 @@ class MacMenusTest {
 
     private fun keyEvent(k: MenuKey): KeyEvent {
         var mods = 0
-        if (k.cmd) mods = mods or KeyEvent.META_DOWN_MASK
+        if (k.cmd) mods = mods or com.gpo.yoin.desktop.DesktopOs.shortcutMask
         if (k.shift) mods = mods or KeyEvent.SHIFT_DOWN_MASK
         if (k.alt) mods = mods or KeyEvent.ALT_DOWN_MASK
         val ch = if (k.keyCode == KeyEvent.VK_SPACE) ' ' else KeyEvent.CHAR_UNDEFINED
@@ -175,7 +175,10 @@ class MacMenusTest {
         w.mainShown = false
         command(app, "view.library").action()
         assertEquals(listOf("showMain"), w.calls)
-        assertEquals(Route.Library, app.nav.current)
+        assertTrue(app.libraryFullScreen, "View › Library shows the one Library full screen (YOI-93)")
+        assertEquals(Route.Home, app.nav.current)
+        command(app, "view.home").action()
+        assertFalse(app.libraryFullScreen, "View › Home gives Home back")
         w.mainShown = false
         command(app, "help.shortcuts").action()
         assertEquals(Overlay.Shortcuts, app.overlay)

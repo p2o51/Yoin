@@ -37,6 +37,7 @@ import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.model.YoinDevice
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzIsrcClient
@@ -660,8 +661,13 @@ class YoinRepository(
     suspend fun generateAskTitle(title: String, artist: String, album: String, question: String): AskTitleResult =
         aboutRepository.generateAskTitle(title, artist, album, question)
 
-    suspend fun askAboutSong(title: String, artist: String, album: String, question: String): AskAboutResult =
-        aboutRepository.askAboutSong(title, artist, album, question)
+    suspend fun askAboutSong(
+        title: String,
+        artist: String,
+        album: String,
+        question: String,
+        context: AskContext = AskContext.None,
+    ): AskAboutResult = aboutRepository.askAboutSong(title, artist, album, question, context)
 
     fun activeAiProvider(): AiProvider = aiSettings.activeAiProvider()
     suspend fun isAiReady(): Boolean = aiSettings.isAiReady()

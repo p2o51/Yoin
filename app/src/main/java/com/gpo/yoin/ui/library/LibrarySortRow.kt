@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
@@ -53,10 +54,13 @@ private val LayoutTogglePressBleed = 14.dp
 
 /**
  * The head of Library's collection, Spotify's "↕ Recents ……… ⊞": the view's
- * order on the left (only where it offers two or more, [LibrarySortRow]) and
- * the grid / list switch at the right end, on every view. One row for every
- * filter (one key in the grid), so a filter switch leaves it in place: the
- * order's name cross-fades, and a view without orders lets it fade out.
+ * order on the left (only where it offers two or more, [LibrarySortRow]; Songs
+ * as a random sample shows "Random mix ⤮" there instead, a tap drawing another,
+ * [onReshuffle]) and the grid / list switch at the right end, on every view.
+ * One row for every filter (one key in the grid), so a filter switch leaves it
+ * in place: the order's name cross-fades, and a view without orders lets it
+ * fade out. The views' own sub-views live in the chip row above (YOI-92), so
+ * this is every view's one tools line, the Inbox's included (its 已归档).
  */
 @Composable
 internal fun LibraryCollectionHead(
@@ -65,10 +69,27 @@ internal fun LibraryCollectionHead(
     onSortSelected: (LibrarySort) -> Unit,
     layout: LibraryLayout,
     onLayoutChange: (LibraryLayout) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReshuffle: (() -> Unit)? = null
 ) {
+    val haptics = rememberYoinHaptics()
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         val shownSort = sort?.takeIf { options.size > 1 }
+        AnimatedVisibility(
+            visible = shownSort == null && onReshuffle != null,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+        ) {
+            LibraryHeadTool(
+                label = stringResource(R.string.library_songs_random_mix),
+                icon = YoinSymbols.Shuffle,
+                onClick = {
+                    haptics.performTick()
+                    onReshuffle?.invoke()
+                },
+                onClickLabel = stringResource(R.string.library_cd_reshuffle)
+            )
+        }
         AnimatedVisibility(
             visible = shownSort != null,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
@@ -91,6 +112,45 @@ internal fun LibraryCollectionHead(
         }
         Spacer(modifier = Modifier.weight(1f))
         LibraryLayoutToggle(layout = layout, onLayoutChange = onLayoutChange)
+    }
+}
+
+/**
+ * A tool on the head line, in the order's look ([LibrarySortRow]): its name and its mark. Its press area reaches
+ * past the label each side, the label staying on the page edge at whichever end it sits ([endAligned]).
+ */
+@Composable
+internal fun LibraryHeadTool(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onClickLabel: String? = null,
+    endAligned: Boolean = false
+) {
+    Row(
+        modifier = modifier
+            .offset(x = if (endAligned) SortRowPressBleed else -SortRowPressBleed)
+            .minimumTouchTarget()
+            .clip(RoundedCornerShape(12.dp))
+            .handPointer()
+            .clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .padding(horizontal = SortRowPressBleed, vertical = 10.dp)
+            .seamFade(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

@@ -6,6 +6,9 @@ import java.time.Instant
 /** An Activities card: something played lately, newest first, one per album / playlist / artist. */
 data class Activity(val item: LibraryItem, val atMs: Long)
 
+/** An On Your Other Accounts card: an album another account played, how often and when last (Android `OtherProfilePlay`). */
+data class OtherAccountPick(val account: Account, val item: LibraryItem, val playCount: Int, val lastAt: Long)
+
 /** A Jump Back In cell: [wide] cells show the score, the day and a note beside the cover. */
 data class JumpCell(val item: LibraryItem, val score: Float?, val note: String?, val atMs: Long?, val wide: Boolean)
 
@@ -80,5 +83,68 @@ object HomeFeed {
     fun recentlyPlayed(recent: List<LibraryItem>, activities: List<Activity>): List<LibraryItem> {
         val shown = activities.filter { it.item.kind == ItemKind.ALBUM }.mapTo(HashSet()) { it.item.id }
         return recent.filter { it.kind == ItemKind.ALBUM }.distinctBy { it.key }.filterNot { it.id in shown }
+    }
+
+    /** The service reads Home is made of (YOI-95): each may fail on its own. */
+    enum class Part { RECENT, NEWEST, FREQUENT, PLAYLISTS }
+
+    /**
+     * The sections that show a "couldn't load" note instead of their content when [failed] reads failed (the rest of Home
+     * shows as usual): Recently Added without its read, Your Playlists without theirs, Recently Played without the
+     * service's history, Jump Back In only when both of its reads (recent and frequent) failed. Activities needs none of
+     * them alone (this Mac's own plays fill it), so it never says so.
+     */
+    fun failedSections(failed: Set<Part>): Set<com.gpo.yoin.shared.home.HomeSection> = buildSet {
+        if (Part.NEWEST in failed) add(com.gpo.yoin.shared.home.HomeSection.RecentlyAdded)
+        if (Part.PLAYLISTS in failed) add(com.gpo.yoin.shared.home.HomeSection.YourPlaylists)
+        if (Part.RECENT in failed) add(com.gpo.yoin.shared.home.HomeSection.RecentlyPlayed)
+        if (Part.RECENT in failed && Part.FREQUENT in failed) add(com.gpo.yoin.shared.home.HomeSection.JumpBackIn)
+    }
+
+    /**
+     * On Your Other Accounts (Android `HomeViewModel.otherProfilePicks`): the albums the other accounts played in the
+     * last [days] days, most played first (then the latest), [perAccount] from each, taken in turn across the accounts
+     * up to [total]. Accounts that must sign in again are left out (a tap couldn't play), and so are plays heard before
+     * plays were filed by account. [coverUrl] makes a cover URL from a play's cover reference (another account's
+     * library isn't open: only references that are URLs already make one).
+     */
+    fun otherAccounts(
+        plays: List<PlayRecord>,
+        accounts: List<Account>,
+        activeId: String?,
+        nowMs: Long,
+        coverUrl: (String?) -> String?,
+        days: Int = 90,
+        perAccount: Int = 6,
+        total: Int = 12,
+    ): List<OtherAccountPick> {
+        val since = nowMs - days * 86_400_000L
+        val others = accounts.filter { it.id != activeId && !it.needsReconnect }
+        val perAccountPicks = others.map { account ->
+            plays.asSequence()
+                .filter { it.accountId == account.id && it.playedAt >= since && it.track.albumId != null }
+                .groupBy { it.track.source to it.track.albumId!! }
+                .map { (key, group) ->
+                    val latest = group.maxBy { it.playedAt }
+                    val t = latest.track
+                    OtherAccountPick(
+                        account,
+                        LibraryItem(
+                            id = key.second, kind = ItemKind.ALBUM, source = key.first, title = t.album ?: t.title,
+                            subtitle = t.artist, coverUrl = coverUrl(t.coverRef), coverRef = t.coverRef, artistId = t.artistId,
+                        ),
+                        group.size, latest.playedAt,
+                    )
+                }
+                .sortedWith(compareByDescending<OtherAccountPick> { it.playCount }.thenByDescending { it.lastAt })
+                .take(perAccount)
+        }
+        val out = ArrayList<OtherAccountPick>()
+        var round = 0
+        while (out.size < total && perAccountPicks.any { round < it.size }) {
+            perAccountPicks.forEach { picks -> if (round < picks.size && out.size < total) out += picks[round] }
+            round++
+        }
+        return out
     }
 }
