@@ -78,8 +78,8 @@ internal class MixedPlaylistProbePlayer(
             .setPlaybackState(
                 when {
                     failureCode != null -> Player.STATE_IDLE
-                    transitioning -> Player.STATE_BUFFERING
                     entries.isEmpty() -> Player.STATE_IDLE
+                    transitioning -> Player.STATE_BUFFERING
                     completed -> Player.STATE_ENDED
                     else -> delegate?.playbackState ?: Player.STATE_IDLE
                 }
