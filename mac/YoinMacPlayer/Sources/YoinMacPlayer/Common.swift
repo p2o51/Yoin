@@ -76,6 +76,10 @@ func isNetworkError(_ error: Error) -> Bool {
 /// names them in its toast; MacPlayerEvent.Error.restricted).
 let restrictedPrefix = "restricted: "
 
+/// How an Apple Music error's message starts when the song isn't in the storefront's catalog: `unavailable(jp): …`
+/// (the JVM names the region in its toast; MacPlayerEvent.Error.unavailableIn).
+let unavailablePrefix = "unavailable"
+
 /// Apple's failure code for a song the account's explicit-content restriction holds back (webPlayback `failureType`
 /// 3082, MusicKit JS's CONTENT_RESTRICTED; Android MUSICKIT_FAILURE_CONTENT_RESTRICTED).
 private let contentRestrictedCode = 3082

@@ -129,6 +129,7 @@ import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.playback_reconnecting
 import com.gpo.yoin.desktop.res.playback_restricted
 import com.gpo.yoin.desktop.res.playback_skipped
+import com.gpo.yoin.desktop.res.playback_unavailable_region
 import com.gpo.yoin.desktop.res.playback_stopped
 import com.gpo.yoin.desktop.res.playback_stopped_one
 import com.gpo.yoin.desktop.player.DesktopSource
@@ -533,11 +534,16 @@ class YoinApp(
         scope.launch {
             when (notice) {
                 is PlayerNotice.Skipped -> showSnack(
-                    getString(if (notice.restricted) Res.string.playback_restricted else Res.string.playback_skipped, notice.track.title),
+                    when {
+                        notice.unavailableIn != null -> getString(Res.string.playback_unavailable_region, notice.track.title, notice.unavailableIn)
+                        notice.restricted -> getString(Res.string.playback_restricted, notice.track.title)
+                        else -> getString(Res.string.playback_skipped, notice.track.title)
+                    },
                     coverUrl = notice.track.coverUrl,
                 )
                 is PlayerNotice.Stopped -> showSnack(
-                    if (notice.restricted) getString(Res.string.playback_restricted, notice.track.title)
+                    if (notice.unavailableIn != null) getString(Res.string.playback_unavailable_region, notice.track.title, notice.unavailableIn)
+                    else if (notice.restricted) getString(Res.string.playback_restricted, notice.track.title)
                     else if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
                     else getString(Res.string.playback_stopped_one, notice.track.title),
                     coverUrl = notice.track.coverUrl,
