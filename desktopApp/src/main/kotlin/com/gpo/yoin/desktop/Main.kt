@@ -159,7 +159,9 @@ fun main(args: Array<String>) {
         ),
         com.gpo.yoin.desktop.offline.DesktopDownloads.defaultCacheDir(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
     )
-    val routing = RoutingDesktopPlayer(player, spotify)
+    // DLNA speakers on the network for Navidrome / Subsonic songs (Android's DlnaManager); discovery only when the
+    // Play on popover asks.
+    val routing = RoutingDesktopPlayer(player, spotify, com.gpo.yoin.desktop.dlna.DlnaCast(appScope))
     // Sing (karaoke with the vocal separated on this Mac): the Swift player only; none on Windows yet.
     val sing = com.gpo.yoin.desktop.player.sing.DesktopSing.create(
         mac = player as? com.gpo.yoin.desktop.player.MacDesktopPlayer,

@@ -472,6 +472,17 @@ for ((packageTask, dir) in listOf("packageMsi" to "main", "packageReleaseMsi" to
     tasks.matching { it.name == packageTask }.configureEach { finalizedBy(stamp) }
 }
 
+// A DLNA renderer that plays nothing, answering SSDP on the real group, for trying Play on without a speaker
+// (src/test/kotlin/com/gpo/yoin/desktop/dlna/FakeDlnaRenderer.kt; it logs the SOAP actions and whether each stream
+// URL answers). Run it beside `:desktopApp:run`: ./gradlew :desktopApp:runFakeDlnaRenderer [-PdlnaName=<name>]
+tasks.register<JavaExec>("runFakeDlnaRenderer") {
+    group = "application"
+    description = "Runs a fake DLNA renderer on this computer's network (no audio) for manual checks of Play on."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.gpo.yoin.desktop.dlna.FakeDlnaRendererKt")
+    args(providers.gradleProperty("dlnaName").getOrElse("Yoin Fake Renderer"))
+}
+
 compose.desktop {
     application {
         mainClass = "com.gpo.yoin.desktop.MainKt"
@@ -488,7 +499,7 @@ compose.desktop {
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
             "yoin.desktop.dataDir", "yoin.desktop.logDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
-            "yoin.dev.marks", "yoin.dev.inboxUnlimited", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.dev.latency", "yoin.dev.motion", "yoin.desktop.cacheDir",
+            "yoin.dev.marks", "yoin.dev.inboxUnlimited", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.dev.latency", "yoin.dev.motion", "yoin.desktop.cacheDir", "yoin.dev.dlnaLoopback",
             // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.
             "yoin.spotify.apiBase", "yoin.spotify.authBase", "yoin.dev.spotify", "yoin.dev.spotifySteps",
             // Cloud sync against a fake Google (scripts/mac/mock_google_oauth.py + iosApp/tools/sync/fake_drive.py).
@@ -534,12 +545,15 @@ compose.desktop {
                 bundleID = "com.gpo.yoin.mac"
                 minimumSystemVersion = "14.0"
                 infoPlist {
-                    // MusicKit's authorization prompt text (same words as iosApp/project.yml).
+                    // MusicKit's authorization prompt text (same words as iosApp/project.yml); the Local Network prompt
+                    // (macOS 15+) for DLNA discovery and control (Play on).
                     // yoin:// brings Spotify's sign-in back (yoin://auth/spotify/callback, as on Android and iOS);
                     // the "Yoin Mac" Google client's reversed id brings Google's sign-in back (cloud sync).
                     extraKeysRawXml = """
                         <key>NSAppleMusicUsageDescription</key>
                         <string>Yoin plays and shows your Apple Music library.</string>
+                        <key>NSLocalNetworkUsageDescription</key>
+                        <string>Yoin finds DLNA speakers on your network and plays your Navidrome music on them.</string>
                         <key>CFBundleURLTypes</key>
                         <array>
                             <dict>

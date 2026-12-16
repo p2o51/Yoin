@@ -1,5 +1,3 @@
-import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
-import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 /*
@@ -42,15 +40,14 @@ kotlin {
         }
     }
 
-    // jvmCommonMain: code for the two JVM targets only (Android and the desktop) that needs java.* — Sing's
-    // on-device core (com.gpo.yoin.shared.sing: memory-mapped vocal tracks, the DSP on FloatBuffers). The
-    // default hierarchy (iosMain, …) stays as it is; this only adds the group.
-    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    // jvmCommon: code for the two JVMs only (Android and the desktop), which may use java.* (DLNA's XML and sockets;
+    // Sing's memory-mapped vocal tracks and FloatBuffer DSP); iOS never sees it. The default hierarchy (common → native /
+    // apple / ios) stays as it is.
     applyDefaultHierarchyTemplate {
         common {
             group("jvmCommon") {
                 withJvm()
-                withCompilations { it.platformType == KotlinPlatformType.androidJvm }
+                withCompilations { it.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm }
             }
         }
     }
