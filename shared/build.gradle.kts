@@ -55,6 +55,11 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
+        jvmTest.dependencies {
+            // Test only: the desktop's Traditional → Simplified table is checked against ICU4J itself (HantHansTableTest);
+            // the app ships the 54 KB table, not this 15 MB jar.
+            implementation("com.ibm.icu:icu4j:79.1")
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.ktor.client.mock)

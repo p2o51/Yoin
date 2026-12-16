@@ -88,7 +88,7 @@ class MemoryWidgetReceiver : GlanceAppWidgetReceiver() {
  */
 class MemoryWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
-    override val previewSizeMode = SizeMode.Responsive(WidgetSizes.all.toSet())
+    override val previewSizeMode = SizeMode.Responsive(WidgetPreviewSizes.Square)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = runCatching { getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id) }.getOrNull()
@@ -122,8 +122,8 @@ class MemoryWidget : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val shown = MemoryShownCache.load(context, PREVIEW_DATA_TIMEOUT_MS)?.get(0)
-            ?: MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList())
+        val shown = MemoryShownCache.load(context, PREVIEW_DATA_TIMEOUT_MS, preview = true)?.get(0)
+            ?: MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList(), preview = true)
         provideContent {
             GlanceTheme {
                 MemoryContent(shown)
@@ -158,15 +158,16 @@ internal class MemoryShown(
     val dark: Boolean,
 ) {
     companion object {
-        fun of(context: Context, ui: MemoryWidgetUi, cover: Bitmap?, timeline: List<Bitmap?>): MemoryShown {
+        /** [preview]: for the picker's generated preview ([WidgetBitmaps]). */
+        fun of(context: Context, ui: MemoryWidgetUi, cover: Bitmap?, timeline: List<Bitmap?>, preview: Boolean = false): MemoryShown {
             val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            return MemoryShown(ui, cover, WidgetArt.palette(cover), timeline, WidgetBitmaps(context), dark)
+            return MemoryShown(ui, cover, WidgetArt.palette(cover), timeline, WidgetBitmaps(context, preview), dark)
         }
     }
 }
 
 /** Loads a [MemoryShown] per offset once (every size of one update shares it). */
-private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool) {
+private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool, private val preview: Boolean) {
     private val lock = Mutex()
     private val shown = HashMap<Int, MemoryShown?>()
     private var timeline: List<Bitmap?>? = null
@@ -179,14 +180,14 @@ private class MemoryShownCache(private val context: Context, private val pool: M
             val cover = WidgetArt.loadAll(context, listOf(ui.card.coverUrl), px).first()
             val covers = timeline ?: WidgetArt.loadAll(context, ui.timeline.map { it.coverUrl }, WidgetBitmaps(context).px(44f))
                 .also { timeline = it }
-            MemoryShown.of(context, ui, cover, covers)
+            MemoryShown.of(context, ui, cover, covers, preview)
         }
     }
 
     companion object {
         /** The pool read within [timeoutMs]; null when it could not be read (not: when it is empty). */
-        suspend fun load(context: Context, timeoutMs: Long): MemoryShownCache? =
-            withTimeoutOrNull(timeoutMs) { MemoryWidgetPool.load(context) }?.let { MemoryShownCache(context, it) }
+        suspend fun load(context: Context, timeoutMs: Long, preview: Boolean = false): MemoryShownCache? =
+            withTimeoutOrNull(timeoutMs) { MemoryWidgetPool.load(context) }?.let { MemoryShownCache(context, it, preview) }
     }
 }
 

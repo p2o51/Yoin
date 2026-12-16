@@ -5,7 +5,9 @@ part of 'album_scrapbook_page.dart';
  * Every song note, album note and review of the account that mentions this album or one of its songs, one
  * clipping each, newest first: the source's cover and name, "Note · 1:23 · 3 days ago", a one-line snippet with
  * the names that point here under a highlighter. A tap opens the scrapbook the writing is on (a song note: on
- * its song). Nothing mentions it: no block at all.
+ * its song). Nothing mentions it: no block at all. YOI-100: another account's writings count too when their
+ * mention names this account's item (findBacklinks' rule); such a clipping shows that account's cover and opens
+ * there after the switch notice.
  */
 
 class _Backlinks extends ConsumerStatefulWidget {
@@ -21,6 +23,7 @@ class _BacklinksState extends ConsumerState<_Backlinks> {
   List<NoteBacklink> _links = const [];
   StreamSubscription<MemoryStoreChange>? _changes;
   MemoryStore? _store;
+  final Map<String, StreamSubscription<MemoryStoreChange>> _otherChanges = {};
   int _generation = 0;
 
   @override
@@ -40,6 +43,9 @@ class _BacklinksState extends ConsumerState<_Backlinks> {
   @override
   void dispose() {
     _changes?.cancel();
+    for (final s in _otherChanges.values) {
+      s.cancel();
+    }
     super.dispose();
   }
 
@@ -67,12 +73,30 @@ class _BacklinksState extends ConsumerState<_Backlinks> {
         if (change != MemoryStoreChange.titles) unawaited(_load());
       });
     }
-    final writings = await backlinkWritings(
-      store,
-      links: TrackAlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId),
-    );
+    final kv = ref.read(keyValueStoreProvider);
+    final writings = await backlinkWritings(store, links: TrackAlbumLinkStore.shared(kv, store.profileId));
+    // Every other account's writings (YOI-100): a note written in the Navidrome account can name this album.
+    List<OtherProfileSource> others;
+    String? key;
+    try {
+      others = await ref.read(otherProfileSourcesProvider.future);
+      key = (await ref.read(mentionAccountsProvider.future)).current?.key;
+    } on Object {
+      others = const [];
+    }
     if (!mounted || generation != _generation) return;
-    final links = findBacklinks(writings, _target);
+    for (final other in others) {
+      if (!_otherChanges.containsKey(other.id)) {
+        _otherChanges[other.id] = other.store.changes.listen((change) {
+          if (change != MemoryStoreChange.titles) unawaited(_load());
+        });
+      }
+      writings.addAll(
+        await backlinkWritings(other.store, links: TrackAlbumLinkStore.shared(kv, other.id), profileId: other.id),
+      );
+    }
+    if (!mounted || generation != _generation) return;
+    final links = findBacklinks(writings, _target, accountKey: key);
     setState(() => _links = links);
   }
 
@@ -160,7 +184,7 @@ class _BacklinkClipping extends ConsumerWidget {
         NoteBacklinkTokens.tiltShare;
     void open() {
       YoinHaptics.tick();
-      mentions.openSource(context, source);
+      mentions.openSource(context, source, profileId: link.profileId);
     }
 
     return _ScrapLayer(
@@ -191,7 +215,7 @@ class _BacklinkClipping extends ConsumerWidget {
                         SizedBox.square(
                           dimension: NoteBacklinkTokens.clipArt,
                           child: MediaArtwork(
-                            url: mentions.coverUrl(source.coverKey),
+                            url: mentions.coverUrl(source.coverKey, profileId: link.profileId),
                             fallbackIcon: source is BacklinkSongNote ? YoinSymbols.musicNote : YoinSymbols.album,
                             radius: ShapeTokens.thumb,
                           ),

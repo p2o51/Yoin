@@ -82,6 +82,7 @@ import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
@@ -178,7 +179,7 @@ fun MemoryLedgerPage(app: YoinApp) {
             item(key = "head") {
                 Text(
                     stringResource(Res.string.memory_ledger_title), color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
             }
@@ -266,7 +267,7 @@ private fun LedgerStats(entries: List<MemoryLedgerEntry>) {
             s.ratedTracks to Res.string.memory_ledger_stat_rated,
         ).forEach { (n, label) ->
             Column {
-                Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                 Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -500,7 +501,7 @@ private fun TimelineAlbum(app: YoinApp, store: StoreData, item: MemoryLedgerItem
             }
             item.score?.let { s ->
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(ratingLabel(s).orEmpty(), style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = c.primary)
+                    Text(ratingLabel(s).orEmpty(), style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = c.primary)
                     Text("  " + stringResource(Res.string.memory_ledger_album_score), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 }
             }

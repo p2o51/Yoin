@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+
 /// Width units a title may have and still be glued into one unbreakable run.
 const flowingTitleGlueUnits = 16;
 
@@ -153,6 +155,8 @@ class _FlowingTitlesState extends State<FlowingTitles> {
                 text: t.feat,
                 style: style.copyWith(
                   fontSize: style.fontSize! * 0.6,
+                  // The small credit keeps the axes it had before D2 (not the titles' display optical size).
+                  fontVariations: gsfVariations(style.fontSize!, weight: style.fontWeight?.value ?? 400),
                   color: colors.onSurfaceVariant,
                   decoration: underline,
                 ),

@@ -3303,9 +3303,11 @@ struct NowPlayingView: View, Equatable {
             NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false,
                              backlinks: trackBacklinks,
                              onOpenBacklink: { link in
-                                 NoteMentions.navigate(ScrapBacklinkCard.target(link.source, provider: key.provider))
+                                 NoteMentions.shared.openBacklink(link, provider: key.provider, anchor: "np-backlink")
                              }) { startWriting() }
                 .frame(height: clear)
+                // Another account's clipping asks before switching (YOI-100).
+                .accountSwitchNotice(NoteMentions.shared.gate, anchor: "np-backlink")
         } else {
             PlaybackPosition(live: npMorph?.mounted != false) { position, _ in
                 NoteLinesView(notes: notes,
@@ -3787,7 +3789,7 @@ struct NowPlayingView: View, Equatable {
         // scrolling away; the marquee scrolls in the room it leaves (owner 2026-11-26, iOS option B).
         return ExplicitTitle(text: p.track.title, explicit: p.track.isExplicit, fontSize: 36, hero: true,
                              color: scheme.onSurfaceVariant) {
-            MarqueeText(text: p.track.title, font: .gsf(36, script: script), color: scheme.onSurface,
+            MarqueeText(text: p.track.title, font: .gsf(36, script: script, display: true), color: scheme.onSurface,
                         initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
         }
             .animation(Self.heroStretchSpring) { $0.scaleEffect(x: titleStretch(p), y: 1, anchor: .leading) }
@@ -5394,7 +5396,7 @@ extension NowPlayingView {
                         (Text(p.track.title)
                             + (p.track.isExplicit ? ExplicitBadgeText.text(fontSize: size, hero: true,
                                                                            color: scheme.onSurfaceVariant) : Text("")))
-                            .font(.gsf(size, script: titleScript))
+                            .font(.gsf(size, script: titleScript, display: true))
                             .lineSpacing(YoinType.lineSpacing(Tokens.type.headlineMedium))
                             .foregroundStyle(scheme.onSurface)
                             .lineLimit(2)
@@ -5405,7 +5407,7 @@ extension NowPlayingView {
                     } else {
                         ExplicitTitle(text: p.track.title, explicit: p.track.isExplicit, fontSize: size, hero: true,
                                       color: scheme.onSurfaceVariant) {
-                            MarqueeText(text: p.track.title, font: .gsf(size, script: titleScript),
+                            MarqueeText(text: p.track.title, font: .gsf(size, script: titleScript, display: true),
                                         color: scheme.onSurface, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
                         }
                     }

@@ -1,5 +1,11 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.res.library_index_month_pattern
+import com.gpo.yoin.desktop.res.library_index_short_month_pattern
+import com.gpo.yoin.desktop.res.library_recents_not_opened
+import com.gpo.yoin.desktop.res.library_recents_this_month
+import com.gpo.yoin.desktop.res.library_recents_this_week
+import com.gpo.yoin.desktop.res.library_recents_today
 import com.gpo.yoin.desktop.shell.itemPlacement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.desktop.shell.desktopClickable
@@ -69,6 +75,7 @@ import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.*
 import com.gpo.yoin.desktop.app.Anchors
@@ -235,7 +242,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     LibraryTip(app)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
             if (filter.listsLibrary) {
                 Row(
@@ -356,8 +363,17 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                     if (query.isBlank()) base else base.filter { it.track.title.contains(query, true) || it.track.artist.contains(query, true) }
                 }
                 val paging = filter == LibraryFilter.SONGS && query.isBlank()
+                // The fast scroller's sections for this order (Android LibraryIndex): letters, months, Today / This week ….
+                val words = rememberIndexWords()
+                val sections = remember(cells, sort, lastSeen, words) {
+                    LibraryIndex.of(
+                        cells, sort, source == DesktopSource.SUBSONIC, lastSeen, app.clock(), app.zone,
+                        java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek, words,
+                    )
+                }
                 CollectionGrid(
                     app, cells, songs,
+                    sections = sections,
                     layout = layout,
                     inAll = filter == LibraryFilter.ALL,
                     onNearEnd = if (paging && !view.songsEnd) ({ app.libraryFeed.loadMoreSongs() }) else null,
@@ -437,6 +453,8 @@ private fun CollectionGrid(
     benchKey: Any? = null,
     /** Changes when a read ends (the feed refreshed, a page landed): still near the end, the next page is asked for. */
     pageAgain: Any? = null,
+    /** The fast scroller's sections ([LibraryIndex]); the collections' grid only (Songs pages on, with the plain bar). */
+    sections: List<ScrollSection> = emptyList(),
 ) {
     val labels = menuLabels()
     val grid = rememberLazyGridState()
@@ -506,7 +524,31 @@ private fun CollectionGrid(
             }
         }
     }
-    PageScrollbar(grid)
+    if (songs.isEmpty() && footer == null) LibraryFastScroller(grid, cells.size, sections) else PageScrollbar(grid)
+    }
+}
+
+/** The fast scroller's words in the app's language: Recents' relative sections and the month formats. */
+@Composable
+private fun rememberIndexWords(): LibraryIndex.Words {
+    val today = stringResource(Res.string.library_recents_today)
+    val week = stringResource(Res.string.library_recents_this_week)
+    val month = stringResource(Res.string.library_recents_this_month)
+    val never = stringResource(Res.string.library_recents_not_opened)
+    val monthPattern = stringResource(Res.string.library_index_month_pattern)
+    val shortPattern = stringResource(Res.string.library_index_short_month_pattern)
+    return remember(today, week, month, never, monthPattern, shortPattern) {
+        val locale = java.util.Locale.getDefault()
+        val long = java.time.format.DateTimeFormatter.ofPattern(monthPattern, locale)
+        val short = java.time.format.DateTimeFormatter.ofPattern(shortPattern, locale)
+        object : LibraryIndex.Words {
+            override val today = today
+            override val thisWeek = week
+            override val thisMonth = month
+            override val notOpened = never
+            override fun month(ms: Long, zone: java.time.ZoneId) = long.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+            override fun shortMonth(ms: Long, zone: java.time.ZoneId) = short.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+        }
     }
 }
 
@@ -527,7 +569,7 @@ fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.
 private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover)) {
-        CoverWithPlay(app, a, morphs = false) {
+        CellCover(a) {
             CoverImage(
                 a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
                 if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
@@ -560,7 +602,7 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
         modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = 56.dp, interactionSource = m) }
+        CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {

@@ -1,5 +1,8 @@
 package com.gpo.yoin.desktop.pages
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.DisposableEffect
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 import androidx.compose.animation.AnimatedContent
@@ -99,6 +102,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlex
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
@@ -125,6 +129,9 @@ import com.gpo.yoin.desktop.res.mem_note_yours
 import com.gpo.yoin.desktop.res.mem_other_profile_from
 import com.gpo.yoin.desktop.res.mem_prev_deck
 import com.gpo.yoin.desktop.res.mem_retry
+import com.gpo.yoin.desktop.res.mem_cd_write_review
+import com.gpo.yoin.desktop.res.mem_review_placeholder
+import com.gpo.yoin.desktop.res.mem_review_today
 import com.gpo.yoin.desktop.res.mem_review_yours
 import com.gpo.yoin.desktop.res.mem_switch_body_album
 import com.gpo.yoin.desktop.res.mem_switch_confirm_album
@@ -164,6 +171,12 @@ object MemoriesTags {
     const val TITLE_RESTORE = "memories.title.restore"
     const val DIARY = "memories.diary"
     const val DIARY_KEY = "memories.diary.key"
+    const val GROOVE = "memories.groove"
+    const val REVIEW_PAGE = "memories.review.page"
+    const val REVIEW_WRITE = "memories.review.write"
+    const val REVIEW_FIELD = "memories.review.field"
+    const val REVIEW_SAVE = "memories.review.save"
+    const val REVIEW_CANCEL = "memories.review.cancel"
     const val GO_ALBUM = "memories.goAlbum"
     const val NEXT = "memories.next"
     const val PREV = "memories.prev"
@@ -297,7 +310,7 @@ private fun MemoriesTopBar(app: YoinApp, memory: MacMemory?, deck: List<String>,
         Column(Modifier.weight(1f)) {
             Text(
                 stringResource(Res.string.mem_topbar_memories), color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
             )
             val heard = memory?.lastHeardAt
             AnimatedVisibility(heard != null) {
@@ -483,8 +496,18 @@ fun MemorySeal(m: MacMemory, modifier: Modifier = Modifier, size: Dp = 76.dp) {
         AlbumScoreKind.NONE -> stringResource(Res.string.mem_cd_emblem_unrated)
     }
     Column(modifier.semantics { contentDescription = label }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).padding(4.dp), contentAlignment = Alignment.Center) {
-            ScoreCookie(m.score, size = size - 8.dp, average = m.scoreKind == AlbumScoreKind.AVERAGE)
+        val grooves = m.totalTracks.coerceAtMost(MAX_GROOVES)
+        val rated = if (m.totalTracks == 0) 0 else (m.ratedTracks * grooves + m.totalTracks - 1) / m.totalTracks
+        val ink = MaterialTheme.colorScheme.primary
+        val faint = MaterialTheme.colorScheme.outline
+        Box(
+            Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                .testTag(MemoriesTags.GROOVE)
+                .drawBehind { drawGrooves(grooves, rated, ink, faint) }
+                .padding(if (grooves > 0) size * GROOVE_SHARE else 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ScoreCookie(m.score, size = if (grooves > 0) size - size * GROOVE_SHARE * 2 else size - 8.dp, average = m.scoreKind == AlbumScoreKind.AVERAGE)
         }
         val caption = when (m.scoreKind) {
             AlbumScoreKind.AVERAGE -> stringResource(Res.string.mem_emblem_average)
@@ -494,6 +517,37 @@ fun MemorySeal(m: MacMemory, modifier: Modifier = Modifier, size: Dp = 76.dp) {
         caption?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }
+    }
+}
+
+/** The groove medal's rings take the seal's edge, this share of its size on each side; at most [MAX_GROOVES] rings. */
+private const val GROOVE_SHARE = 0.17f
+private const val MAX_GROOVES = 12
+
+/**
+ * The groove medal (Android's Groove emblem, simplified for the Mac): one ring per song around the score, like a
+ * record's grooves; the songs you scored are cut solid, the rest a dotted line. A long album's songs share the rings
+ * (at most [MAX_GROOVES]); the rings scored are the share of songs scored. Android's award ceremony (tilt, haptics) has
+ * no Mac counterpart.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGrooves(count: Int, rated: Int, ink: Color, faint: Color) {
+    if (count <= 0) return
+    val outer = size.minDimension / 2f - 1.5f
+    val inner = size.minDimension / 2f * (1f - GROOVE_SHARE * 2f) + 1.5f
+    val step = (outer - inner) / count
+    val stroke = (step * 0.55f).coerceIn(0.8f, 2.6f)
+    for (i in 0 until count) {
+        val r = outer - step * (i + 0.5f)
+        val cut = i < rated
+        drawCircle(
+            color = if (cut) ink else faint.copy(alpha = 0.7f),
+            radius = r,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                pathEffect = if (cut) null else androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(stroke, stroke * 2.2f)),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
     }
 }
 
@@ -684,6 +738,11 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
                 Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp), color = c.onSurfaceVariant)
                 Spacer(Modifier.height(22.dp))
             }
+            // Android's blank "Today" page: your own Memory's review is written here, in the diary.
+            if (m.otherAccount == null) {
+                DiaryReviewWriter(app, m, colors.base)
+                Spacer(Modifier.height(22.dp))
+            }
         } else {
             DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), stringResource(Res.string.mem_review_yours), colors.base)
             val big = m.review.text.length <= 16
@@ -748,6 +807,65 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
     }
 }
 
+/**
+ * The diary's blank page (Android `MemoryDiaryWriter`): "Today" and Write a review; a click opens the page to write on,
+ * in the diary's serif, with Cancel and Save. Save keeps it as the album's review for this account (the album page's
+ * review: it syncs like one); a blank page saves nothing. Esc cancels, ⌘Return saves.
+ */
+@Composable
+private fun DiaryReviewWriter(app: YoinApp, m: MacMemory, ink: Color) {
+    val c = MaterialTheme.colorScheme
+    var writing by remember(m.key) { mutableStateOf(false) }
+    var draft by remember(m.key, writing) { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    fun close(save: Boolean) {
+        if (save && draft.isNotBlank()) app.memories.saveReview(m, draft)
+        writing = false
+        app.typing = false
+    }
+    KeyLayerEffect(app, enabled = writing) { k ->
+        when (k.key) {
+            com.gpo.yoin.desktop.app.PopKey.CMD_ENTER -> { close(save = true); true }
+            com.gpo.yoin.desktop.app.PopKey.ESCAPE -> { close(save = false); true }
+            else -> false
+        }
+    }
+    DisposableEffect(Unit) { onDispose { if (writing) app.typing = false } }
+    val serif = TextStyle(fontFamily = FontFamily.Serif, fontSize = 18.sp, lineHeight = 28.sp)
+    Column(Modifier.fillMaxWidth().testTag(MemoriesTags.REVIEW_PAGE)) {
+        DiaryEntryHead(stringResource(Res.string.mem_review_today), "", ink)
+        if (!writing) {
+            val label = stringResource(Res.string.mem_cd_write_review)
+            Text(
+                label, style = serif, color = c.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Text)
+                    .clickable(onClickLabel = label) { writing = true }.padding(vertical = 6.dp).testTag(MemoriesTags.REVIEW_WRITE),
+            )
+            return@Column
+        }
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        val fieldLabel = stringResource(Res.string.mem_cd_write_review)
+        Box(Modifier.fillMaxWidth().heightIn(min = 96.dp)) {
+            if (draft.isEmpty()) Text(stringResource(Res.string.mem_review_placeholder), style = serif, color = c.onSurface.copy(alpha = 0.42f))
+            BasicTextField(
+                draft, { draft = it },
+                textStyle = serif.copy(color = c.onSurface),
+                cursorBrush = SolidColor(c.primary),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag(MemoriesTags.REVIEW_FIELD).focusRequester(focus)
+                    .onFocusChanged { app.typing = it.isFocused }
+                    .semantics { contentDescription = fieldLabel },
+            )
+        }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            SmallTextKey(stringResource(Res.string.mem_title_cancel), Modifier.testTag(MemoriesTags.REVIEW_CANCEL)) { close(save = false) }
+            Spacer(Modifier.width(6.dp))
+            TonalPill(stringResource(Res.string.mem_title_save), null, Modifier.testTag(MemoriesTags.REVIEW_SAVE), container = c.primary, content = c.onPrimary) { close(save = true) }
+        }
+    }
+}
+
 @Composable
 private fun DiaryEntryHead(date: String, label: String, ink: Color) {
     Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -759,7 +877,7 @@ private fun DiaryEntryHead(date: String, label: String, ink: Color) {
 @Composable
 private fun FootStat(value: String, caption: String) {
     Column {
-        Text(value, style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+        Text(value, style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
         Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

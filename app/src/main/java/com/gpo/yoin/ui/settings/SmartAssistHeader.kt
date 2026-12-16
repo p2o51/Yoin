@@ -58,6 +58,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -188,7 +189,9 @@ internal fun SmartAssistHeader(modifier: Modifier = Modifier) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val width = minOf(maxWidth, HeaderMaxWidth)
             val unit = width / ViewBoxWidth
-            Box(Modifier.size(width, unit * ViewBoxHeight)) {
+            // The illustration is one graphic: under the bar it breaks up as a whole (dots, the Cookie lip) instead
+            // of being cut flat (YOI-91). Its own words go with it: lifted out, they'd lose their scene's alpha.
+            Box(Modifier.size(width, unit * ViewBoxHeight).seamDissolve()) {
                 Canvas(Modifier.fillMaxSize()) {
                     val px = size.width / ViewBoxWidth
                     scale(px, px, pivot = Offset.Zero) {

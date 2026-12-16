@@ -85,7 +85,9 @@ import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.ServiceIdentity
 import com.gpo.yoin.ui.settings.SettingsBackButton
@@ -229,16 +231,18 @@ internal fun SyncHeadline(
                 text = crumb,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).seamFade(),
             )
         }
         if (headline != null) {
+            val style = if (small) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall
             Text(
                 text = headline,
-                style = if (small) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
+                style = style,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = titleModifier
                     .padding(horizontal = 8.dp)
+                    .seamFade(style.fontSize)
                     .semantics { heading() },
             )
         }
@@ -247,7 +251,7 @@ internal fun SyncHeadline(
                 text = lead,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp).seamFade(),
             )
         }
         Spacer(Modifier.height(if (small) 24.dp else 36.dp))
@@ -322,7 +326,8 @@ internal fun SyncNote(icon: ImageVector, text: String, modifier: Modifier = Modi
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .seamFade(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, if (centered) Alignment.CenterHorizontally else Alignment.Start),
         verticalAlignment = Alignment.Top,
     ) {
@@ -375,6 +380,7 @@ internal fun AccountGlyph(provider: String, size: Dp = 40.dp) {
     Box(
         modifier = Modifier
             .size(size)
+            .seamDissolve()
             .background(tone?.iconContainer ?: MaterialTheme.colorScheme.secondaryContainer, MaterialShapes.Cookie6Sided.toShape()),
         contentAlignment = Alignment.Center,
     ) {
@@ -467,6 +473,7 @@ internal fun ProgressHero(
         Box(
             modifier = Modifier
                 .size(120.dp)
+                .seamDissolve()
                 .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
             contentAlignment = Alignment.Center,
         ) {
@@ -481,12 +488,17 @@ internal fun ProgressHero(
             }
         }
         if (count != null) {
-            Text(text = count, style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                text = count,
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.seamFade(MaterialTheme.typography.displaySmall.fontSize),
+            )
         }
         if (progress != null) {
-            LinearWavyProgressIndicator(progress = { animated }, modifier = Modifier.fillMaxWidth())
+            LinearWavyProgressIndicator(progress = { animated }, modifier = Modifier.fillMaxWidth().seamDissolve())
         } else {
-            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().seamDissolve())
         }
         caption?.invoke()
         belowCaption?.invoke(this)
@@ -523,6 +535,7 @@ internal fun OutcomeHero(
                     scaleY = appear.value
                     rotationZ = (1f - appear.value) * -60f
                 }
+                .seamDissolve()
                 .background(
                     if (failed) colors.errorContainer else colors.primaryContainer,
                     (if (failed) MaterialShapes.Cookie4Sided else MaterialShapes.SoftBurst).toShape(),
@@ -542,7 +555,9 @@ internal fun OutcomeHero(
             style = MaterialTheme.typography.headlineSmall,
             color = colors.onSurface,
             textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier
+                .seamFade(MaterialTheme.typography.headlineSmall.fontSize)
+                .semantics { heading() },
         )
         if (body != null) {
             Text(
@@ -550,6 +565,7 @@ internal fun OutcomeHero(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.seamFade(),
             )
         }
         extra?.invoke(this)
@@ -609,10 +625,11 @@ internal fun SyncSearchField(value: String, onValueChange: (String) -> Unit, pla
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp),
+            .heightIn(min = 56.dp)
+            .seamDissolve(),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp).seamFade(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -667,13 +684,14 @@ internal fun <T> SyncTabs(tabs: List<Triple<T, String, Int>>, selected: T, onSel
                 },
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 modifier = Modifier
+                    .seamDissolve()
                     .semantics { role = Role.Tab }
                     .handPointer(),
                 elevation = null,
             ) {
-                Text(label, maxLines = 1)
+                Text(label, maxLines = 1, modifier = Modifier.seamFade())
                 Spacer(Modifier.width(8.dp))
-                Text(formatCount(count), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Text(formatCount(count), style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.seamFade())
             }
         }
     }
