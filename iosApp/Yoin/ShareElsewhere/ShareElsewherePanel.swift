@@ -92,7 +92,7 @@ struct ShareTilesLayout: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let slots = state.cards
+        let slots = state.tiles
         // song.link's place is held while its page is read, so the grid doesn't drop when it lands.
         let bannerHeld = !state.queryEdited && state.aggregate != .unavailable
         GeometryReader { geo in
@@ -117,8 +117,15 @@ struct ShareTilesLayout: View {
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
+                    // The services Yoin can't search: rows under the grid, already final, so they never move (YOI-99).
+                    if !state.rows.isEmpty {
+                        ShareWebRows(slots: state.rows, scheme: scheme, actions: actions)
+                            .staggerIn((bannerHeld ? 1 : 0) + slots.count)
+                            .padding(.top, 4)
+                    }
+                    // What can only come at the end goes last, under everything that was already there.
                     if state.nothingFound { ShareNothingFound(state: state, scheme: scheme, actions: actions) }
-                    if state.phase == .done && state.cards.contains(where: { $0.result.candidates != nil }) {
+                    if state.phase == .done && state.tiles.contains(where: { $0.result.candidates != nil }) {
                         Text("shareElsewhere.holdHint", comment: "Android share_elsewhere_hold_hint")
                             .yoinRole(Tokens.type.labelMedium)
                             .foregroundStyle(scheme.onSurfaceVariant.opacity(0.7))
@@ -903,6 +910,55 @@ struct ShareNothingFound: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 28)
+    }
+}
+
+// MARK: - Rows
+
+/// The services Yoin can't search, as one group of full-width rows under the tiles (owner 2026-12-16, YOI-99): each
+/// its mark, its name and "Search in the app", opening the service's own search for the words. Final from the first
+/// frame (Android `WebSearchRows`).
+struct ShareWebRows: View {
+    var slots: [ServiceSlot]
+    var scheme: CoverScheme
+    var actions: ShareElsewhereActions
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(slots.enumerated()), id: \.element.service) { i, slot in
+                let name = ShareElsewhereCopy.serviceName(slot.service)
+                let url: String? = if case .searchOnWeb(let url) = slot.result { url } else { nil }
+                Button { if let url { actions.onOpen(url) } } label: {
+                    HStack(spacing: 12) {
+                        ShareServiceBadge(service: slot.service, scheme: scheme, size: 32)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: name)
+                                .yoinRole(Tokens.type.titleSmall, weight: .semibold)
+                                .foregroundStyle(scheme.onSurface)
+                                .lineLimit(1)
+                            Text(verbatim: String(localized: "shareElsewhere.searchInApps", defaultValue: "Search in the app"))
+                                .yoinRole(Tokens.type.bodySmall)
+                                .foregroundStyle(scheme.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image("yoin.launch")
+                            .font(.system(size: 18))
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                    }
+                    .padding(.horizontal, ShareTile.inset)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(scheme.surfaceContainerHigh, in: SheetSurface.segment(i, slots.count))
+                    .contentShape(SheetSurface.segment(i, slots.count))
+                }
+                .buttonStyle(.plain)
+                .pointerHighlight()
+                .disabled(url == nil)
+                .accessibilityLabel(Text(verbatim: String(localized: "shareElsewhere.searchOn \(name)")))
+                .demoTarget("shareRow.\(slot.service.storageName)")
+            }
+        }
     }
 }
 

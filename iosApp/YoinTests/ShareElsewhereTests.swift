@@ -103,6 +103,7 @@ final class ShareElsewhereTests: XCTestCase {
                                             friends: Set((v["friends"] as! [String]).map(service)),
                                             unsearchable: Set(((v["unsearchable"] as? [String]) ?? []).map(service)))
             XCTAssertEqual(state.cards.map(\.service.storageName), v["cards"] as! [String], "\(v)")
+            XCTAssertEqual(state.rows.map(\.service.storageName), (v["rows"] as? [String]) ?? [], "\(v)")
             XCTAssertEqual(state.webOnly.map(\.service.storageName), v["webOnly"] as! [String], "\(v)")
             XCTAssertEqual(state.empty.map(\.storageName), v["empty"] as! [String], "\(v)")
             XCTAssertEqual(state.phase.rawValue, v["phase"] as? String, "\(v)")
@@ -408,15 +409,19 @@ final class ShareElsewhereTests: XCTestCase {
         let aggregate = FakeAggregate { _ in AggregateLinks(pageUrl: "https://song.link/s/3dPt", platforms: ["tidal": "https://listen.tidal.com/track/1"]) }
         let s = session(spotifySubject, [.appleMusic, .qqMusic, .tidal, .qobuz], searcher, aggregate)
         XCTAssertEqual(s.state.phase, .loading)
+        // Yoin can't search TIDAL or Qobuz: their own search pages from the first frame (rows under the tiles).
+        XCTAssertTrue(result(s, .tidal)?.isSearchOnWeb == true)
+        XCTAssertTrue(result(s, .qobuz)?.isSearchOnWeb == true)
         s.start()
         await settle()
-        // song.link answered: TIDAL takes its link (read for its own cover), Qobuz offers its search.
+        // song.link answered: its page is the banner's; TIDAL's row stays as it was, its link never read.
         XCTAssertEqual(s.state.aggregate, .ready(url: "https://song.link/s/3dPt", serviceCount: 1))
-        XCTAssertEqual(result(s, .tidal)?.candidates?.first?.viaAggregate, true)
-        XCTAssertEqual(searcher.described, ["https://listen.tidal.com/track/1"])
-        XCTAssertTrue(result(s, .qobuz)?.isSearchOnWeb == true)
+        XCTAssertTrue(result(s, .tidal)?.isSearchOnWeb == true)
+        XCTAssertEqual(searcher.described, [])
+        XCTAssertEqual(Set(searcher.calls.map(\.0)), [.appleMusic, .qqMusic])
         XCTAssertEqual(result(s, .appleMusic), .loading)
-        XCTAssertEqual(s.state.phase, .partial)
+        // No searched service has answered yet: the rows don't count.
+        XCTAssertEqual(s.state.phase, .loading)
 
         searcher.answer(.appleMusic, [c(.appleMusic, isrc: "JPP301900716")])
         await settle()
@@ -426,7 +431,8 @@ final class ShareElsewhereTests: XCTestCase {
         XCTAssertEqual(result(s, .qqMusic), .empty)
         XCTAssertEqual(s.state.phase, .done)
         XCTAssertEqual(s.state.empty, [.qqMusic])
-        XCTAssertEqual(s.state.webOnly.map(\.service), [.qobuz])
+        XCTAssertEqual(s.state.webOnly.map(\.service), [.tidal, .qobuz])
+        XCTAssertEqual(s.state.rows.map(\.service), [.tidal, .qobuz])
     }
 
     func test_should_retryOneServiceOnly_whenItFailed() async {
@@ -512,7 +518,8 @@ final class ShareElsewhereTests: XCTestCase {
         await settle()
         XCTAssertEqual(aggregate.asked, ["https://music.apple.com/jp/song/1"])
         XCTAssertEqual(s.state.aggregate, .ready(url: "https://song.link/i/1", serviceCount: 1))
-        XCTAssertNotNil(result(s, .tidal)?.candidates)
+        // TIDAL is a "Search in the app" row: song.link's page carries it, its own link isn't read.
+        XCTAssertTrue(result(s, .tidal)?.isSearchOnWeb == true)
     }
 
     func test_should_giveUpOnSongLink_whenNoSeedServiceFindsTheRecording() async {
@@ -612,15 +619,20 @@ final class ShareElsewhereTests: XCTestCase {
         let s = ShareElsewhereSession(subject: spotifySubject, services: services, searcher: searcher, aggregate: aggregate,
                                       region: "JP", friends: [.tidal, .qqMusic])
         let expected: [OpenInLink.Service] = [.qqMusic, .appleMusic, .netEaseMusic, .tidal, .qobuz]
-        // Before anything is searched, they already sit at the bottom, in the listener's order.
-        XCTAssertEqual(s.state.unsearchable, [.tidal, .qobuz])
-        XCTAssertEqual(s.state.cards.map(\.service), expected)
-        XCTAssertTrue(s.state.slots.allSatisfy { $0.result == .loading })
+        // Before anything is searched, they are already rows at the bottom, in the listener's order, each offering its
+        // own search; the searchable tiles wait for their answers.
+        let first = s.state
+        XCTAssertEqual(first.unsearchable, [.tidal, .qobuz])
+        XCTAssertEqual(first.cards.map(\.service), expected)
+        XCTAssertEqual(first.tiles.map(\.service), [.qqMusic, .appleMusic, .netEaseMusic])
+        XCTAssertEqual(first.rows.map(\.service), [.tidal, .qobuz])
+        XCTAssertTrue(first.rows.allSatisfy(\.result.isSearchOnWeb))
+        XCTAssertTrue(first.tiles.allSatisfy { $0.result == .loading })
+        XCTAssertEqual(first.phase, .loading)
         s.start()
         await settle()
-        // song.link pairs TIDAL (a filled tile); Qobuz offers its own search: neither moves.
-        XCTAssertEqual(result(s, .tidal)?.candidates?.first?.viaAggregate, true)
-        XCTAssertTrue(result(s, .qobuz)?.isSearchOnWeb == true)
+        // song.link lists TIDAL: the rows don't change at all.
+        XCTAssertEqual(s.state.rows, first.rows)
         XCTAssertEqual(s.state.cards.map(\.service), expected)
         searcher.answer(.netEaseMusic, [c(.netEaseMusic)])
         await settle()
@@ -630,6 +642,7 @@ final class ShareElsewhereTests: XCTestCase {
         await settle()
         XCTAssertEqual(s.state.phase, .done)
         XCTAssertEqual(s.state.cards.map(\.service), expected)
+        XCTAssertEqual(s.state.rows, first.rows)
     }
 
     func test_should_readTheSongsIsrcBeforeSearching_whenTheSubjectCameWithoutOne() async {
