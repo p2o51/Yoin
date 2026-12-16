@@ -1,13 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notes_mention_popup_title">提及</string>
-    <string name="notes_mention_expand">展开搜索</string>
-    <string name="notes_mention_section_tracks">歌曲</string>
-    <string name="notes_mention_section_albums">专辑</string>
-    <string name="notes_mention_section_artists">艺术家</string>
-    <string name="notes_mention_loading">搜索中…</string>
-    <string name="notes_mention_empty">没有匹配结果</string>
-    <string name="notes_mention_search_hint">搜索资料库</string>
+    <string name="notes_mention_search_hint">搜索要提及的内容</string>
+    <string name="notes_mention_picker_recent">最近播放</string>
+    <string name="notes_mention_picker_type_to_search">输入名字，在 %1$s 里搜索</string>
     <string name="notes_mention_cd_track">歌曲：%1$s</string>
     <string name="notes_mention_cd_album">专辑：%1$s</string>
     <string name="notes_mention_cd_artist">艺术家：%1$s</string>

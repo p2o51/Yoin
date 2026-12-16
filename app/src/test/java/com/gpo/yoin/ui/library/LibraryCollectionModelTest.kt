@@ -68,17 +68,18 @@ class LibraryCollectionModelTest {
     }
 
     @Test
-    fun should_offerKindTabsAndNarrow_when_albumsMixKinds() {
+    fun should_narrowToTheKindPicked_when_albumsMixKinds() {
         val state = state(LibraryTab.Albums)
         val filters = ReleaseKindFilter.offeredFor(state.albums.orEmpty().map { it.releaseType })
         val whole = libraryCollection(state, filters, ReleaseKindFilter.All)
-        assertEquals(listOf(LibraryCell.Head, LibraryCell.KindFilter), whole.cells.take(2))
-        assertEquals(2, whole.leadingItems)
+        // The kinds are the chip row's split pill (YOI-92): the grid opens on its head alone.
+        assertEquals(LibraryCell.Head, whole.cells.first())
+        assertEquals(1, whole.leadingItems)
         assertEquals(1, whole.sections.size)
 
         val singles = filters.first { it != ReleaseKindFilter.All && it.accepts(ReleaseType.Single) }
         val narrowed = libraryCollection(state, filters, singles)
-        assertEquals(listOf("album:${single.id}"), narrowed.cells.drop(2).map { it.key })
+        assertEquals(listOf("album:${single.id}"), narrowed.cells.drop(1).map { it.key })
         // A narrowed shelf has no letter sections of its own.
         assertTrue(narrowed.sections.isEmpty())
     }
@@ -104,6 +105,32 @@ class LibraryCollectionModelTest {
             ),
             cells,
         )
+    }
+
+    @Test
+    fun should_listOnlyTheGroupPicked_when_favoritesIsNarrowed() {
+        val state = state(LibraryTab.Favorites)
+        assertEquals(listOf(LibraryFavoritesSection.Artists, LibraryFavoritesSection.Songs), favoritesSectionsOffered(state.favorites))
+        val cells = libraryCollection(state, emptyList(), ReleaseKindFilter.All, LibraryFavoritesSection.Songs).cells
+        assertEquals(listOf(LibraryCell.Head, LibraryCell.SongCell(song, 0, favorite = true)), cells)
+        // A group the favorites no longer hold reads as all of them.
+        val gone = libraryCollection(state, emptyList(), ReleaseKindFilter.All, LibraryFavoritesSection.Albums).cells
+        assertEquals(libraryCollection(state, emptyList(), ReleaseKindFilter.All).cells, gone)
+    }
+
+    @Test
+    fun should_offerNoGroups_when_favoritesHoldOneKind() {
+        assertTrue(favoritesSectionsOffered(Starred(tracks = listOf(song))).isEmpty())
+        assertTrue(favoritesSectionsOffered(null).isEmpty())
+    }
+
+    @Test
+    fun should_offerTheInboxsKindsInOrder_when_itHoldsTwoOrMore() {
+        assertEquals(
+            listOf(com.gpo.yoin.data.inbox.InboxKind.Song, com.gpo.yoin.data.inbox.InboxKind.Playlist),
+            inboxKindsOffered(setOf(com.gpo.yoin.data.inbox.InboxKind.Playlist, com.gpo.yoin.data.inbox.InboxKind.Song)),
+        )
+        assertTrue(inboxKindsOffered(setOf(com.gpo.yoin.data.inbox.InboxKind.Album)).isEmpty())
     }
 
     @Test

@@ -12160,56 +12160,6 @@
         }
       }
     },
-    "Mention": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提及"
-          }
-        }
-      }
-    },
-    "Searching…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索中…"
-          }
-        }
-      }
-    },
-    "Song: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "歌曲：%@"
-          }
-        }
-      }
-    },
-    "Album: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "专辑：%@"
-          }
-        }
-      }
-    },
-    "Artist: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "艺术家：%@"
-          }
-        }
-      }
-    },
     "Bold": {
       "localizations": {
         "zh-Hans": {
@@ -12256,22 +12206,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "提及歌曲、专辑或艺术家"
-          }
-        }
-      }
-    },
-    "notes.mention.empty": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No results"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有匹配结果"
           }
         }
       }
@@ -22436,38 +22370,6 @@
         }
       }
     },
-    "notes_mention_expand": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search all"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "展开搜索"
-          }
-        }
-      }
-    },
-    "notes_mention_search_hint": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search your library"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索资料库"
-          }
-        }
-      }
-    },
     "settings_sync_section_cloud_data": {
       "extractionState": "manual",
       "localizations": {
@@ -23294,6 +23196,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "在「%1$@」的%2$@里被提到，另有 %3$lld 处"
+          }
+        }
+      }
+    },
+    "Attach lyrics": {
+      "comment": "The open Ask card's @ menu (YOI-94, Android np_ask_attach_lyrics)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加歌词"
+          }
+        }
+      }
+    },
+    "Attach notes": {
+      "comment": "The open Ask card's @ menu (YOI-94, Android np_ask_attach_notes)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加笔记"
+          }
+        }
+      }
+    },
+    "Attach lyrics or notes": {
+      "comment": "The open Ask card's @ button, for VoiceOver (YOI-94, Android np_ask_attach_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附上歌词或笔记"
+          }
+        }
+      }
+    },
+    "Remove %@": {
+      "comment": "An attached item's chip on the open Ask card, for VoiceOver; %@ = Lyrics / Notes (Android np_ask_attached_remove_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除%@"
           }
         }
       }

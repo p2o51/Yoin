@@ -16,23 +16,27 @@ import kotlinx.serialization.json.Json
  * `AppContainer.spotifyClientIdFlow`; nothing is built in), the same redirect URI and scopes.
  */
 object SpotifyAuthConfig {
-    /** Registered in the user's Spotify app; the Mac app claims the `yoin` URL scheme (Info.plist). */
+    /**
+     * The URL-scheme redirect (Android's and iOS's; the Mac app still claims `yoin` in Info.plist for other links). The
+     * Mac signed in through it until YOI-95; now only with `-Dyoin.spotify.urlScheme` / `YOIN_SPOTIFY_URLSCHEME`.
+     */
     const val REDIRECT_URI = "yoin://auth/spotify/callback"
 
     /**
-     * Off the Mac (Windows, YOI-80) no URL scheme brings the browser back, so Spotify redirects to a one-shot listener
-     * on 127.0.0.1 ([com.gpo.yoin.desktop.auth.LoopbackRedirect]). Spotify only redirects to URIs registered in the
-     * Spotify app (developer.spotify.com dashboard, Redirect URIs): add [LOOPBACK_REDIRECT_URI] there next to
-     * [REDIRECT_URI]. Loopback must be the IP literal over http (`localhost` is refused) and the dashboard wants a
-     * port, hence a fixed one; if it's taken, any free port is used (Spotify accepts any loopback port in a PKCE
-     * request whose path matches a registered loopback URI).
+     * The browser comes back to a one-shot listener on 127.0.0.1 ([com.gpo.yoin.desktop.auth.LoopbackRedirect]) — on
+     * Windows since YOI-80 (no URL scheme there) and on the Mac since YOI-95: macOS hands `yoin://` to whichever app
+     * claims the scheme, and the old iPad build of Yoin running on the Mac took the callback, so sign-in failed. Spotify
+     * only redirects to URIs registered in the Spotify app (developer.spotify.com dashboard, Redirect URIs): add
+     * [LOOPBACK_REDIRECT_URI] there (Settings › Add Spotify shows it to copy). Loopback must be the IP literal over http
+     * (`localhost` is refused) and the dashboard wants a port, hence a fixed one; if it's taken, any free port is used
+     * (Spotify accepts any loopback port in a PKCE request whose path matches a registered loopback URI).
      */
     const val LOOPBACK_PORT = 43819
     const val LOOPBACK_PATH = "/callback"
     const val LOOPBACK_REDIRECT_URI = "http://127.0.0.1:$LOOPBACK_PORT$LOOPBACK_PATH"
 
-    /** The browser comes back through the loopback listener (off the Mac; `-Dyoin.spotify.loopback` on the Mac). */
-    val usesLoopback: Boolean get() = !com.gpo.yoin.desktop.DesktopOs.isMac || setting("yoin.spotify.loopback") != null
+    /** The browser comes back through the loopback listener: always, but on the Mac with `-Dyoin.spotify.urlScheme`. */
+    val usesLoopback: Boolean get() = !com.gpo.yoin.desktop.DesktopOs.isMac || setting("yoin.spotify.urlScheme") == null
 
     /** The redirect URI the user registers in their Spotify app on this OS (Settings shows it to copy). */
     val redirectUri: String get() = if (usesLoopback) LOOPBACK_REDIRECT_URI else REDIRECT_URI

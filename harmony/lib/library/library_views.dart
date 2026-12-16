@@ -2,13 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
-import '../data/release/release_marks.dart';
-import '../detail/detail_strings.dart';
-import '../detail/release_kind_labels.dart';
 import '../detail/detail_routes.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
-import '../ui/component/expressive_segment_chip.dart';
 import '../ui/component/seam/seam.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/component/yoin_fast_scroller.dart';
@@ -125,40 +121,6 @@ class LibrarySortRow extends ConsumerWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Albums' kind filter (Android AlbumsTabContent's ExpressiveSegmentedTabs; the artist page's chips): All /
-/// Albums / Singles & EPs / Compilations, only the kinds the shelf holds, scrolling sideways when narrow.
-class LibraryKindFilterRow extends StatelessWidget {
-  const LibraryKindFilterRow({super.key, required this.filters, required this.selected, required this.onSelect});
-
-  final List<ReleaseKindFilter> filters;
-  final ReleaseKindFilter selected;
-  final ValueChanged<ReleaseKindFilter> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = DetailStrings.of(context);
-    return SeamFade(
-      fontSize: Theme.of(context).textTheme.labelLarge?.fontSize ?? 14,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        clipBehavior: Clip.none,
-        child: Row(
-          spacing: LibraryTokens.chipGap,
-          children: [
-            for (final f in filters)
-              ExpressiveSegmentChip(
-                key: ValueKey('library-kind-${f.name}'),
-                label: releaseKindFilterLabel(strings, f),
-                selected: f == selected,
-                onTap: () => onSelect(f),
-              ),
-          ],
         ),
       ),
     );

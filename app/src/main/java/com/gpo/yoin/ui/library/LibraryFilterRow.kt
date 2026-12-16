@@ -4,28 +4,21 @@ package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,17 +35,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.ExpressiveSegmentChip
 import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -70,53 +58,46 @@ import kotlinx.coroutines.flow.transformWhile
 /** Space between the ✕ and the first chip: the chips' own gap. */
 private val ClearChipGap = 8.dp
 
-/** The chips' height (ExpressiveSegmentChip): the ✕ and By You match it. */
-private val ChipHeight = 44.dp
-
-/** Between Playlists and its By You: the chips' own gap, which unfolds with By You. */
-private val SubChipGap = 8.dp
+/** The chips' height ([LibraryTabChip]): the ✕ matches it. */
+private val ChipHeight = LibraryTabChipHeight
 
 /**
- * How far clear of the row's ends a chip just turned on, or an unfolding By
- * You, comes to rest: past the row's scroll-aware edge fade (24dp), so it
- * lands readable.
+ * How far clear of the row's ends a chip just turned on comes to rest: past the row's scroll-aware edge fade
+ * (24dp), so it lands readable.
  */
 private val ChipRevealMargin = 24.dp
 
 /**
  * The Inbox's chip in Library's row (docs/design.md › Inbox): on or off, whether the Inbox is full (its red
- * mark, which opens the capacity page), and what turning it on or off does.
+ * mark, which opens the capacity page), what turning it on or off does, and its kinds ([parts], YOI-92) while it
+ * holds more than one.
  */
 @androidx.compose.runtime.Immutable
 class LibraryInboxChip(
     val selected: Boolean,
     val full: Boolean,
     val onSelectedChange: (Boolean) -> Unit,
-    val onFullClick: () -> Unit
+    val onFullClick: () -> Unit,
+    val parts: LibraryTabParts? = null,
 )
 
 /**
- * Library's chip row, after Spotify's Your Library: one chip per view, and
- * none on is All, the resting view. With a chip on, a ✕ unfolds in front of
- * the row and turns it off again; so does tapping the chip that is on. The ✕
- * stays put while the chips scroll, so All is always one tap away.
+ * Library's tab row, after Spotify's Your Library: one chip per view, and none on is All, the resting view. With
+ * a chip on, a ✕ unfolds in front of the row and turns it off again ([onClear] first, so the view's own sub-view
+ * goes back to All too); so does tapping the chip that is on. The ✕ stays put while the chips scroll, so All is
+ * always one tap away.
  *
- * With Playlists on, its By You sub-chip unfolds right after it whenever the
- * playlists are mixed ([PlaylistsByYou.available]), and the chips after it
- * make way on the same spatial spring. By You is a toggle over the Playlists
- * view, not a view: leaving Playlists folds it away and keeps it as it was.
- * Unfolding, it scrolls itself into view, clear of the edge fades, where the
- * row is too short for it (a Wide column the detail pane narrows, whose head
- * row the ✕ narrows further as it unfolds) or was scrolled with Playlists at
- * an end — Playlists with it.
+ * Both of Library's levels sit in this one row (YOI-92): the chip on that has sub-views of its own ([parts] —
+ * Playlists' All | By You, Albums' kinds, Favorites' groups, the Inbox's kinds) grows into a split pill holding
+ * them ([LibraryTabChip]). The pill comes into view as it grows, its start clear of the ✕ and the fades; one wider
+ * than the row (a phone's Inbox) lands with its start in view, and the row, not the pill, scrolls on to the rest:
+ * a part picked brings itself whole into view.
  *
- * A chip turned on comes into view the same way: the ✕ unfolding in front of
- * the row narrows it and slides every chip over by its width, which would
- * push a chip at the row's end out of sight (a phone's Favorites), and a chip
+ * A chip turned on comes into view the same way: the ✕ unfolding in front of the row narrows it and slides every
+ * chip over by its width, which would push a chip at the row's end out of sight (a phone's Favorites), and a chip
  * turned on while the row was scrolled could stay half under the pinned ✕.
  *
- * Library is a root section: none of this touches system back, which still
- * leaves the app from any chip.
+ * Library is a root section: none of this touches system back, which still leaves the app from any chip.
  *
  * @param horizontalPadding the page margin the row's ends keep while resting.
  */
@@ -128,8 +109,8 @@ internal fun LibraryFilterRow(
     onTabSelected: (LibraryTab) -> Unit,
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 16.dp,
-    playlistsByYou: PlaylistsByYou = PlaylistsByYou(),
-    onPlaylistsByYouChange: (Boolean) -> Unit = {},
+    parts: (LibraryTab) -> LibraryTabParts? = { null },
+    onClear: () -> Unit = {},
     inbox: LibraryInboxChip? = null
 ) {
     val chips = remember(tabs) { tabs.filter { it != LibraryTab.All } }
@@ -143,9 +124,9 @@ internal fun LibraryFilterRow(
         targetValue = if (filtered) ClearChipGap else horizontalPadding,
         animationSpec = YoinMotion.spatialSpring()
     )
-    // The ✕'s own state and the row's width, for By You's reveal: from All the
-    // ✕ unfolds in front of the row on the same frames as By You, narrowing
-    // the row under it. Only that effect reads them, so a frame of the unfold
+    // The ✕'s own state and the row's width, for the reveals: from All the ✕
+    // unfolds in front of the row while the chip on grows, narrowing the row
+    // under it. Only the reveals read them, so a frame of the unfold
     // recomposes nothing.
     val clearChipVisibility = remember { MutableTransitionState(filtered) }
     clearChipVisibility.targetState = filtered
@@ -164,6 +145,7 @@ internal fun LibraryFilterRow(
             LibraryClearFilterChip(
                 onClick = {
                     haptics.performTick()
+                    onClear()
                     if (inboxOn) inbox?.onSelectedChange?.invoke(false)
                     onTabSelected(LibraryTab.All)
                 },
@@ -180,9 +162,10 @@ internal fun LibraryFilterRow(
             // The Inbox first: the one view with something to do (docs/design.md › Inbox).
             if (inbox != null) {
                 key("inbox") {
+                    val partsVisibility = remember { MutableTransitionState(inboxOn && inbox.parts != null) }
                     val reveal = if (inboxOn) {
                         rememberRevealOnArrival(
-                            arriving = { !clearChipVisibility.isIdle },
+                            arriving = { !clearChipVisibility.isIdle || !partsVisibility.isIdle },
                             rowWidth = { rowWidth }
                         )
                     } else {
@@ -200,6 +183,8 @@ internal fun LibraryFilterRow(
                             haptics.performContextClick()
                             inbox.onFullClick()
                         },
+                        parts = inbox.parts,
+                        partsVisibility = partsVisibility,
                         modifier = reveal.demoTarget("libraryChip-Inbox")
                     )
                 }
@@ -208,98 +193,33 @@ internal fun LibraryFilterRow(
                 key(tab) {
                     // All is no chip, so with All on none of them is selected; nor with the Inbox on.
                     val selected = tab == selectedTab && !inboxOn
-                    // Playlists' width, for By You to bring it along.
-                    var chipWidth by remember { mutableIntStateOf(0) }
-                    // The chip on comes into view as it turns on (a fresh reveal
-                    // each time), following the row while the ✕ unfolds —
-                    // Playlists with By You unfolding after it excepted: By You
-                    // brings it along, and two reveals would undo each other.
-                    val reveal = if (selected && !(tab == LibraryTab.Playlists && playlistsByYou.available)) {
+                    val tabParts = parts(tab)
+                    val partsVisibility = remember { MutableTransitionState(selected && tabParts != null) }
+                    // The chip on comes into view as it turns on (a fresh reveal each time), following the row
+                    // while the ✕ unfolds and the pill grows.
+                    val reveal = if (selected) {
                         rememberRevealOnArrival(
-                            arriving = { !clearChipVisibility.isIdle },
+                            arriving = { !clearChipVisibility.isIdle || !partsVisibility.isIdle },
                             rowWidth = { rowWidth }
                         )
                     } else {
                         Modifier
                     }
-                    // A chip and its sub-chip are one item of the row, so the gap
-                    // before By You unfolds with it instead of snapping in.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ExpressiveSegmentChip(
-                            label = label(tab),
-                            selected = selected,
-                            onClick = {
-                                if (inboxOn) inbox?.onSelectedChange?.invoke(false)
-                                onTabSelected(if (selected) LibraryTab.All else tab)
-                            },
-                            modifier = if (tab == LibraryTab.Playlists) {
-                                Modifier.onSizeChanged { chipWidth = it.width }.then(reveal)
-                            } else {
-                                reveal
-                            }.demoTarget("libraryChip-${tab.name}")
-                        )
-                        if (tab == LibraryTab.Playlists) {
-                            LibraryByYouChip(
-                                visible = selected && tab == LibraryTab.Playlists && playlistsByYou.available,
-                                selected = playlistsByYou.selected,
-                                onSelectedChange = onPlaylistsByYouChange,
-                                rowWidth = { rowWidth },
-                                rowSettled = { clearChipVisibility.isIdle },
-                                leadingWidth = { chipWidth }
-                            )
-                        }
-                    }
+                    LibraryTabChip(
+                        label = label(tab),
+                        selected = selected,
+                        onClick = {
+                            haptics.performTick()
+                            if (inboxOn) inbox?.onSelectedChange?.invoke(false)
+                            onTabSelected(if (selected) LibraryTab.All else tab)
+                        },
+                        parts = tabParts,
+                        partsVisibility = partsVisibility,
+                        modifier = reveal.demoTarget("libraryChip-${tab.name}")
+                    )
                 }
             }
         }
-    }
-}
-
-/**
- * Playlists' By You, unfolding from Playlists' trailing edge.
- *
- * @param rowWidth the chip row's width now, its view.
- * @param rowSettled the ✕ in front of the row is not unfolding or folding,
- *   so the row is done changing width.
- * @param leadingWidth Playlists' width: By You brings Playlists into view
- *   with it, so the two never ask the row for places that leave the other
- *   cut at an end.
- */
-@Composable
-private fun LibraryByYouChip(
-    visible: Boolean,
-    selected: Boolean,
-    onSelectedChange: (Boolean) -> Unit,
-    rowWidth: () -> Int,
-    rowSettled: () -> Boolean,
-    leadingWidth: () -> Int
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
-            YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-        exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
-            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-    ) {
-        val enterExit = transition
-        val subChipGapPx = with(LocalDensity.current) { SubChipGap.roundToPx() }
-        LibraryToggleChip(
-            label = stringResource(R.string.library_filter_by_you),
-            selected = selected,
-            onSelectedChange = onSelectedChange,
-            modifier = Modifier
-                .padding(start = SubChipGap)
-                .then(
-                    rememberRevealOnArrival(
-                        arriving = {
-                            enterExit.targetState == EnterExitState.Visible &&
-                                (enterExit.isRunning || !rowSettled())
-                        },
-                        rowWidth = rowWidth,
-                        leadingPx = { leadingWidth() + subChipGapPx }
-                    )
-                )
-        )
     }
 }
 
@@ -347,7 +267,9 @@ private fun rememberRevealOnArrival(
                 // has room for it: the chip itself lands whole either way.
                 val room = (frame.rowWidth - frame.chip.width - 2 * marginPx).coerceAtLeast(0f)
                 val leading = currentLeading().toFloat().coerceIn(0f, room)
-                val clear = Rect(-(leading + marginPx), 0f, frame.chip.width + marginPx, frame.chip.height.toFloat())
+                // A chip wider than the row (a phone's Inbox pill) lands with its start in view.
+                val end = minOf(frame.chip.width + marginPx, frame.rowWidth - marginPx)
+                val clear = Rect(-(leading + marginPx), 0f, end, frame.chip.height.toFloat())
                 try {
                     requester.bringIntoView(clear)
                 } catch (stopped: CancellationException) {
@@ -362,70 +284,6 @@ private fun rememberRevealOnArrival(
         Modifier
             .bringIntoViewRequester(requester)
             .onSizeChanged { size = it }
-    }
-}
-
-/**
- * An on/off chip in the segment chips' look ([ExpressiveSegmentChip]): the
- * same height, shape and colours, the same spring on its colour. It reads as
- * a checkbox to accessibility services, not as one of the row's tabs.
- */
-@Composable
-private fun LibraryToggleChip(
-    label: String,
-    selected: Boolean,
-    onSelectedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptics = rememberYoinHaptics()
-    val interactionSource = remember { MutableInteractionSource() }
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "toggleChipContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "toggleChipContent"
-    )
-    Surface(
-        checked = selected,
-        onCheckedChange = { on ->
-            haptics.performToggle(on)
-            onSelectedChange(on)
-        },
-        // Outermost, so the role sits on the toggle's own node.
-        modifier = modifier
-            .semantics { role = Role.Checkbox }
-            .heightIn(min = ChipHeight)
-            .elasticPress(interactionSource)
-            .handPointer(),
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        interactionSource = interactionSource
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 
@@ -456,15 +314,20 @@ private fun LibraryClearFilterChip(onClick: () -> Unit, modifier: Modifier = Mod
 @Composable
 private fun LibraryFilterRowPreview() {
     YoinTheme {
-        var selected by remember { mutableStateOf(LibraryTab.Playlists) }
-        var byYou by remember { mutableStateOf(false) }
+        var selected by remember { mutableStateOf(LibraryTab.Albums) }
+        var kind by remember { mutableIntStateOf(0) }
         LibraryFilterRow(
             tabs = LibraryTab.Chips,
             selectedTab = selected,
             label = { it.name },
             onTabSelected = { selected = it },
-            playlistsByYou = PlaylistsByYou(available = true, selected = byYou),
-            onPlaylistsByYouChange = { byYou = it }
+            parts = { tab ->
+                if (tab == LibraryTab.Albums) {
+                    LibraryTabParts(listOf("All", "Albums", "Singles & EPs"), kind, { kind = it }, "preview")
+                } else {
+                    null
+                }
+            }
         )
     }
 }
