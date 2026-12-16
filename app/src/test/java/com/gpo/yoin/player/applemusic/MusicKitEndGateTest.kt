@@ -248,4 +248,20 @@ class MusicKitEndGateTest {
         end(gate)
         assertFalse(gate.ended)
     }
+
+    @Test
+    fun should_end_when_musicKitReportsTransientStoppedAndBufferingBeforeSettlingPaused() {
+        val gate = gate(first)
+        tail(gate)
+        gate.onItemEnded(first, 10_000, 2_000, permitted = true)
+        assertFalse(gate.ended)
+        // MusicKit 1.1.1 transitions PLAYING -> STOPPED(pos=-1) -> PAUSED(buf=true,dur=-1,pos=-1) -> PAUSED(pos=0).
+        sample(gate, 2_005, -1, playing = false, stopped = true)
+        assertFalse(gate.ended)
+        sample(gate, 2_040, -1, playing = false, buffering = true, duration = -1)
+        assertFalse(gate.ended)
+        sample(gate, 2_750, 0, playing = false)
+        assertTrue(gate.ended)
+        assertEquals(10_000L, gate.completedPositionMs)
+    }
 }

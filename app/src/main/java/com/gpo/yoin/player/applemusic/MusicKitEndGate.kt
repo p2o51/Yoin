@@ -115,30 +115,33 @@ internal class MusicKitEndGate {
             if (!reached) return
             awaitingItem = null
         }
-        if (!known || !sample.permitProgress || !sample.repeatOff || sample.durationMs <= 0) {
-            progress = null
-            lastAdvancing = null
-            candidate = null
-            return
-        }
         val end = candidate
         if (end != null) {
-            if (item != end.item || sample.stopped || !sample.finalItem ||
+            if (!known || !sample.permitProgress || !sample.repeatOff) {
+                progress = null
+                lastAdvancing = null
+                candidate = null
+                return
+            }
+            if (item != end.item || !sample.finalItem ||
                 sample.nowMs - end.atMs !in 0..END_SETTLE_MS
             ) {
                 candidate = null
-            } else if (!sample.playing && !sample.buffering && end.queueEpoch == queueEpoch &&
-                end.commandEpoch == commandEpoch
+            } else if (!sample.stopped && !sample.playing && !sample.buffering &&
+                end.queueEpoch == queueEpoch && end.commandEpoch == commandEpoch
             ) {
                 ended = true
                 completedPositionMs = end.durationMs
                 return
             }
+        } else if (!known || !sample.permitProgress || !sample.repeatOff) {
+            progress = null
+            lastAdvancing = null
+            return
         }
         if (sample.durationMs <= 0 || sample.positionMs < 0) {
             progress = null
             lastAdvancing = null
-            candidate = null
             return
         }
         if (!sample.playing || sample.buffering) return

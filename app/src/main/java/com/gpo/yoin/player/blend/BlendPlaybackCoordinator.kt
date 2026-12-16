@@ -417,6 +417,11 @@ class BlendPlaybackCoordinator internal constructor(
                 val isRepeatOne = next == queue.currentIndex && queue.playMode.repeatOne
                 if (isRepeatOne) listener?.onBlendRepeatTransition()
                 val nextEntry = queue.entries[next]
+                Log.i(
+                    TAG,
+                    "Natural end handoff from index=${queue.currentIndex} to index=$next " +
+                        "provider=${nextEntry.provider} title=${nextEntry.track.title}",
+                )
                 launchOperation("blend_natural_next", nextEntry.entryId, playIntent = true) { nextTicket ->
                     queue.skipTo(next)
                     startEntryWithFallback(nextTicket, next, play = true, positionMs = 0L)

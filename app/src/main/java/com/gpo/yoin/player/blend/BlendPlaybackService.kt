@@ -223,6 +223,11 @@ class BlendPlaybackService : MediaSessionService() {
         stopAndQuiesce(stop = true, reason = "blend_handoff")
         ensureCurrent(isTicketCurrent)
         val entry = resolved.entry
+        Log.i(
+            TAG,
+            "Starting entry provider=${entry.provider} id=${entry.track.id.rawId} " +
+                "title=${entry.track.title} play=$play pos=$positionMs",
+        )
         val backend: Player = if (entry.provider == MediaId.PROVIDER_APPLE_MUSIC) {
             ensureAppleBackend(entry.profileId, profileManager, isTicketCurrent)
         } else {
@@ -249,6 +254,10 @@ class BlendPlaybackService : MediaSessionService() {
             requireNewQueue = true,
             beforeQueue = beforeQueue,
             isTicketCurrent = isTicketCurrent,
+        )
+        Log.i(
+            TAG,
+            "Started entry provider=${entry.provider} id=${entry.track.id.rawId} title=${entry.track.title}",
         )
     }
 
@@ -413,7 +422,7 @@ class BlendPlaybackService : MediaSessionService() {
             ensureCurrent(isTicketCurrent)
             if (provider == MediaId.PROVIDER_APPLE_MUSIC) {
                 val sample = nativeApple
-                check(sample?.error != true) { "Apple Music start failed" }
+                check(sample?.error != true) { sample?.message ?: "Apple Music start failed" }
                 val identityMatches = sample?.catalogId == expectedCatalogId
                 if (sample != null &&
                     sample.sequence > beforeSequence &&
