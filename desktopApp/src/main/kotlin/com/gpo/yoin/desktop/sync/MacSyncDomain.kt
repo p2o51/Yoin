@@ -193,10 +193,20 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
         return true
     }
 
-    /** The Mac has no Gemini: Android's default, so the shared adapter never publishes a language from here. */
-    override fun aboutLanguage(): String = SettingsSyncAdapter.DEFAULT_TARGET_LANGUAGE
+    /**
+     * Settings › Lyrics › Translate lyrics into, as Android stores its translation language ("Simplified Chinese"): the
+     * choice made here, else Android's default — the Mac's own default for its language (Chinese on a zh Mac) is not a
+     * choice, so it isn't published (the shared adapter publishes explicit values only).
+     */
+    override fun aboutLanguage(): String =
+        data.settings.translationLanguage?.let(com.gpo.yoin.desktop.data.TranslationLanguages::normalize) ?: SettingsSyncAdapter.DEFAULT_TARGET_LANGUAGE
 
-    override fun putTranslationLanguage(language: String): Boolean = false
+    /** The phone's (or another desktop's) choice: kept as this Mac's Translate lyrics into. */
+    override fun putTranslationLanguage(language: String): Boolean {
+        if (language !in com.gpo.yoin.desktop.data.TranslationLanguages.ALL) return false
+        store.settings { it.copy(translationLanguage = language) }
+        return true
+    }
 
     // ------------------------------------------------------------------ Home layout
 
@@ -371,20 +381,25 @@ object NoteKeys {
 }
 
 /**
- * Android's `setting` kind, as far as the Mac has it: only `spotify_client_id` (the shared rules — bootstrap only:
- * taken when this Mac has no Client ID and no Spotify account; this Mac's own is published). The answer language
- * (`translation_language`) and the scroll-edge style are Android settings the Mac doesn't have: they are skipped and
- * carried unchanged.
+ * Android's `setting` kind, as far as the Mac has it: `spotify_client_id` (the shared rules — bootstrap only: taken
+ * when this Mac has no Client ID and no Spotify account; this Mac's own is published) and `translation_language`
+ * (Settings › Lyrics › Translate lyrics into, Android's adapter rules: explicit values only, last writer wins). The
+ * scroll-edge style is an Android setting the Mac doesn't have: it is skipped and carried unchanged.
  */
 class MacSettingsSyncAdapter(private val inner: SettingsSyncAdapter) : SyncAdapter by inner {
     override suspend fun readAll(localProfileId: String?): List<DomainRow> =
-        inner.readAll(localProfileId).filter { it.key == SyncSettingKeys.SPOTIFY_CLIENT_ID }
+        inner.readAll(localProfileId).filter { it.key in KEYS }
 
     override suspend fun apply(localProfileId: String?, key: String, payload: JsonObject, versionTs: Long, expectedLocalHash: String?): ApplyOutcome =
-        if (key == SyncSettingKeys.SPOTIFY_CLIENT_ID) inner.apply(localProfileId, key, payload, versionTs, expectedLocalHash)
+        if (key in KEYS) inner.apply(localProfileId, key, payload, versionTs, expectedLocalHash)
         else ApplyOutcome.Skipped(SkipReason.POLICY, null)
 
     override suspend fun delete(localProfileId: String?, key: String, expectedLocalHash: String?): ApplyOutcome =
-        if (key == SyncSettingKeys.SPOTIFY_CLIENT_ID) inner.delete(localProfileId, key, expectedLocalHash)
+        if (key in KEYS) inner.delete(localProfileId, key, expectedLocalHash)
         else ApplyOutcome.Skipped(SkipReason.POLICY, null)
+
+    companion object {
+        /** The settings the Mac keeps and syncs. */
+        val KEYS: Set<String> = setOf(SyncSettingKeys.SPOTIFY_CLIENT_ID, SyncSettingKeys.TRANSLATION_LANGUAGE)
+    }
 }

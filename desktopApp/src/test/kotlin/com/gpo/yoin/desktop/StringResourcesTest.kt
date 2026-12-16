@@ -11,18 +11,25 @@ import org.junit.Test
  * ("Spotify\'s"). Apostrophes in desktopApp's strings are plain.
  */
 class StringResourcesTest {
-    /** name → texts (a string's one text, a plural's items), per locale folder. */
+    /** The folder's string files: strings.xml and any strings_<area>.xml beside it. */
+    private fun stringFiles(folder: String) = Files.list(Paths.get("src/main/composeResources", folder)).use { s ->
+        s.filter { it.name.startsWith("strings") && it.name.endsWith(".xml") }.sorted().toList()
+    }
+
+    /** name → texts (a string's one text, a plural's items), per locale folder (every strings*.xml in it). */
     private fun entries(folder: String): Map<String, List<String>> {
-        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(Paths.get("src/main/composeResources", folder, "strings.xml").toFile())
         val out = LinkedHashMap<String, List<String>>()
-        val root = doc.documentElement
-        for (i in 0 until root.childNodes.length) {
-            val n = root.childNodes.item(i) as? org.w3c.dom.Element ?: continue
-            val name = n.getAttribute("name")
-            out[name] = when (n.tagName) {
-                "plurals" -> (0 until n.getElementsByTagName("item").length).map { n.getElementsByTagName("item").item(it).textContent }
-                else -> listOf(n.textContent)
+        stringFiles(folder).forEach { file ->
+            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile())
+            val root = doc.documentElement
+            for (i in 0 until root.childNodes.length) {
+                val n = root.childNodes.item(i) as? org.w3c.dom.Element ?: continue
+                val name = n.getAttribute("name")
+                assertTrue(name !in out, "$folder: $name is defined twice")
+                out[name] = when (n.tagName) {
+                    "plurals" -> (0 until n.getElementsByTagName("item").length).map { n.getElementsByTagName("item").item(it).textContent }
+                    else -> listOf(n.textContent)
+                }
             }
         }
         return out
@@ -53,7 +60,7 @@ class StringResourcesTest {
     @Test
     fun should_haveNoBackslashEscapes_when_readingEveryStringsFile() {
         val files = Files.walk(Paths.get("src/main/composeResources")).use { s ->
-            s.filter { it.name == "strings.xml" }.toList()
+            s.filter { it.name.startsWith("strings") && it.name.endsWith(".xml") }.toList()
         }
         assertTrue(files.size >= 2, "found $files")
         files.forEach { f ->

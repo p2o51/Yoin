@@ -1,11 +1,22 @@
 package com.gpo.yoin.desktop.app
 
+import com.gpo.yoin.desktop.data.Account
+import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.InboxAudio
+import com.gpo.yoin.desktop.data.InboxAudioFiles
 import com.gpo.yoin.desktop.data.InboxEntries
 import com.gpo.yoin.desktop.data.InboxEntryRecord
+import com.gpo.yoin.desktop.data.InboxLinkReader
 import com.gpo.yoin.desktop.data.InboxMatchRecord
+import com.gpo.yoin.desktop.data.InboxPaste
+import com.gpo.yoin.desktop.data.InboxPasted
+import com.gpo.yoin.desktop.data.InboxShareRead
+import com.gpo.yoin.desktop.data.InboxShares
+import com.gpo.yoin.desktop.data.InboxTextLists
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.LibraryMembership
+import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
@@ -13,17 +24,38 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_add_failed
 import com.gpo.yoin.desktop.res.inbox_added_to_library
 import com.gpo.yoin.desktop.res.inbox_added_toast
+import com.gpo.yoin.desktop.res.inbox_already
 import com.gpo.yoin.desktop.res.inbox_archive_note
 import com.gpo.yoin.desktop.res.inbox_archive_note_ok
 import com.gpo.yoin.desktop.res.inbox_archived
 import com.gpo.yoin.desktop.res.inbox_card_undo
+import com.gpo.yoin.desktop.res.inbox_file_failed
+import com.gpo.yoin.desktop.res.inbox_file_missing
+import com.gpo.yoin.desktop.res.inbox_file_not_audio
+import com.gpo.yoin.desktop.res.inbox_file_too_large
+import com.gpo.yoin.desktop.res.inbox_needs_public_share
+import com.gpo.yoin.desktop.res.inbox_own_server
+import com.gpo.yoin.desktop.res.inbox_paste_clipboard_empty
+import com.gpo.yoin.desktop.res.inbox_paste_no_link
+import com.gpo.yoin.desktop.res.inbox_playlist_none_found
+import com.gpo.yoin.desktop.res.inbox_share_expired
+import com.gpo.yoin.desktop.res.inbox_share_failed
+import com.gpo.yoin.desktop.res.inbox_text_list_artists_more
+import com.gpo.yoin.desktop.res.inbox_text_list_artists_two
+import com.gpo.yoin.desktop.res.inbox_unarchived
+import com.gpo.yoin.shared.openin.YoinTextSong
+import com.gpo.yoin.shared.openin.YoinTextSongList
+import java.nio.file.Path
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.getString
 
 /*
- * The Inbox's actions (Mac 0.8 WP17; Android `InboxCoordinator`): add from a search (the account in use's match kept),
- * Undo, archive (the free Inbox lets it go; Undo for a few seconds; a one-time note), find an entry again in the account in
- * use, open or play its match, and put it in that account's library by Android's route (`inboxLibraryRoute`): a song →
- * Subsonic / Spotify favorite, Apple Music library; an album → Spotify / Subsonic favorite (save), Apple Music every song.
+ * The Inbox's actions (Mac 0.8 WP17 + Inbox phase 2; Android `InboxCoordinator`, `OpenInInbox`): add from a search, from
+ * Yoin's own menus, from a pasted music link or Navidrome share, from text split into a song list, or from an audio file;
+ * Undo; archive (the free Inbox lets it go; the unlimited one keeps it under Archived); find an entry in every account
+ * (Android's "In your accounts"); open or play its match, or its own audio; and put it in an account's library by
+ * Android's route (`inboxLibraryRoute`): a song → Subsonic / Spotify favorite, Apple Music library; an album → Spotify /
+ * Subsonic favorite (save), Apple Music every song.
  */
 
 /** The account in use's id and library, when both are there. */
@@ -41,44 +73,89 @@ fun YoinApp.inboxEntryOf(song: TrackItem): InboxEntryRecord? {
 
 fun YoinApp.inboxEntryOf(album: LibraryItem): InboxEntryRecord? {
     val account = store.data.value.activeAccount?.id ?: return null
-    return InboxEntryRecord(
-        kind = InboxEntries.KIND_ALBUM, title = album.title, artist = album.subtitle.orEmpty(), album = album.title,
-        coverRef = album.coverRef, coverAccountId = account, addedAt = clock(),
-        matches = mapOf(account to InboxMatchRecord(album.source, album.id, album.subtitle, inLibrary = album.starred)),
-    )
+    return when (album.kind) {
+        ItemKind.ALBUM -> InboxEntryRecord(
+            kind = InboxEntries.KIND_ALBUM, title = album.title, artist = album.subtitle.orEmpty(), album = album.title,
+            coverRef = album.coverRef, coverAccountId = account, addedAt = clock(),
+            matches = mapOf(account to InboxMatchRecord(album.source, album.id, album.subtitle, inLibrary = album.starred)),
+        )
+        ItemKind.ARTIST -> InboxEntryRecord(
+            kind = InboxEntries.KIND_ARTIST, title = album.title, artist = "", coverRef = album.coverRef, coverAccountId = account,
+            addedAt = clock(), matches = mapOf(account to InboxMatchRecord(album.source, album.id)),
+        )
+        else -> null
+    }
 }
 
 /** Whether an entry with this kind, title and artist is listed (the search's "In your Inbox"). */
-fun YoinApp.inInbox(entry: InboxEntryRecord): Boolean = store.data.value.inbox.any { it.dedupeKey == entry.dedupeKey }
+fun YoinApp.inInbox(entry: InboxEntryRecord): Boolean = store.data.value.inbox.any { it.listed && it.dedupeKey == entry.dedupeKey }
 
-/** Adds [entry] (the same thing again comes back to the top; past ten the oldest leaves), with Undo. */
-fun YoinApp.inboxAdd(entry: InboxEntryRecord) {
+/** Yoin's own menus offer Add to Inbox (a song's, an album's, an artist's; Android YOI-63) while an account is in use. */
+fun YoinApp.canAddToInbox(): Boolean = store.data.value.activeAccount != null
+
+/** A song's menu: Add to Inbox ("Added in Yoin"). */
+fun YoinApp.inboxAddSong(item: TrackItem) {
+    inboxEntryOf(item)?.let { inboxAdd(it.copy(origin = InboxEntries.ORIGIN_ADDED)) }
+}
+
+/** An album's or an artist's menu: Add to Inbox ("Added in Yoin"). */
+fun YoinApp.inboxAddItem(item: LibraryItem) {
+    inboxEntryOf(item)?.let { inboxAdd(it.copy(origin = InboxEntries.ORIGIN_ADDED)) }
+}
+
+/**
+ * Adds [entry] (the same thing again comes back to the top; past ten the oldest leaves), with Undo; one already listed only
+ * moves up and says so. Returns the entry's id.
+ */
+fun YoinApp.inboxAdd(entry: InboxEntryRecord): String? {
     var result: com.gpo.yoin.desktop.data.InboxAdd? = null
     store.update { d ->
         val (list, add) = InboxEntries.add(d.inbox, entry, clock())
         result = add
         d.copy(inbox = list)
     }
-    val done = result ?: return
+    val done = result ?: return null
     launch {
-        showSnack(getString(Res.string.inbox_added_toast), getString(Res.string.inbox_card_undo)) {
-            store.update { d -> d.copy(inbox = InboxEntries.undo(d.inbox, done)) }
+        if (done.wasListed) {
+            showSnack(getString(Res.string.inbox_already))
+        } else {
+            showSnack(getString(Res.string.inbox_added_toast), getString(Res.string.inbox_card_undo), coverUrl = entry.artworkUrl) {
+                store.update { d -> d.copy(inbox = InboxEntries.undo(d.inbox, done)) }
+            }
         }
     }
+    return done.entryId
 }
 
-/** Archives an entry: the free Inbox lets it go (Undo brings it back); the first time, Android's note says so. */
+/**
+ * Archives an entry: the free Inbox lets it go (Undo brings it back; the first time, Android's note says so); the unlimited
+ * Inbox keeps it under Archived.
+ */
 fun YoinApp.inboxArchive(id: String) {
-    val before = store.data.value.inbox.firstOrNull { it.id == id } ?: return
-    store.update { d -> d.copy(inbox = d.inbox.filterNot { it.id == id }) }
-    val note = !store.data.value.settings.inboxArchiveNoteSeen
+    var before: InboxEntryRecord? = null
+    store.update { d ->
+        val (list, was) = InboxEntries.archive(d.inbox, id, clock())
+        before = was
+        d.copy(inbox = list)
+    }
+    val was = before ?: return
+    val note = !InboxEntries.unlimited && !store.data.value.settings.inboxArchiveNoteSeen
     if (note) store.settings { it.copy(inboxArchiveNoteSeen = true) }
     launch {
         showSnack(getString(Res.string.inbox_archived), getString(Res.string.inbox_card_undo)) {
-            store.update { d -> if (d.inbox.any { it.id == id }) d else d.copy(inbox = d.inbox + before) }
+            store.update { d ->
+                if (d.inbox.any { it.id == id }) d.copy(inbox = d.inbox.map { if (it.id == id) was else it }) else d.copy(inbox = d.inbox + was)
+            }
         }
         if (note) showSnack(getString(Res.string.inbox_archive_note), getString(Res.string.inbox_archive_note_ok), holdMs = 9_000) {}
+        sweepInboxAudioLater()
     }
+}
+
+/** The unlimited Inbox's Archived: an entry back on top of the list. */
+fun YoinApp.inboxUnarchive(id: String) {
+    store.update { d -> d.copy(inbox = InboxEntries.unarchive(d.inbox, id, clock())) }
+    launch { showSnack(getString(Res.string.inbox_unarchived)) }
 }
 
 /** Entries being looked for in the account in use (their rows show Searching…). */
@@ -89,75 +166,293 @@ val YoinApp.inboxSearching: MutableSet<String> get() = inboxSearchingIds
  * folded title matching); keeps the match, found or not.
  */
 suspend fun YoinApp.inboxFind(entry: InboxEntryRecord) {
-    val (account, lib) = activeLibrary() ?: return
-    inboxSearchingIds += entry.id
+    val (account, _) = activeLibrary() ?: return
+    inboxFindIn(entry, account)
+}
+
+/**
+ * Finds [entry] in [accountId] (the account in use's library, or another's opened for the search and closed after; Android
+ * `InboxMatcher` over every account). Only a song or album with a title is looked for.
+ */
+suspend fun YoinApp.inboxFindIn(entry: InboxEntryRecord, accountId: String) {
+    if (!entry.matchable) return
+    val searching = "${entry.id}@$accountId"
+    inboxSearchingIds += searching
+    if (accountId == store.data.value.activeAccount?.id) inboxSearchingIds += entry.id
     try {
-        val hits = runCatching { lib.search("${entry.title} ${entry.artist}".trim()) }.getOrNull()
-        val key = InboxEntries.dedupeKey(entry.kind, entry.title, "")
-        val match = if (entry.isAlbum) {
-            hits?.albums?.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.title, "") == key }
-                ?.let { InboxMatchRecord(it.source, it.id, it.subtitle, inLibrary = it.starred) }
-        } else {
-            hits?.songs?.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.track.title, "") == key }
-                ?.let { InboxMatchRecord(it.track.source, it.track.id, it.track.album, inLibrary = it.starred) }
-        } ?: InboxMatchRecord(lib.source, null)
-        if (hits == null) return // the service didn't answer: no verdict
-        store.update { d -> d.copy(inbox = d.inbox.map { if (it.id == entry.id) it.copy(matches = it.matches + (account to match)) else it }) }
+        val match = withAccountLibrary(accountId) { lib -> findIn(lib, entry) } ?: return // no answer: no verdict
+        store.update { d -> d.copy(inbox = d.inbox.map { if (it.id == entry.id) it.copy(matches = it.matches + (accountId to match)) else it }) }
     } finally {
+        inboxSearchingIds -= searching
         inboxSearchingIds -= entry.id
+    }
+}
+
+/** [entry] looked for in every account it hasn't been yet ([force]: again in all of them). */
+suspend fun YoinApp.inboxFindAll(entry: InboxEntryRecord, force: Boolean = false) {
+    store.data.value.accounts.filter { force || entry.matches[it.id] == null }.forEach { inboxFindIn(entry, it.id) }
+}
+
+/** Whether [entry] is being looked for in [accountId]. */
+fun YoinApp.inboxSearchingIn(entry: InboxEntryRecord, accountId: String): Boolean = "${entry.id}@$accountId" in inboxSearchingIds
+
+private suspend fun findIn(lib: MusicLibrary, entry: InboxEntryRecord): InboxMatchRecord? {
+    val hits = runCatching { lib.search("${entry.title} ${entry.artist}".trim()) }.getOrNull() ?: return null
+    val key = InboxEntries.dedupeKey(entry.kind, entry.title, "")
+    return if (entry.isAlbum) {
+        hits.albums.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.title, "") == key }
+            ?.let { InboxMatchRecord(it.source, it.id, it.subtitle, inLibrary = it.starred) }
+    } else {
+        hits.songs.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.track.title, "") == key }
+            ?.let { InboxMatchRecord(it.track.source, it.track.id, it.track.album, inLibrary = it.starred) }
+    } ?: InboxMatchRecord(lib.source, null)
+}
+
+/**
+ * [block] on [accountId]'s library: the account in use's as it is, another's opened for the moment and closed after (its
+ * sign-in as kept here; Apple Music only on a Mac). Null when there is none.
+ */
+internal suspend fun <T> YoinApp.withAccountLibrary(accountId: String, block: suspend (MusicLibrary) -> T?): T? {
+    if (accountId == store.data.value.activeAccount?.id) return library.value?.let { block(it) }
+    val account: Account = store.data.value.accounts.firstOrNull { it.id == accountId } ?: return null
+    if (account.kind == AccountKind.APPLE_MUSIC && !com.gpo.yoin.desktop.DesktopOs.isMac) return null
+    val lib = openLibrary(account) ?: return null
+    return try {
+        block(lib)
+    } finally {
+        runCatching { lib.close() }
     }
 }
 
 /** The account in use's match, or null when the entry hasn't been looked for there. */
 fun YoinApp.inboxMatch(entry: InboxEntryRecord): InboxMatchRecord? = store.data.value.activeAccount?.id?.let { entry.matches[it] }
 
-/** Whether the account in use can put this kind in its library (Android `inboxLibraryRoute` ≠ Unsupported). */
-fun YoinApp.inboxCanAddToLibrary(entry: InboxEntryRecord): Boolean {
-    val lib = library.value ?: return false
-    return when (lib.source) {
-        DesktopSource.APPLE_MUSIC -> true
-        else -> lib.favoriteItems
+/** Whether [accountId] can put this kind in its library (Android `inboxLibraryRoute` ≠ Unsupported). */
+fun YoinApp.inboxCanAddToLibrary(entry: InboxEntryRecord, accountId: String? = store.data.value.activeAccount?.id): Boolean {
+    if (!entry.matchable) return false
+    val account = store.data.value.accounts.firstOrNull { it.id == accountId } ?: return false
+    return when (account.kind) {
+        AccountKind.APPLE_MUSIC -> com.gpo.yoin.desktop.DesktopOs.isMac
+        else -> true
     }
 }
 
-/** Opens the match: an album's page, a song plays. */
+/**
+ * Opens the entry: its own audio plays (a share's, a file's); a match in the account in use opens (an album's or artist's
+ * page) or plays (a song); else a link it came from opens on its service.
+ */
 fun YoinApp.inboxOpen(entry: InboxEntryRecord) {
-    val match = inboxMatch(entry)?.takeIf { it.mediaId != null } ?: return
-    val lib = library.value?.takeIf { it.source == match.source } ?: return
-    if (entry.isAlbum) {
-        nav.go(Route.Album(match.mediaId!!, match.source))
-    } else {
-        val cover = if (entry.coverAccountId == store.data.value.activeAccount?.id) lib.coverUrl(entry.coverRef) else null
-        val track = lib.restoreTrack(DesktopTrack(match.mediaId!!, match.source, entry.title, entry.artist, entry.album, cover))
-        play(listOf(TrackItem(track, coverRef = entry.coverRef.takeIf { cover != null })))
+    if (entry.playsOwnAudio) {
+        inboxPlayOwn(entry)
+        return
     }
+    val match = inboxMatch(entry)?.takeIf { it.mediaId != null }
+    val lib = library.value?.takeIf { match != null && it.source == match.source }
+    if (match != null && lib != null) {
+        when {
+            entry.isAlbum -> nav.go(Route.Album(match.mediaId!!, match.source))
+            entry.isArtist -> nav.go(Route.Artist(match.mediaId!!, match.source))
+            else -> {
+                val cover = if (entry.coverAccountId == store.data.value.activeAccount?.id) lib.coverUrl(entry.coverRef) else entry.artworkUrl
+                val track = lib.restoreTrack(DesktopTrack(match.mediaId!!, match.source, entry.title, entry.artist, entry.album, cover))
+                play(listOf(TrackItem(track, coverRef = entry.coverRef.takeIf { entry.coverAccountId == store.data.value.activeAccount?.id })))
+            }
+        }
+        return
+    }
+    if (entry.isPlaylist && entry.songs.isNotEmpty()) {
+        launch { inboxPlaySongs(entry) }
+        return
+    }
+    entry.linkUrl?.let { openWebPage(it) }
+}
+
+/** The tracks an entry's own audio plays as (never a service's: [InboxAudio] ids, not scrobbled). */
+fun inboxOwnTracks(entry: InboxEntryRecord): List<DesktopTrack> {
+    val songs = if (entry.audioUrl != null) {
+        listOf(DesktopTrack(InboxAudio.ID_PREFIX + entry.id, DesktopSource.SUBSONIC, entry.title, entry.artist, entry.album, entry.artworkUrl, entry.durationSec?.times(1000L), streamUrl = entry.audioUrl))
+    } else {
+        entry.songs.mapIndexedNotNull { i, s ->
+            s.audioUrl?.let { url ->
+                DesktopTrack("${InboxAudio.ID_PREFIX}${entry.id}:$i", DesktopSource.SUBSONIC, s.title, s.artist, s.album ?: entry.title.takeIf { entry.isAlbum }, entry.artworkUrl, s.durationSec?.times(1000L), streamUrl = url)
+            }
+        }
+    }
+    return songs
+}
+
+private fun YoinApp.inboxPlayOwn(entry: InboxEntryRecord) {
+    val url = entry.audioUrl
+    if (url != null && url.startsWith("file:") && !inboxAudio.exists(url)) {
+        launch { showSnack(getString(Res.string.inbox_file_missing)) }
+        return
+    }
+    val tracks = inboxOwnTracks(entry).takeIf { it.isNotEmpty() } ?: return
+    play(tracks.map { TrackItem(it) })
+}
+
+/**
+ * A playlist entry's songs (a text list) played in the account in use: each song not looked for there yet is looked for
+ * (the folded title matching), the found ones play in order.
+ */
+suspend fun YoinApp.inboxPlaySongs(entry: InboxEntryRecord) {
+    val (account, lib) = activeLibrary() ?: return
+    inboxSearchingIds += entry.id
+    try {
+        val matched = entry.songs.map { s ->
+            s.matches[account] ?: run {
+                val probe = InboxEntryRecord(kind = InboxEntries.KIND_SONG, title = s.title, artist = s.artist, addedAt = 0)
+                findIn(lib, probe)
+            }
+        }
+        store.update { d ->
+            d.copy(inbox = d.inbox.map { e ->
+                if (e.id != entry.id) e else e.copy(songs = e.songs.mapIndexed { i, s -> matched.getOrNull(i)?.let { s.copy(matches = s.matches + (account to it)) } ?: s })
+            })
+        }
+        val tracks = entry.songs.mapIndexedNotNull { i, s ->
+            val id = matched.getOrNull(i)?.mediaId ?: return@mapIndexedNotNull null
+            TrackItem(lib.restoreTrack(DesktopTrack(id, lib.source, s.title, s.artist, s.album)))
+        }
+        if (tracks.isEmpty()) showSnack(getString(Res.string.inbox_playlist_none_found)) else play(tracks)
+    } finally {
+        inboxSearchingIds -= entry.id
+    }
+}
+
+/** How many of a playlist entry's songs were found in [accountId], of how many looked for (null when none looked for). */
+fun inboxSongsFound(entry: InboxEntryRecord, accountId: String?): Pair<Int, Int>? {
+    val looked = entry.songs.mapNotNull { s -> accountId?.let { s.matches[it] } }
+    if (looked.isEmpty()) return null
+    return looked.count { it.mediaId != null } to entry.songs.size
 }
 
 /** Puts the entry in the account in use's library by Android's route; the row then says In Library. */
 fun YoinApp.inboxAddToLibrary(entry: InboxEntryRecord) {
-    val (account, lib) = activeLibrary() ?: return
-    val match = entry.matches[account]?.takeIf { it.mediaId != null } ?: return
+    val account = store.data.value.activeAccount?.id ?: return
+    inboxAddToLibraryIn(entry, account)
+}
+
+/** Puts the entry in [accountId]'s library (the account in use's, or another's opened for the moment). */
+fun YoinApp.inboxAddToLibraryIn(entry: InboxEntryRecord, accountId: String) {
+    val match = entry.matches[accountId]?.takeIf { it.mediaId != null } ?: return
     launch {
-        val ok = runCatching {
-            val id = match.mediaId!!
-            when {
-                lib.source == DesktopSource.APPLE_MUSIC && entry.isAlbum ->
-                    lib.album(id).tracks.forEach { t -> if (lib.addToLibrary(t) == LibraryMembership.NOT_ADDED) error("not added") }
-                lib.source == DesktopSource.APPLE_MUSIC -> {
-                    val t = TrackItem(DesktopTrack(id, lib.source, entry.title, entry.artist, entry.album))
-                    if (lib.addToLibrary(t) == LibraryMembership.NOT_ADDED) error("not added")
+        val ok = withAccountLibrary(accountId) { lib ->
+            runCatching {
+                val id = match.mediaId!!
+                when {
+                    lib.source == DesktopSource.APPLE_MUSIC && entry.isAlbum ->
+                        lib.album(id).tracks.forEach { t -> if (lib.addToLibrary(t) == LibraryMembership.NOT_ADDED) error("not added") }
+                    lib.source == DesktopSource.APPLE_MUSIC -> {
+                        val t = TrackItem(DesktopTrack(id, lib.source, entry.title, entry.artist, entry.album))
+                        if (lib.addToLibrary(t) == LibraryMembership.NOT_ADDED) error("not added")
+                    }
+                    entry.isAlbum -> lib.setFavorite(ItemKind.ALBUM, id, true)
+                    else -> lib.setStarred(TrackItem(lib.restoreTrack(DesktopTrack(id, lib.source, entry.title, entry.artist, entry.album))), true)
                 }
-                entry.isAlbum -> lib.setFavorite(ItemKind.ALBUM, id, true)
-                else -> lib.setStarred(TrackItem(lib.restoreTrack(DesktopTrack(id, lib.source, entry.title, entry.artist, entry.album))), true)
-            }
-        }.isSuccess
+            }.isSuccess
+        } == true
         if (ok) {
             store.update { d ->
                 d.copy(inbox = d.inbox.map { e ->
-                    if (e.id != entry.id) e else e.copy(state = InboxEntries.STATE_LIBRARY, matches = e.matches + (account to match.copy(inLibrary = true)))
+                    if (e.id != entry.id) e else e.copy(state = InboxEntries.STATE_LIBRARY, matches = e.matches + (accountId to match.copy(inLibrary = true)))
                 })
             }
         }
         showSnack(getString(if (ok) Res.string.inbox_added_to_library else Res.string.inbox_add_failed))
+    }
+}
+
+// ------------------------------------------------------------------ pasted links, shares, text, files
+
+/** What a paste did, for the field: a song list to confirm, else done (a toast said what happened). */
+sealed interface InboxPasteResult {
+    data class TextList(val list: YoinTextSongList) : InboxPasteResult
+    data object Done : InboxPasteResult
+}
+
+/** The hosts of this computer's Subsonic servers: a share from one of them is in the library already. */
+private fun YoinApp.ownHosts(): Set<String> = store.data.value.accounts.filter { it.kind == AccountKind.SUBSONIC }
+    .mapNotNull { a -> a.serverUrl?.let { com.gpo.yoin.shared.openin.YoinNavidromeShareParser.hostOf(it) } }.toSet()
+
+/** What [text] would be as a paste (the field offers the matching action). */
+fun YoinApp.inboxClassify(text: String): InboxPasted = InboxPaste.classify(text, ownHosts())
+
+/** The clipboard's text pasted (the Paste key). */
+suspend fun YoinApp.inboxPasteClipboard(): InboxPasteResult {
+    val text = readClipboard()?.takeIf(String::isNotBlank)
+    if (text == null) {
+        showSnack(getString(Res.string.inbox_paste_clipboard_empty))
+        return InboxPasteResult.Done
+    }
+    return inboxPaste(text)
+}
+
+/**
+ * [text] pasted (Android `OpenInInbox`): a music link is read and kept; a Navidrome public share is read and kept with its
+ * own audio; a song list comes back to confirm; anything else, or a link Yoin won't keep, says why.
+ */
+suspend fun YoinApp.inboxPaste(text: String): InboxPasteResult {
+    when (val pasted = inboxClassify(text)) {
+        is InboxPasted.Link -> {
+            inboxPasting = true
+            try {
+                inboxAdd(InboxLinkReader(inboxHttp).read(pasted.link, clock()))
+            } finally {
+                inboxPasting = false
+            }
+        }
+        is InboxPasted.Share -> {
+            inboxPasting = true
+            val read = try {
+                InboxShares.read(inboxHttp, pasted.link, clock(), artistLine())
+            } finally {
+                inboxPasting = false
+            }
+            when (read) {
+                is InboxShareRead.Kept -> inboxAdd(read.entry)
+                InboxShareRead.Expired -> showSnack(getString(Res.string.inbox_share_expired))
+                InboxShareRead.Failed -> showSnack(getString(Res.string.inbox_share_failed))
+            }
+        }
+        is InboxPasted.TextList -> return InboxPasteResult.TextList(pasted.list)
+        InboxPasted.OwnServer -> showSnack(getString(Res.string.inbox_own_server))
+        InboxPasted.NeedsPublicShare -> showSnack(getString(Res.string.inbox_needs_public_share))
+        InboxPasted.NoLink -> showSnack(getString(Res.string.inbox_paste_no_link))
+    }
+    return InboxPasteResult.Done
+}
+
+/** "A and B" / "A, B and others" in the app's language. */
+private suspend fun artistLine(): (List<String>) -> String {
+    val two = getString(Res.string.inbox_text_list_artists_two)
+    val more = getString(Res.string.inbox_text_list_artists_more)
+    return { artists ->
+        InboxTextLists.artistLine(artists, { a, b -> two.replace("%1\$s", a).replace("%2\$s", b) }, { a, b -> more.replace("%1\$s", a).replace("%2\$s", b) })
+    }
+}
+
+/** The confirmed song list kept as a playlist entry ("From text"). */
+suspend fun YoinApp.inboxKeepTextList(name: String, songs: List<YoinTextSong>): String? {
+    if (songs.isEmpty() || name.isBlank()) return null
+    return inboxAdd(InboxTextLists.entryOf(name, songs, clock(), artistLine()))
+}
+
+/** An audio file from this computer kept in the Inbox (copied into Yoin's folder; plays at once). */
+suspend fun YoinApp.inboxAddFile(path: Path) {
+    when (val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { inboxAudio.import(path, clock()) }) {
+        is InboxAudioFiles.Imported.Kept -> inboxAdd(r.entry)
+        InboxAudioFiles.Imported.NotAudio -> showSnack(getString(Res.string.inbox_file_not_audio))
+        InboxAudioFiles.Imported.TooLarge -> showSnack(getString(Res.string.inbox_file_too_large))
+        InboxAudioFiles.Imported.Failed -> showSnack(getString(Res.string.inbox_file_failed))
+    }
+}
+
+/** Copies of files whose entries left the list go once the Undo has had its time (Android `InboxAudioFiles.watch`). */
+private fun YoinApp.sweepInboxAudioLater() {
+    launch {
+        delay(InboxAudioFiles.GRACE_MS + 1_000L)
+        val referenced = store.data.value.inbox.mapNotNull { it.audioUrl }.toSet()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { inboxAudio.sweep(referenced, clock()) }
     }
 }

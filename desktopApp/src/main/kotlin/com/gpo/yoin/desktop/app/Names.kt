@@ -44,3 +44,8 @@ fun languageName(language: String): StringResource = when (TranslationLanguages.
 fun copyToClipboard(text: String) {
     runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
 }
+
+/** The clipboard's text, or null when it holds none (the Inbox's Paste). */
+fun readClipboardText(): String? = runCatching {
+    Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
+}.getOrNull()

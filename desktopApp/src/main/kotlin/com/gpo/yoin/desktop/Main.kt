@@ -164,6 +164,8 @@ fun main(args: Array<String>) {
         openExternal = { url -> spotifyBackground.stopHiding(); openServicePage(url) },
         // Library's lists and covers are kept in the cache folder: a launch shows the last library at once.
         libraryCache = com.gpo.yoin.desktop.data.LibraryCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
+        // Audio files put in the Inbox are copied beside the store (Inbox phase 2).
+        inboxAudioDir = storeFile.parent.resolve("inbox-audio"),
     )
     com.gpo.yoin.desktop.image.CoverImages.useDiskCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir().resolve("covers"))
     appRef = app

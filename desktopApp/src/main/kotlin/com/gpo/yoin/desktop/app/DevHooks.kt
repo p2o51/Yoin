@@ -60,6 +60,9 @@ object DevHooks {
         get() = setting("yoin.dev.signin") != null || setting("yoin.dev.spotify") != null || com.gpo.yoin.desktop.sync.GoogleAuthConfig.isFake
 
     fun start(app: YoinApp) {
+        // -Pyoin.dev.inboxUnlimited=1: the unlimited Inbox (no cap of ten, an Archived section), as a debug build of the
+        // phone switches to; released builds keep the free Inbox (Android `InboxRelease.MODE` = Cap10).
+        if (setting("yoin.dev.inboxUnlimited") == "1") com.gpo.yoin.desktop.data.InboxEntries.unlimited = true
         val signin = setting("yoin.dev.signin")?.split("|")?.takeIf { it.size == 3 }
         val theme = setting("yoin.dev.theme")
         val play = setting("yoin.dev.play")

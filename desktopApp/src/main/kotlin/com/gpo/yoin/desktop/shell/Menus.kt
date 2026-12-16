@@ -37,6 +37,15 @@ import com.gpo.yoin.desktop.res.menu_open_apple_music
 import com.gpo.yoin.desktop.res.menu_rename
 import com.gpo.yoin.desktop.res.menu_delete_playlist
 import com.gpo.yoin.desktop.res.menu_remove_from_playlist
+import com.gpo.yoin.desktop.res.menu_save_to_library
+import com.gpo.yoin.desktop.res.menu_remove_from_library
+import com.gpo.yoin.desktop.res.menu_add_to_inbox
+import com.gpo.yoin.desktop.app.albumSavedState
+import com.gpo.yoin.desktop.app.refreshAlbumSaved
+import com.gpo.yoin.desktop.app.setAlbumSaved
+import com.gpo.yoin.desktop.app.inboxAddItem
+import com.gpo.yoin.desktop.app.inboxAddSong
+import com.gpo.yoin.desktop.app.canAddToInbox
 import com.gpo.yoin.symbols.YoinSymbols
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -64,6 +73,9 @@ class MenuLabels(
     val rename: String = "Rename…",
     val deletePlaylist: String = "Delete playlist…",
     val removeFromPlaylist: String = "Remove from playlist",
+    val saveToLibrary: String = "Save to library",
+    val removeFromLibrary: String = "Remove from library",
+    val addToInbox: String = "Add to Inbox",
 )
 
 /** Provided once by [YoinShell] so cards, rows and bars never re-resolve 26 Compose string resources per cell. */
@@ -84,6 +96,8 @@ internal fun readMenuLabels() = MenuLabels(
     stringResource(Res.string.menu_add_to_playlist), stringResource(Res.string.menu_clear_score), stringResource(Res.string.menu_clear_album_scores),
     stringResource(Res.string.menu_copy_link), stringResource(Res.string.menu_open_spotify), stringResource(Res.string.menu_open_apple_music),
     stringResource(Res.string.menu_rename), stringResource(Res.string.menu_delete_playlist), stringResource(Res.string.menu_remove_from_playlist),
+    saveToLibrary = stringResource(Res.string.menu_save_to_library), removeFromLibrary = stringResource(Res.string.menu_remove_from_library),
+    addToInbox = stringResource(Res.string.menu_add_to_inbox),
 )
 
 /** The same labels outside composition (dev hooks). */
@@ -97,6 +111,8 @@ suspend fun menuLabelsNow(): MenuLabels {
         g(Res.string.menu_clear_album_scores),
         g(Res.string.menu_copy_link), g(Res.string.menu_open_spotify), g(Res.string.menu_open_apple_music),
         g(Res.string.menu_rename), g(Res.string.menu_delete_playlist), g(Res.string.menu_remove_from_playlist),
+        saveToLibrary = g(Res.string.menu_save_to_library), removeFromLibrary = g(Res.string.menu_remove_from_library),
+        addToInbox = g(Res.string.menu_add_to_inbox),
     )
 }
 
@@ -153,6 +169,7 @@ fun trackMenu(
                     app.writeNoteNow()
                 },
                 heartAction,
+                if (app.canAddToInbox()) MenuAction(YoinSymbols.WatchLater, l.addToInbox) { app.inboxAddSong(item) } else null,
             ),
             listOfNotNull(
                 onViewScrapbook?.let { MenuAction(YoinSymbols.Note, l.viewScrapbook, onClick = it) },
@@ -237,6 +254,19 @@ fun itemMenu(
                 } else {
                     null
                 },
+                // Spotify albums: Save to library / Remove from library (Android's detail menu row); left out until the
+                // state is known, the first opening asks for it.
+                if (item.kind == ItemKind.ALBUM) {
+                    app.albumSavedState(item)?.let { saved ->
+                        MenuAction(if (saved) YoinSymbols.LibraryAdded else YoinSymbols.LibraryAdd, if (saved) l.removeFromLibrary else l.saveToLibrary) {
+                            app.setAlbumSaved(item, !saved)
+                        }
+                    } ?: run { app.refreshAlbumSaved(item); null }
+                } else {
+                    null
+                },
+                // 加入收件箱 (Android YOI-63): an album or an artist into the Inbox.
+                if (item.kind != ItemKind.PLAYLIST && app.canAddToInbox()) MenuAction(YoinSymbols.WatchLater, l.addToInbox) { app.inboxAddItem(item) } else null,
             ),
             listOfNotNull(
                 item.artistId?.takeIf { item.kind != ItemKind.ARTIST }?.let { id ->

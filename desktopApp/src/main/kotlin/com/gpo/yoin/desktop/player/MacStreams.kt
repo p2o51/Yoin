@@ -104,7 +104,8 @@ object MacStreams {
         playable: (suffix: String?, contentType: String?) -> Boolean = ::avPlayable,
     ): String? {
         val url = track.streamUrl ?: return null
-        if (track.source != DesktopSource.SUBSONIC) return url
+        // An Inbox entry's own audio (a share's stream, a file) plays as it is: no Subsonic transcode parameters.
+        if (track.source != DesktopSource.SUBSONIC || com.gpo.yoin.desktop.data.InboxAudio.isInbox(track.id)) return url
         return urlFor(url, plan(quality, track.suffix, track.bitRateKbps, track.contentType, playable), track.bitRateKbps)
     }
 

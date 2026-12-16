@@ -76,6 +76,7 @@ object AppleMusicMapper {
                 )?.name?.lowercase()
             } else null,
             explicit = at.str("contentRating") == "explicit",
+            clean = at.str("contentRating") == "clean",
         )
     }
 
