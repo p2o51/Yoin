@@ -36,6 +36,7 @@ import '../nowplaying/tabletop_strings.dart';
 import '../nowplaying/transport.dart';
 import '../playback/play_mode.dart';
 import '../theme/motion.dart';
+import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/meta_line.dart' show MetaLine, MetaMuted, MetaPlain, formatTrackDuration;
@@ -1033,6 +1034,11 @@ class _DemoTabletop extends StatelessWidget {
                               textScaler: TextScaler.noScaling,
                               style: text.headlineSmall!.copyWith(
                                 fontSize: TabletopTokens.titleSize - TabletopTokens.titleShrink * e,
+                                // Shrinking under 24 it leaves the display optical size for the size's own.
+                                fontVariations: gsfVariations(
+                                  TabletopTokens.titleSize - TabletopTokens.titleShrink * e,
+                                  display: true,
+                                ),
                                 color: colors.onSurface,
                               ),
                             ),
