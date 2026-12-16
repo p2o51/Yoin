@@ -72,6 +72,7 @@ import com.gpo.yoin.desktop.res.greeting_night
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.nav_forward
 import com.gpo.yoin.desktop.res.nav_home
+import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_title
 import com.gpo.yoin.desktop.res.settings
@@ -110,8 +111,8 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val home = app.nav.current == Route.Home
-            HomeKey(home) { app.nav.root(Route.Home) }
+            // One Home key (YOI-93): the Library is the panel beside the page, never a page of its own.
+            HomeKey(app.nav.current == Route.Home && !app.libraryFullScreen) { app.showHome() }
             SearchBox(app, m)
         }
         Row(
@@ -134,6 +135,11 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
     }
 }
 
+/** Test tags of the top row. */
+object TitleTags {
+    const val HOME = "title.home"
+}
+
 @Composable
 private fun greeting(): String {
     val h = LocalTime.now().hour
@@ -152,6 +158,7 @@ private fun HomeKey(selected: Boolean, onClick: () -> Unit) {
     RoundKey(
         if (selected) YoinSymbols.HomeFilled else YoinSymbols.Home,
         stringResource(Res.string.nav_home), onClick, keys = "$CMD 1", selected = selected, size = 44.dp, fire = ClickFire.Press,
+        modifier = Modifier.testTag(TitleTags.HOME),
     )
 }
 
@@ -268,7 +275,7 @@ fun accountMenu(app: YoinApp, addAccount: String, editHome: String, settings: St
             },
             listOf(
                 MenuAction(YoinSymbols.Add, addAccount) { app.nav.go(Route.SignIn) },
-                MenuAction(YoinSymbols.Edit, editHome) { app.nav.root(Route.Home); app.overlay = Overlay.EditHome },
+                MenuAction(YoinSymbols.Edit, editHome) { app.showHome(); app.overlay = Overlay.EditHome },
                 MenuAction(YoinSymbols.Settings, settings, "$CMD ,") { app.nav.go(Route.Settings) },
             ),
         ).filter { it.isNotEmpty() },
