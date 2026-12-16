@@ -41,6 +41,10 @@ class ShareElsewhereSession {
         slots: [for (final s in services) ServiceSlot(s, const ServiceLoading())],
         aggregate: _aggregateEligible ? const AggregateLoading() : const AggregateUnavailable(),
         friends: friends,
+        unsearchable: {
+          for (final s in services)
+            if (!searcher.canSearch(s, subject.kind)) s,
+        },
       ),
     );
   }

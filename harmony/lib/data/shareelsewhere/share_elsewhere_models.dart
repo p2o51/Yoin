@@ -286,6 +286,7 @@ final class ShareElsewhereState {
     this.serviceQueries = const {},
     this.picks = const {},
     this.friends = const {},
+    this.unsearchable = const {},
   });
 
   final ShareSubject subject;
@@ -299,8 +300,12 @@ final class ShareElsewhereState {
   /// What the listener chose for a card; otherwise it shows its best match.
   final Map<MusicLinkService, ShareCandidate> picks;
 
-  /// The listener's friends' apps: their tiles come first, whatever their state.
+  /// The listener's friends' apps: their tiles come first among the services Yoin can search.
   final Set<MusicLinkService> friends;
+
+  /// Services Yoin can't search ([ShareElsewhereSearcher.canSearch] false when the panel opened): their tiles sit
+  /// after every searchable one from the first frame, filled by song.link's link or offering their own search.
+  final Set<MusicLinkService> unsearchable;
 
   ShareElsewhereState copyWith({
     String? query,
@@ -317,6 +322,7 @@ final class ShareElsewhereState {
     serviceQueries: serviceQueries ?? this.serviceQueries,
     picks: picks ?? this.picks,
     friends: friends ?? this.friends,
+    unsearchable: unsearchable,
   );
 
   String queryFor(MusicLinkService service) => serviceQueries[service] ?? query;
@@ -332,15 +338,18 @@ final class ShareElsewhereState {
   }
 
   /// The service tiles, one per service, in the panel's fixed order: the
-  /// listener's friends' apps first (in their order), then the rest as
-  /// [slots] hold them. Only the order decides where a tile sits, never what
-  /// a service answered or when (owner 2026-12-16, YOI-99): a tile fills in
-  /// where it stands, and one that found nothing, or that Yoin can't search,
-  /// stays put as a quiet tile of its own.
+  /// services Yoin can search first, the listener's friends' apps leading (in
+  /// their order), then the rest as [slots] hold them; after them every
+  /// [unsearchable] service, in the same relative order ("用不了就放到最底下",
+  /// owner 2026-12-16). Only that order decides where a tile sits, never what a
+  /// service answered or when (YOI-99): a tile fills in where it stands, and
+  /// one that found nothing stays put as a quiet tile of its own.
   List<ServiceSlot> get cards {
     final indexed = [...slots.indexed];
-    // Stable, as Kotlin's sortedBy: the slots already hold the friends in the listener's order.
+    // Stable, as Kotlin's sortedWith: the slots already hold the friends in the listener's order.
     indexed.sort((a, b) {
+      final bySearch = (unsearchable.contains(a.$2.service) ? 1 : 0).compareTo(unsearchable.contains(b.$2.service) ? 1 : 0);
+      if (bySearch != 0) return bySearch;
       final byFriend = (friends.contains(a.$2.service) ? 0 : 1).compareTo(friends.contains(b.$2.service) ? 0 : 1);
       return byFriend != 0 ? byFriend : a.$1.compareTo(b.$1);
     });

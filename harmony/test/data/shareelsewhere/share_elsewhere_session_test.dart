@@ -327,6 +327,59 @@ void main() {
     expect(session.value.cards.map((s) => s.service), services);
   });
 
+  test('should_placeUnsearchableServicesLast_fromTheFirstFrame', () async {
+    // The listener's order (friends' apps first) puts TIDAL and Qobuz ahead of services Yoin can search.
+    final services = [_tidal, _qq, _qobuz, _apple, _netease];
+    final searcher = _FakeSearcher({_apple, _qq, _netease});
+    final link = Completer<AggregateLinks?>();
+    final session = ShareElsewhereSession(
+      subject: _spotifySubject,
+      services: services,
+      searcher: searcher,
+      aggregate: _FakeAggregate((_) => link.future),
+      region: 'JP',
+      friends: {_tidal, _qq},
+    );
+    final expected = [_qq, _apple, _netease, _tidal, _qobuz];
+
+    // Before anything is searched, they already sit at the bottom, in the listener's order.
+    expect(session.value.unsearchable, {_tidal, _qobuz});
+    expect(session.value.cards.map((s) => s.service), expected);
+    expect(session.value.slots.every((s) => s.result is ServiceLoading), isTrue);
+    session.start();
+    await _settle();
+    expect(session.value.cards.map((s) => s.service), expected);
+
+    // song.link pairs TIDAL (a filled tile) and not Qobuz (去平台里搜): neither moves.
+    link.complete(const AggregateLinks('https://song.link/s/3dPt', {'tidal': 'https://listen.tidal.com/track/1'}));
+    await _settle();
+    expect(_result(session, _tidal), isA<ServiceFound>());
+    expect(_result(session, _qobuz), isA<ServiceSearchOnWeb>());
+    expect(session.value.cards.map((s) => s.service), expected);
+
+    searcher.answer(_netease, [_candidate(_netease)]);
+    await _settle();
+    expect(session.value.cards.map((s) => s.service), expected);
+    searcher.answer(_qq, const []);
+    searcher.fail(_apple, const ShareHttpException('offline'));
+    await _settle();
+    expect(session.value.phase, SharePhase.done);
+    expect(session.value.cards.map((s) => s.service), expected);
+  });
+
+  test('should_keepUnsearchableServicesInTheirOwnOrder_atTheBottom', () {
+    final state = ShareElsewhereState(
+      subject: _spotifySubject,
+      query: _spotifySubject.defaultQuery,
+      slots: [
+        for (final s in [MusicLinkService.lineMusic, _apple, _qobuz, _qq, _amazon]) ServiceSlot(s, const ServiceLoading()),
+      ],
+      aggregate: const AggregateUnavailable(),
+      unsearchable: {MusicLinkService.lineMusic, _qobuz, _amazon},
+    );
+    expect(state.cards.map((s) => s.service), [_apple, _qq, MusicLinkService.lineMusic, _qobuz, _amazon]);
+  });
+
   test('should_dropLateAnswers_when_closed', () async {
     final searcher = _FakeSearcher({_qq});
     final session = _session(_spotifySubject, [_qq], searcher, null)..start();

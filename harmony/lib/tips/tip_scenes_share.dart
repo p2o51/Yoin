@@ -531,6 +531,11 @@ final class _DemoShareSearch {
       ],
       aggregate: const AggregateReady('https://song.link/demo', 14),
       friends: friends.toSet(),
+      // The apps with no search of their own (song.link's link, or "Search on …"): last, as the session lays them.
+      unsearchable: {
+        for (final s in services)
+          if (candidates(s).every((c) => c.viaAggregate)) s,
+      },
     );
   }
 }

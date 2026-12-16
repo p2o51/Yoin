@@ -58,6 +58,15 @@ const _netease = MusicLinkService.netEaseMusic;
 const _deezer = MusicLinkService.deezer;
 const _spotify = MusicLinkService.spotify;
 
+/// The services the canned searchers here can't search (HarmonyOS has no Spotify search either).
+const _noSearch = {
+  MusicLinkService.spotify,
+  MusicLinkService.tidal,
+  MusicLinkService.amazonMusic,
+  MusicLinkService.qobuz,
+  MusicLinkService.lineMusic,
+};
+
 /// The song held: 夜に駆ける on a Subsonic server (no link of its own; song.link is seeded by Apple Music's match).
 final _yoru = ShareSubject(
   kind: ShareKind.track,
@@ -332,7 +341,9 @@ void main() {
       expect(find.text('2 more'), findsOneWidget);
       // HarmonyOS has no Spotify search: its tile is song.link's link.
       expect(find.text('Spotify'), findsOneWidget);
-      // Services nobody can search and song.link didn't list: tiles of their own, in their place (YOI-99).
+      // Services Yoin can't search come last, whatever song.link brings them (YOI-99, "用不了就放到最底下").
+      expect(session.value.cards.map((s) => s.service).skip(4).toSet(), session.value.unsearchable);
+      // Services nobody can search and song.link didn't list: tiles of their own, at the bottom (YOI-99).
       await tester.drag(find.byType(ListView).last, const Offset(0, -900));
       await settle(tester, 10);
       expect(find.text('Qobuz'), findsOneWidget);
@@ -359,8 +370,13 @@ void main() {
         query: _yoru.defaultQuery,
         slots: [for (final s in services) ServiceSlot(s, arrived.contains(s) ? answer(s) : const ServiceLoading())],
         aggregate: link ? const AggregateReady('https://song.link/i/1', 14) : const AggregateLoading(),
+        unsearchable: _noSearch,
       );
       final state = ValueNotifier(stateWith(const {}, link: false));
+      // The services Yoin can't search sit at the bottom from the first frame (YOI-99, "用不了就放到最底下").
+      final order = [for (final s in state.value.cards) s.service];
+      expect(order.skipWhile((s) => !_noSearch.contains(s)).every(_noSearch.contains), isTrue);
+      expect(order.where(_noSearch.contains), services.where(_noSearch.contains));
       addTearDown(state.dispose);
       await tester.pumpWidget(
         app(
@@ -378,8 +394,8 @@ void main() {
       Rect tile(MusicLinkService s) => tester.getRect(find.byKey(ValueKey('tile-${s.wire}')));
       final start = {for (final s in services) s: tile(s)};
       // Row by row, in the panel's order.
-      for (final (i, s) in services.indexed.skip(1)) {
-        final before = start[services[i - 1]]!;
+      for (final (i, s) in order.indexed.skip(1)) {
+        final before = start[order[i - 1]]!;
         expect(start[s]!.top > before.top || (start[s]!.top == before.top && start[s]!.left > before.left), isTrue);
       }
       final arrived = <MusicLinkService>{};
@@ -690,6 +706,24 @@ void main() {
           lang: v.lang,
         );
         await capture(tester, 'panel-searching-$s');
+
+        // The first frame: nothing has answered, and the services Yoin can't search already sit at the bottom (YOI-99).
+        await raise(
+          tester,
+          _session(
+            _yoru,
+            {for (final k in _foundEverywhere().keys) k: null},
+            friends: [_qq, _netease],
+            aggregate: _CannedAggregate(never: true),
+          ),
+          c,
+          brightness: v.brightness,
+          lang: v.lang,
+        );
+        await capture(tester, 'panel-0ms-$s');
+        await tester.drag(find.byType(ListView).last, const Offset(0, -1200));
+        await settle(tester, 10);
+        await capture(tester, 'panel-0ms-bottom-$s');
 
         // Found everywhere, friends first.
         final found = await raise(
