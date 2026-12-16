@@ -83,6 +83,15 @@ import java.nio.file.Paths
  * primary container, cover + title + artist above them, the Yoin mark below, 360 dp wide and exported 1440 px wide
  * (:shared YoinShareCards). The Mac has no share sheet of its own to hand a picture to, so the card's popover offers what a
  * desktop does with a picture: Copy image (to paste into a chat or a document) and Save image….
+ *
+ * TODO(#609): this is a stopgap kept to this file. Once PR #609 (`com.gpo.yoin.desktop.share`) is in main, switch it to
+ * that toolkit and delete the duplicates here:
+ *  - [LyricsCardView] → `ShareCardFrame(ShareFormat.Card, tone, ShareRole.Lyrics) { colors, story -> … }` with
+ *    `ShareHead` / `ShareFoot` (the lines' body stays);
+ *  - [renderLyricsCard] / [RenderedCard] → `ShareCardExport.render(format, seedArgb, dark) { … }` / `ShareCardPng`;
+ *  - [LyricsCardOutput] (clipboard, save dialog) → `ShareCardExport.copy` / `ShareCardExport.save`;
+ *  - [cardFileName] → `YoinShareCards.fileName(title, now)`.
+ * [LyricsCardPopover] and `Popover.LyricsCard` (the pick bar's card key) stay.
  */
 
 object LyricsCardTags {
