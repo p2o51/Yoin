@@ -336,11 +336,11 @@ class SpotifyBackgroundTest {
         val p = player()
         p.play(album1, 0, 0, PlayContext.Album("alb1"))
         until("launched") { app.launches.get() == 1 }
-        val setAt = System.currentTimeMillis()
         server.rateLimitNext.set(1)
         until("start", timeoutMs = 5_000) { server.calls("me/player/play", "PUT").isNotEmpty() }
-        // The first request after that got the 429; the next device read waited out its Retry-After.
-        val limited = server.requests.first { it.atMs >= setAt }
+        // The request that got the 429 (marked by the server, not picked by time: one already on its way can share
+        // the millisecond the knob was set and go through); the next device read waited out its Retry-After.
+        val limited = server.requests.first { it.limited }
         val next = server.calls("me/player/devices").first { it.atMs > limited.atMs }
         assertTrue(next.atMs - limited.atMs >= 900, "read again after ${next.atMs - limited.atMs} ms")
         assertFalse(saw(SpotifyEvent.BACKGROUND_FAILED))

@@ -345,7 +345,7 @@
     <string name="sync_what_client_id">Spotify Client ID</string>
     <string name="sync_what_accounts">Account names, server addresses</string>
     <string name="sync_what_shown">From your phone, shown here</string>
-    <string name="sync_what_shown_body">Album and song About, and the lines and titles Yoin writes for your Memories. Yoin on the Mac shows them but doesn't change them.</string>
+    <string name="sync_what_shown_body">Album and song About, and the lines and titles Yoin writes for your Memories. Yoin for desktop shows them but doesn't change them.</string>
     <string name="sync_what_kept">Kept in your Drive for your other devices</string>
     <string name="sync_what_kept_body">Lyric translations, playlist backups and your phone's other settings. Yoin for desktop doesn't use them yet; it keeps them in your Drive exactly as they are.</string>
     <string name="sync_what_stays">Stays on this device</string>

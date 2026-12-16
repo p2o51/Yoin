@@ -67,6 +67,9 @@ dependencies {
     // JetBrains Runtime API: the custom title bar that centres the traffic lights on Yoin's top row.
     // A no-op on other JDKs (JBR.isWindowDecorationsSupported() is false): the system title bar stays.
     implementation("org.jetbrains.runtime:jbr-api:1.9.0")
+    // An audio file put in the Inbox: its title, artist, album, length and cover from its tags (data/InboxSources.kt),
+    // as Android's MediaMetadataRetriever reads them. LGPL-2.1, used as the unmodified jar (About › Licenses).
+    implementation("net.jthink:jaudiotagger:3.0.1")
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
@@ -479,7 +482,7 @@ compose.desktop {
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
             "yoin.desktop.dataDir", "yoin.desktop.logDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
-            "yoin.dev.marks", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.dev.latency", "yoin.dev.motion", "yoin.desktop.cacheDir",
+            "yoin.dev.marks", "yoin.dev.inboxUnlimited", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.dev.latency", "yoin.dev.motion", "yoin.desktop.cacheDir",
             // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.
             "yoin.spotify.apiBase", "yoin.spotify.authBase", "yoin.dev.spotify", "yoin.dev.spotifySteps",
             // Cloud sync against a fake Google (scripts/mac/mock_google_oauth.py + iosApp/tools/sync/fake_drive.py).
@@ -491,7 +494,8 @@ compose.desktop {
             appResourcesRootDir.set(appResources)
             // jlink keeps only listed modules: java.net.http for the Worker token fetch / REST.
             // jdk.crypto.ec: TLS to the Apple Music API and https servers; jdk.unsupported: kotlinx / skiko.
-            modules("java.instrument", "java.management", "java.net.http", "jdk.unsupported", "jdk.crypto.ec")
+            // java.logging: jaudiotagger (the Inbox's audio file tags) logs through java.util.logging.
+            modules("java.instrument", "java.logging", "java.management", "java.net.http", "jdk.unsupported", "jdk.crypto.ec")
             // Each host builds its own: the DMG on a Mac, the MSI on Windows.
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "Yoin"

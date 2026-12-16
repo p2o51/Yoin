@@ -109,6 +109,8 @@ object OssCatalog {
             texts = listOf(OssText("JNA licensing", "jna-NOTICE.txt")),
         ) { g, _ -> g == "net.java.dev.jna" },
         Group("jbr-api", "JetBrains Runtime API", "Copyright JetBrains s.r.o.", "https://github.com/JetBrains/JetBrainsRuntimeApi") { g, _ -> g == "org.jetbrains.runtime" },
+        // The Inbox's audio file tags; LGPL-2.1, shipped as the unmodified jar (replaceable in the app's lib folder).
+        Group("jaudiotagger", "jaudiotagger", "Copyright Paul Taylor and the jaudiotagger contributors", "https://bitbucket.org/ijabz/jaudiotagger") { g, _ -> g == "net.jthink" },
         Group("jspecify", "JSpecify annotations", "Copyright The JSpecify Authors", "https://jspecify.dev") { g, _ -> g == "org.jspecify" },
         Group(
             "slf4j", "SLF4J API", "Copyright QOS.ch Sarl (Switzerland)", "https://www.slf4j.org",

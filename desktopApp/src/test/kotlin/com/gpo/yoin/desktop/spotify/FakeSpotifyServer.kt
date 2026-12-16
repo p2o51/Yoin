@@ -21,7 +21,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * Every API request is recorded in [requests].
  */
 class FakeSpotifyServer : AutoCloseable {
-    data class Req(val method: String, val path: String, val query: Map<String, String>, val body: String, val atMs: Long)
+    /** [limited]: this request was the one [rateLimitNext] answered 429. */
+    data class Req(val method: String, val path: String, val query: Map<String, String>, val body: String, val atMs: Long, val limited: Boolean = false)
 
     data class Device(val id: String, val name: String, val type: String = "Computer", var volume: Int = 50)
 
@@ -115,8 +116,11 @@ class FakeSpotifyServer : AutoCloseable {
         }
         if (path == "/api/token") return token(ex, parse(body))
         if (!path.startsWith("/v1/")) return send(ex, 404, "")
-        requests += Req(ex.requestMethod, path, query, body, System.currentTimeMillis())
-        if (rateLimitNext.get() > 0 && rateLimitNext.decrementAndGet() >= 0) {
+        // Decide the 429 before recording, so a test can tell which request was limited (not by its time: a request
+        // already on its way when the knob is set shares that millisecond and isn't limited).
+        val limited = rateLimitNext.get() > 0 && rateLimitNext.decrementAndGet() >= 0
+        requests += Req(ex.requestMethod, path, query, body, System.currentTimeMillis(), limited)
+        if (limited) {
             ex.responseHeaders.add("Retry-After", retryAfterSeconds.toString())
             return send(ex, 429, """{"error":{"status":429,"message":"API rate limit exceeded"}}""")
         }

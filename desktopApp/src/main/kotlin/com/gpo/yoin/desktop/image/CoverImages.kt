@@ -309,6 +309,12 @@ object CoverImages {
     }
 
     private suspend fun fetchBytes(url: String): ByteArray? {
+        // A cover kept on this computer (an Inbox audio file's own picture): read as it is, not cached again.
+        if (url.startsWith("file:")) {
+            return withContext(Dispatchers.IO) {
+                runCatching { java.nio.file.Files.readAllBytes(java.nio.file.Path.of(URI(url))) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            }?.also { b -> synchronized(encoded) { encoded[url] = b } }
+        }
         val name = diskName(url)
         val disk = diskDir?.resolve(name)
         if (disk != null) {

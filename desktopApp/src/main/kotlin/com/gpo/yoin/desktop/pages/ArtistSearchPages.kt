@@ -113,6 +113,7 @@ import org.jetbrains.compose.resources.stringResource
 
 object ArtistTags {
     const val FOLLOW = "artist.follow"
+    const val LATEST = "artist.latest"
     fun filter(f: com.gpo.yoin.shared.release.ReleaseKindFilter) = "artist.filter.${f.name}"
 }
 
@@ -136,9 +137,13 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
     val lib = app.library.value
     val playScope = androidx.compose.runtime.rememberCoroutineScope()
     var filter by androidx.compose.runtime.saveable.rememberSaveable(route.id) { mutableStateOf(com.gpo.yoin.shared.release.ReleaseKindFilter.All) }
-    val releases = remember(a.albums) {
-        a.albums.sortedWith(compareByDescending<LibraryItem> { it.releaseDate ?: it.year?.toString() ?: "" }.thenBy { it.title.lowercase() })
+    // Newest first, each explicit / clean pair once (Android `explicitTwinsKept`: the edition you rated or played more,
+    // else the explicit one); the newest is tagged Latest.
+    val storeNow by app.store.data.collectAsState()
+    val releases = remember(a.albums, storeNow.plays, storeNow.albumScores, storeNow.albumRatings) {
+        com.gpo.yoin.desktop.data.ArtistReleases.shown(a.albums, com.gpo.yoin.desktop.data.ArtistReleases.engagementIn(storeNow))
     }
+    val latest = com.gpo.yoin.desktop.data.ArtistReleases.latestKey(releases)
     val offered = remember(releases) { com.gpo.yoin.shared.release.YoinReleaseMarks.offeredFilters(releases.mapNotNull { it.releaseKind }) }
     val shown = releases.filter { com.gpo.yoin.shared.release.YoinReleaseMarks.filterAccepts(filter, it.releaseKind) }
     val scroll = rememberScrollState()
@@ -157,7 +162,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                     )
                     // While the artist is read the count isn't known yet: the line keeps its place, empty.
                     Text(
-                        if (pending) "" else stringResource(Res.string.n_albums, a.albums.size),
+                        if (pending) "" else stringResource(Res.string.n_albums, releases.size),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -205,7 +210,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                         }
                     }
                 }
-                CoverGrid(app, shown, Modifier.padding(start = 12.dp))
+                CoverGrid(app, shown, Modifier.padding(start = 12.dp), latestKey = latest)
             }
         }
         PageScrollbar(scroll)
@@ -261,7 +266,14 @@ private fun ArtistFollowKey(app: YoinApp, artist: LibraryItem) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Int = 112) {
+fun CoverGrid(
+    app: YoinApp,
+    items: List<LibraryItem>,
+    modifier: Modifier = Modifier,
+    size: Int = 112,
+    /** The artist page's newest release: "Latest" in the accent before its year (Android `detail_artist_latest`). */
+    latestKey: String? = null,
+) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         items.forEach { a ->
             val hover = remember { MutableInteractionSource() }
@@ -269,6 +281,13 @@ fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modif
                 CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (latestKey != null && a.key == latestKey) {
+                        Text(
+                            stringResource(Res.string.artist_latest) + " · ",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, modifier = Modifier.testTag(ArtistTags.LATEST),
+                        )
+                    }
                     Text(
                         when (a.kind) {
                             ItemKind.ARTIST -> stringResource(Res.string.kind_artist)

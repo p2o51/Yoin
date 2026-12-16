@@ -386,14 +386,14 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | Song scores (`track_rating`) | `local_ratings`, per account, last writer wins, a clear is a value | the same rows (`LocalStore.localRatings`); a score from another device lands `needsSync = false` (not pushed to the server again, as Android) |
 | Song notes (`song_note`) | per account, id kept, LWW with a live edit beating a concurrent delete, deletes as tombstones | the same; Mac notes now carry their account, title, artist, `updatedAt` (`Note`); notes from before get their service's account once (`StoreData.migrated`) |
 | Album notes (`album_note`) | the scrapbook's notes, same rules | the same (album scrapbook stickies; playlist scrapbooks stay on the Mac) |
-| `setting` | translation language, Spotify Client ID, scroll edge | only the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here); the others are skipped and carried |
+| `setting` | translation language, Spotify Client ID, scroll edge | the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here) and `translation_language` (Settings › Lyrics › Translate lyrics into: Android's adapter rules, an explicit choice only, one of the eight languages, 2026-12-16); the scroll edge is skipped and carried |
 | `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
 | album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
 | Home layout (`home_layout`) | per account, the layout document as an opaque `sectionsJson`, LWW, Restore default deletes the row | **the same** (`HomeLayoutSyncAdapter` over `StoreData.homeLayouts`): the phone's document kept byte for byte, the Mac's edits written by Android's codec and persist rule; sections the Mac doesn't draw keep their place and switch |
 | Album scores and reviews (`album_rating`, `album_review`) | one `album_ratings` row per account + album, two kinds over it (each writes only its own field), LWW for the score, the review KEEP_BOTH_TEXT (concurrent edits keep both texts); a cleared score (0) or review (null) is a value, never a delete | **the same** (Mac 0.8 WP14: `StoreData.albumRatings`, :shared `AlbumRatingSyncAdapter` / `AlbumReviewSyncAdapter` over `MacSyncDomain`); written on the album page's Rate and comment, shown on the page, the scrapbook, Home's Jump Back In marks, 回响 / Echoes and Rediscover |
 | Memory titles (`album_title`) | `album_memory_titles`, per account, LWW, a restore of Yoin's title deletes the row (a tombstone) | **the same** (Mac 0.8 WP16: `StoreData.albumMemoryTitles`, :shared `AlbumTitleSyncAdapter` over `MacSyncDomain`); written in Memories' title editor, shown on the card, the diary, Home's deck and All Memories |
 | Memory copy and AI titles (`memory_copy`, `memory_title`) | `memory_copy_cache`, per account, two kinds over one row (the Gemini narration + its key; the AI title), LWW, never deleted | **kept and shown, never written** (Mac 0.8 WP16: `StoreData.memoryCopies`, :shared `MemoryCopySyncAdapter` / `MemoryTitleSyncAdapter`): the AI title stands under your own; the narration speaks in the diary when its key is today's brief, as on Android; the Mac relays the phone's versions unchanged |
-| translations, song About, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| translations, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -417,8 +417,12 @@ turned on with, so a cycle never writes into another Google account's Drive.
 **When it syncs** (Android's triggers): the window coming forward (≤ once a minute), 8 s after a score / note /
 account / Spotify Client ID change, the window losing focus with changes waiting, **Sync now**. **Turn off on this
 device** keeps everything (this Mac's data, its sync copy, the Drive, the Google sign-in: turning on again needs no
-browser); **Sign out** also forgets the Google sign-in. Not on the Mac: "Delete cloud data", removing another device,
-"Remove from cloud", backup export / import, Memories transfer, switching to iCloud (the JVM app has no CloudKit).
+browser); **Sign out** also forgets the Google sign-in. **Managing the cloud** (Android's, 2026-12-16), each confirmed in
+the window's confirm dialog first: an account's **Remove from cloud…** (its synced data leaves Drive on every device, a
+purge marker; it stops syncing; this computer keeps its data), another device's **Remove from sync…** (its copy goes; it
+uploads again if it still syncs; this device can't be removed) and **Delete cloud data…** (every device's files, backed up
+on this computer first; sync turns off everywhere; local data stays) — :shared `CloudSyncCore`'s calls. Not on the Mac:
+backup export / import, Memories transfer, switching to iCloud (the JVM app has no CloudKit).
 
 **First sync on a Mac** (as iOS): read-only — every peer file is read and mapped into the Mac's store, and the whole
 appDataFolder is backed up to `~/Library/Application Support/Yoin Desktop/sync-backups/<date>/` before anything is
@@ -847,7 +851,7 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
 - **Settings › Lyrics › Translate lyrics into**: Android's eight languages (`GeminiConfig.SUPPORTED_TARGET_LANGUAGES`).
   Default: the app language's (zh → Simplified / Traditional Chinese, else English). **Deviation**: Android defaults to
   English for everyone and sends non-Chinese targets to AI; the Mac has no AI, so for zh the default is the language it
-  can serve. Not synced yet (the phone's `translation_language` setting is still carried, not applied).
+  can serve. Synced with the phone (`translation_language`, an explicit choice only; the default isn't published).
 - Tests: `LyricTranslationTest` (outcomes, Android's Chinese-text rule, the toggle, the switch offer),
   `LyricsLinksUiTest` (panel / Focus PNGs, Settings).
 - The rest of WP11 (lyric tools: find / apply, select and copy) is in "Lyric tools" below.
@@ -1196,13 +1200,31 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
 - **Choice chips** (also in this round): Settings' Streaming quality, Volume leveling, Translate into, Appearance and Library's
   filters are Android's FilterChip — unselected outlined (outlineVariant, no fill), selected secondaryContainer with a leading
   check — so the choice reads in the dark scheme too (it was two close fills).
+- **Inbox phase 2** (2026-12-16; Android `OpenInInbox`, `MusicLinkResolver`, `NavidromeShares`, `InboxAudioFiles`; code
+  `data/InboxSources.kt`): the field also takes a **pasted music link** (Spotify, Apple Music, TIDAL, Qobuz, QQ Music,
+  NetEase, Amazon, LINE MUSIC, Deezer — :shared `YoinMusicLinkParser`; short links followed by hand, HTTPS only; read
+  without signing in: Apple's iTunes lookup, Deezer's and NetEase's public APIs, else the page through :shared's readers;
+  kept by its link when unreadable), a **Navidrome public share** (one song / an album / a playlist, each song with its own
+  stream: plays at once in any account, never scrobbled; a share of your own server, a sign-in page and an expired share
+  say so) and **text split into a song list** (:shared `YoinTextSongListParser`: a card to name it, pick songs, swap title
+  and artist one by one or all; kept as a playlist "From text" whose songs are looked for in the account in use on Play).
+  **Paste link** reads the clipboard; **Add an audio file…** copies a file into Yoin's folder (title, artist, album,
+  length and cover from its tags, as Android's MediaMetadataRetriever reads them — here jaudiotagger, LGPL-2.1, the
+  unmodified jar; no tags → the file's name is the title; the copy and its cover are swept 30 s after the entry leaves). Song, album and artist menus have **Add to
+  Inbox** ("Added in Yoin"). A row's chevron shows **In your accounts**: the entry looked for in every account (another
+  account's library opened for the search and closed after; Apple Music only on a Mac), Found / Not found / In Library,
+  and Add to Library in that account. The **unlimited Inbox** (no cap, Archived with its search and Back to Inbox) is what a
+  debug build of the phone switches to; here `-Pyoin.dev.inboxUnlimited=1`. Released builds keep the free Inbox of ten.
+- **Artist page** (2026-12-16): explicit / clean twins once (:shared `ExplicitTwins`: the edition rated here, else played
+  more here, else the explicit one) and **Latest** on the newest release. **Spotify albums**: Save to library / Remove
+  from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.
 - **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); the fast scroller (`pages/LibraryFastScroller.kt`, sections
   in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
   (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
-  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, share sheet, clipboard links,
-  per-account match panel or unlimited Inbox / archived section (the Mac finds entries in the account in use only); the
-  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); a Spotify library album is
-  marked Explicit when any of its songs is (its list carries the album's songs, not an album flag).
+  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, song recognition or share
+  sheet; a text list's songs aren't matched one by one with Replace (they are looked for on Play); the artist page has no
+  "Show all"; a Spotify library album is marked Explicit when any of its songs is (its list carries the album's songs, not
+  an album flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
   the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;

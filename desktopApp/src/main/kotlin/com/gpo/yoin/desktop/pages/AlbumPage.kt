@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
 import com.gpo.yoin.desktop.app.latencyLive
+import com.gpo.yoin.desktop.app.refreshAlbumSaved
 import com.gpo.yoin.desktop.app.latencyTarget
 import com.gpo.yoin.desktop.res.bar_library_add
 import androidx.compose.animation.AnimatedVisibility
@@ -349,6 +350,8 @@ private fun Header(
     val minutes = if (pending) (head.durationSec ?: 0) / 60L else c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
     val songCount = if (pending) head.songCount else c.tracks.size
     val playScope = androidx.compose.runtime.rememberCoroutineScope()
+    // A Spotify album's saved state, for the ⋯ / cover menu's Save to library / Remove from library (Android's detail menu).
+    LaunchedEffect(head.key) { app.refreshAlbumSaved(head) }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))

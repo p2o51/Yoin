@@ -119,9 +119,10 @@ class MacCloudSync(
     fun start() {
         if (started) return
         started = true
-        // Scores, notes, Home layouts, album scores / reviews, accounts and the Spotify Client ID changing on this Mac:
+        // Scores, notes, Home layouts, album scores / reviews, accounts, the Spotify Client ID and the translation
+        // language changing on this Mac:
         // capture and upload 8 s later.
-        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts, d.homeLayouts, d.albumRatings, d.albumMemoryTitles) }
+        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.settings.translationLanguage, d.accounts, d.homeLayouts, d.albumRatings, d.albumMemoryTitles) }
             .distinctUntilChanged().drop(1)
             .onEach { localChanged() }
             .launchIn(scope)
@@ -189,6 +190,39 @@ class MacCloudSync(
     suspend fun resolveReview(restore: Boolean) = action { core.resolveReview(restore) }
 
     suspend fun uploadAgain() = action { core.uploadAgain() }
+
+    // ------------------------------------------------------------------ cloud data (Android's 云端数据 / 管理)
+
+    /**
+     * Delete cloud data (Android `deleteCloudData`): every device's Yoin files in Drive go, after the whole folder is
+     * backed up here; every device turns sync off. Data on this Mac stays. True when done.
+     */
+    suspend fun deleteCloudData(): Boolean = outcome { core.deleteCloudData() }
+
+    /**
+     * Remove from cloud (Android `removeAccountFromCloud`): one music account's synced data leaves Drive on every device
+     * (a purge marker), and it stops syncing; its data on this Mac stays. True when done.
+     */
+    suspend fun removeAccountFromCloud(syncProfileId: String): Boolean = outcome { core.removeAccountFromCloud(syncProfileId) }
+
+    /**
+     * Remove from sync (Android `removeDevice`): another device's copy in Drive goes; it uploads again if it still syncs.
+     * This device can't be removed this way. True when the call ran.
+     */
+    suspend fun removeDevice(deviceId: String): Boolean {
+        if (state.value.devices.any { it.deviceId == deviceId && it.isThisDevice }) return false
+        return outcome { core.removeDevice(deviceId); null }
+    }
+
+    /** Runs a core call that answers null on success or a message; the message goes to the sheet. */
+    private suspend fun outcome(body: suspend () -> String?): Boolean {
+        var ok = false
+        action {
+            val failure = body()
+            if (failure != null) _message.value = failure else ok = true
+        }
+        return ok
+    }
 
     /** [localProfileId]'s active sync binding id (Android `AccountKeys`: what a mention's `acc` names), or null. */
     suspend fun activeBindingId(localProfileId: String): String? = runCatching {
@@ -341,7 +375,7 @@ object MacSyncKinds {
         SyncKinds.SONG_NOTE, SyncKinds.ALBUM_NOTE,
         SyncKinds.TRACK_RATING, SyncKinds.ALBUM_RATING, SyncKinds.ALBUM_REVIEW,
         SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT, SyncKinds.ALBUM_LINK,
-        // Of the settings, the Spotify Client ID only (MacSettingsSyncAdapter).
+        // Of the settings, the Spotify Client ID and the translation language (MacSettingsSyncAdapter).
         SyncKinds.SETTING, SyncKinds.ACCOUNT,
     )
     val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE, SyncKinds.SONG_ABOUT)
