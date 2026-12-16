@@ -114,3 +114,45 @@ final class QueueInterruptedTests: XCTestCase {
         XCTAssertEqual(musicKitErrorPrefix(NSError(domain: "ICErrorDomain", code: 3082)), restrictedPrefix)
     }
 }
+
+/// Next / previous clicked fast (YOI-138, after #621): the last click decides the song. MusicKit's relative
+/// `skipToNextEntry` steps from whatever entry is current when it runs, so with an earlier skip still in flight it would
+/// step from the wrong song; and the state ticks taken meanwhile are from before the click.
+@MainActor
+final class RapidSkipTests: XCTestCase {
+    func testTheNextEntryWithNothingInFlightIsMusicKitsOwnSkip() {
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 2, current: 1, settling: false), .next)
+    }
+
+    func testEverythingElseSetsTheQueueAgainAtTheSong() {
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 1, current: 1, settling: false), .restart, "the same song: from its start")
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 0, current: 1, settling: false), .restart, "back")
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 3, current: 1, settling: false), .restart, "further ahead")
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 0, current: nil, settling: false), .restart, "no current entry")
+    }
+
+    func testNextPreviousNextClickedFastNeverStepsFromAnEntryAnOlderRequestIsMoving() {
+        // "Super in Love" (1) → next: MusicKit's own skip to "More" (2), still in flight.
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 2, current: 1, settling: false), .next)
+        // → previous: MusicKit still says 1; the queue is set again at 1 (absolute, newest request wins).
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 1, current: 1, settling: true), .restart)
+        // → next: MusicKit still says 1, but a request is in flight: not a relative step from it (which ended on 1).
+        XCTAssertEqual(MusicKitEngine.skipStep(to: 2, current: 1, settling: true), .restart)
+    }
+
+    func testASkipThatLandedElsewhereIsSetAgainOnce() {
+        XCTAssertTrue(MusicKitEngine.needsCorrection(target: 2, current: 1, corrected: false))
+        XCTAssertFalse(MusicKitEngine.needsCorrection(target: 2, current: 1, corrected: true), "only once")
+        XCTAssertFalse(MusicKitEngine.needsCorrection(target: 2, current: 2, corrected: false))
+    }
+
+    func testNoStateWhileASkipSettles() {
+        let now = Date()
+        XCTAssertTrue(MusicKitEngine.sendsState(settlingSince: nil, now: now))
+        XCTAssertFalse(MusicKitEngine.sendsState(settlingSince: now.addingTimeInterval(-1), now: now))
+        XCTAssertTrue(
+            MusicKitEngine.sendsState(settlingSince: now.addingTimeInterval(-MusicKitEngine.settleTimeout), now: now),
+            "not held back forever"
+        )
+    }
+}
