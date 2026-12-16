@@ -1,8 +1,8 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CORE_RATE
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.HOP
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.N_FFT
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CORE_RATE
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.HOP
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.N_FFT
 import java.nio.FloatBuffer
 import java.util.TreeMap
 
@@ -397,7 +397,7 @@ class LiveVocalSeparator(
 }
 
 /** Disjoint half-open int ranges, merged as they're added. */
-internal class IntervalSet {
+class IntervalSet {
     private val ranges = TreeMap<Int, Int>()
 
     fun add(from: Int, to: Int) {

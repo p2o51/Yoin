@@ -1,8 +1,8 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.HOP
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.N_FFT
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.ONE_SIDED_BINS
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.HOP
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.N_FFT
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.ONE_SIDED_BINS
 import java.nio.FloatBuffer
 import kotlin.math.PI
 import kotlin.math.cos

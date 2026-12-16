@@ -1,13 +1,18 @@
 package com.gpo.yoin.player.sing
 
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.gpo.yoin.shared.sing.SingAlignExecutor
+import com.gpo.yoin.shared.sing.SingAlignJob
+import com.gpo.yoin.shared.sing.SingLiveAligner
+import com.gpo.yoin.shared.sing.SingLiveMixCore
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.nio.ByteBuffer
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * The Sing mixer in the audio sink's chain (PlaybackService). A Sing stream is 4-channel PCM
@@ -48,18 +53,16 @@ import kotlin.math.roundToInt
  *
  * Anything else (5.1, 24-bit) makes the mixer inactive and the sink passes it by. 16-bit and float PCM,
  * the two encodings the sink's chain carries. The audio thread allocates nothing and takes no lock.
+ *
+ * The per-frame arithmetic (g's glides, a's ramp, X − a·(1 − g)·V) is :shared's [SingLiveMixCore], the
+ * same rules the Mac's tap runs; this class is its Media3 shell (formats, positions, alignment).
  */
 @OptIn(UnstableApi::class)
 class SingMixerAudioProcessor(
     private val control: SingMixControl,
     private val aligner: SingAlignExecutor = SingAlignThread(),
 ) : BaseAudioProcessor() {
-    private var currentGain = 1f
-    private var rampStartGain = 1f
-    private var rampTarget = 1f
-    private var rampTotal = 0
-    private var rampElapsed = 0
-    private var rampCurve = SingRampCurve.Linear
+    private val core = SingLiveMixCore()
     private var seenGeneration = -1
     private var begun = false
 
@@ -77,24 +80,21 @@ class SingMixerAudioProcessor(
     private var aligned = false
     private var alignOffset = 0L
     private var retryAfterFrame = 0L
-    private var avail = 0f
 
     /** Whether V was wanted at the last frame (for the log's V in / V out). */
     private var wanted = false
-    private var availRampFrames = 1
-    private var availStep = 1f
     private var captureFrames = 1
     private var skipFrames = 0
-    private val job = SingAlignJob(MAX_CAPTURE_FRAMES)
+    private val job = SingAlignJob(MAX_CAPTURE_FRAMES) { Log.d(TAG, it) }
 
     /** The mixer's log, written here without allocating, read on the align thread. */
     val events = SingMixEvents()
 
     /** The gain applied to the last frame out, for tests and the controller's state. */
-    val appliedGain: Float get() = currentGain
+    val appliedGain: Float get() = core.gain
 
     /** Live mode's availability a (0..1) after the last frame, for tests. */
-    val availability: Float get() = avail
+    val availability: Float get() = core.availability
 
     /** Whether the live stream is placed on the bound track, and the correction found. */
     val isAligned: Boolean get() = aligned
@@ -129,9 +129,9 @@ class SingMixerAudioProcessor(
         begun = false
         mode = pendingMode
         val sampleRate = inputAudioFormat.sampleRate
+        core.configureGainOnly(sampleRate)
         if (mode == MODE_LIVE && sampleRate > 0) {
-            availRampFrames = maxOf(1, AVAILABILITY_RAMP_MS * sampleRate / 1000)
-            availStep = 1f / availRampFrames
+            core.configure(sampleRate)
             captureFrames = (CAPTURE_MS * sampleRate / 1000).coerceIn(1, MAX_CAPTURE_FRAMES)
             skipFrames = SKIP_MS * sampleRate / 1000
         }
@@ -169,7 +169,7 @@ class SingMixerAudioProcessor(
         aligned = false
         alignOffset = 0L
         retryAfterFrame = 0L
-        avail = 0f
+        core.availability = 0f
         wanted = false
         if (job.state == SingAlignJob.FILLING) job.state = SingAlignJob.IDLE
     }
@@ -184,19 +184,18 @@ class SingMixerAudioProcessor(
     private fun queueLive(input: ByteBuffer, position: Int, frames: Int) {
         if (seenGeneration == -1) {
             // First samples since the mixer was set up: take the gain as it stands, no glide.
-            currentGain = control.targetGain
-            rampTotal = 0
+            core.jumpGain(control.targetGain)
             seenGeneration = control.generation
         }
         pickUpTarget()
         val bytesPerFrame = inputAudioFormat.bytesPerFrame
         val desired = control.liveBinding
-        if (active !== desired && avail == 0f) switchTo(desired)
+        if (active !== desired && core.availability == 0f) switchTo(desired)
         val binding = active
         val output = replaceOutputBuffer(frames * bytesPerFrame)
         if (binding == null) {
             // Nothing bound: the original, untouched.
-            advanceGain(frames)
+            core.advanceGain(frames)
             output.put(input)
             framesSinceFlush += frames
             output.flip()
@@ -211,7 +210,8 @@ class SingMixerAudioProcessor(
         if (placed && !aligned && binding === desired) serviceAlignment(binding)
         val readable = placed && aligned
         val base = epochBaseFrame + framesSinceFlush + alignOffset
-        val coveredEnd = if (readable) track.readyEnd(base, base + frames + availRampFrames + 1) else Long.MIN_VALUE
+        val rampFrames = core.availabilityRampFrames
+        val coveredEnd = if (readable) track.readyEnd(base, base + frames + rampFrames + 1) else Long.MIN_VALUE
         var capturing = job.state == SingAlignJob.FILLING && job.epoch == epoch
         val trackFrames = track.frames
 
@@ -236,18 +236,16 @@ class SingMixerAudioProcessor(
             }
             val index = base + f
             // Before the track's frame 0 (priming Media3 didn't trim) there's no V: wait for it there.
-            val want = readable && binding === desired && index >= 0 && coveredEnd - index > availRampFrames
+            val want = readable && binding === desired && index >= 0 && coveredEnd - index > rampFrames
             if (want != wanted) {
                 wanted = want
                 note(if (want) SingMixEvents.AVAIL_ON else SingMixEvents.AVAIL_OFF, index)
             }
             if (want && !binding.engaged) engage(binding, index)
-            val g = nextGain()
-            avail = if (want) minOf(1f, avail + availStep) else maxOf(0f, avail - availStep)
-            val subtract = avail > 0f && readable && index >= 0 && index < coveredEnd && index < trackFrames
-            if (!subtract) {
-                // Can't happen while V is read ahead; never subtract what isn't there.
-                if (avail > 0f && !(readable && index < coveredEnd)) avail = 0f
+            // Where V isn't readable a drops to 0 at once (can't happen while V is read ahead): never
+            // subtract what isn't there.
+            val s = core.step(want, inVocal = readable && index < coveredEnd, inSong = index >= 0 && index < trackFrames)
+            if (s == SingLiveMixCore.PASS) {
                 if (float) {
                     output.putFloat(left)
                     if (channels == 2) output.putFloat(right)
@@ -256,21 +254,20 @@ class SingMixerAudioProcessor(
                     if (channels == 2) output.putShort(input.getShort(at + 2))
                 }
             } else {
-                val s = avail * (1f - g)
                 val i = index.toInt()
                 if (channels == 2) {
-                    val outL = left - s * track.vocalLeft(i)
-                    val outR = right - s * track.vocalRight(i)
+                    val vL = track.vocalLeft(i)
+                    val vR = track.vocalRight(i)
                     if (float) {
-                        output.putFloat(outL.coerceIn(-1f, 1f))
-                        output.putFloat(outR.coerceIn(-1f, 1f))
+                        output.putFloat(SingLiveMixCore.mixFloat(left, s, vL))
+                        output.putFloat(SingLiveMixCore.mixFloat(right, s, vR))
                     } else {
-                        output.putShort(clip16(outL * 32768f))
-                        output.putShort(clip16(outR * 32768f))
+                        output.putShort(SingLiveMixCore.mix16(left, s, vL))
+                        output.putShort(SingLiveMixCore.mix16(right, s, vR))
                     }
                 } else {
-                    val out = left - s * track.vocalMono(i)
-                    if (float) output.putFloat(out.coerceIn(-1f, 1f)) else output.putShort(clip16(out * 32768f))
+                    val v = track.vocalMono(i)
+                    if (float) output.putFloat(SingLiveMixCore.mixFloat(left, s, v)) else output.putShort(SingLiveMixCore.mix16(left, s, v))
                 }
             }
             at += bytesPerFrame
@@ -286,8 +283,7 @@ class SingMixerAudioProcessor(
         note(SingMixEvents.ENGAGED, frame)
         if (control.startAtUnity) {
             control.startAtUnity = false
-            currentGain = 1f
-            startRamp(control.targetGain, SingMixControl.CUT_IN_GLIDE_MS, SingRampCurve.EaseOutCubic)
+            core.cutIn(control.targetGain)
             seenGeneration = control.generation
         }
     }
@@ -335,11 +331,6 @@ class SingMixerAudioProcessor(
         job.state = SingAlignJob.FILLING
     }
 
-    private fun advanceGain(frames: Int) {
-        if (rampTotal == 0) return
-        repeat(frames) { nextGain() }
-    }
-
     private fun queueQuad(inputBuffer: ByteBuffer, position: Int, frames: Int) {
         if (!begun) begin()
         pickUpTarget()
@@ -349,7 +340,7 @@ class SingMixerAudioProcessor(
         val output = replaceOutputBuffer(frames * 2 * bytes)
         var at = position
         repeat(frames) {
-            val g = nextGain()
+            val g = core.nextGain()
             if (float) {
                 val iL = inputBuffer.getFloat(at + map[0] * 4)
                 val iR = inputBuffer.getFloat(at + map[1] * 4)
@@ -362,8 +353,8 @@ class SingMixerAudioProcessor(
                 val iR = inputBuffer.getShort(at + map[1] * 2).toFloat()
                 val vL = inputBuffer.getShort(at + map[2] * 2).toFloat()
                 val vR = inputBuffer.getShort(at + map[3] * 2).toFloat()
-                output.putShort(clip16(iL + g * vL))
-                output.putShort(clip16(iR + g * vR))
+                output.putShort(SingLiveMixCore.clip16(iL + g * vL))
+                output.putShort(SingLiveMixCore.clip16(iR + g * vR))
             }
             at += 4 * bytes
         }
@@ -376,12 +367,7 @@ class SingMixerAudioProcessor(
         mode = MODE_OFF
         resetEpoch(known = false, periodUid = null, baseFrame = 0L)
         active = null
-        currentGain = 1f
-        rampStartGain = 1f
-        rampTarget = 1f
-        rampTotal = 0
-        rampElapsed = 0
-        rampCurve = SingRampCurve.Linear
+        core.reset()
         seenGeneration = -1
         begun = false
     }
@@ -391,16 +377,11 @@ class SingMixerAudioProcessor(
         begun = true
         if (control.startAtUnity) {
             control.startAtUnity = false
-            currentGain = 1f
-            startRamp(control.targetGain, SingMixControl.CUT_IN_GLIDE_MS, SingRampCurve.EaseOutCubic)
+            core.cutIn(control.targetGain)
             seenGeneration = control.generation
         } else if (seenGeneration == -1) {
             // Already on when this stream began (the next song, a seek): no glide to make.
-            currentGain = control.targetGain
-            rampStartGain = currentGain
-            rampTarget = currentGain
-            rampTotal = 0
-            rampElapsed = 0
+            core.setGain(control.targetGain)
             seenGeneration = control.generation
         }
     }
@@ -409,46 +390,13 @@ class SingMixerAudioProcessor(
         val generation = control.generation
         if (generation == seenGeneration) return
         seenGeneration = generation
-        startRamp(control.targetGain, control.rampMs, control.rampCurve)
+        core.startRamp(control.targetGain, control.rampMs, control.rampCurve)
     }
 
-    private fun startRamp(target: Float, ms: Int, curve: SingRampCurve) {
-        val samples = (ms.toLong() * inputAudioFormat.sampleRate / 1000L).toInt()
-        if (samples <= 0) {
-            currentGain = target
-            rampStartGain = target
-            rampTarget = target
-            rampTotal = 0
-            rampElapsed = 0
-            rampCurve = curve
-            return
-        }
-        rampStartGain = currentGain
-        rampTarget = target
-        rampTotal = samples
-        rampElapsed = 0
-        rampCurve = curve
-    }
-
-    private fun nextGain(): Float {
-        if (rampTotal > 0 && rampElapsed < rampTotal) {
-            rampElapsed++
-            currentGain = if (rampElapsed >= rampTotal) {
-                rampTotal = 0
-                rampTarget
-            } else {
-                val progress = rampCurve.evaluate(rampElapsed.toFloat() / rampTotal.toFloat())
-                rampStartGain + (rampTarget - rampStartGain) * progress
-            }
-        }
-        return currentGain
-    }
-
-    private fun clip16(v: Float): Short = v.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
 
     companion object {
         /** Availability (V in or not) glides over this long. */
-        const val AVAILABILITY_RAMP_MS = 120
+        const val AVAILABILITY_RAMP_MS = SingLiveMixCore.AVAILABILITY_RAMP_MS
 
         /** The stretch of input captured to align a stream. */
         const val CAPTURE_MS = 150
@@ -469,6 +417,7 @@ class SingMixerAudioProcessor(
         private const val MODE_OFF = 0
         private const val MODE_QUAD = 1
         private const val MODE_LIVE = 2
+        private const val TAG = "YoinSing"
         private const val FROM_16 = 1f / 32768f
     }
 }

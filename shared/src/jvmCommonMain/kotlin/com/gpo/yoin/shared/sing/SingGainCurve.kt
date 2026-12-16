@@ -1,4 +1,4 @@
-package com.gpo.yoin.player.sing
+package com.gpo.yoin.shared.sing
 
 import kotlin.math.log10
 import kotlin.math.pow

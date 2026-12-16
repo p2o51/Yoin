@@ -2,6 +2,10 @@ package com.gpo.yoin.player.sing
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import com.gpo.yoin.shared.sing.SingAlignExecutor
+import com.gpo.yoin.shared.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingRampCurve
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

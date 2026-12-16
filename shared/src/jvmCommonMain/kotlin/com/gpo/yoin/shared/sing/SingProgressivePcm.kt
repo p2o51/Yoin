@@ -1,8 +1,8 @@
-package com.gpo.yoin.player.sing
+package com.gpo.yoin.shared.sing
 
-import com.gpo.yoin.player.sing.dsp.IntervalSet
-import com.gpo.yoin.player.sing.dsp.getAt
-import com.gpo.yoin.player.sing.dsp.putAt
+import com.gpo.yoin.shared.sing.dsp.IntervalSet
+import com.gpo.yoin.shared.sing.dsp.getAt
+import com.gpo.yoin.shared.sing.dsp.putAt
 import java.io.IOException
 import java.nio.FloatBuffer
 

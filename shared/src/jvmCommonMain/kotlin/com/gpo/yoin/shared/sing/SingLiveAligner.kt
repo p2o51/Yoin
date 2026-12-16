@@ -1,8 +1,6 @@
-package com.gpo.yoin.player.sing
+package com.gpo.yoin.shared.sing
 
-import android.util.Log
-import com.gpo.yoin.player.sing.dsp.Fft
-import java.util.concurrent.locks.LockSupport
+import com.gpo.yoin.shared.sing.dsp.Fft
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -120,7 +118,11 @@ object SingLiveAligner {
  * leaves the answer ([DONE]) for the processor to pick up. The volatile [state] orders the hand-offs,
  * so neither side touches the arrays while the other owns them.
  */
-class SingAlignJob(captureFrames: Int) {
+class SingAlignJob(
+    captureFrames: Int,
+    /** Where the job's log lines go (the app's logger; nowhere by default). */
+    private val logger: (String) -> Unit = {},
+) {
     val capture = FloatArray(captureFrames)
     var count = 0
     var claimedStart = 0L
@@ -155,20 +157,18 @@ class SingAlignJob(captureFrames: Int) {
         }
         val at = "%.2f s".format(claimedStart.toDouble() / sampleRate)
         when (result) {
-            is SingLiveAligner.Result.Found -> Log.d(
-                TAG,
+            is SingLiveAligner.Result.Found -> logger(
                 "align at $at: offset ${result.offset} frames (${"%.1f".format(result.offset * 1000.0 / sampleRate)} ms), " +
                     "correlation ${"%.4f".format(result.correlation)}" + if (misses > 0) " after $misses misses" else "",
             )
             else -> {
-                if (misses % 10 == 0) Log.d(TAG, "align at $at: ${if (result is SingLiveAligner.Result.Quiet) "too quiet" else "no match"} (miss ${misses + 1})")
+                if (misses % 10 == 0) logger("align at $at: ${if (result is SingLiveAligner.Result.Quiet) "too quiet" else "no match"} (miss ${misses + 1})")
                 misses++
             }
         }
     }
 
     companion object {
-        private const val TAG = "YoinSing"
         const val IDLE = 0
         const val FILLING = 1
         const val READY = 2
@@ -180,58 +180,11 @@ class SingAlignJob(captureFrames: Int) {
 fun interface SingAlignExecutor {
     fun submit(job: SingAlignJob)
 
-    /** The mixer [SingMixEvents.record]ed something: log it (off the audio thread). */
+    /** The mixer recorded an event (Android's SingMixEvents): log it (off the audio thread). */
     fun wake() {}
 
     companion object {
         /** Runs the job right away, on the caller's thread: for tests. */
         val INLINE = SingAlignExecutor { it.run() }
-    }
-}
-
-/**
- * One daemon thread for the mixer's alignments, which also writes the mixer's [SingMixEvents] to the
- * log. [submit] and [wake] only store a reference and unpark the thread: no allocation and no lock on
- * the audio thread.
- */
-class SingAlignThread : SingAlignExecutor {
-    @Volatile private var pending: SingAlignJob? = null
-
-    @Volatile private var events: SingMixEvents? = null
-
-    private val thread: Thread by lazy {
-        Thread(::loop, "YoinSingAlign").apply {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY - 1
-            start()
-        }
-    }
-
-    /** Starts the thread (call off the audio thread, e.g. when the mixer is configured). */
-    fun prepare(events: SingMixEvents? = null) {
-        if (events != null) this.events = events
-        thread
-    }
-
-    override fun submit(job: SingAlignJob) {
-        pending = job
-        LockSupport.unpark(thread)
-    }
-
-    override fun wake() {
-        LockSupport.unpark(thread)
-    }
-
-    private fun loop() {
-        while (true) {
-            events?.drainToLog()
-            val job = pending
-            if (job == null) {
-                LockSupport.park(this)
-                continue
-            }
-            pending = null
-            job.run()
-        }
     }
 }

@@ -1,4 +1,4 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
 import java.nio.FloatBuffer
 import kotlin.math.PI
@@ -143,7 +143,7 @@ class PolyphaseResampler(fromRate: Int, toRate: Int) {
         private const val BLOCK = 4096
 
         /** `firwin(numTaps, cutoff, window=('kaiser', 5.0))` (cutoff relative to Nyquist), times [gain]. */
-        internal fun lowPass(numTaps: Int, cutoff: Double, gain: Int): DoubleArray {
+        fun lowPass(numTaps: Int, cutoff: Double, gain: Int): DoubleArray {
             val alpha = 0.5 * (numTaps - 1)
             val i0Beta = besselI0(KAISER_BETA)
             val h = DoubleArray(numTaps) { n ->
@@ -160,7 +160,7 @@ class PolyphaseResampler(fromRate: Int, toRate: Int) {
         private fun sinc(x: Double): Double = if (x == 0.0) 1.0 else sin(PI * x) / (PI * x)
 
         /** Modified Bessel function of the first kind, order 0 (power series; converges fast for β = 5). */
-        internal fun besselI0(x: Double): Double {
+        fun besselI0(x: Double): Double {
             val q = x * x / 4.0
             var term = 1.0
             var sum = 1.0

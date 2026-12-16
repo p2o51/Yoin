@@ -2,8 +2,8 @@ package com.gpo.yoin.player.sing
 
 import com.gpo.yoin.player.sing.SingDeviceGate.Verdict
 import com.gpo.yoin.player.sing.SingDeviceGate.Why
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

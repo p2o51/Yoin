@@ -40,8 +40,9 @@ kotlin {
         }
     }
 
-    // jvmCommon: code for the two JVMs only (Android and the desktop), which may use java.* (DLNA's XML and sockets);
-    // iOS never sees it. The default hierarchy (common → native / apple / ios) stays as it is.
+    // jvmCommon: code for the two JVMs only (Android and the desktop), which may use java.* (DLNA's XML and sockets;
+    // Sing's memory-mapped vocal tracks and FloatBuffer DSP); iOS never sees it. The default hierarchy (common → native /
+    // apple / ios) stays as it is.
     applyDefaultHierarchyTemplate {
         common {
             group("jvmCommon") {

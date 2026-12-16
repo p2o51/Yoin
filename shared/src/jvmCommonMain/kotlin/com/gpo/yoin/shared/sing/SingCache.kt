@@ -1,4 +1,4 @@
-package com.gpo.yoin.player.sing
+package com.gpo.yoin.shared.sing
 
 import java.io.File
 import java.security.MessageDigest
@@ -124,10 +124,10 @@ class SingCache(
         const val PARTIAL_SUFFIX = ".vpart"
 
         /**
-         * A stream's key: the request (profile, provider, song) and the model that made it, so a new
-         * model never plays an old result.
+         * A stream's key: the request's key (profile, provider, song) and the model that made it, so a
+         * new model never plays an old result.
          */
-        fun keyFor(request: SingRequest, modelSha256: String): String = "${request.key}|$modelSha256"
+        fun keyFor(requestKey: String, modelSha256: String): String = "$requestKey|$modelSha256"
 
         private fun name(key: String): String =
             MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }.take(40)

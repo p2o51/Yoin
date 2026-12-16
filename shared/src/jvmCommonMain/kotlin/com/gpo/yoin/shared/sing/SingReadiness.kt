@@ -1,6 +1,6 @@
-package com.gpo.yoin.player.sing
+package com.gpo.yoin.shared.sing
 
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
 
 /**
  * When live on-device Sing is ready, and where to separate so it gets there soonest.

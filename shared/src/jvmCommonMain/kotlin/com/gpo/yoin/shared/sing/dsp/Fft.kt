@@ -1,4 +1,4 @@
-package com.gpo.yoin.player.sing.dsp
+package com.gpo.yoin.shared.sing.dsp
 
 import kotlin.math.PI
 import kotlin.math.cos
