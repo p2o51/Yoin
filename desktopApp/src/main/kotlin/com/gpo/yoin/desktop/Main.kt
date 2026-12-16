@@ -154,7 +154,9 @@ fun main(args: Array<String>) {
         store = store,
         secrets = secrets,
         appleTokens = AppleMusicTokens,
-        player = RoutingDesktopPlayer(player, spotify),
+        // DLNA speakers on the network for Navidrome / Subsonic songs (Android's DlnaManager); discovery only when the
+        // Play on popover asks.
+        player = RoutingDesktopPlayer(player, spotify, com.gpo.yoin.desktop.dlna.DlnaCast(appScope)),
         scope = appScope,
         openUrl = ::openInBrowser,
         launchSpotify = ::launchSpotifyApp,

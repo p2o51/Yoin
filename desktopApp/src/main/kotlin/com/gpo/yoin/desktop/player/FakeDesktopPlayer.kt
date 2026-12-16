@@ -44,6 +44,25 @@ class FakeDesktopPlayer(
         }
     }
 
+    private var remoteHandler: ((RemoteCommand, Long) -> Boolean)? = null
+
+    override fun interceptRemoteCommands(handler: ((command: RemoteCommand, positionMs: Long) -> Boolean)?) {
+        remoteHandler = handler
+    }
+
+    /** A media key or Now Playing command, as the real player gets it from the system. */
+    fun remote(command: RemoteCommand, positionMs: Long = 0) {
+        if (remoteHandler?.invoke(command, positionMs) == true) return
+        when (command) {
+            RemoteCommand.PLAY -> resume()
+            RemoteCommand.PAUSE -> pause()
+            RemoteCommand.TOGGLE -> togglePlayPause()
+            RemoteCommand.NEXT -> next()
+            RemoteCommand.PREVIOUS -> previous()
+            RemoteCommand.SEEK -> seekTo(positionMs)
+        }
+    }
+
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) {
         calls += "play(${queue.size}@$startIndex)"
         val mode = _state.value.playMode

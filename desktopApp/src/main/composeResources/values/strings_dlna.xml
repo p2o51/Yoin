@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DLNA output (Android's Devices sheet for Subsonic: strings_component.xml cmp_devices_*, strings_nowplaying.xml
+         np_device_*, strings_shell.xml player_dlna_*), and the Play on popover's Windows words. -->
+    <string name="devices_dlna_section">Speakers on this network</string>
+    <string name="devices_dlna_casting">Casting</string>
+    <string name="devices_dlna_empty">No devices found.</string>
+    <string name="devices_switch_back">Switch back to this Mac</string>
+    <string name="devices_switch_back_win">Switch back to this PC</string>
+    <string name="devices_this_mac_sub_win">Windows sound output</string>
+    <string name="devices_play_here_win">Play on this PC</string>
+    <string name="dlna_error_discovery">Unable to find speakers. Connect to the same Wi-Fi network and try again.</string>
+    <string name="dlna_error_group">Unable to connect to the Sonos group. Check the speaker connection and try again.</string>
+    <string name="dlna_error_stop">The speaker did not confirm stopping. Retry before switching playback.</string>
+    <string name="dlna_error_playback">Unable to control the speaker. Check its connection and access to the Subsonic server.</string>
+    <string name="dlna_play_first">Play a Subsonic track before choosing a DLNA speaker.</string>
+</resources>
