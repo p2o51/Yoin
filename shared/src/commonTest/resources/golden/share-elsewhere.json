@@ -2501,11 +2501,21 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [
+                "Qobuz",
+                "Tidal"
+            ],
             "cards": [
-                "QQMusic",
                 "AppleMusic",
+                "QQMusic",
+                "NetEaseMusic",
                 "Deezer",
-                "NetEaseMusic"
+                "Tidal",
+                "Qobuz"
+            ],
+            "rows": [
+                "Tidal",
+                "Qobuz"
             ],
             "webOnly": [
                 "Tidal",
@@ -2521,15 +2531,15 @@
             "slots": [
                 {
                     "service": "Tidal",
-                    "state": "Empty"
-                },
-                {
-                    "service": "AppleMusic",
-                    "state": "Found"
+                    "state": "SearchOnWeb"
                 },
                 {
                     "service": "QQMusic",
                     "state": "Loading"
+                },
+                {
+                    "service": "AppleMusic",
+                    "state": "Found"
                 },
                 {
                     "service": "NetEaseMusic",
@@ -2544,17 +2554,23 @@
                 "QQMusic",
                 "Tidal"
             ],
-            "cards": [
-                "QQMusic",
-                "Tidal",
-                "AppleMusic",
-                "NetEaseMusic",
-                "Deezer"
-            ],
-            "webOnly": [],
-            "empty": [
+            "unsearchable": [
                 "Tidal"
             ],
+            "cards": [
+                "QQMusic",
+                "AppleMusic",
+                "NetEaseMusic",
+                "Deezer",
+                "Tidal"
+            ],
+            "rows": [
+                "Tidal"
+            ],
+            "webOnly": [
+                "Tidal"
+            ],
+            "empty": [],
             "phase": "Partial",
             "nothingFound": false
         },
@@ -2570,10 +2586,12 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [],
             "cards": [
                 "AppleMusic",
                 "QQMusic"
             ],
+            "rows": [],
             "webOnly": [],
             "empty": [],
             "phase": "Loading",
@@ -2595,9 +2613,16 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [
+                "Tidal"
+            ],
             "cards": [
                 "AppleMusic",
-                "QQMusic"
+                "QQMusic",
+                "Tidal"
+            ],
+            "rows": [
+                "Tidal"
             ],
             "webOnly": [
                 "Tidal"
@@ -2621,15 +2646,122 @@
                 }
             ],
             "friends": [],
+            "unsearchable": [],
             "cards": [
-                "QQMusic",
-                "AppleMusic"
+                "AppleMusic",
+                "QQMusic"
             ],
+            "rows": [],
             "webOnly": [],
             "empty": [
                 "AppleMusic"
             ],
             "phase": "Done",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "AppleMusic",
+                    "state": "SearchOnWeb"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Failed"
+                },
+                {
+                    "service": "NetEaseMusic",
+                    "state": "Found"
+                },
+                {
+                    "service": "Deezer",
+                    "state": "Empty"
+                },
+                {
+                    "service": "Tidal",
+                    "state": "Loading"
+                },
+                {
+                    "service": "Qobuz",
+                    "state": "Found"
+                }
+            ],
+            "friends": [],
+            "unsearchable": [
+                "Qobuz",
+                "Tidal"
+            ],
+            "cards": [
+                "AppleMusic",
+                "QQMusic",
+                "NetEaseMusic",
+                "Deezer",
+                "Tidal",
+                "Qobuz"
+            ],
+            "rows": [
+                "Tidal",
+                "Qobuz"
+            ],
+            "webOnly": [
+                "AppleMusic"
+            ],
+            "empty": [
+                "Deezer"
+            ],
+            "phase": "Partial",
+            "nothingFound": false
+        },
+        {
+            "slots": [
+                {
+                    "service": "Qobuz",
+                    "state": "SearchOnWeb"
+                },
+                {
+                    "service": "AppleMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "LineMusic",
+                    "state": "SearchOnWeb"
+                },
+                {
+                    "service": "QQMusic",
+                    "state": "Loading"
+                },
+                {
+                    "service": "AmazonMusic",
+                    "state": "SearchOnWeb"
+                }
+            ],
+            "friends": [
+                "Qobuz"
+            ],
+            "unsearchable": [
+                "AmazonMusic",
+                "LineMusic",
+                "Qobuz"
+            ],
+            "cards": [
+                "AppleMusic",
+                "QQMusic",
+                "Qobuz",
+                "LineMusic",
+                "AmazonMusic"
+            ],
+            "rows": [
+                "Qobuz",
+                "LineMusic",
+                "AmazonMusic"
+            ],
+            "webOnly": [
+                "Qobuz",
+                "LineMusic",
+                "AmazonMusic"
+            ],
+            "empty": [],
+            "phase": "Loading",
             "nothingFound": false
         }
     ],

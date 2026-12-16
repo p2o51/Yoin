@@ -263,8 +263,8 @@ Notes are the listener's own writing and sync with the phone, so the Mac can fix
   light Markdown: bold, italic, headings, bullets, to-dos). In the note card the field edits the stored text through
   that display: a mention is one chip the caret steps over, and every edit passes `:shared`
   `NoteEditorText.reconcile`, so a Backspace at a chip takes the whole link and typing never lands inside one — the
-  link reaches the phone byte for byte. Not on the Mac yet: writing new mentions (the @ popup), the formatting row,
-  tapping a mention to open it, "Mentioned in".
+  link reaches the phone byte for byte. Read-only notes draw a mention as Android's pill (cover + name, no "@"); see
+  "Notes: @ mentions, pills, formatting, to-dos, 被提及" below for writing, opening and backlinks.
 - Dev: `-Pyoin.dev.notes=edit:<n>,delete:<n>,align:<n>,sticky:<albumId>:<n>,unsticky:<albumId>:<n>,undo,close,wait:<ms>`
   (after play and route; the playing song's n-th note by second). `yoin.dev.demoMarks` now seeds one note with a
   mention.
@@ -275,6 +275,31 @@ Mac's file carries Android's `song_note` record with `ts` = `updatedAt` and the 
 the deleted sticky, the phone takes the edit, loses the sticky, gets it back after Undo), `NoteEditUiTest` (menu →
 Edit → Done, double-click / Esc / ⌘↩, Align to now, Delete → Undo, emptied → deleted, Backspace takes a whole mention;
 PNGs light and dark).
+
+## Notes: @ mentions, pills, formatting, to-dos, 被提及 (2026-12-16)
+Android's notes revamp (YOI-94 picker, pills, backlinks) on the Mac, in desktop idioms. Code: `desktopApp/…/notes/`.
+- **@ picker** (`MentionPicker.kt`): typing `@` at a word start in any note field (Note panel composer and card,
+  scrapbook sticky writer and card, the album review field) opens a popover under the `@` (`PopupLayer`,
+  `MentionPickerHost`). Blank: the song playing and this Mac's plays; typed: Library's lists at once, then the
+  service's search (200 ms debounce). Rows ranked by `:shared` `YoinMentionRanking` (5 per kind, best kind first);
+  account chips list the Mac's other accounts (their plays, notes and kept albums; no covers). ↑ ↓ move, ↩ / ⇥
+  mention, Esc closes and leaves the `@` typed (it stays shut until another `@`); a press on a row mentions it without
+  taking the field's focus. The link keeps Android's ids and `acc` (the account's sync binding id, else the Subsonic
+  fingerprint id). No pinyin matching on the JVM (the romanizer returns null; Chinese names match by their characters).
+- **Formatting bar** (`NoteField.kt`): Mention, Bold, Italic, Heading, List, To-do (Android's order) under the field,
+  `:shared` `NoteEditorText.apply`; tools the caret sits in read pressed; each names itself on hover. No ⌘B / ⌘I
+  (⌘B is the rail). The Note panel's composer is multi-line now: ↩ saves, ⇧↩ breaks the line.
+- **Pills** (`NoteMarkupView.kt`, a port of Android `NoteMarkupText`): a mention that lands (`MentionResolver`: own id,
+  then by name, then another account via `MentionAccounts.owner`) is a pill; unresolved is plain words. A press opens
+  it (album → scrapbook; song → its album's scrapbook at the song; artist → page; another account's after a confirm
+  that switches); hovering 450 ms shows a peek card. A to-do's box ticks on press (saved, `updatedAt` stamped).
+- **被提及 / Mentioned in** (`Backlinks.kt`, `BacklinksView.kt`, rules in `:shared` `NoteBacklinks`): at the scrapbook's
+  foot (the album and its songs) and under the Note panel's notes (the song); every account's writings, YOI-100's
+  cross-account rule. A clipping opens where it was written.
+- **Search**: Library's instant hits and their highlight fold like `:shared` search (Björk for "bjork", full width);
+  a noted song wears the note mark (`SearchTags.noted`).
+- Tests: `NoteMentionsTest`, `NoteMentionsUiTest` (picker keys, Esc, pill opens, peek, backlink opens, to-do ticks,
+  the bar; PNGs light and dark), `NoteBacklinksTest` (`:shared`), `SearchMemoriesUiTest.aNotedSongWearsTheNoteMark`.
 
 ## Complete libraries, cache, large libraries (Mac 0.8 WP4, 2026-12-05)
 
@@ -312,7 +337,7 @@ PNGs light and dark).
 
   Without `--delay` the whole read took 0.25 s. Before this package the same mock showed 2,000 albums at most, Songs
   was 100 random songs, and every visit to Library read everything again.
-- Not here yet: Library sorts beyond Recents / A–Z, a list view and fast scroller; Spotify's lists are read whole once
+- Not here yet: Spotify's lists are read whole once
   a session (as before; Spotify pages internally).
 
 Tests: `LibraryPagingTest` (2,600 Subsonic albums in 500s; the Songs pager's pages and each song once; a broken album
@@ -450,7 +475,7 @@ place, so the song that plays never stops or jumps (`docs/mac-player.md`, "Queue
 | **Play next** (track menu; album / playlist / artist menu for all its songs): right after the current song; several in a row → the last one added plays first; snackbar "N songs will play next" | the same (`YoinApp.playNext`, `DesktopPlayer.playNext`), same snackbar |
 | **Add to queue**: after the user-added songs that follow the current one ("Next in queue"), before the rest of the album / playlist; snackbar "Added N songs to the queue". Apple Music on Android can only append there (MusicKit for Android: after current or at the end) | the same for every source — MusicKit on macOS can insert anywhere in its entries, so Apple Music follows the Subsonic rule |
 | Nothing playing: the songs go into the idle player, nothing starts | the same: they become the queue, paused; Play starts them |
-| **Queue sheet**: Now playing · Next in queue (Clear) · Next from: album / Next up; played songs hidden | the queue card: Now playing · Next in queue (Clear) · Next up (the Mac doesn't track "playing from" yet, so no album name) |
+| **Queue sheet**: Now playing · Next in queue (Clear) · Next from: album / Next up; played songs hidden | the queue card: Playing from <album or playlist> · Now playing · Next in queue (Clear) · Next from: <name> / Next up (Next up once the queue holds songs the album didn't bring) |
 | **Remove**: swipe a row left; any song but the current one | hover ✕, right-click → Remove from queue, or Delete / ⌫ over the row; not the current song |
 | **Move**: drag a row's handle within its part (queued or the rest); Media3 `moveMediaItem(from, to)` | drag the row (hover shows the handle) within its part; same semantics |
 | **Clear** (Next in queue): removes every user-added song still to play | the same (`clearQueued`) |
@@ -607,6 +632,10 @@ longer rows (`AppleMusicMapper.song`).
   a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
   lost. “…” carries on from here when it's back." and resumes where it was.
 - **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
+- **OpenSubsonic `reportPlayback`** (as Android): a server that lists the `playbackReport` extension hears each song
+  start, play, pause, seek and stop with its position (ignoreScrobble=true; the play itself still goes through
+  `scrobble`); a plain Subsonic server keeps hearing "now playing" only. The extension is asked once a session, a no
+  again after ten minutes.
 - **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs, and on Apple Music
   songs since YOI-34 (MusicKit's entries rewritten in place); repeat one loops in the engine without a reload or a gap
   (`docs/mac-player.md`, "Routing and queues").
@@ -858,6 +887,33 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
 - **Not done** (rest of WP12): save / remove an album in the library (Spotify, Apple Music); the Share elsewhere panel
   (song.link); Open in Yoin / incoming links.
 
+## Share, share images and album links (2026-12-16)
+
+- **Share…** in a song's and an album's menu (`shell/SharePopover.kt`, `Popover.Share`): Copy link (above), **Copy
+  song.link / album.link** (Android `AggregateLinkClient.pageUrlFor`: `https://song.link/s/<spotify id>` or
+  `/i/<apple id>`, album.link for albums; only items with a Spotify or Apple Music catalog page), and **Share as image**:
+  the phone's images for the song (About as the Receipt, the note as Big type) and the album (About, your review and
+  score), in the phone's tones and Card / Story, with a live preview; **Copy image** puts a PNG on the clipboard, **Save
+  image…** opens the save dialog (`Yoin - <title> - <ms>.png`, Pictures). Rules and sizes are `:shared`
+  `YoinShareCards` (Card 1440 px wide, Story 1080 × 1920).
+- **The share-card kit** (`share/`): `ShareCardFrame`, `ShareCardTheme`, `ShareTone.colors`, `ShareHead` / `ShareFoot`
+  / `ShareCover` / `ShareMark`, and `ShareCardExport` (`render` / `renderNow` off-screen through `ImageComposeScene`,
+  `copy`, `save`, `writeTo`). The lyrics card builds on it.
+- **Album links** on the album's scrapbook, under its notes (`pages/AlbumLinks.kt`, `data/AlbumLinkOptions.kt`):
+  Android's hint ("You have 3 notes and a rating on another version", Not the same / Link them), the linked line with
+  Unlink, and Link to… (likely matches first, search). Pairs use Android's ids, per account, synced both ways as
+  `album_link` (`:shared` `AlbumLinkSyncAdapter`). The Mac has no `track_album_links`, so a song's notes and scores
+  count toward an album only when the Mac saw the song played from it. **A linked copy's records show on the other
+  copy** (Android `mergeLinkedScrapbook` / `linkedMarks`; `AlbumLinkData.view`, read only): its song scores and notes
+  on the same songs (`mapTracks`; this copy's own score wins, notes add up), its album notes, its About where this
+  copy has none, and its album score and review where this copy has none. Edits land where a note lives (note edits
+  find a note by its id). Not merged: the copy's plays and Memory titles.
+- **Song About** (`song_about`) syncs read only, every language kept (`sync/MacSongAboutSyncAdapter.kt`): shown under
+  the song's About receipt ("From your phone") and used for the About image.
+- **Not done**: no outbound Open in Yoin link (decided 2026-12-16: the phone has none either); no macOS share menu
+  for now; the Share elsewhere tiles wait for PR #603; the other song layouts and the lyrics layouts (the lyrics card
+  is built separately).
+
 ## Home: Echoes, Recently Played, the phone's layout (Mac 0.8 WP13, 2026-12-05)
 
 - **The phone's layout.** Home's sections, order and switches are Android's own model (`:shared` `HomeLayout`, the same
@@ -869,9 +925,16 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   the account's layout at Home's width (`forTwoColumn`: a never-customized layout shows Android's large-screen default
   in two columns), then the sections the Mac draws that have something today (Android's per-section `hasContent`),
   then the rows `homeFeedRows` makes of the layout's pairs (Activities | Jump Back In by default). All Memories' slot
-  shows the Mac's Memories deck; Lyric Cards (Gemini Nano), Made For You and On Your Other Accounts aren't drawn on the
-  Mac (their place and switch still sync; Edit Home says "Shows on your phone").
-- **Edit Home** (`shell/Overlays.kt`): On Home (the shown sections in order, ↑ ↓, a switch) and Hidden (a switch brings
+  shows the Mac's Memories deck. Made For You shows Apple Music's personal mixes (`/v1/me/recommendations`, `pl.pm-…`,
+  read again after ten minutes); Spotify's are phone-only (App Remote; the public Web API answers 404 for Spotify-made
+  playlists since 2024-11-27), so a Spotify account's Home has no such row. On Your Other Accounts shows the albums the
+  other accounts here played in the last 90 days (most played first, six an account, twelve in all, in turn), with the
+  account's name; a click asks before switching (Android's notice), then plays it there. Lyric Cards (Gemini Nano)
+  aren't drawn on the Mac (their place and switch still sync; Edit Home says "Shows on your phone"). Each row's size
+  (Android's S–XL as rows) is drawn for Activities, Jump Back In, Recently Added and the shelves; 回响 and the Memories
+  deck keep theirs.
+- **Edit Home** (`shell/Overlays.kt`): On Home (the shown sections in order, ↑ ↓, a switch; under the words ‹ n rows ›
+  and, in two columns, Place beside previous / Make full width — Android's resize handle and pairing) and Hidden (a switch brings
   one back to its place), each with Android's supporting line; Restore default (Android's reset at Home's width: no
   row, which syncs as a delete — a layout holding a newer build's sections keeps them, as on Android). Edits are
   Android's edit steps at Home's width (two columns remember the pairs they show), written stamped now.
@@ -953,7 +1016,7 @@ Your own score and comment for an album, Android's album rating UX (`AlbumDetail
   sections' handles are dimmed (they have no place to move to until shown).
 - **Not on the Mac**: NeoDB (its line in the sheet, pushing the score and review, "What others say"); the groove
   emblem and its award ceremony with haptics (the cookie and a small stamp instead); a linked album copy's score
-  (album links); typing new @ mentions in the review (existing ones edit as chips); page 1's three-line comment (one
+  (album links); page 1's three-line comment (one
   line in the desktop header).
 - Tests: `AlbumRatingsTest` (Android's store rules, ids, the shown score, the count, Echoes writings, Rediscover),
   `MacCloudSyncTest.should_syncAlbumScoresAndReviewsWithThePhone_inAndroidsFormat` (the golden Android records land on
@@ -1037,8 +1100,9 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
 - **Sync**: your titles both ways, the phone's AI titles and narrations kept and relayed (the cloud sync table above).
 - **Differs from Android**: the Mac learns a song's album from its own plays (no song → album table), so a note or score on a
   song this Mac never played counts toward its album only once the album's songs are loaded (the account in use; another
-  account's albums aren't loaded, Android reads their disk cache); no Groove award ceremony, emblem rings or haptics; the
-  diary doesn't write reviews (the album page's Rate and comment does) and has no NeoDB line or "What others say"; no
+  account's albums aren't loaded, Android reads their disk cache); the Groove emblem is simplified to rings
+  round the score seal (one per song, up to twelve; the share scored cut solid, the rest dotted), with no award ceremony,
+  tilt or haptics; the diary writes a review only on its blank Today page (as Android) and has no NeoDB line or "What others say"; no
   gestures (pull to deal, swipe up to Home) — keys and dots instead; no AI (titles and narrations come from the phone);
   the wall's month cells are six to a row; the timeline is one column.
 - Tests: `MemoriesTest` (eligibility and seeds, the pool's order and the deal, the card — title precedence, score kinds,
@@ -1096,11 +1160,13 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
 - **Choice chips** (also in this round): Settings' Streaming quality, Volume leveling, Translate into, Appearance and Library's
   filters are Android's FilterChip — unselected outlined (outlineVariant, no fill), selected secondaryContainer with a leading
   check — so the choice reads in the dark scheme too (it was two close fills).
-- **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); no fast scroller or its sections; the
+- **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); the fast scroller (`pages/LibraryFastScroller.kt`, sections
+  in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
+  (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
   grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, share sheet, clipboard links,
   per-account match panel or unlimited Inbox / archived section (the Mac finds entries in the account in use only); the
-  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); no Explicit on Spotify
-  library albums (their list carries no flag).
+  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); a Spotify library album is
+  marked Explicit when any of its songs is (its list carries the album's songs, not an album flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
   the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
@@ -1264,8 +1330,7 @@ Probe: `-Pyoin.dev.latency=auto,perf4[,rounds=N][,quit]` — measures `BottomBar
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
-album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
-"Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
+album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
 AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization (the pipeline is ready, the owner's `notarytool` profile isn't: "Release
 DMG"); a VoiceOver pass and

@@ -34,6 +34,8 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.notes.LocalMentionResolver
 import com.gpo.yoin.data.notes.MentionAccountDirectory
+import com.gpo.yoin.data.notes.MentionArtwork
+import com.gpo.yoin.data.notes.MentionCoverSource
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.notes.RoomMentionNameLookup
@@ -50,6 +52,7 @@ import com.gpo.yoin.data.sync.CloudSyncManager
 import com.gpo.yoin.data.sync.backup.MemoriesPortability
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.experience.ExperienceSessionStore
 import com.gpo.yoin.ui.library.PlaylistDeletions
@@ -314,6 +317,41 @@ internal class FeatureGraph(
         )
     }
 
+    /**
+     * Drawn mentions' covers (YOI-100): the account in use's through its plays and source; another account's
+     * (a mention it owns) through that account's plays, else a source borrowed for it.
+     */
+    val mentionArtwork: MentionArtwork by lazy {
+        val profiles = profileManager()
+        val dao = storage.database.noteMentionDao()
+        MentionArtwork(
+            here = { resolved -> repository.mentionArtworkUrl(resolved.mention.kind, resolved.id, MentionArtworkSizePx) },
+            played = { profileId, kind, id ->
+                when (kind) {
+                    MentionKind.Track -> dao.playedTrackCover(profileId, id.provider, id.rawId)
+                    MentionKind.Album -> dao.playedAlbumCover(profileId, id.provider, id.rawId)
+                    MentionKind.Artist -> null
+                }
+            },
+            onAccount = { profileId, block ->
+                profiles.withSourceFor(profileId) { source ->
+                    block(
+                        object : MentionCoverSource {
+                            override suspend fun cover(kind: MentionKind, id: MediaId): CoverRef? = when (kind) {
+                                MentionKind.Track -> source.library().getTrack(id)?.coverArt
+                                MentionKind.Album -> source.library().getAlbum(id)?.coverArt
+                                MentionKind.Artist -> source.library().getArtist(id)?.coverArt
+                            }
+
+                            override fun url(cover: CoverRef, size: Int): String? = source.resolveCoverUrl(cover, size)
+                        },
+                    )
+                }
+            },
+            size = MentionArtworkSizePx,
+        )
+    }
+
     val noteBacklinks: NoteBacklinkRepository by lazy {
         NoteBacklinkRepository(storage.database.noteMentionDao(), profileManager().activeProfileId) { profileId ->
             mentionAccounts.keyOf(profileId)
@@ -505,3 +543,6 @@ internal class FeatureGraph(
 
 /** The AI service in Settings gets this long to name the songs in a picture's text. */
 private const val INBOX_NAMES_TIMEOUT_SECONDS = 25L
+
+/** A mention's thumbnail and peek card's cover, requested once at the larger (peek) size. */
+internal const val MentionArtworkSizePx = 240

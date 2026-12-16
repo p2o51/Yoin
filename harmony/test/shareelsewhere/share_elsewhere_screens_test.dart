@@ -39,6 +39,7 @@ import 'package:yoin/shareelsewhere/share_elsewhere_repick.dart';
 import 'package:yoin/shareelsewhere/share_elsewhere_sheet.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/theme/theme.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/tips/tip_illustration.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 import 'package:yoin/ui/component/artwork_image.dart';
@@ -56,6 +57,15 @@ const _qq = MusicLinkService.qqMusic;
 const _netease = MusicLinkService.netEaseMusic;
 const _deezer = MusicLinkService.deezer;
 const _spotify = MusicLinkService.spotify;
+
+/// The services the canned searchers here can't search (HarmonyOS has no Spotify search either).
+const _noSearch = {
+  MusicLinkService.spotify,
+  MusicLinkService.tidal,
+  MusicLinkService.amazonMusic,
+  MusicLinkService.qobuz,
+  MusicLinkService.lineMusic,
+};
 
 /// The song held: 夜に駆ける on a Subsonic server (no link of its own; song.link is seeded by Apple Music's match).
 final _yoru = ShareSubject(
@@ -329,14 +339,90 @@ void main() {
       expect(find.text('Same recording'), findsWidgets);
       // QQ Music found three: "2 more".
       expect(find.text('2 more'), findsOneWidget);
-      // HarmonyOS has no Spotify search: its tile is song.link's link.
-      expect(find.text('Spotify'), findsOneWidget);
-      // Services nobody can search and song.link didn't list.
+      // Services Yoin can't search (HarmonyOS has no Spotify search) are rows at the bottom, whatever song.link
+      // lists (YOI-99, "用不了就放到最底下，而且改成那种长条的").
+      expect(session.value.cards.map((s) => s.service).skip(4).toSet(), session.value.unsearchable);
+      expect(session.value.rows.map((s) => s.service).toSet(), session.value.unsearchable);
       await tester.drag(find.byType(ListView).last, const Offset(0, -900));
       await settle(tester, 10);
-      expect(find.text('Search in the app'), findsOneWidget);
-      expect(find.text('Search on Qobuz'), findsOneWidget);
+      expect(find.byKey(const ValueKey('row-Spotify')), findsOneWidget);
+      expect(find.text('Qobuz'), findsOneWidget);
+      expect(find.text('Search in the app'), findsNWidgets(session.value.rows.length));
+      expect(find.bySemanticsLabel('Search on Qobuz'), findsOneWidget);
       expect(find.text('Hold a result to copy its link'), findsOneWidget);
+    });
+
+    testWidgets('should_keepEveryTileInPlaceAndSize_whileAnswersArrive', (tester) async {
+      // Tall enough for every tile; the fade runs (animations on), so the check also holds mid-fade (YOI-99).
+      sized(tester, const Size(412, 1600));
+      final c = container();
+      addTearDown(c.dispose);
+      final services = ShareElsewhereServices.forSubject(_yoru, MusicLinkService.values.toSet());
+      final found = _foundEverywhere();
+      ServiceResult answer(MusicLinkService s) => switch (s) {
+        _deezer => const ServiceEmpty(),
+        _netease => const ServiceFailed(ShareFailure.timeout),
+        _ => ServiceFound(found[s]! as List<ShareCandidate>),
+      };
+      // As the session opens it: the services Yoin can't search are 去平台里搜 rows from the first frame.
+      ServiceResult before(MusicLinkService s) =>
+          _noSearch.contains(s) ? const ServiceSearchOnWeb('https://example.invalid/search') : const ServiceLoading();
+      ShareElsewhereState stateWith(Set<MusicLinkService> arrived, {required bool link}) => ShareElsewhereState(
+        subject: _yoru,
+        query: _yoru.defaultQuery,
+        slots: [for (final s in services) ServiceSlot(s, arrived.contains(s) ? answer(s) : before(s))],
+        aggregate: link ? const AggregateReady('https://song.link/i/1', 14) : const AggregateLoading(),
+        unsearchable: _noSearch,
+      );
+      final state = ValueNotifier(stateWith(const {}, link: false));
+      addTearDown(state.dispose);
+      final tiles = [for (final s in state.value.tiles) s.service];
+      final rows = [for (final s in state.value.rows) s.service];
+      // The services Yoin can't search are the rows, in the listener's order (YOI-99, "用不了就放到最底下").
+      expect(rows, services.where(_noSearch.contains));
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: ValueListenableBuilder<ShareElsewhereState>(
+              valueListenable: state,
+              builder: (_, s, _) => ShareElsewhereContent(state: s, actions: const ShareElsewhereActions()),
+            ),
+          ),
+          c: c,
+          reduced: false,
+        ),
+      );
+      await settle(tester);
+      Rect box(MusicLinkService s) =>
+          tester.getRect(find.byKey(ValueKey(rows.contains(s) ? 'row-${s.wire}' : 'tile-${s.wire}')));
+      final start = {for (final s in services) s: box(s)};
+      // Tiles row by row, in the panel's order.
+      for (final (i, s) in tiles.indexed.skip(1)) {
+        final before = start[tiles[i - 1]]!;
+        expect(start[s]!.top > before.top || (start[s]!.top == before.top && start[s]!.left > before.left), isTrue);
+      }
+      // Then the full-width rows under every tile, one under another.
+      final lowestTile = tiles.map((s) => start[s]!.bottom).reduce((a, b) => a > b ? a : b);
+      final tileWidth = start[tiles.first]!.width;
+      for (final (i, s) in rows.indexed) {
+        expect(start[s]!.top, greaterThanOrEqualTo(lowestTile), reason: '$s under the tiles');
+        expect(start[s]!.width, greaterThan(tileWidth * 1.8), reason: '$s spans the grid');
+        if (i > 0) expect(start[s]!.top, greaterThan(start[rows[i - 1]]!.top));
+      }
+      final arrived = <MusicLinkService>{};
+      for (final (i, s) in tiles.reversed.indexed) {
+        arrived.add(s);
+        state.value = stateWith(arrived, link: i >= 2);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: MotionTokens.fillInPlaceMs ~/ 2));
+        for (final t in services) {
+          expect(box(t), start[t], reason: '$t mid-fade after $s');
+        }
+        await settle(tester, 10);
+        for (final t in services) {
+          expect(box(t), start[t], reason: '$t after $s');
+        }
+      }
     });
 
     testWidgets('should_shareTheTilesLink_when_itsShareIsTapped', (tester) async {
@@ -631,6 +717,24 @@ void main() {
           lang: v.lang,
         );
         await capture(tester, 'panel-searching-$s');
+
+        // The first frame: nothing has answered, and the services Yoin can't search already sit at the bottom (YOI-99).
+        await raise(
+          tester,
+          _session(
+            _yoru,
+            {for (final k in _foundEverywhere().keys) k: null},
+            friends: [_qq, _netease],
+            aggregate: _CannedAggregate(never: true),
+          ),
+          c,
+          brightness: v.brightness,
+          lang: v.lang,
+        );
+        await capture(tester, 'panel-0ms-$s');
+        await tester.drag(find.byType(ListView).last, const Offset(0, -1200));
+        await settle(tester, 10);
+        await capture(tester, 'panel-0ms-bottom-$s');
 
         // Found everywhere, friends first.
         final found = await raise(

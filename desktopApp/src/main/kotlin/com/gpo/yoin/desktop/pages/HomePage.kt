@@ -83,6 +83,13 @@ import com.gpo.yoin.desktop.data.HomeFeed
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.JumpCell
 import com.gpo.yoin.desktop.data.LibraryItem
+import com.gpo.yoin.desktop.data.OtherAccountPick
+import com.gpo.yoin.desktop.res.dialog_cancel
+import com.gpo.yoin.desktop.res.home_made_for_you
+import com.gpo.yoin.desktop.res.home_other_profiles
+import com.gpo.yoin.desktop.res.home_other_switch_body
+import com.gpo.yoin.desktop.res.home_other_switch_confirm
+import com.gpo.yoin.desktop.res.home_other_switch_title
 import com.gpo.yoin.desktop.data.memories.MacMemory
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.shell.hoverCard
@@ -184,6 +191,8 @@ internal data class HomeData(
     val playlists: List<LibraryItem>,
     /** Reads that failed: their sections say so, the rest of Home shows (YOI-95). */
     val failed: Set<HomeFeed.Part> = emptySet(),
+    /** Made For You: the service's playlists for this listener (Apple Music's personal mixes); none elsewhere. */
+    val madeForYou: List<LibraryItem> = emptyList(),
 )
 
 /**
@@ -206,12 +215,24 @@ private suspend fun loadHome(app: YoinApp): HomeData? {
         val newest = async { part(HomeFeed.Part.NEWEST) { lib.recentlyAdded(24) } }
         val frequent = async { part(HomeFeed.Part.FREQUENT) { lib.frequent(20) } }
         val playlists = async { part(HomeFeed.Part.PLAYLISTS) { lib.playlists() } }
+        // Made For You is extra: when it can't be read its section just doesn't show (Android's empty row).
+        val madeForYou = async {
+            try {
+                lib.madeForYou()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                com.gpo.yoin.desktop.app.CrashLog.warn("home", "Home made-for-you read failed: ${com.gpo.yoin.desktop.data.LibraryException.describe(e)}")
+                emptyList()
+            }
+        }
         val reads = mapOf(HomeFeed.Part.RECENT to recent.await(), HomeFeed.Part.NEWEST to newest.await(), HomeFeed.Part.FREQUENT to frequent.await(), HomeFeed.Part.PLAYLISTS to playlists.await())
         if (reads.values.all { it.isFailure }) throw reads.getValue(HomeFeed.Part.NEWEST).exceptionOrNull()!!
         fun of(p: HomeFeed.Part) = reads.getValue(p).getOrDefault(emptyList())
         HomeData(
             of(HomeFeed.Part.RECENT), of(HomeFeed.Part.NEWEST), of(HomeFeed.Part.FREQUENT), of(HomeFeed.Part.PLAYLISTS),
             failed = reads.filterValues { it.isFailure }.keys,
+            madeForYou = madeForYou.await(),
         )
     }
 }
@@ -287,6 +308,8 @@ private class HomeSections(
     val newest: List<LibraryItem>,
     /** Sections whose read failed: shown with a note rather than hidden. */
     val failed: Set<HomeSection> = emptySet(),
+    val madeForYou: List<LibraryItem> = emptyList(),
+    val others: List<OtherAccountPick> = emptyList(),
 ) {
     fun hasContent(s: HomeSection): Boolean = s in failed || hasOwnContent(s)
 
@@ -298,8 +321,10 @@ private class HomeSections(
         HomeSection.RecentlyPlayed -> recentlyPlayed.isNotEmpty()
         HomeSection.YourPlaylists -> playlists.isNotEmpty()
         HomeSection.MemoryGrid -> true
+        HomeSection.MadeForYou -> madeForYou.isNotEmpty()
+        HomeSection.OtherProfiles -> others.isNotEmpty()
         // Not drawn on the Mac (HomeLayouts.DRAWN): kept in the layout, shown on the phone.
-        HomeSection.OtherProfiles, HomeSection.LyricHighlight, HomeSection.MadeForYou -> false
+        HomeSection.LyricHighlight -> false
     }
 }
 
@@ -437,7 +462,12 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
         value = fresh
     }
     val failedSections = remember(d.failed) { HomeFeed.failedSections(d.failed) }
-    val sections = HomeSections(activities, jbi, recentlyPlayed, playlists, echoes, d.newest, failedSections)
+    // On Your Other Accounts: what the other accounts played here lately (another account's library isn't open, so a
+    // cover shows only when its reference is already a URL: Spotify and Apple Music; a Subsonic cover is its backdrop).
+    val others = remember(storeKey.plays, storeKey.accounts, storeKey.activeAccountId, dayStamp) {
+        HomeFeed.otherAccounts(storeKey.plays, storeKey.accounts, storeKey.activeAccountId, app.clock(), { com.gpo.yoin.desktop.image.ArtworkUrls.asUrl(it, 400) })
+    }
+    val sections = HomeSections(activities, jbi, recentlyPlayed, playlists, echoes, d.newest, failedSections, d.madeForYou, others)
     // The account's layout (the phone's, through cloud sync), as Home shows it at this width: Android's
     // HomeLayout.forTwoColumn, then the sections this Mac draws that have something today, then the rows the pairs make.
     val layout = remember(storeKey.homeLayouts, storeKey.activeAccountId, storeKey.accounts, two) {
@@ -445,8 +475,9 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
     }
     val displayed = layout.enabledSections.filter { it in HomeLayouts.DRAWN && sections.hasContent(it) }
     val rows = homeFeedRows(displayed, layout.pairs, two)
+    // Each row's size (Edit Home, Android's S–XL as rows): a pair takes its left half's, as on the phone.
     @Composable
-    fun section(s: HomeSection, width: Float, modifier: Modifier = Modifier) {
+    fun section(s: HomeSection, width: Float, units: Int, modifier: Modifier = Modifier) {
         if (s == HomeSection.Rediscover) {
             echoes?.let { EchoesSection(app, it, width, modifier) }
             return
@@ -458,6 +489,8 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
                 HomeSection.RecentlyAdded -> Res.string.home_recently_added
                 HomeSection.RecentlyPlayed -> Res.string.home_recently_played
                 HomeSection.YourPlaylists -> Res.string.home_playlists
+                HomeSection.MadeForYou -> Res.string.home_made_for_you
+                HomeSection.OtherProfiles -> Res.string.home_other_profiles
                 else -> Res.string.home_all_memories
             },
         )
@@ -469,11 +502,13 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
                 return@Column
             }
             when (s) {
-                HomeSection.Activities -> Activities(app, activities, width)
-                HomeSection.JumpBackIn -> JumpBackIn(app, jbi, width)
-                HomeSection.RecentlyAdded -> RecentlyAdded(app, d.newest, width)
-                HomeSection.RecentlyPlayed -> Shelf(app, recentlyPlayed)
-                HomeSection.YourPlaylists -> Shelf(app, playlists)
+                HomeSection.Activities -> Activities(app, activities, width, units)
+                HomeSection.JumpBackIn -> JumpBackIn(app, jbi, width, units)
+                HomeSection.RecentlyAdded -> RecentlyAdded(app, d.newest, width, units)
+                HomeSection.RecentlyPlayed -> Shelf(app, recentlyPlayed, rows = units)
+                HomeSection.YourPlaylists -> Shelf(app, playlists, rows = units)
+                HomeSection.MadeForYou -> Shelf(app, d.madeForYou, rows = units)
+                HomeSection.OtherProfiles -> OtherAccountsShelf(app, others, rows = units)
                 else -> MemoriesSection(app, width)
             }
         }
@@ -495,10 +530,11 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
             items(rows.size) { i ->
                 when (val row = rows[i]) {
                     is HomeFeedRow.Halves -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                        section(row.left, half, Modifier.weight(1f))
-                        section(row.right, half, Modifier.weight(1f))
+                        val units = layout.unitsOf(row)
+                        section(row.left, half, units, Modifier.weight(1f))
+                        section(row.right, half, units, Modifier.weight(1f))
                     }
-                    is HomeFeedRow.Full -> section(row.section, w)
+                    is HomeFeedRow.Full -> section(row.section, w, layout.unitsOf(row.section))
                 }
             }
         }
@@ -617,6 +653,7 @@ fun CoverWithPlay(
 object HomeTags {
     fun cover(key: String) = "cell.cover.$key"
     fun failed(sectionId: String) = "home.failed.$sectionId"
+    fun other(accountId: String, albumId: String) = "home.other.$accountId.$albumId"
 }
 
 @Composable
@@ -626,7 +663,7 @@ private fun tintedCard(coverUrl: String?): androidx.compose.ui.graphics.Color {
 }
 
 @Composable
-private fun Activities(app: YoinApp, acts: List<Activity>, width: Float) {
+private fun Activities(app: YoinApp, acts: List<Activity>, width: Float, units: Int = 2) {
     val gap = 12.dp
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         val r1 = acts.take(2)
@@ -638,7 +675,8 @@ private fun Activities(app: YoinApp, acts: List<Activity>, width: Float) {
             second = r1.getOrNull(1)?.let { a -> { ActivityWide(app, a, Modifier) } },
             modifier = Modifier.height(124.dp),
         )
-        val r2 = acts.drop(2).take(3)
+        // Rows (Edit Home's size): 1 the first row, 2 the bento (with the strips when narrow), 3 the strips too.
+        val r2 = if (units >= 2) acts.drop(2).take(3) else emptyList()
         if (r2.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(116.dp)) {
                 r2.forEachIndexed { i, a ->
@@ -647,7 +685,7 @@ private fun Activities(app: YoinApp, acts: List<Activity>, width: Float) {
             }
         }
         val strips = acts.drop(5)
-        if (strips.isNotEmpty() && width < 700) {
+        if (strips.isNotEmpty() && (units >= 3 || (units == 2 && width < 700))) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) { strips.take(2).forEach { ActivityStrip(app, it, Modifier.weight(1f)) } }
         }
     }
@@ -763,12 +801,13 @@ private fun ActivityStrip(app: YoinApp, a: Activity, modifier: Modifier) {
 
 /** Jump Back In (Android HomeGridJbi): covers on backdrop shapes; marked ones get the wide card with score, day and note. */
 @Composable
-private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
+private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float, units: Int = 4) {
     val cols = ShellLayout.gridColumns(width, 112f, 12f).coerceIn(4, 8)
     val cell = (width - 12f * (cols - 1)) / cols
     val px = minOf(112f, cell * 0.92f)
     val na = stringResource(Res.string.jbi_na)
-    val rows = remember(cells, cols) { packJumpRows(cells, cols) }
+    // As many rows as Edit Home's size asks (1–4).
+    val rows = remember(cells, cols, units) { packJumpRows(cells, cols).take(units.coerceAtLeast(1)) }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         rows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -785,13 +824,18 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
                         }
                         if (span == 2) {
                             Column(Modifier.padding(start = 12.dp, top = 4.dp).weight(1f)) {
+                                // The score is set in the regular weight; no score (N/A) is in the secondary
+                                // text colour instead of the primary (YOI-101).
+                                val ink = if (c.score == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
                                         c.score?.let { ratingLabel(it) } ?: na,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold).withTabularFigures(),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = FontWeight.Normal,
+                                        ).withTabularFigures(),
+                                        color = ink,
                                     )
-                                    c.atMs?.let { Text(monthDay(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) }
+                                    c.atMs?.let { Text(monthDay(it), style = MaterialTheme.typography.labelSmall, color = ink, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) }
                                 }
                                 Text(
                                     c.note ?: listOfNotNull(c.item.year?.toString(), c.item.playCount?.let { stringResource(Res.string.n_plays, it) }).joinToString(" · "),
@@ -830,7 +874,7 @@ fun packJumpRows(cells: List<JumpCell>, cols: Int): List<List<Pair<JumpCell, Int
 
 /** Recently Added (prototype ra-shelf): two rows of compact tiles, then the rest as shelf covers. */
 @Composable
-private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) {
+private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float, units: Int = 2) {
     // Two columns can pair it as a half: the tiles take what fits beside a shelf of at least one cover.
     val cols = when {
         width >= 1100 -> 4
@@ -838,7 +882,8 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
         width >= 560 -> 2
         else -> 1
     }
-    val tiles = items.take(cols * 2)
+    // One or two rows of tiles (Edit Home's size).
+    val tiles = items.take(cols * units.coerceIn(1, 2))
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.width((cols * 200).dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             tiles.chunked(cols).forEach { row ->
@@ -860,25 +905,89 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
     }
 }
 
-/** A horizontal shelf of covers on their backdrops. */
+/**
+ * A horizontal shelf of covers on their backdrops; [rows] (Edit Home's size, 1–2) stacks that many rows that scroll
+ * together.
+ */
 @Composable
-fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Dp = 88.dp) {
-    LazyRow(
-        modifier.bleed(CellOutset), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(start = CellOutset, end = 12.dp + CellOutset, top = CellOutset, bottom = CellOutset),
-    ) {
-        items(items, key = { it.key }) { a ->
-            val hover = remember { MutableInteractionSource() }
-            Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
-                CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size, interactionSource = m) }
-                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                Text(
-                    if (a.kind == ItemKind.PLAYLIST) a.songCount?.let { stringResource(Res.string.n_songs, it) }.orEmpty() else a.subtitle.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Dp = 88.dp, rows: Int = 1) {
+    ShelfRows(items, { it.key }, modifier, size, rows) { a ->
+        val hover = remember { MutableInteractionSource() }
+        Column(Modifier.width(size + 8.dp).itemGestures(app, a, hover)) {
+            CoverWithPlay(app, a) { m -> BackdropArtwork(a.coverUrl, a.kind, size = size, interactionSource = m) }
+            Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            Text(
+                when {
+                    a.kind != ItemKind.PLAYLIST -> a.subtitle.orEmpty()
+                    else -> a.songCount?.let { stringResource(Res.string.n_songs, it) } ?: a.subtitle.orEmpty()
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
+}
+
+/** A shelf's lane: one LazyRow, or [rows] rows scrolling together (a horizontal grid as tall as its rows). */
+@Composable
+private fun <T> ShelfRows(items: List<T>, key: (T) -> Any, modifier: Modifier, size: Dp, rows: Int, cell: @Composable (T) -> Unit) {
+    val padding = PaddingValues(start = CellOutset, end = 12.dp + CellOutset, top = CellOutset, bottom = CellOutset)
+    if (rows <= 1 || items.size <= 1) {
+        LazyRow(modifier.bleed(CellOutset), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = padding) {
+            items(items, key = key) { cell(it) }
+        }
+        return
+    }
+    // A cell: the cover's backdrop (size + 8), then two lines of bodySmall.
+    val lineH = with(androidx.compose.ui.platform.LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+    val cellH = size + 8.dp + 6.dp + lineH * 2
+    val gap = 12.dp
+    androidx.compose.foundation.lazy.grid.LazyHorizontalGrid(
+        androidx.compose.foundation.lazy.grid.GridCells.Fixed(rows),
+        modifier.bleed(CellOutset).height(cellH * rows + gap * (rows - 1) + CellOutset * 2),
+        contentPadding = padding,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        items(items.size, key = { key(items[it]) }) { cell(items[it]) }
+    }
+}
+
+/**
+ * On Your Other Accounts (Android's row): albums another account here played lately, each with its account's name.
+ * They are that account's: a click asks before switching to it (Android's one notice: what's playing stops), then
+ * plays the album there.
+ */
+@Composable
+private fun OtherAccountsShelf(app: YoinApp, picks: List<OtherAccountPick>, size: Dp = 88.dp, rows: Int = 1) {
+    ShelfRows(picks, { it.account.id + "/" + it.item.key }, Modifier, size, rows) { p ->
+        val a = p.item
+        Column(
+            Modifier.width(size + 8.dp).testTag(HomeTags.other(p.account.id, a.id))
+                .desktopClickable(onClickLabel = a.title) { app.launch { askToPlayOnOtherAccount(app, p) } },
+        ) {
+            BackdropArtwork(a.coverUrl, a.kind, size = size)
+            Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            Text(p.account.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Android's notice before playing another account's album: switch to it (what's playing stops), then play. */
+internal suspend fun askToPlayOnOtherAccount(app: YoinApp, p: OtherAccountPick) {
+    app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
+        title = getString(Res.string.home_other_switch_title, p.account.label),
+        body = getString(Res.string.home_other_switch_body, p.item.title),
+        confirm = getString(Res.string.home_other_switch_confirm),
+        cancel = getString(Res.string.dialog_cancel),
+        icon = YoinSymbols.Album,
+        objectTitle = p.item.title,
+        objectSubtitle = p.item.subtitle,
+        objectCover = p.item.coverUrl,
+        onConfirm = {
+            app.switchAccount(p.account.id)
+            app.launch { app.playItem(p.item) }
+        },
+    )
 }
 
 /**

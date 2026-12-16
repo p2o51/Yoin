@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,9 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -80,6 +77,7 @@ import com.gpo.yoin.desktop.shell.NoteEditTags
 import com.gpo.yoin.desktop.shell.noteMenu
 import com.gpo.yoin.desktop.shell.noteMenuLabels
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.notes.toggleTodo
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryMembership
@@ -248,7 +246,9 @@ private fun CollectionPage(
     waiting: Load<TrackCollection>? = null,
     onRetry: () -> Unit = {},
 ) {
-    val store by app.store.data.collectAsState()
+    val stored by app.store.data.collectAsState()
+    // Album links: the linked copies' records shown on this copy, as Android's scrapbook (pages/AlbumLinks.kt).
+    val store = rememberLinkedStore(app, c, stored)
     // YOI-61 phase 4: observe only the playing track id so volume drags, position samples and play/pause don't recompose the page.
     val playingId by remember(app) { app.playback.map { it.current?.id }.distinctUntilChanged() }
         .collectAsState(app.playback.value.current?.id)
@@ -625,7 +625,7 @@ private fun Scrapbook(
         if (i >= 0) list.animateScrollToItem(leading + i)
     }
     var writing by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
+    val draft = remember { com.gpo.yoin.desktop.notes.NoteFieldState("") }
     val noteLabels = noteMenuLabels()
     val stickyHint = stringResource(Res.string.note_sticky_hint)
     val focus = remember { FocusRequester() }
@@ -681,36 +681,45 @@ private fun Scrapbook(
                                 Modifier.widthIn(max = 320.dp).testTag(NoteEditTags.row(n.id))
                                     .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, ref, n, playingHere = false, place = NotePlace.SCRAPBOOK) }
                                     .pointerHoverIcon(PointerIcon.Hand).clickable { app.startEditing(ref, NotePlace.SCRAPBOOK) },
+                                onToggle = { line -> app.toggleTodo(ref, n.text, line) },
                             )
                         }
                     }
                     if (writing) {
                         Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(6.dp)).background(colors.sticky).padding(14.dp)) {
                             Box {
-                                if (text.isEmpty()) Text(stringResource(Res.string.scrap_album_note), color = colors.onSticky.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
-                                BasicTextField(
-                                    text, { text = it },
+                                if (draft.text.isEmpty()) Text(stringResource(Res.string.scrap_album_note), color = colors.onSticky.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
+                                com.gpo.yoin.desktop.notes.NoteField(
+                                    draft,
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSticky),
-                                    cursorBrush = SolidColor(colors.onSticky),
-                                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { app.typing = it.isFocused }
+                                    ink = com.gpo.yoin.desktop.ported.component.NoteInk(colors.ink),
+                                    quiet = colors.onSticky.copy(alpha = 0.45f),
+                                    cursor = colors.onSticky,
+                                    onFocus = { app.typing = it },
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
                                         .onPreviewKeyEvent { e ->
-                                            if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { writing = false; text = ""; true } else false
+                                            if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { writing = false; draft.setText(""); true } else false
                                         },
                                 )
                             }
-                            Text(
-                                stringResource(Res.string.note_save), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = colors.onSticky,
-                                modifier = Modifier.align(Alignment.End).padding(top = 8.dp).pointerHoverIcon(PointerIcon.Hand).clickable {
-                                    if (text.isNotBlank()) app.addAlbumNote(c.head, text)
-                                    text = ""
-                                    writing = false
-                                },
-                            )
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                com.gpo.yoin.desktop.notes.NoteFormatBar(draft, colors.onSticky, focus, Modifier.weight(1f).offset(x = (-6).dp))
+                                Text(
+                                    stringResource(Res.string.note_save), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = colors.onSticky,
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
+                                        if (draft.text.isNotBlank()) app.addAlbumNote(c.head, draft.text)
+                                        draft.setText("")
+                                        writing = false
+                                    },
+                                )
+                            }
                         }
                         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                     } else {
                         Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }, label = stringResource(Res.string.scrap_album_note)) }
                     }
+                    // Album links (Android's link hint, linked line and Link to…): pages/AlbumLinks.kt.
+                    AlbumLinkPiece(app, c, colors)
                 }
             }
             // Android's order: the About right after the opening, before the songs.
@@ -755,6 +764,7 @@ private fun Scrapbook(
                                 Modifier.testTag(NoteEditTags.row(n.id))
                                     .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, NoteRef(t.key, n.id), n, playingHere, NotePlace.SCRAPBOOK) }
                             },
+                            onToggle = { li, line -> shown.getOrNull(li)?.let { n -> app.toggleTodo(NoteRef(t.key, n.id), n.text, line) } },
                         )
                     }
                     if (editing != null) {
@@ -778,6 +788,10 @@ private fun Scrapbook(
                         )
                     }
                 }
+            }
+            // 被提及: every note and review on this Mac that names the album or one of its songs (Android's scrapbook foot).
+            item(key = "backlinks") {
+                com.gpo.yoin.desktop.notes.AlbumBacklinks(app, c, colors.ink, colors.clipping, colors.onClipping, Modifier.padding(top = 8.dp).widthIn(max = 460.dp))
             }
         }
         PageScrollbar(list)

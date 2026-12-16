@@ -190,6 +190,11 @@ class MacCloudSync(
 
     suspend fun uploadAgain() = action { core.uploadAgain() }
 
+    /** [localProfileId]'s active sync binding id (Android `AccountKeys`: what a mention's `acc` names), or null. */
+    suspend fun activeBindingId(localProfileId: String): String? = runCatching {
+        syncStore.bindingFor(localProfileId)?.takeIf { it.state == com.gpo.yoin.shared.sync.SyncBindingEntity.STATE_ACTIVE }?.syncProfileId
+    }.getOrNull()
+
     /** `com.googleusercontent.apps.…:/oauthredirect` came back from the browser. True when it was Google's. */
     fun handleCallback(uri: String): Boolean = signIn.handleCallback(uri)
 
@@ -265,6 +270,9 @@ class MacCloudSync(
         AlbumTitleSyncAdapter(domain),
         MemoryCopySyncAdapter(domain),
         MemoryTitleSyncAdapter(domain),
+        // Album links (the album page's Link to… and hint), both ways; the phone's song About, kept to show and share.
+        com.gpo.yoin.shared.sync.adapters.AlbumLinkSyncAdapter(domain),
+        MacSongAboutSyncAdapter(store, domain),
     )
 
     /** The kinds this Mac has an adapter for (what Settings › Cloud sync › What syncs describes, [MacSyncKinds]). */
@@ -332,9 +340,9 @@ object MacSyncKinds {
     val bothWays: Set<String> = setOf(
         SyncKinds.SONG_NOTE, SyncKinds.ALBUM_NOTE,
         SyncKinds.TRACK_RATING, SyncKinds.ALBUM_RATING, SyncKinds.ALBUM_REVIEW,
-        SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT,
+        SyncKinds.ALBUM_TITLE, SyncKinds.HOME_LAYOUT, SyncKinds.ALBUM_LINK,
         // Of the settings, the Spotify Client ID only (MacSettingsSyncAdapter).
         SyncKinds.SETTING, SyncKinds.ACCOUNT,
     )
-    val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE)
+    val shownOnly: Set<String> = setOf(SyncKinds.ALBUM_ABOUT, SyncKinds.MEMORY_COPY, SyncKinds.MEMORY_TITLE, SyncKinds.SONG_ABOUT)
 }

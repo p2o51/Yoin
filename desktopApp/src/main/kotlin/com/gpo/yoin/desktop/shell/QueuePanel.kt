@@ -74,7 +74,9 @@ import com.gpo.yoin.desktop.res.queue_clear
 import com.gpo.yoin.desktop.res.queue_empty
 import com.gpo.yoin.desktop.res.queue_hint_shuffle
 import com.gpo.yoin.desktop.res.queue_move
+import com.gpo.yoin.desktop.res.queue_next_from
 import com.gpo.yoin.desktop.res.queue_next_up
+import com.gpo.yoin.desktop.res.queue_playing_from
 import com.gpo.yoin.desktop.res.queue_now
 import com.gpo.yoin.desktop.res.queue_queued
 import com.gpo.yoin.desktop.res.queue_remove
@@ -89,6 +91,8 @@ import org.jetbrains.compose.resources.stringResource
 object QueueTags {
     const val CARD = "queue-card"
     const val CLEAR = "queue-clear"
+    const val PLAYING_FROM = "queue-playing-from"
+    const val NEXT_LABEL = "queue-next-label"
     fun row(entryId: Long) = "queue-row-$entryId"
     fun remove(entryId: Long) = "queue-remove-$entryId"
     fun handle(entryId: Long) = "queue-handle-$entryId"
@@ -111,6 +115,25 @@ internal data class QueueSections(val now: QueueRow?, val queued: List<QueueRow>
             val upcoming = ((s.index + 1).coerceAtLeast(0) until s.queue.size).map(row)
             val (queued, next) = upcoming.partition { it.queued }
             return QueueSections(now, queued, next)
+        }
+    }
+}
+
+/**
+ * Where the queue came from (Android `ActivityContext` in the queue sheet): the album's, playlist's or artist's name and
+ * the songs it brought. The queue's last part is "Next from: <name>" while every song in it is one of those (Play next /
+ * Add to queue go to "Next in queue"); once the queue holds others — Spotify moved on in its own app, say — it is "Next up".
+ */
+data class QueueFrom(val name: String, val trackIds: Set<String>) {
+    /** "Next from"'s name for [next] (the queue's last part), or null for plain "Next up". */
+    fun nameFor(next: List<DesktopTrack>): String? = name.takeIf { next.isNotEmpty() && next.all { it.id in trackIds } }
+
+    companion object {
+        /** [items] started from [from] (named by [name]); null without an album or playlist, or without a name. */
+        fun of(from: com.gpo.yoin.desktop.player.PlayContext?, items: List<com.gpo.yoin.desktop.data.TrackItem>, name: (com.gpo.yoin.desktop.player.PlayContext) -> String?): QueueFrom? {
+            from ?: return null
+            val shown = name(from)?.takeIf(String::isNotBlank) ?: return null
+            return QueueFrom(shown, items.mapTo(HashSet()) { it.track.id })
         }
     }
 }
@@ -149,11 +172,23 @@ fun QueueCard(app: YoinApp) {
     run {
         // The list runs to the popover's rounded bottom (rows fade out under its edge instead of being cut flat).
         Column(Modifier.width(380.dp).testTag(QueueTags.CARD).padding(top = 14.dp)) {
-            Text(
-                stringResource(Res.string.queue_title), color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-            )
+            // Android's header: "Playing from" and the album / playlist while the song playing came from it, else "Queue".
+            val playingFrom = app.queueFrom?.takeIf { f -> sections.now?.track?.id?.let { it in f.trackIds } == true }?.name
+            if (playingFrom != null) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).testTag(QueueTags.PLAYING_FROM)) {
+                    Text(stringResource(Res.string.queue_playing_from), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        playingFrom, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+            } else {
+                Text(
+                    stringResource(Res.string.queue_title), color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+            }
             AnimatedVisibility(slice.queueEditable && !canMove && (sections.queued.size + sections.next.size) > 1, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
                 Text(
                     stringResource(Res.string.queue_hint_shuffle), style = MaterialTheme.typography.bodySmall,
@@ -167,7 +202,8 @@ fun QueueCard(app: YoinApp) {
             val reorderNext = rememberReorderState(sections.next)
             val nowLabel = stringResource(Res.string.queue_now)
             val queuedLabel = stringResource(Res.string.queue_queued)
-            val nextLabel = stringResource(Res.string.queue_next_up)
+            val nextFrom = app.queueFrom?.nameFor(sections.next.map { it.track })
+            val nextLabel = nextFrom?.let { stringResource(Res.string.queue_next_from, it) } ?: stringResource(Res.string.queue_next_up)
             val clearLabel = stringResource(Res.string.queue_clear)
             // YOI-61: Yoin's scrollbar on the list (as tall as the list, which is only as tall as its rows).
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -194,7 +230,7 @@ fun QueueCard(app: YoinApp) {
                     queueSection(app, sections.queued, reorderQueued, canMove, labels, slice.queueEditable)
                 }
                 if (sections.next.isNotEmpty()) {
-                    item(key = "next-label") { SectionLabel(nextLabel) }
+                    item(key = "next-label") { Box(Modifier.testTag(QueueTags.NEXT_LABEL)) { SectionLabel(nextLabel) } }
                     queueSection(app, sections.next, reorderNext, canMove, labels, slice.queueEditable)
                 }
             }

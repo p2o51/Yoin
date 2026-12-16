@@ -147,8 +147,12 @@ struct ShareElsewhereState: Sendable, Hashable {
     var serviceQueries: [OpenInLink.Service: String] = [:]
     /// What the listener chose for a tile; otherwise it shows its best match.
     var picks: [OpenInLink.Service: ShareCandidate] = [:]
-    /// The listener's friends' apps: their tiles come first, whatever their state.
+    /// The listener's friends' apps: their tiles come first among the services Yoin can search.
     var friends: Set<OpenInLink.Service> = []
+    /// Services Yoin can't search (`ShareElsewhereSearcher.canSearch` false when the panel opened): never searched,
+    /// they are full-width "去平台里搜" rows under every tile from the first frame, each opening the service's own
+    /// search (`rows`).
+    var unsearchable: Set<OpenInLink.Service> = []
 
     func queryFor(_ service: OpenInLink.Service) -> String { serviceQueries[service] ?? query }
 
@@ -159,34 +163,38 @@ struct ShareElsewhereState: Sendable, Hashable {
         picks[service] ?? slot(service)?.result.candidates?.first
     }
 
-    /// The service tiles: the friends' apps first; then loaded ones (in panel order), the ones still searching, the
-    /// failed and the empty, so a tile that is still loading never sits in front of one that can be sent.
+    /// Every service in the panel's fixed order: the services Yoin can search first, the listener's friends' apps
+    /// leading (in their order), then the rest as `slots` hold them; after them every `unsearchable` service, in the
+    /// same relative order ("用不了就放到最底下", owner 2026-12-16). Only that order decides where a service sits,
+    /// never what it answered or when (YOI-99): a tile fills in where it stands, and one that found nothing stays put
+    /// as a quiet tile of its own. `tiles` and `rows` split it.
     var cards: [ServiceSlot] {
-        func rank(_ s: ServiceSlot) -> Int {
-            switch s.result {
-            case .found: 0
-            case .loading: 1
-            case .failed: 2
-            default: 3
-            }
-        }
         // A stable sort: the slots already hold the friends' apps in the listener's order.
-        return slots.filter { !$0.result.isSearchOnWeb }.enumerated().sorted { a, b in
+        slots.enumerated().sorted { a, b in
+            let ua = unsearchable.contains(a.element.service) ? 1 : 0
+            let ub = unsearchable.contains(b.element.service) ? 1 : 0
+            if ua != ub { return ua < ub }
             let fa = friends.contains(a.element.service) ? 0 : 1
             let fb = friends.contains(b.element.service) ? 0 : 1
             if fa != fb { return fa < fb }
-            let ra = rank(a.element), rb = rank(b.element)
-            if ra != rb { return ra < rb }
             return a.offset < b.offset
         }.map(\.element)
     }
+
+    /// The grid's tiles: the services Yoin searches, in `cards` order.
+    var tiles: [ServiceSlot] { cards.filter { !unsearchable.contains($0.service) } }
+
+    /// The "去平台里搜" rows under the grid: the `unsearchable` services, in `cards` order.
+    var rows: [ServiceSlot] { cards.filter { unsearchable.contains($0.service) } }
 
     /// The listener changed the search: song.link's page names the subject, not the new words, so it steps aside.
     var queryEdited: Bool { query != subject.defaultQuery }
 
     var phase: SharePhase {
+        // The rows are never searched: loading is every searched service still out.
+        let searched = slots.filter { !unsearchable.contains($0.service) }
         let pending = slots.filter { $0.result == .loading }.count
-        if !slots.isEmpty && pending == slots.count { return .loading }
+        if !searched.isEmpty && searched.allSatisfy({ $0.result == .loading }) { return .loading }
         if pending > 0 || aggregate == .loading { return .partial }
         return .done
     }
@@ -197,10 +205,10 @@ struct ShareElsewhereState: Sendable, Hashable {
         return (url, count)
     }
 
-    /// Services Yoin can't search, offered as "Search on …" rows.
+    /// Services Yoin can't search (their tiles open the service's own search).
     var webOnly: [ServiceSlot] { slots.filter(\.result.isSearchOnWeb) }
 
-    /// Services that answered with nothing: one quiet line at the bottom.
+    /// Services that answered with nothing.
     var empty: [OpenInLink.Service] { slots.filter { $0.result == .empty }.map(\.service) }
 
     /// Every searched service is done and none found anything (and there is no aggregate banner).

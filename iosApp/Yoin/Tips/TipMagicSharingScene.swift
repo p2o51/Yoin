@@ -288,8 +288,6 @@ enum MagicSharingSearch {
         case .qqMusic: [candidate(.qqMusic, album: 1), candidate(.qqMusic, album: 5)]
         case .netEaseMusic: [candidate(.netEaseMusic, album: 1)]
         case .deezer: [candidate(.deezer, album: 1, isrc: isrc)]
-        case .tidal: [candidate(.tidal, album: 1, via: true)]
-        case .amazonMusic: [candidate(.amazonMusic, album: 1, via: true)]
         default: []
         }
         return ShareElsewhereMatcher.rank(subject, found)
@@ -310,6 +308,8 @@ enum MagicSharingSearch {
             },
             aggregate: .ready(url: "https://song.link/demo", serviceCount: 14),
             picks: picks,
-            friends: Set(friends))
+            friends: Set(friends),
+            // The apps with no search of their own: "Search in the app" rows under the tiles, as the session lays them.
+            unsearchable: Set(services.filter { candidates($0).isEmpty }))
     }
 }

@@ -177,6 +177,38 @@ class QueueCardUiTest {
         }
     }
 
+    /**
+     * Android's queue sheet names where the songs come from: "Playing from 夜航" over the queue, "Next from: 夜航" over the
+     * album's own songs, with the songs added by hand still under Next in queue; songs from nowhere in particular are
+     * "Next up", and once the queue holds songs the album didn't bring (Spotify moved on) it says "Next up" again.
+     */
+    @Test
+    fun theQueueSaysWhereItsSongsComeFrom() {
+        for (dark in listOf(false, true)) {
+            val sc = scene()
+            val album = listOf(t("a", "灯塔"), t("b", "潮汐表"), t("c", "雾中码头")).map { com.gpo.yoin.desktop.data.TrackItem(it) }
+            sc.app.play(album, 0, com.gpo.yoin.desktop.player.PlayContext.Album("al-yehang"))
+            sc.player.addToQueue(listOf(t("x", "Glass Orchard", "Velvet Rooms")))
+            run {
+                setContent { Harness(sc.app, dark) }
+                frames(1200)
+                onNodeWithText("Playing from").assertExists()
+                onNodeWithText("Next from: 夜航").assertExists()
+                onNodeWithText("Next in queue").assertExists()
+                shoot("queue-next-from-${if (dark) "dark" else "light"}")
+                // Songs started from no album or playlist (Library's Songs, search): the parts keep their plain names.
+                sc.app.play(listOf(t("p", "Paper Moon", "Kiri Ono"), t("q", "Quiet Harbor", "Kiri Ono")).map { com.gpo.yoin.desktop.data.TrackItem(it) })
+                frames(600)
+                onNodeWithText("Next up").assertExists()
+                onNodeWithText("Queue").assertExists()
+            }
+        }
+        val from = QueueFrom("夜航", setOf("a", "b", "c"))
+        assertEquals("夜航", from.nameFor(listOf(t("b", "潮汐表"), t("c", "雾中码头"))))
+        assertEquals(null, from.nameFor(listOf(t("b", "潮汐表"), t("s", "Spotify's next song"))), "a song the album didn't bring: Next up")
+        assertEquals(null, from.nameFor(emptyList()))
+    }
+
     @Test
     fun dragARowDownMovesItAndIsNotAClick() {
         val sc = scene()

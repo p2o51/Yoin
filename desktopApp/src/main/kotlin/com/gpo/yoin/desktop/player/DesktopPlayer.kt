@@ -27,11 +27,20 @@ data class DesktopTrack(
 
 /** What the player tells the user about by itself (a toast), apart from its state. */
 sealed interface PlayerNotice {
-    /** [track] couldn't be played and the player moved on to the next song. */
-    data class Skipped(val track: DesktopTrack) : PlayerNotice
+    /**
+     * [track] couldn't be played and the player moved on to the next song. [restricted]: the Apple Music account's
+     * content restrictions (explicit content blocked) held it back; [unavailableIn]: the Apple Music storefront ("jp")
+     * whose catalog doesn't have it. The toast says which.
+     */
+    data class Skipped(val track: DesktopTrack, val restricted: Boolean = false, val unavailableIn: String? = null) : PlayerNotice
 
-    /** [failures] songs in a row couldn't be played: the player stopped at [track]. */
-    data class Stopped(val track: DesktopTrack, val failures: Int) : PlayerNotice
+    /** [failures] songs in a row couldn't be played: the player stopped at [track] (the reasons as for [Skipped]). */
+    data class Stopped(
+        val track: DesktopTrack,
+        val failures: Int,
+        val restricted: Boolean = false,
+        val unavailableIn: String? = null,
+    ) : PlayerNotice
 
     /** The stream dropped (no network, the Mac woke up): the song carries on from where it was once it's back. */
     data class Reconnecting(val track: DesktopTrack) : PlayerNotice

@@ -7,7 +7,8 @@ import YoinShared
  * A mention's cover (Android YoinRepository.mentionArtworkUrl, owner 2026-11-24): a song's from its own plays
  * first, else its album's; an album's from the loaded album, else a play of it, else the album loaded once; an
  * artist's from the loaded artist page, else the page loaded once. Asked once per mention and kept for the
- * session (by account and link); nil while unknown, and the pill shows its kind's symbol meanwhile.
+ * session (by account and link); nil while unknown, and the pill shows its kind's symbol meanwhile. A mention
+ * another account on this device owns (YOI-100) draws that account's cover ([OtherAccountCovers]).
  */
 @MainActor
 @Observable
@@ -23,7 +24,32 @@ final class NoteMentionArtwork {
     /// The cover for [mention] (read in a body: one landing later redraws); asks for it the first time.
     func cover(_ mention: YoinNoteMention) -> CoverRef? {
         let store = AppModel.shared.store
-        guard store.isReal, let id = NoteMentions.shared.resolvedId(mention) else { return nil }
+        guard store.isReal else { return nil }
+        switch NoteMentions.shared.resolution(mention) {
+        case .here(let id): return here(mention, id: id, store: store)
+        case .elsewhere(let owner): return elsewhere(mention, owner: owner)
+        case .unresolved: return nil
+        }
+    }
+
+    /// Another account's item: its own plays at once, else its service asked once.
+    private func elsewhere(_ mention: YoinNoteMention, owner: NoteMentionOwner) -> CoverRef? {
+        let key = "elsewhere|\(owner.profileId)|\(mention.link)"
+        if let answer = answers[key] { return answer }
+        if let now = OtherAccountCovers.played(mention, owner: owner) {
+            answers[key] = .some(now)
+            return now
+        }
+        guard asked.insert(key).inserted else { return nil }
+        nonisolated(unsafe) let asking = mention
+        Task { [weak self] in
+            let found = await OtherAccountCovers.load(asking, owner: owner)
+            self?.answers[key] = .some(found)
+        }
+        return nil
+    }
+
+    private func here(_ mention: YoinNoteMention, id: String, store: LibraryStore) -> CoverRef? {
         let provider = store.provider
         let key = "\(provider)|\(store.historyScope)|\(mention.link)"
         if let answer = answers[key] { return answer }

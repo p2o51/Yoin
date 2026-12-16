@@ -21,8 +21,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 
 /*
- * Backlinks: for an album, track, or artist, every song note, album note, and album review of the
- * same account that mentions it, newest first. Mentions on the target's own provider match by id
+ * Backlinks: for an album, track, or artist, every song note, album note, and album review that
+ * mentions it, newest first: the same account's, and (YOI-100) another account's on this device whose
+ * mention names this item on this account (a Spotify / Apple Music catalogue id, or an `acc` naming this
+ * account, see [countsAcrossAccounts]). Mentions on the target's own provider match by id
  * (and by name on Spotify / Apple Music when ids differ); cross-provider mentions match by name
  * via [MentionMatcher]. Track mentions count toward their album, while writings directly on the
  * target page itself are excluded.
@@ -57,6 +59,12 @@ sealed interface BacklinkSource {
     /** The source's cover as Yoin's plays stored it (a CoverRef storage key); null when no play did. */
     val coverKey: String?
 
+    /**
+     * The account it was written in when that isn't the target's (YOI-100): its cover is that account's and
+     * opening it switches there first. Null: the account in use.
+     */
+    val profileId: String?
+
     /** [albumId]: the album the track belongs to, when Yoin knows it (a play or a track→album link). */
     data class SongNote(
         val noteId: String,
@@ -66,6 +74,7 @@ sealed interface BacklinkSource {
         val positionMs: Long?,
         val albumId: MediaId?,
         override val coverKey: String? = null,
+        override val profileId: String? = null,
     ) : BacklinkSource
 
     data class AlbumNote(
@@ -74,6 +83,7 @@ sealed interface BacklinkSource {
         val albumName: String,
         val albumArtist: String,
         override val coverKey: String? = null,
+        override val profileId: String? = null,
     ) : BacklinkSource
 
     /** [albumName] / [albumArtist]: as Yoin's plays or album notes know them; null when neither does. */
@@ -82,6 +92,7 @@ sealed interface BacklinkSource {
         val albumName: String?,
         val albumArtist: String?,
         override val coverKey: String? = null,
+        override val profileId: String? = null,
     ) : BacklinkSource
 }
 
@@ -104,23 +115,41 @@ data class NoteBacklink(
 
 /**
  * The writings among [writings] that mention [target], newest first. Pure. [accountKey]: the key of the account
- * the target and the writings belong to (YOI-94), so a mention of another server's song of the same id isn't one.
+ * the target belongs to (YOI-94), so a mention of another server's song of the same id isn't one. A writing from
+ * another account ([BacklinkSource.profileId] set, YOI-100) counts only for a mention that names this item on this
+ * account ([countsAcrossAccounts]); one on the target's own page is left out only when it is this account's.
  */
 fun findBacklinks(writings: List<BacklinkWriting>, target: BacklinkTarget, accountKey: String? = null): List<NoteBacklink> =
     writings.asSequence()
-        .filterNot { target.owns(it.source) }
+        .filterNot { it.source.profileId == null && target.owns(it.source) }
         .mapNotNull { writing ->
-            val hits = NoteMarkup.mentions(writing.text).filter { target.isMentionedBy(it, accountKey) }
+            val elsewhere = writing.source.profileId != null
+            val points: (NoteMention) -> Boolean = { mention ->
+                (!elsewhere || target.countsAcrossAccounts(mention, accountKey)) && target.isMentionedBy(mention, accountKey)
+            }
+            val hits = NoteMarkup.mentions(writing.text).filter(points)
             if (hits.isEmpty()) {
                 null
             } else {
                 val snippet = NoteMarkup.snippetWithMentions(writing.text)
-                val marks = snippet.mentions.filter { target.isMentionedBy(it.mention, accountKey) }.map { it.start until it.end }
+                val marks = snippet.mentions.filter { points(it.mention) }.map { it.start until it.end }
                 NoteBacklink(writing.source, writing.text, snippet.text, writing.at, hits, marks)
             }
         }
         .sortedWith(compareByDescending<NoteBacklink> { it.at }.thenBy { it.source.toString() })
         .toList()
+
+/**
+ * Whether [mention], written in another account on this device, names an item of the target's account (YOI-100):
+ * the target's service, and an id that means the same item on every account (Spotify, an Apple Music catalogue
+ * id) or an `acc` naming this account ([accountKey]). A Subsonic id without `acc` meant the writer's own server
+ * and stays there; another service's item is another account's thing, not matched by name across accounts.
+ */
+fun BacklinkTarget.countsAcrossAccounts(mention: NoteMention, accountKey: String?): Boolean {
+    if (mention.provider != id.provider) return false
+    if (MentionAccounts.idIsGlobal(mention.provider, mention.id)) return true
+    return accountKey != null && mention.account == accountKey
+}
 
 /**
  * Whether [mention] points at this target: by id on the target's provider, by name on any other. On Spotify
@@ -170,7 +199,11 @@ private fun BacklinkTarget.owns(source: BacklinkSource): Boolean = when (this) {
     is BacklinkTarget.Artist -> false
 }
 
-/** The account in use's backlinks, live: re-emits when a note, album note or review changes. */
+/**
+ * Backlinks for an item of the account in use, live: re-emits when a note, album note or review changes. Every
+ * account's writings are read (YOI-100: the note that names a Spotify album may be written in the Navidrome
+ * account); another account's count only where they name this account's item ([findBacklinks]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NoteBacklinkRepository(
     private val dao: NoteMentionDao,
@@ -187,23 +220,28 @@ class NoteBacklinkRepository(
                 } else {
                     val key = accountKey(profileId)
                     combine(
-                        dao.observeSongNotesWithMentions(profileId),
-                        dao.observeAlbumNotesWithMentions(profileId),
-                        dao.observeReviewsWithMentions(profileId),
+                        dao.observeSongNotesWithMentions(),
+                        dao.observeAlbumNotesWithMentions(),
+                        dao.observeReviewsWithMentions(),
                     ) { songNotes, albumNotes, reviews ->
-                        findBacklinks(backlinkWritings(songNotes, albumNotes, reviews), target, key)
+                        findBacklinks(backlinkWritings(songNotes, albumNotes, reviews, here = profileId), target, key)
                     }.flowOn(Dispatchers.Default)
                 }
             }
             .distinctUntilChanged()
 }
 
-/** The DAO's rows as writings (blank ones dropped). */
+/**
+ * The DAO's rows as writings (blank ones dropped). [here]: the account in use; a row of any other account is
+ * marked with its own ([BacklinkSource.profileId]). Null: every row is taken as the account in use's.
+ */
 fun backlinkWritings(
     songNotes: List<MentionSongNoteRow>,
     albumNotes: List<MentionAlbumNoteRow>,
     reviews: List<MentionReviewRow>,
+    here: String? = null,
 ): List<BacklinkWriting> = buildList {
+    fun elsewhere(profileId: String): String? = profileId.takeIf { here != null && it != here }
     songNotes.forEach { row ->
         val note = row.note
         if (note.content.isBlank()) return@forEach
@@ -219,6 +257,7 @@ fun backlinkWritings(
                     positionMs = note.positionMs,
                     albumId = albumId,
                     coverKey = row.coverKey,
+                    profileId = elsewhere(note.profileId),
                 ),
                 text = note.content,
                 at = note.createdAt,
@@ -237,6 +276,7 @@ fun backlinkWritings(
                     albumName = note.albumName,
                     albumArtist = note.artist,
                     coverKey = row.coverKey,
+                    profileId = elsewhere(note.profileId),
                 ),
                 text = note.content,
                 at = note.createdAt,
@@ -254,6 +294,7 @@ fun backlinkWritings(
                     albumName = row.albumName?.takeIf(String::isNotBlank),
                     albumArtist = row.albumArtist?.takeIf(String::isNotBlank),
                     coverKey = row.coverKey,
+                    profileId = elsewhere(rating.profileId),
                 ),
                 text = review,
                 at = rating.reviewUpdatedAt ?: rating.updatedAt,

@@ -127,7 +127,9 @@ import com.gpo.yoin.desktop.res.spotify_background_failed
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.playback_reconnecting
+import com.gpo.yoin.desktop.res.playback_restricted
 import com.gpo.yoin.desktop.res.playback_skipped
+import com.gpo.yoin.desktop.res.playback_unavailable_region
 import com.gpo.yoin.desktop.res.playback_stopped
 import com.gpo.yoin.desktop.res.playback_stopped_one
 import com.gpo.yoin.desktop.player.DesktopSource
@@ -493,8 +495,30 @@ class YoinApp(
     fun play(items: List<TrackItem>, start: Int = 0, from: PlayContext? = null) {
         if (items.isEmpty()) return
         items.forEach { queueItems[it.key] = it }
+        queueFrom = com.gpo.yoin.desktop.shell.QueueFrom.of(from, items) { queueSourceName(it, items) }
         player.play(items.map { it.track }, start, 0, from)
     }
+
+    /** What the queue was started from (Android `ActivityContext`), for the queue's "Next from: …"; null = no album or playlist. */
+    var queueFrom by mutableStateOf<com.gpo.yoin.desktop.shell.QueueFrom?>(null)
+        private set
+
+    /** The name of the album or playlist [from] names, as the pages read it (a renamed playlist's new name). */
+    private fun queueSourceName(from: PlayContext): String? {
+        val (kind, id) = when (from) {
+            is PlayContext.Album -> com.gpo.yoin.desktop.data.ItemKind.ALBUM to from.id
+            is PlayContext.Playlist -> com.gpo.yoin.desktop.data.ItemKind.PLAYLIST to from.id
+            PlayContext.LikedSongs -> return null
+        }
+        val head = details.peek<com.gpo.yoin.desktop.data.TrackCollection>(com.gpo.yoin.desktop.data.DetailCache.Key(kind, id))?.head
+            ?: library.value?.source?.let { details.item(it, kind, id) }
+            ?: libraryFeed.state.value.contents?.let { c -> (c.playlists + c.albums).firstOrNull { it.kind == kind && it.id == id } }
+        return head?.let { if (kind == com.gpo.yoin.desktop.data.ItemKind.PLAYLIST) shownPlaylist(it).title else it.title }
+    }
+
+    /** [from]'s name: as the pages read it, else (an album) the album its songs name. */
+    private fun queueSourceName(from: PlayContext, items: List<TrackItem>): String? =
+        queueSourceName(from) ?: (from as? PlayContext.Album)?.let { items.firstNotNullOfOrNull { t -> t.track.album?.takeIf(String::isNotBlank) } }
 
     fun togglePlay() = player.togglePlayPause()
 
@@ -524,13 +548,25 @@ class YoinApp(
 
     val streamQuality: StreamQuality get() = StreamQuality.fromKey(store.data.value.settings.streamQuality) ?: StreamQuality.Original
 
-    /** The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. */
+    /**
+     * The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. A
+     * song the Apple account's content restrictions held back names them (Android player_apple_music_content_restricted).
+     */
     private fun playerNotice(notice: PlayerNotice) {
         scope.launch {
             when (notice) {
-                is PlayerNotice.Skipped -> showSnack(getString(Res.string.playback_skipped, notice.track.title), coverUrl = notice.track.coverUrl)
+                is PlayerNotice.Skipped -> showSnack(
+                    when {
+                        notice.unavailableIn != null -> getString(Res.string.playback_unavailable_region, notice.track.title, notice.unavailableIn)
+                        notice.restricted -> getString(Res.string.playback_restricted, notice.track.title)
+                        else -> getString(Res.string.playback_skipped, notice.track.title)
+                    },
+                    coverUrl = notice.track.coverUrl,
+                )
                 is PlayerNotice.Stopped -> showSnack(
-                    if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
+                    if (notice.unavailableIn != null) getString(Res.string.playback_unavailable_region, notice.track.title, notice.unavailableIn)
+                    else if (notice.restricted) getString(Res.string.playback_restricted, notice.track.title)
+                    else if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
                     else getString(Res.string.playback_stopped_one, notice.track.title),
                     coverUrl = notice.track.coverUrl,
                 )
@@ -568,6 +604,9 @@ class YoinApp(
             } catch (e: com.gpo.yoin.desktop.data.LibraryException) {
                 if (e.reason == com.gpo.yoin.desktop.data.LibraryException.Reason.NOT_FOUND) throw ScrobbleRejectedException(e.message, e) else throw e
             }
+            override suspend fun supportsPlaybackReport() = lib.supportsPlaybackReport()
+            override suspend fun reportPlayback(songId: String, state: com.gpo.yoin.shared.scrobble.PlaybackReportState, positionMs: Long) =
+                lib.reportPlayback(songId, state.wire, positionMs)
         }
     }
 
@@ -723,6 +762,10 @@ class YoinApp(
             else -> null
         }
         if (shuffle) play(tracks.shuffled()) else play(tracks, 0, from)
+        // An artist's songs: "Next from: <artist>" as on Android (no Spotify context for them).
+        if (item.kind == com.gpo.yoin.desktop.data.ItemKind.ARTIST && tracks.isNotEmpty()) {
+            queueFrom = com.gpo.yoin.desktop.shell.QueueFrom(item.title, tracks.mapTo(HashSet()) { it.track.id })
+        }
     }
 
     /** An album's, playlist's or artist's songs (the menus' Add to playlist ›). */
@@ -1067,6 +1110,12 @@ class YoinApp(
         }
     }
 
+    /** The item's page on its service (Spotify, Apple Music), or null; song.link is built on it (share/SharePopover). */
+    suspend fun webUrlOf(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource): String? {
+        val lib = libraryOf(source)?.takeIf { it.webService(kind, id) != null } ?: return null
+        return runCatching { lib.webUrl(kind, id) }.getOrNull()
+    }
+
     /** Titles renamed this session (the page shows the new name at once; Android's optimistic rename). */
     val renamedPlaylists = androidx.compose.runtime.mutableStateMapOf<String, String>()
 
@@ -1346,12 +1395,13 @@ class YoinApp(
      */
     fun editNote(ref: NoteRef, text: String, atMs: Long? = null) {
         val change = if (ref.album) store.editAlbumNote(ref.key, ref.id, text) else store.editNote(ref.key, ref.id, text, atMs)
-        if (change?.deleted == true) noteDeleted(ref, change.before)
+        if (change?.deleted == true) noteDeleted(ref.copy(key = change.key ?: ref.key), change.before)
     }
 
     /** A song note re-filed at the playhead's second (Align to now), its words kept. */
     fun alignNoteToNow(ref: NoteRef) {
-        val note = store.data.value.notes[ref.key]?.firstOrNull { it.id == ref.id } ?: return
+        // A linked album copy's note shown here lives under its own song (pages/AlbumLinks.kt).
+        val note = store.data.value.notes.values.asSequence().flatten().firstOrNull { it.id == ref.id } ?: return
         store.editNote(ref.key, ref.id, note.text, atMs = positionNow() / 1_000L * 1_000L)
     }
 
@@ -1359,7 +1409,7 @@ class YoinApp(
     fun deleteNote(ref: NoteRef) {
         val change = if (ref.album) store.deleteAlbumNote(ref.key, ref.id) else store.deleteNote(ref.key, ref.id)
         if (editingNote == ref) editingNote = null
-        change?.let { noteDeleted(ref, it.before) }
+        change?.let { noteDeleted(ref.copy(key = it.key ?: ref.key), it.before) }
     }
 
     private fun noteDeleted(ref: NoteRef, before: Note) {

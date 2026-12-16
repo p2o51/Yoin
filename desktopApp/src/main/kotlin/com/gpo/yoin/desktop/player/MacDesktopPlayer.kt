@@ -102,8 +102,14 @@ class MacDesktopPlayer(
     /** Songs in a row that couldn't be played. */
     private var failures = 0
 
-    /** Entries ahead that failed while preloading (entry id → a network failure): handled once they're reached. */
-    private val failedAhead = HashMap<Long, Boolean>()
+    /**
+     * Where an engine's failures are written: stderr, which the app copies into its log (CrashLog, redacted), so a
+     * "Can't play" toast always leaves the reason behind. The native engines' own stderr doesn't reach that log.
+     */
+    internal var log: (String) -> Unit = { System.err.println(it) }
+
+    /** Entries ahead that failed while preloading (entry id → the engine's message): handled once they're reached. */
+    private val failedAhead = HashMap<Long, String>()
     private var retry: Cancellable? = null
     private var retryAttempt = 0
 
@@ -478,9 +484,9 @@ class MacDesktopPlayer(
                 val index = if (event.index >= 0) seg.base + event.index else _state.value.index
                 if (index !in queue.indices || index !in seg.start until seg.end) return@locked
                 // A song that failed while it was preloading, now reached: deal with it as the current one.
-                failedAhead.remove(pq.entries.getOrNull(index)?.id)?.let { network ->
+                failedAhead.remove(pq.entries.getOrNull(index)?.id)?.let { message ->
                     setState { it.copy(index = index) }
-                    failCurrent("item failed", network)
+                    failCurrent(message)
                     return@locked
                 }
                 if (watchStalled(seg.engine, index, event.playing, event.positionMs)) {
@@ -545,27 +551,38 @@ class MacDesktopPlayer(
                 if (!finished && pq.index in seg.start until seg.end) segment = seg.copy(end = pq.index + 1, sealed = true)
             }
             is MacPlayerEvent.Error -> {
-                val seg = current(event.engine, event.generation) ?: return@locked
-                if (finished) return@locked
+                val seg = current(event.engine, event.generation)
+                if (seg == null || finished) {
+                    log("[MacPlayer] ${event.engine} error (ignored: ${if (seg == null) "stale queue ${event.generation}" else "finished"}): ${event.message}")
+                    return@locked
+                }
                 val failed = if (event.index >= 0) seg.base + event.index else _state.value.index
                 if (failed != _state.value.index) {
                     // A song ahead failed while it was preloading: dealt with when it's reached.
-                    pq.entries.getOrNull(failed)?.let { failedAhead[it.id] = event.network }
+                    log("[MacPlayer] ${event.engine} error ahead at ${failed} (${who(_state.value.queue.getOrNull(failed))}): ${event.message}")
+                    pq.entries.getOrNull(failed)?.let { failedAhead[it.id] = event.message }
                     return@locked
                 }
-                failCurrent(event.message, event.network)
+                failCurrent(event.message)
             }
         }
     }
 
     /**
      * The current song failed. A network failure waits and loads it again ([reconnect]); anything else skips to the
-     * next song with a notice, or stops after [MAX_FAILURES_IN_A_ROW] in a row (or with nothing left to play).
+     * next song with a notice, or stops after [MAX_FAILURES_IN_A_ROW] in a row (or with nothing left to play). A
+     * song the account's content restrictions held back says so in its notice. [message] is the engine's
+     * ([MacPlayerEvent.Error.message], its prefixes included).
      */
-    private fun failCurrent(message: String, network: Boolean) {
+    private fun failCurrent(message: String) {
+        val network = message.startsWith(MacPlayerEvent.NETWORK_PREFIX)
+        val restricted = message.startsWith(MacPlayerEvent.RESTRICTED_PREFIX)
+        val unavailableIn = MacPlayerEvent.unavailableIn(message)
         val s = _state.value
         val track = s.current ?: return
+        val what = "[MacPlayer] ${segment?.engine} can't play ${s.index} (${who(track)}): $message"
         if (network) {
+            log("$what — network: reconnecting")
             reconnect(s.positionMs)
             return
         }
@@ -576,6 +593,7 @@ class MacDesktopPlayer(
             else -> -1
         }
         if (failures >= MAX_FAILURES_IN_A_ROW || next < 0) {
+            log("$what — stopped ($failures in a row, ${s.queue.size} in the queue)")
             val count = failures
             failures = 0
             cancelRetry()
@@ -586,12 +604,17 @@ class MacDesktopPlayer(
                 )
             }
             syncNowPlaying()
-            _notices.tryEmit(PlayerNotice.Stopped(track, count))
+            _notices.tryEmit(PlayerNotice.Stopped(track, count, restricted, unavailableIn))
             return
         }
-        _notices.tryEmit(PlayerNotice.Skipped(track))
+        log("$what — skipped to $next")
+        _notices.tryEmit(PlayerNotice.Skipped(track, restricted, unavailableIn))
         load(next, 0, autoplay = true)
     }
+
+    /** A track for a log line: its source, id and title (never its stream URL, which carries credentials). */
+    private fun who(track: DesktopTrack?): String =
+        track?.let { "${it.source} ${it.id} \"${it.title}\"" } ?: "?"
 
     /**
      * The stream of the current song dropped at [positionMs] (or stalled there): stop the engine, say so once, and load
