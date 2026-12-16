@@ -883,6 +883,12 @@ class YoinApp(
     /** ⌘2, View › Library: the Library full screen (the one Library: there is no Library page). */
     fun showLibrary() = nav.setLibraryFullScreen(true)
 
+    /** The Library panel's Inbox chip: the Library full screen on its Inbox (the panel is too narrow for the scrapbook). */
+    fun showInbox() {
+        store.settings { it.copy(libraryFilter = com.gpo.yoin.desktop.pages.LibraryFilter.INBOX.name) }
+        nav.setLibraryFullScreen(true)
+    }
+
     /** ⌘1, the Home key, View › Home: Home — on Home under the full-screen Library, the Library steps back (no new place). */
     fun showHome() {
         if (nav.current == Route.Home) nav.setLibraryFullScreen(false) else nav.root(Route.Home)

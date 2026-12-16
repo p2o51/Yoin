@@ -17,6 +17,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
@@ -70,6 +71,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -389,6 +391,10 @@ class InboxScrapbookUiTest {
                 frames(100)
                 click(InboxTags.tile(picture.id, moon))
                 until("joined") { runCatching { onNodeWithText("Paper Moon", useUnmergedTree = true).fetchSemanticsNode() }.isSuccess }
+                // One field while picking, as on the phone: the picker's, with the two ways out under it.
+                assertFalse(exists(InboxTags.pictureField(picture.id)))
+                assertEquals(1, onAllNodesWithTag(InboxTags.pictureGoogle(picture.id), useUnmergedTree = true).fetchSemanticsNodes().size)
+                assertEquals(1, onAllNodesWithTag(InboxTags.pictureLibrary(picture.id), useUnmergedTree = true).fetchSemanticsNodes().size)
                 click(InboxTags.tilesSearch(picture.id))
                 // Its hit (already on the picture: a tick, not That's it) under the song's own row.
                 until("its hit") { onAllNodesWithText("Mara Vell · Low Tide", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }

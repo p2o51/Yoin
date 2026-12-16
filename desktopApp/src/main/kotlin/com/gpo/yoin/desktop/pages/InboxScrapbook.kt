@@ -622,9 +622,10 @@ internal fun InboxPicturePanel(app: YoinApp, e: InboxEntryRecord, image: InboxIm
                         content = if (picking) c.onSecondaryContainer else c.onSurface,
                     ) { picking = !picking }
                 }
-                if (picking) PickWords(app, e, onClose = { picking = false }) { words -> search.ask(words) }
+                if (picking) PickWords(app, e, search, onClose = { picking = false })
             }
-            PictureSearch(app, e, image, search)
+            // While picking words, the picker's field and ways out stand in for the search's (one field, as on the phone).
+            PictureSearch(app, e, image, search, field = !(picking && image.textState == InboxImageRecord.TEXT_READ))
         }
     }
 }
@@ -773,21 +774,22 @@ private fun PictureUnfoundRow(e: InboxEntryRecord, song: InboxImageSongRecord, o
  * 选词 (Android's 大爆炸): the words read off the picture as tiles, cut by this computer's word breaker (macOS's on a
  * Mac, ICU underneath as on Android). A click picks a word, Shift-click every word from the last one picked (the phone's
  * slide across them); One by one splits Chinese and Japanese into characters. The picked words join into the field as
- * the phone joins them, and Search runs the picture's search with them.
+ * the phone joins them; that field is the picture's search field while the picker is open (the phone's picker stands in
+ * for its search dock), so Search, Search Google and Library search all take what it holds.
  */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun PickWords(app: YoinApp, e: InboxEntryRecord, onClose: () -> Unit, onSearch: (String) -> Unit) {
+private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchState, onClose: () -> Unit) {
     val c = MaterialTheme.colorScheme
     var characters by remember(e.id) { mutableStateOf(false) }
     val text = e.image?.text.orEmpty()
     val tiles = remember(e.id, text, characters) { app.inboxWordTiles(e, characters) }
     var picked by remember(tiles) { mutableStateOf(emptySet<Int>()) }
     var last by remember(tiles) { mutableStateOf<Int?>(null) }
-    var query by remember(tiles) { mutableStateOf("") }
+    val query = search.query
     fun pick(next: Set<Int>) {
         picked = next
-        query = WordTiles.join(text, tiles, next)
+        search.query = WordTiles.join(text, tiles, next)
     }
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -825,7 +827,10 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, onClose: () -> Unit, on
                 stringResource(Res.string.inbox_bigbang_characters), null, Modifier.testTag(InboxTags.tilesCharacters(e.id)),
                 container = if (characters) c.secondaryContainer else c.surfaceContainerHigh,
                 content = if (characters) c.onSecondaryContainer else c.onSurface,
-            ) { characters = !characters }
+            ) {
+                characters = !characters
+                search.query = ""
+            }
             val all = tiles.map { it.index }.toSet()
             TonalPill(stringResource(if (picked.containsAll(all)) Res.string.inbox_bigbang_none else Res.string.inbox_bigbang_all), null, container = c.surfaceContainerHigh, content = c.onSurface) {
                 pick(if (picked.containsAll(all)) emptySet() else all)
@@ -841,16 +846,17 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, onClose: () -> Unit, on
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) Text(stringResource(Res.string.inbox_bigbang_field), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1)
                 BasicTextField(
-                    query, { query = it }, singleLine = true,
+                    query, { search.query = it }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
                     cursorBrush = SolidColor(c.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearch(query) }, onDone = { onSearch(query) }),
+                    keyboardActions = KeyboardActions(onSearch = { search.ask(query) }, onDone = { search.ask(query) }),
                     modifier = Modifier.fillMaxWidth().testTag(InboxTags.tilesField(e.id)).onFocusChanged { app.typing = it.isFocused },
                 )
             }
-            RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { if (query.isNotBlank()) onSearch(query) }, Modifier.testTag(InboxTags.tilesSearch(e.id)), size = 36.dp, iconSize = 18.dp)
+            RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { if (query.isNotBlank()) search.ask(query) }, Modifier.testTag(InboxTags.tilesSearch(e.id)), size = 36.dp, iconSize = 18.dp)
         }
+        SearchElsewhere(app, e, query)
     }
 }
 
@@ -872,7 +878,7 @@ private class PictureSearchState {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, state: PictureSearchState) {
+private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, state: PictureSearchState, field: Boolean = true) {
     val c = MaterialTheme.colorScheme
     val query = state.query
     val asked = state.asked
@@ -882,6 +888,22 @@ private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
         if (asked.isBlank()) return@produceState
         value = app.inboxImageSearch(asked) ?: emptyList()
     }
+    if (field) {
+        PictureSearchField(app, e, state)
+        SearchElsewhere(app, e, query)
+    }
+    if (!hasAccount) {
+        Text(stringResource(Res.string.inbox_image_no_account), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+        return
+    }
+    if (asked.isBlank()) return
+    PictureSearchHits(app, e, image, hits)
+}
+
+@Composable
+private fun PictureSearchField(app: YoinApp, e: InboxEntryRecord, state: PictureSearchState) {
+    val c = MaterialTheme.colorScheme
+    val query = state.query
     Row(
         Modifier.padding(top = 16.dp).fillMaxWidth().height(44.dp).clip(YoinShapeTokens.Full).background(c.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -901,6 +923,13 @@ private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
         if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { state.ask("") }, size = 28.dp, iconSize = 16.dp)
         RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { state.ask(query) }, Modifier.testTag(InboxTags.pictureSearch(e.id)), size = 36.dp, iconSize = 18.dp)
     }
+}
+
+/** The search's two ways out of the app: Search Google, Library search. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchElsewhere(app: YoinApp, e: InboxEntryRecord, query: String) {
+    val c = MaterialTheme.colorScheme
     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TonalPill(stringResource(Res.string.inbox_image_google_search), YoinSymbols.Launch, Modifier.testTag(InboxTags.pictureGoogle(e.id)), container = c.surfaceContainerHigh, content = c.onSurface) {
             app.inboxWebSearch(query)
@@ -909,11 +938,12 @@ private fun PictureSearch(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
             if (query.isNotBlank()) app.nav.go(Route.Search(query.trim()))
         }
     }
-    if (!hasAccount) {
-        Text(stringResource(Res.string.inbox_image_no_account), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
-        return
-    }
-    if (asked.isBlank()) return
+}
+
+/** What the search found in the account in use, each with That's it (a tick once it's on the picture). */
+@Composable
+private fun PictureSearchHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, hits: List<TrackItem>?) {
+    val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer).padding(8.dp)) {
         val list = hits
         when {

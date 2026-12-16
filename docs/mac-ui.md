@@ -1274,8 +1274,9 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   Not this one with Undo, kept as torn off so a new look-up doesn't stick it back); **Check these** (That's it, ✕); **Not
   found** (Search for it, into the search); **Pick words** (选词: the words read as tiles cut by macOS's ICU tokenizer
   `CFStringTokenizer` — Android's `BreakIterator` — click to pick, Shift-click for every word in between (the phone's
-  slide), One by one, Select all / Clear, Copy, the joined words editable, Search); the search of the account in use's
-  songs with **That's it**, **Search Google** and **Open in Library search**; ⋯ has Open picture file, Copy text, Read
+  slide), One by one, Select all / Clear, Copy, the joined words editable, Search; while it is open its field is the
+  search's field, with Search Google and Open in Library search under it, so there is one field as on the phone); the
+  search of the account in use's songs with **That's it**, **Search Google** and **Open in Library search**; ⋯ has Open picture file, Copy text, Read
   again, Clear what was read, Look again and Archive. **Windows** has no text reader (no hook wired yet: `PictureTextReader`
   is where `Windows.Media.Ocr` would go), so there a picture's songs are found by the search, as before. **Not on
   desktop**: names by Gemini Nano / the AI service (no AI in 0.8), Google Lens (left out), the faint underlines on the
@@ -1312,7 +1313,9 @@ phone's Home, never a list; the Library's head has **Full screen**, **Collapse**
 - **Panel** (`shell/LibraryShell.kt` `LibraryAndPage`, `shell/LibraryRail.kt`): collapsed it is the rail of covers
   (76 dp, the handle at its foot opens it); open it is 264 dp … 45 % of the window: "资料库 / Library", then
   **Search** (a field under the title that filters the panel by title or artist — not the global search; Esc or the
-  key again clears it), **Full screen** (⌘2) and **Collapse** (⌘B); the chips All / Playlists / Albums / Artists; then
+  key again clears it), **Full screen** (⌘2) and **Collapse** (⌘B); the chips Inbox / All / Playlists / Albums /
+  Artists (Inbox first, as on the phone; it opens the Library full screen on the Inbox, since the scrapbook needs the
+  room — the panel itself stays a list); then
   the whole library as rows (cover on its shape, title, artist or kind; from 400 dp the kind at the row's end), what
   was played lately first (the rail's shelf), then playlists, albums, artists from the Library cache. Click opens,
   double-click plays, right-click has the item menu, the open / playing record is marked on the edge.
@@ -1338,7 +1341,8 @@ phone's Home, never a list; the Library's head has **Full screen**, **Collapse**
 - Tests: `ShellLayoutTest` (widths, the snap, the narrowing order, Home's columns, the panel's items and filters),
   `NavigatorTest` (full screen as a state of the place), `MacMenusTest`, `LibraryPanelUiTest` (the real shell: drag
   the gap and keep the width, snap to the rail, double-click unfolds gliding, Collapse; Search filters the panel; Full
-  screen, an album from it and Back; Reduce motion; the minimum window; PNGs `yoi93b-*`: rail, 320, 480, full screen,
+  screen, an album from it and Back; the Inbox chip opens the Inbox full screen; Reduce motion; the minimum window;
+  PNGs `yoi93b-*`: rail, 320, 480, full screen,
   search, dark, three frames of a drag, Chinese).
 
 ## Desktop feel: instant clicks, no phone motion (YOI-61 phase 1, 2026-12-07)
