@@ -104,6 +104,8 @@ class YoinRepository(
     /** Resolves release names for an ISRC during lyrics lookup fallback. */
     private val isrcReleaseNames: suspend (isrc: String, durationMs: Long?) -> TrackNames? =
         MusicBrainzIsrcClient()::names,
+    /** Cross-account source borrower for Blend write-backs without switching `activeProfileId`. */
+    private val profileSourceProvider: ProfileSourceProvider = ProfileSourceProvider.None,
 ) {
     private val lyricsReplacedListeners = CopyOnWriteArrayList<(MediaId) -> Unit>()
     private val aiSettings = AiSettingsResolver(geminiConfigDao, aiProviderStore)
@@ -138,6 +140,7 @@ class YoinRepository(
         clock = clock,
         onInvalidateAlbumDetail = detailCache::invalidateAlbum,
         onInvalidateArtistDetail = detailCache::invalidateArtist,
+        profileSourceProvider = profileSourceProvider,
     )
     private val playlistRepository = PlaylistRepository(
         activeSource = activeSource,
@@ -438,15 +441,52 @@ class YoinRepository(
 
     fun observeLibraryMembership(id: MediaId): Flow<LibraryMembership> =
         favoritesAndRatings.observeLibraryMembership(id)
+
+    fun observeLibraryMembershipForProfile(id: MediaId, targetProfileId: String?): Flow<LibraryMembership> =
+        if (targetProfileId == null) {
+            favoritesAndRatings.observeLibraryMembership(id)
+        } else {
+            favoritesAndRatings.crossAccount.observeLibraryMembershipForProfile(id, targetProfileId)
+        }
+
     suspend fun refreshLibraryMembership(track: Track): Result<LibraryMembership> =
         favoritesAndRatings.refreshLibraryMembership(track)
 
+    suspend fun refreshLibraryMembershipForProfile(track: Track, targetProfileId: String): Result<LibraryMembership> =
+        if (targetProfileId == activeProfileId.value) {
+            favoritesAndRatings.refreshLibraryMembership(track)
+        } else {
+            favoritesAndRatings.crossAccount.updateLibraryMembershipForProfile(track, targetProfileId, add = false)
+        }
+
     suspend fun addToLibrary(track: Track): Result<LibraryMembership> = favoritesAndRatings.addToLibrary(track)
+
+    suspend fun addToLibraryForProfile(track: Track, targetProfileId: String): Result<LibraryMembership> =
+        if (targetProfileId == activeProfileId.value) {
+            favoritesAndRatings.addToLibrary(track)
+        } else {
+            favoritesAndRatings.crossAccount.updateLibraryMembershipForProfile(track, targetProfileId, add = true)
+        }
+
     suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit> =
         favoritesAndRatings.setFavorite(id, favorite)
 
     suspend fun setFavorite(track: Track, favorite: Boolean): Result<Unit> =
         favoritesAndRatings.setFavorite(track, favorite)
+
+    suspend fun setFavoriteForProfile(track: Track, favorite: Boolean, targetProfileId: String): Result<Unit> =
+        if (targetProfileId == activeProfileId.value) {
+            favoritesAndRatings.setFavorite(track, favorite)
+        } else {
+            favoritesAndRatings.crossAccount.setFavoriteForProfile(track.id, favorite, targetProfileId)
+        }
+
+    suspend fun setFavoriteForProfile(id: MediaId, favorite: Boolean, targetProfileId: String): Result<Unit> =
+        if (targetProfileId == activeProfileId.value) {
+            favoritesAndRatings.setFavorite(id, favorite)
+        } else {
+            favoritesAndRatings.crossAccount.setFavoriteForProfile(id, favorite, targetProfileId)
+        }
 
     suspend fun setArtistFollowed(id: MediaId, followed: Boolean, artist: ArtistDetail? = null): Result<Unit> =
         favoritesAndRatings.setArtistFollowed(id, followed, artist)
@@ -456,11 +496,30 @@ class YoinRepository(
 
     fun observeFavoriteState(track: Track): Flow<FavoriteState> = favoritesAndRatings.observeFavoriteState(track)
 
+    fun observeFavoriteStateForProfile(track: Track, targetProfileId: String?): Flow<FavoriteState> =
+        if (targetProfileId == null) {
+            favoritesAndRatings.observeFavoriteState(track)
+        } else {
+            favoritesAndRatings.crossAccount.observeFavoriteStateForProfile(track, targetProfileId)
+        }
+
     suspend fun refreshFavoriteStates(
         tracks: List<Track>,
         minIntervalMs: Long = FAVORITE_RECHECK_INTERVAL_MS,
         album: Album? = null,
     ) = favoritesAndRatings.refreshFavoriteStates(tracks, minIntervalMs, album)
+
+    suspend fun refreshFavoriteStateForProfile(
+        track: Track,
+        targetProfileId: String,
+        minIntervalMs: Long = FAVORITE_RECHECK_INTERVAL_MS,
+    ) {
+        if (targetProfileId == activeProfileId.value) {
+            favoritesAndRatings.refreshFavoriteStates(listOf(track), minIntervalMs = minIntervalMs)
+        } else {
+            favoritesAndRatings.crossAccount.refreshFavoriteStateForProfile(track, targetProfileId, minIntervalMs)
+        }
+    }
 
     fun observeAlbumSaved(albumId: MediaId): Flow<AlbumSavedState> = favoritesAndRatings.observeAlbumSaved(albumId)
     suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> =
@@ -471,7 +530,15 @@ class YoinRepository(
 
     fun setRating(trackId: MediaId, rating: Float): Job = favoritesAndRatings.setRating(trackId, rating)
     fun clearRating(trackId: MediaId): Job = favoritesAndRatings.clearRating(trackId)
+    fun setRatingForProfile(trackId: MediaId, rating: Float, targetProfileId: String): Job =
+        favoritesAndRatings.setRatingForProfile(trackId, rating, targetProfileId)
+
+    fun clearRatingForProfile(trackId: MediaId, targetProfileId: String): Job =
+        favoritesAndRatings.clearRatingForProfile(trackId, targetProfileId)
+
     fun getRating(trackId: MediaId): Flow<LocalRating?> = favoritesAndRatings.getRating(trackId)
+    fun getRatingForProfile(trackId: MediaId, targetProfileId: String?): Flow<LocalRating?> =
+        favoritesAndRatings.getRatingForProfile(trackId, targetProfileId)
     suspend fun getRatings(trackIds: Collection<MediaId>, profileId: String? = null): Map<MediaId, LocalRating> =
         favoritesAndRatings.getRatings(trackIds, profileId)
 
@@ -480,6 +547,9 @@ class YoinRepository(
     // Notes, album ratings & memories
 
     fun observeNotes(trackId: MediaId): Flow<List<SongNote>> = notesAndMemories.observeNotes(trackId)
+    fun observeNotesForProfile(trackId: MediaId, targetProfileId: String?): Flow<List<SongNote>> =
+        notesAndMemories.observeNotesForProfile(trackId, targetProfileId)
+
     fun observeCrossProviderNotes(trackId: MediaId, title: String, artist: String): Flow<List<SongNote>> =
         notesAndMemories.observeCrossProviderNotes(trackId, title, artist)
 
@@ -488,6 +558,13 @@ class YoinRepository(
 
     suspend fun addNote(track: Track, content: String, positionMs: Long? = null): SongNote? =
         notesAndMemories.addNote(track, content, positionMs)
+
+    suspend fun addNoteForProfile(
+        track: Track,
+        content: String,
+        targetProfileId: String,
+        positionMs: Long? = null,
+    ): SongNote? = notesAndMemories.addNoteForProfile(track, content, targetProfileId, positionMs)
 
     suspend fun updateNote(note: SongNote, content: String) = notesAndMemories.updateNote(note, content)
     fun deleteNoteById(id: String): Job = notesAndMemories.deleteNoteById(id)
@@ -690,7 +767,8 @@ class YoinRepository(
         completedPercent: Float,
         activityContext: ActivityContext = ActivityContext.None,
         playedAtMs: Long? = null,
-    ) = playbackActivity.recordPlay(track, durationMs, completedPercent, activityContext, playedAtMs)
+        targetProfileId: String? = null,
+    ) = playbackActivity.recordPlay(track, durationMs, completedPercent, activityContext, playedAtMs, targetProfileId)
 
     fun getRecentHistory(limit: Int = 50): Flow<List<PlayHistory>> = playbackActivity.getRecentHistory(limit)
     fun observeMostRecentPlay(): Flow<PlayHistory?> = playbackActivity.observeMostRecentPlay()

@@ -65,8 +65,9 @@ internal class PlaybackActivityRepository(
         completedPercent: Float,
         activityContext: ActivityContext = ActivityContext.None,
         playedAtMs: Long? = null,
+        targetProfileId: String? = null,
     ) {
-        val profileId = activeProfileId.value ?: return
+        val profileId = targetProfileId ?: activeProfileId.value ?: return
         // A temporary track (an Inbox entry's own audio) is never listening: no history, stats, recents or taste.
         if (track.isTemporary) return
         val playedAt = playedAtMs ?: clock()
@@ -409,6 +410,7 @@ internal class PlaybackActivityRepository(
                 artistId = track.artistId?.rawId,
             )
 
+            is ActivityContext.Blend,
             is ActivityContext.LikedSongs,
             ActivityContext.None,
             -> ActivityEvent(

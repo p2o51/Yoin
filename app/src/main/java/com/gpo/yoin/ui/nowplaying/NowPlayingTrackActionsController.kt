@@ -70,12 +70,19 @@ internal class NowPlayingTrackActionsController(
 
     /** Current track's own score, falling back to a linked album copy's rating when unrated. */
     val ratingFlow: Flow<Float?> = playbackState
-        .map { it.currentTrack }
-        .distinctUntilChanged { old, new -> old?.id == new?.id && old?.albumId == new?.albumId }
-        .flatMapLatest { track ->
+        .map { it.currentTrack to it.currentTrackProfileId }
+        .distinctUntilChanged { (oldT, oldP), (newT, newP) ->
+            oldT?.id == newT?.id && oldT?.albumId == newT?.albumId && oldP == newP
+        }
+        .flatMapLatest { (track, ownerProfileId) ->
             if (track != null) {
+                val ownFlow = if (ownerProfileId != null) {
+                    repository.getRatingForProfile(track.id, ownerProfileId).map { it?.rating }
+                } else {
+                    repository.getRating(track.id).map { it?.rating }
+                }
                 combine(
-                    repository.getRating(track.id).map { it?.rating },
+                    ownFlow,
                     linkedSongRatings.observe(track).onStart { emit(null) },
                 ) { own, linked -> own ?: linked }
             } else {
@@ -88,11 +95,15 @@ internal class NowPlayingTrackActionsController(
      * answers crossfade quietly while user taps, rollbacks, library syncs, and track changes beat.
      */
     private val favoriteFlow: Flow<FavoriteGlyph> = playbackState
-        .map { it.currentTrack }
-        .distinctUntilChanged { old, new -> old?.id == new?.id && old?.isStarred == new?.isStarred }
-        .flatMapLatest { track ->
+        .map { it.currentTrack to it.currentTrackProfileId }
+        .distinctUntilChanged { (oldT, oldP), (newT, newP) ->
+            oldT?.id == newT?.id && oldT?.isStarred == newT?.isStarred && oldP == newP
+        }
+        .flatMapLatest { (track, ownerProfileId) ->
             val states = if (track == null) {
                 flowOf(FavoriteState(isStarred = false))
+            } else if (ownerProfileId != null) {
+                repository.observeFavoriteStateForProfile(track, ownerProfileId)
             } else {
                 repository.observeFavoriteState(track)
             }
@@ -109,36 +120,49 @@ internal class NowPlayingTrackActionsController(
         .filterNotNull()
         .map { it.glyph }
 
-    private val libraryMembershipFlow = currentSongId.flatMapLatest { songId ->
-        if (songId == null) {
-            flowOf(null to LibraryMembership.Unknown)
-        } else {
-            repository.observeLibraryMembership(songId).map { songId to it }
+    private val libraryMembershipFlow = playbackState
+        .map { it.currentTrack?.id to it.currentTrackProfileId }
+        .distinctUntilChanged()
+        .flatMapLatest { (songId, ownerProfileId) ->
+            if (songId == null) {
+                flowOf(null to LibraryMembership.Unknown)
+            } else if (ownerProfileId != null) {
+                repository.observeLibraryMembershipForProfile(songId, ownerProfileId).map { songId to it }
+            } else {
+                repository.observeLibraryMembership(songId).map { songId to it }
+            }
         }
-    }
 
     val trackActionsFlow: Flow<TrackActionsState> = combine(
         favoriteFlow,
         libraryMembershipFlow,
         _libraryActions,
         repository.currentProfileIdFlow,
-    ) { favorite, (membershipId, membership), operations, profileId ->
-        val workingIds = operations.keys.filter { it.profileId == profileId }.mapTo(linkedSetOf()) { it.trackId }
+        playbackState.map { it.currentTrackProfileId }.distinctUntilChanged(),
+    ) { favorite, (membershipId, membership), operations, activeProfileId, ownerProfileId ->
+        val effectiveProfileId = ownerProfileId ?: activeProfileId
+        val workingIds = operations.keys.filter { it.profileId == effectiveProfileId }.mapTo(linkedSetOf()) { it.trackId }
         TrackActionsState(favorite, membershipId, membership, workingIds)
     }
 
     /** Refreshes library membership when the playing track or active profile changes. */
     fun startObservingLibraryMembership() {
         scope.launch {
-            combine(currentSongId, repository.currentProfileIdFlow) { songId, profileId -> songId to profileId }
+            combine(
+                currentSongId,
+                repository.currentProfileIdFlow,
+                playbackState.map { it.currentTrackProfileId }.distinctUntilChanged(),
+            ) { songId, profileId, ownerProfileId -> Triple(songId, profileId, ownerProfileId) }
                 .distinctUntilChanged()
-                .collectLatest { (songId, _) ->
+                .collectLatest { (songId, _, ownerProfileId) ->
                     val track = playbackState.value.currentTrack
-                    if (track != null &&
-                        !track.isTemporary &&
-                        track.id == songId &&
-                        Capability.LIBRARY_ADD in repository.currentCapabilities()
-                    ) {
+                    if (track == null || track.isTemporary || track.id != songId) return@collectLatest
+                    if (ownerProfileId != null) {
+                        val caps = com.gpo.yoin.data.source.ServiceFeatureCatalog.forProvider(track.id.provider).capabilities
+                        if (Capability.LIBRARY_ADD in caps) {
+                            repository.refreshLibraryMembershipForProfile(track, ownerProfileId)
+                        }
+                    } else if (Capability.LIBRARY_ADD in repository.currentCapabilities()) {
                         repository.refreshLibraryMembership(track)
                     }
                 }
@@ -153,63 +177,99 @@ internal class NowPlayingTrackActionsController(
     /** Persists a committed track rating when [songId] matches the live playing track. */
     fun setRating(songId: String, rating: Float) {
         // A temporary track (an Inbox entry's own audio) is rated once it is kept in a library.
-        if (playbackState.value.currentTrack?.isTemporary == true) return
-        val currentId = playbackState.value.currentTrack?.id ?: return
+        val state = playbackState.value
+        if (state.currentTrack?.isTemporary == true) return
+        val currentId = state.currentTrack?.id ?: return
         if (currentId.toString() != songId) return
-        repository.setRating(currentId, rating)
+        val ownerProfileId = state.currentTrackProfileId
+        if (ownerProfileId != null) {
+            repository.setRatingForProfile(currentId, rating, ownerProfileId)
+        } else {
+            repository.setRating(currentId, rating)
+        }
     }
 
     /** Clears the playing track's rating back to unrated and emits [ratingCleared] when [was] is non-null. */
     fun clearRating(songId: String, was: Float?) {
-        if (playbackState.value.currentTrack?.isTemporary == true) return
-        val currentId = playbackState.value.currentTrack?.id ?: return
+        val state = playbackState.value
+        if (state.currentTrack?.isTemporary == true) return
+        val currentId = state.currentTrack?.id ?: return
         if (currentId.toString() != songId) return
-        repository.clearRating(currentId)
-        if (was != null) _ratingCleared.tryEmit(RatingCleared(currentId, was))
+        val ownerProfileId = state.currentTrackProfileId
+        if (ownerProfileId != null) {
+            repository.clearRatingForProfile(currentId, ownerProfileId)
+        } else {
+            repository.clearRating(currentId)
+        }
+        if (was != null) _ratingCleared.tryEmit(RatingCleared(currentId, was, ownerProfileId))
     }
 
     /** Restores a rating cleared via [clearRating]. */
     fun undoRatingClear(done: RatingCleared) {
-        repository.setRating(done.trackId, done.was)
+        if (done.profileId != null) {
+            repository.setRatingForProfile(done.trackId, done.was, done.profileId)
+        } else {
+            repository.setRating(done.trackId, done.was)
+        }
     }
 
     fun toggleFavorite(currentUiState: NowPlayingUiState) {
-        val track = playbackState.value.currentTrack?.takeUnless { it.isTemporary } ?: return
+        val state = playbackState.value
+        val track = state.currentTrack?.takeUnless { it.isTemporary } ?: return
         val songId = track.id
         if (songId.rawId.isBlank() || songId.rawId == REMOTE_UNKNOWN_TRACK_ID) {
             onMessage(UiText.Res(R.string.np_msg_cant_save))
             return
         }
         val currentFavorite = (currentUiState as? NowPlayingUiState.Playing)?.isStarred ?: _isStarred.value
-        scope.launch { setFavorite(track, !currentFavorite) }
+        val ownerProfileId = state.currentTrackProfileId
+        scope.launch { setFavorite(track, !currentFavorite, ownerProfileId) }
     }
 
     /** Toggles favorite state for the playing track even while Now Playing is closed (keyboard shortcut). */
     fun toggleFavoriteOfPlaying() {
-        val track = playbackState.value.currentTrack?.takeUnless { it.isTemporary } ?: return
+        val state = playbackState.value
+        val track = state.currentTrack?.takeUnless { it.isTemporary } ?: return
         if (track.id.rawId.isBlank() || track.id.rawId == REMOTE_UNKNOWN_TRACK_ID) {
             onMessage(UiText.Res(R.string.np_msg_cant_save))
             return
         }
+        val ownerProfileId = state.currentTrackProfileId
         scope.launch {
-            val starred = repository.observeFavoriteState(track).first().isStarred
-            setFavorite(track, !starred)
+            val starred = if (ownerProfileId != null) {
+                repository.observeFavoriteStateForProfile(track, ownerProfileId).first().isStarred
+            } else {
+                repository.observeFavoriteState(track).first().isStarred
+            }
+            setFavorite(track, !starred, ownerProfileId)
         }
     }
 
     fun addCurrentToLibrary(currentUiState: NowPlayingUiState) {
-        val track = playbackState.value.currentTrack?.takeUnless { it.isTemporary } ?: return
-        val profileId = repository.currentProfileId() ?: return
+        val state = playbackState.value
+        val track = state.currentTrack?.takeUnless { it.isTemporary } ?: return
+        val ownerProfileId = state.currentTrackProfileId
+        val profileId = ownerProfileId ?: repository.currentProfileId() ?: return
         val key = LibraryActionKey(profileId, track.id)
-        if (Capability.LIBRARY_ADD !in repository.currentCapabilities() || key in _libraryActions.value) return
+        val capabilities = if (ownerProfileId != null) {
+            com.gpo.yoin.data.source.ServiceFeatureCatalog.forProvider(track.id.provider).capabilities
+        } else {
+            repository.currentCapabilities()
+        }
+        if (Capability.LIBRARY_ADD !in capabilities || key in _libraryActions.value) return
         if ((currentUiState as? NowPlayingUiState.Playing)?.libraryMembership == LibraryMembership.Added) return
         val operation = Any()
         _libraryActions.update { it + (key to operation) }
         scope.launch {
             try {
-                repository.addToLibrary(track)
+                val result = if (ownerProfileId != null) {
+                    repository.addToLibraryForProfile(track, ownerProfileId)
+                } else {
+                    repository.addToLibrary(track)
+                }
+                result
                     .onSuccess { membership ->
-                        if (repository.currentProfileId() != profileId) return@onSuccess
+                        if (ownerProfileId == null && repository.currentProfileId() != profileId) return@onSuccess
                         onMessage(
                             if (membership == LibraryMembership.Added) {
                                 UiText.Res(R.string.np_msg_added_apple)
@@ -219,7 +279,7 @@ internal class NowPlayingTrackActionsController(
                         )
                     }
                     .onFailure { error ->
-                        if (repository.currentProfileId() != profileId) return@onFailure
+                        if (ownerProfileId == null && repository.currentProfileId() != profileId) return@onFailure
                         onMessage(userMessage(error.message, R.string.np_msg_couldnt_add_apple))
                     }
             } finally {
@@ -230,8 +290,13 @@ internal class NowPlayingTrackActionsController(
         }
     }
 
-    private suspend fun setFavorite(track: Track, nextFavorite: Boolean) {
-        repository.setFavorite(track, nextFavorite)
+    private suspend fun setFavorite(track: Track, nextFavorite: Boolean, ownerProfileId: String? = null) {
+        val result = if (ownerProfileId != null) {
+            repository.setFavoriteForProfile(track, nextFavorite, ownerProfileId)
+        } else {
+            repository.setFavorite(track, nextFavorite)
+        }
+        result
             .onSuccess {
                 _isStarred.value = nextFavorite
             }
@@ -251,4 +316,4 @@ internal class NowPlayingTrackActionsController(
 }
 
 /** A rating cleared back to unrated via [NowPlayingViewModel.clearRating]; [was] restores it on undo. */
-data class RatingCleared(val trackId: MediaId, val was: Float)
+data class RatingCleared(val trackId: MediaId, val was: Float, val profileId: String? = null)

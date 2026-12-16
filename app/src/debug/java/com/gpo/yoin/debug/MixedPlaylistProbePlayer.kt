@@ -9,6 +9,7 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.gpo.yoin.player.blend.stopForMixedHandoff as blendStopForMixedHandoff
 
 internal data class MixedPlaylistProbeEntry(
     val entryId: String,
@@ -131,7 +132,4 @@ internal class MixedPlaylistProbePlayer(
 }
 
 /** ExoPlayer.stop() preserves playWhenReady, so pause it before waiting on the handoff barrier. */
-internal fun Player.stopForMixedHandoff() {
-    pause()
-    stop()
-}
+internal fun Player.stopForMixedHandoff() = blendStopForMixedHandoff()

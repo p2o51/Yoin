@@ -6020,6 +6020,7 @@ private fun PlayingFromLabel(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    onBlendClick: ((String) -> Unit)? = null,
     singleLine: Boolean = false,
     modifier: Modifier = Modifier,
     /**
@@ -6054,6 +6055,11 @@ private fun PlayingFromLabel(
             kindLabel = stringResource(R.string.np_from_artist)
             nameLabel = activityContext.artistName
             clickAction = { onArtistClick(activityContext.artistId) }
+        }
+        is ActivityContext.Blend -> {
+            kindLabel = stringResource(R.string.np_from_blend)
+            nameLabel = activityContext.blendName
+            clickAction = onBlendClick?.let { callback -> { callback(activityContext.blendId) } }
         }
         is ActivityContext.LikedSongs,
         ActivityContext.None,
