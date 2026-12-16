@@ -245,6 +245,11 @@ fun SettingsPage(app: YoinApp) {
                 }
             }
 
+            // Backup and migration (Android Cloud sync's 备份与迁移): Download all data, Import from backup, Transfer Memories.
+            // Its one-time tip waits until the section is scrolled wholly into view.
+            Spacer(Modifier.height(16.dp))
+            com.gpo.yoin.desktop.portability.BackupSettingsSection(app)
+
             Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_playback))
             StreamQualitySetting(app, store.settings.streamQuality)

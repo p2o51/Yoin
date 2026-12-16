@@ -449,8 +449,9 @@ browser); **Sign out** also forgets the Google sign-in. **Managing the cloud** (
 the window's confirm dialog first: an account's **Remove from cloud…** (its synced data leaves Drive on every device, a
 purge marker; it stops syncing; this computer keeps its data), another device's **Remove from sync…** (its copy goes; it
 uploads again if it still syncs; this device can't be removed) and **Delete cloud data…** (every device's files, backed up
-on this computer first; sync turns off everywhere; local data stays) — :shared `CloudSyncCore`'s calls. Not on the Mac:
-backup export / import, Memories transfer, switching to iCloud (the JVM app has no CloudKit).
+on this computer first; sync turns off everywhere; local data stays) — :shared `CloudSyncCore`'s calls. Backup export /
+import and Memories transfer are in Settings › Backup and migration ("Backup and migration" below); a cloud-only account's
+row has **Transfer Memories**. Not on the Mac: switching to iCloud (the JVM app has no CloudKit).
 
 **First sync on a Mac** (as iOS): read-only — every peer file is read and mapped into the Mac's store, and the whole
 appDataFolder is backed up to `~/Library/Application Support/Yoin Desktop/sync-backups/<date>/` before anything is
@@ -1491,6 +1492,58 @@ Navidrome / Subsonic only (`offline/`).
 - Tests: `DesktopDownloadsTest` (keys, signing, the Mac's transcode, removing, accounts, failures, a relaunch, the cache's
   size, the player opening the file with its gain; against a `stream` double), `DownloadsUiTest` (the key's ring and
   tick, the menu, Library › Downloaded, Settings and Remove all; PNGs light / dark).
+
+## Backup and migration (parity with Android, 2026-12-16)
+
+Settings › **Backup and migration**, right after Cloud sync (Android Cloud sync's 备份与迁移 group; shown with sync on
+or off), with Android's row symbols (Download, Folder, Forward; a chevron):
+**Download all data** (sync off: "Download this computer's data"), **Import from backup**, **Transfer Memories**. Each
+opens a sheet like Cloud sync's (`portability/PortabilitySheets.kt`). The rules and the file format are `:shared`
+`portability/` unchanged (`BackupExport`, `BackupParser`, `SnapshotAssembler`, `ImportPlanner` + `BackupMerger`,
+`memories/`), run over the Mac's own sync adapters (`macSyncAdapters`), not iOS's `YoinBackup` facade (which hardcodes
+the shared adapters). `portability/DesktopPortability.kt` is the Mac's port: the export, reading and planning an import,
+the transfer sources, plans and runs.
+
+- **Download all data**: the system Save dialog (AWT `FileDialog`, Downloads, `yoin-backup-YYYY-MM-DD.zip`), then the
+  zip written next to it and moved into place whole (`exportTo`). Entries as Android writes them (`manifest.json`,
+  `data/snapshot.json`, `readable/…`). The manifest's location is Google Drive with Cloud sync on, this device without.
+  With sync on, accounts only in the cloud are in it too. The sheet shows the file's name, its size, the account and
+  item counts, and what is inside, as Android's export page does. There is no Show in Finder button yet.
+- **Import from backup**: the Open dialog (`.zip`), then the review: when the backup was made, where (device and
+  location), that its checksum matched, and each account's counts and where it goes (Android's choices: into the
+  account here, another account of the same kind, or Skip). **Merge and import** runs `BackupMerger` with global data,
+  then syncs if sync is on. Damaged, foreign or newer files get Android's messages (`BackupReadException`).
+- **Transfer Memories**: Android's five steps (source → target → summary → match → review → copy → done). The steps
+  drop to four when nothing needs matching (same server, other user: ids carry over). Sources are this computer's
+  accounts plus, with sync on, accounts only in the cloud. A cloud-only row in Cloud sync opens the flow with that
+  source preset. Matching searches the target's library (`LibraryMemoryCatalog`) with the shared `TrackMatcher`, as
+  iOS's `TransferMatching` does. Sure matches are checked, unsure ones ("To check") offer up to 3 candidates, missing
+  ones stay in the source. Albums follow their matched songs, else an album search. The ledger means a rerun only
+  copies what is new. Done offers **Remove original account card** (Settings' Sign out) for a local source, and
+  **Remove original cloud data** for a cloud one.
+- **Tip**: Android's CloudExportTransfer tip, once, anchored on the section (`backupTipShown`). It shows the first time
+  the section is wholly on screen, not on Home as on Android.
+- **Differs from Android**:
+  - No ISRC lookups. Matching is by title, artist and length only, so a song Android matches by ISRC may land in "To
+    check" here.
+  - The Mac has no `track_album_links` table. Links a backup or transfer brings are kept in store.json
+    (`trackAlbumLinks`, additive, never synced), and the rest come from the Mac's plays.
+  - Without Cloud sync, the transfer ledger lives in store.json (`transferLedger`). With sync on, it is also written to
+    the replica's sync_meta, as Android does.
+  - A busy sheet (writing, reading, matching, copying) can't be closed with Esc or the close key. Esc elsewhere goes
+    back a step.
+  - The target step's "Add account" is only a hint to sign in from Settings.
+  - No NeoDB note in the summary.
+  - No iCloud location.
+- **Tests**:
+  - `DesktopBackupCompatTest` checks byte compatibility against `shared/src/commonTest/resources/golden`. The Mac's
+    export entries equal `backup-export.json`'s and `backup-export-ios.zip`'s. Imports of `backup-import.json`'s cases
+    give the golden counts and rows. Round trip and damaged files are covered too.
+  - `TransferFlowTest` covers direct, matched, the ledger across a restart, an unreachable target, and a cloud-only
+    source over a fake Google Drive.
+  - `PortabilityUiTest` writes light / dark PNGs to `-Pyoin.shots`.
+- **Owner review**: the tip's words (Mac wording in Android's tip style) and the sheet copy that differs from the phone
+  (the match method line without ISRC).
 
 ## Not done yet
 

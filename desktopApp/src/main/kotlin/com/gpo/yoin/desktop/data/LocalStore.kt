@@ -149,6 +149,8 @@ data class Settings(
     val librarySorts: Map<String, String> = emptyMap(),
     /** Library's one-time tip (Inbox, sort, list / grid) was shown. */
     val libraryTipShown: Boolean = false,
+    /** Settings' Backup and migration one-time tip (Android's CloudExportTransfer tip) was shown. */
+    val backupTipShown: Boolean = false,
     /** The free Inbox's archive note (archived entries aren't kept) was seen once. */
     val inboxArchiveNoteSeen: Boolean = false,
 )
@@ -243,6 +245,20 @@ data class MemoryCopyRecord(
     }
 }
 
+/**
+ * One song's album as a backup or a Memories transfer carried it (Android's `track_album_links` row): the account, Android's
+ * provider token and ids ([androidSongId], [androidAlbumId]), where it was learned (`play`, `detail`, `import`) and when.
+ */
+@Serializable
+data class TrackAlbumLinkRecord(
+    val accountId: String,
+    val provider: String,
+    val trackId: String,
+    val albumId: String,
+    val source: String,
+    val updatedAt: Long,
+)
+
 /** A Mac album id as Android keys it (Apple Music library ids as `library:<id>`, the others as they are). */
 fun androidAlbumId(source: DesktopSource, macId: String): String =
     if (source == DesktopSource.APPLE_MUSIC) androidSongId(source, macId) else macId
@@ -313,6 +329,17 @@ data class StoreData(
     val songAbouts: List<SongAboutRecord> = emptyList(),
     /** Album link pairs per account (Android `album_links`, synced as `album_link`; [AlbumLinkRecord]). */
     val albumLinks: List<AlbumLinkRecord> = emptyList(),
+    /**
+     * Which album a song is on, as a backup or a Memories transfer brought it (Android `track_album_links`, the backup's
+     * `track_album_link`; [TrackAlbumLinkRecord]). The Mac learns the rest from its own plays; never synced (as on Android).
+     */
+    val trackAlbumLinks: List<TrackAlbumLinkRecord> = emptyList(),
+    /**
+     * Transfer Memories' ledger kept here (what a transfer already copied, so a rerun only takes what is new), keyed by
+     * [com.gpo.yoin.shared.portability.memories.TransferLedger.metaPrefix] then item key, as Android's sync_meta rows.
+     * With a Cloud sync replica the ledger is also in its sync_meta; this one covers a Mac that never synced.
+     */
+    val transferLedger: Map<String, Map<String, String>> = emptyMap(),
     /**
      * Each account's Home layout (Android's `home_layout` row, synced as `home_layout`): the shared layout document
      * (:shared `HomeLayoutCodec`) as written here or received from the phone, kept verbatim. No row = the default

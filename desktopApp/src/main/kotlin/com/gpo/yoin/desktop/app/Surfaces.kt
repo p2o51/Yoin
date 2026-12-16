@@ -31,6 +31,9 @@ object Anchors {
     const val LIBRARY_SORT = "library.sort"
     const val LIBRARY_CHIPS = "library.chips"
 
+    /** Settings' Backup and migration rows (their one-time tip rings them). */
+    const val SETTINGS_BACKUP = "settings.backup"
+
     /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
     const val INBOX_PICTURE_MORE = "inbox.picture.more"
 
