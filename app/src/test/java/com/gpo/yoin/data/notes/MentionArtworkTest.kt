@@ -33,7 +33,7 @@ class MentionArtworkTest {
 
     private fun artwork(
         played: Map<Pair<String, MediaId>, String> = emptyMap(),
-        accounts: Map<String, FakeAccount> = emptyMap(),
+        accounts: Map<String, MentionCoverSource> = emptyMap(),
         here: suspend (MentionResolution.Resolved) -> String? = { "here/${it.id.rawId}" },
         borrowed: MutableList<String> = mutableListOf(),
     ) = MentionArtwork(
