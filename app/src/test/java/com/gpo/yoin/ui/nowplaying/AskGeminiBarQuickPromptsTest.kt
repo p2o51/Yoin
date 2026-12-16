@@ -28,7 +28,7 @@ class AskGeminiBarQuickPromptsTest {
         rule.setContent {
             AskGeminiBar(
                 askState = AskBarState.Focused,
-                onSubmit = { sent += it },
+                onSubmit = { question, _ -> sent += question },
                 onFocus = {},
                 onCollapseRequest = {},
                 onDismissError = {},

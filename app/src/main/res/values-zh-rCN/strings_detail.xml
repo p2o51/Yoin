@@ -300,4 +300,9 @@
     <string name="detail_album_link_picker_others">其他专辑</string>
     <string name="detail_album_link_picker_empty">你还没有在其他专辑上留过记录。</string>
     <string name="detail_album_link_picker_no_match">没有符合的专辑。</string>
+    <!-- YOI-94: the album About and the review as share images. -->
+    <string name="album_share_about_eyebrow">关于这张专辑</string>
+    <string name="album_share_from_service">来自 %1$s</string>
+    <string name="album_share_about">把关于分享为图片</string>
+    <string name="album_share_review">把评论分享为图片</string>
 </resources>

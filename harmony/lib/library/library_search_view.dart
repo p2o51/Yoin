@@ -303,91 +303,25 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
       type: MaterialType.transparency,
       child: Column(
         children: [
-          SafeArea(
-            bottom: false,
-            child: SizedBox(
-              height: 56 + 16,
-              child: Row(
-                children: [
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: strings.cdCloseSearch,
-                    icon: const Icon(YoinSymbols.back),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _field,
-                      autofocus: !_keyboardAway,
-                      selectAllOnFocus: _seeded,
-                      textInputAction: TextInputAction.search,
-                      style: Theme.of(context).textTheme.bodyLarge,
-                      onChanged: _search.search,
-                      onSubmitted: _search.submit,
-                      decoration: InputDecoration.collapsed(
-                        hintText: state.scope == LibrarySearchScope.catalog
-                            ? strings.searchPlaceholderAppleMusic
-                            : strings.searchPlaceholder,
-                        hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
-                      ),
-                    ),
-                  ),
-                  if (state.isSearching)
-                    const Padding(padding: EdgeInsets.all(15), child: YoinLoadingIndicator(size: 18, contained: false))
-                  else if (state.query.isNotEmpty)
-                    IconButton(
-                      tooltip: strings.cdClearSearch,
-                      icon: const Icon(YoinSymbols.close),
-                      onPressed: () {
-                        _field.clear();
-                        _search.search('');
-                      },
-                    ),
-                  const SizedBox(width: 4),
-                ],
-              ),
-            ),
+          LibrarySearchFieldRow(
+            controller: _field,
+            autofocus: !_keyboardAway,
+            selectAllOnFocus: _seeded,
+            hint: state.scope == LibrarySearchScope.catalog
+                ? strings.searchPlaceholderAppleMusic
+                : strings.searchPlaceholder,
+            searching: state.isSearching,
+            hasQuery: state.query.isNotEmpty,
+            onChanged: _search.search,
+            onSubmitted: _search.submit,
+            onClear: () => _search.search(''),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: SearchTokens.filterRowPaddingV),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              // The scope pair (catalogue | library, where the service has a catalogue), a hairline, the types.
-              child: Row(
-                children: [
-                  if (state.canSearchCatalog) ...[
-                    for (final (i, scope) in const [
-                      LibrarySearchScope.catalog,
-                      LibrarySearchScope.library,
-                    ].indexed) ...[
-                      if (i > 0) const SizedBox(width: LibraryTokens.chipGap),
-                      ExpressiveSegmentChip(
-                        label: scope == LibrarySearchScope.catalog
-                            ? strings.searchScopeAppleMusic
-                            : strings.searchScopeLibrary,
-                        selected: state.scope == scope,
-                        onTap: () => _search.setScope(scope),
-                      ),
-                    ],
-                    const SizedBox(width: LibraryTokens.chipGap),
-                    SizedBox(
-                      height: LibraryTokens.searchScopeDividerHeight,
-                      child: VerticalDivider(width: 1, thickness: 1, color: colors.outlineVariant),
-                    ),
-                    const SizedBox(width: LibraryTokens.chipGap),
-                  ],
-                  for (final (i, f) in state.filters.indexed) ...[
-                    if (i > 0) const SizedBox(width: LibraryTokens.chipGap),
-                    ExpressiveSegmentChip(
-                      label: librarySearchFilterLabel(strings, f),
-                      selected: state.filter == f,
-                      onTap: () => _search.setFilter(f),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+          LibrarySearchFilterRow(
+            filters: state.filters,
+            selected: state.filter,
+            onFilter: _search.setFilter,
+            scope: state.scope,
+            onScope: state.canSearchCatalog ? _search.setScope : null,
           ),
           // Open in Yoin with a link nothing could be read off: say so, and offer it in the browser.
           SpringReveal(
@@ -399,162 +333,23 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
             child: ChromeSeam(
               background: SeamBackground([colors.surfaceContainerHigh]),
               child: SpringCrossFade(
-                childKey: (state.scope, state.filter, _phase(state)),
-                child: _results(context, state, strings),
+                childKey: (state.scope, state.filter, librarySearchPhase(state)),
+                child: LibrarySearchResults(
+                  state: state,
+                  scrollFor: _scrollFor,
+                  taps: LibrarySearchTaps(
+                    actions: _actions,
+                    onSong: _playSong,
+                    onItem: (context, item) => openLibraryItem(context, ref, item),
+                    onRetry: _search.retry,
+                    onAddToLibrary: _search.addToLibrary,
+                  ),
+                ),
               ),
             ),
           ),
         ],
       ),
-    );
-  }
-
-  /// Whether the service's answer is still awaited with nothing to show
-  /// meanwhile: the ledger answers first, so All and Memories show its hits
-  /// while the service searches (Android: loading only while both are empty).
-  static bool _waiting(LibrarySearchState s) =>
-      s.isSearching &&
-      (s.memories.isEmpty || (s.filter != LibrarySearchFilter.all && s.filter != LibrarySearchFilter.memories));
-
-  static String _phase(LibrarySearchState s) => _waiting(s)
-      ? 'searching'
-      : s.error != null
-      ? 'error'
-      : s.results == null && s.memories.isEmpty
-      ? 'none'
-      : 'results';
-
-  Widget _results(BuildContext context, LibrarySearchState state, LibraryStrings strings) {
-    if (_waiting(state)) return const Center(child: YoinLoadingIndicator());
-    if (state.error != null) {
-      // The cut cable over a quiet line (not alarm red, owner 2026-12-02), where there is room for it.
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
-        child: EmptyDoodleColumn(
-          doodle: EmptyDoodle.offline,
-          reserve: DoodleTokens.libraryErrorReserve,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // The failure's own line (connectivity, the server's words), else Search failed.
-              EmptyStateLine(userMessageText(context, state.error, strings.errorSearch)),
-              TextButton(onPressed: _search.retry, child: Text(strings.searchRetry)),
-            ],
-          ),
-        ),
-      );
-    }
-    // While the service searches, its rows are the last query's: leave them out.
-    final found = state.isSearching ? null : state.results;
-    if (found == null && state.memories.isEmpty) return const SizedBox.shrink();
-    // A playlist deleted on its page (or on its way out) leaves the results too.
-    final base = found ?? const SearchResults();
-    final shownPlaylists = ref
-        .watch(playlistDeletionsProvider)
-        .visible(base.playlists, ref.watch(playlistAccountProvider).value);
-    final r = identical(shownPlaylists, base.playlists)
-        ? base
-        : SearchResults(tracks: base.tracks, albums: base.albums, artists: base.artists, playlists: shownPlaylists);
-    final bottom = SearchTokens.resultsBottomReserve + MediaQuery.paddingOf(context).bottom;
-    final controller = _scrollFor(state.scope, state.filter);
-    final window = YoinWindowInfo.of(context);
-    final columns = state.filter == LibrarySearchFilter.all ? searchTileColumns(window) : SearchTokens.tileMinColumns;
-    final page = _pageFor(state, r, columns);
-    final empty = switch (state.filter) {
-      LibrarySearchFilter.all => page.isEmpty,
-      LibrarySearchFilter.memories => false, // its own empty line
-      LibrarySearchFilter.artists => r.artists.isEmpty,
-      LibrarySearchFilter.albums => r.albums.isEmpty,
-      LibrarySearchFilter.songs => r.tracks.isEmpty,
-      LibrarySearchFilter.playlists => r.playlists.isEmpty,
-    };
-    if (empty) return EmptyStatePanel(message: strings.emptySearch, doodle: EmptyDoodle.noResults);
-    switch (state.filter) {
-      case LibrarySearchFilter.artists:
-        return _grid(
-          context,
-          [for (final a in r.artists) LibraryArtistItem(a)],
-          controller as LibraryGridScrollController,
-          bottom,
-        );
-      case LibrarySearchFilter.albums:
-        return _grid(
-          context,
-          [for (final a in r.albums) LibraryAlbumItem(a)],
-          controller as LibraryGridScrollController,
-          bottom,
-        );
-      case LibrarySearchFilter.songs:
-        return ListView.builder(
-          controller: controller,
-          padding: EdgeInsets.only(bottom: bottom),
-          itemCount: r.tracks.length,
-          itemBuilder: (context, i) =>
-              _songRow(state, r.tracks[i], key: ValueKey('${r.tracks[i].id}#$i'), onTap: () => _playSong(r.tracks, i)),
-        );
-      case LibrarySearchFilter.playlists:
-        return ListView(
-          controller: controller,
-          padding: EdgeInsets.only(bottom: bottom),
-          children: [for (final p in r.playlists) _playlistRow(context, p)],
-        );
-      case LibrarySearchFilter.memories:
-        return SearchMemoriesList(
-          page: page,
-          query: state.searched,
-          actions: _actions(r),
-          controller: controller,
-          bottom: bottom,
-        );
-      case LibrarySearchFilter.all:
-        return SearchAllTiles(
-          page: page,
-          query: state.searched,
-          actions: _actions(r),
-          controller: controller,
-          columns: columns,
-          providerName: librarySearchProviderName(ref.watch(activeSourceProvider).value?.provider),
-          bottom: bottom,
-        );
-    }
-  }
-
-  // ---------------------------------------------------------------- the tiled page
-
-  (Object?, Object?, Object?, String, int, Object?, Object?)? _pageKey;
-  LibrarySearchPage _page = LibrarySearchPage.empty;
-
-  /// The All page and the Memories list, rebuilt only when what they read changes.
-  LibrarySearchPage _pageFor(LibrarySearchState state, SearchResults results, int columns) {
-    final key = (
-      results,
-      state.memories,
-      state.ledger,
-      state.searched,
-      columns,
-      state.pinnedBest,
-      state.pinnedRelevantKeys,
-    );
-    final was = _pageKey;
-    if (was != null &&
-        identical(was.$1, key.$1) &&
-        identical(was.$2, key.$2) &&
-        identical(was.$3, key.$3) &&
-        was.$4 == key.$4 &&
-        was.$5 == key.$5 &&
-        identical(was.$6, key.$6) &&
-        identical(was.$7, key.$7)) {
-      return _page;
-    }
-    _pageKey = key;
-    return _page = buildLibrarySearchPage(
-      state.searched,
-      results,
-      state.memories,
-      state.ledger,
-      columns: columns,
-      pinnedBest: state.pinnedBest,
-      pinnedRelevantKeys: state.pinnedRelevantKeys,
     );
   }
 
@@ -641,11 +436,372 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
     );
   }
 
+  void _playSong(List<Track> tracks, int index) =>
+      ref.read(playbackControllerProvider.notifier).playTracks(tracks, startIndex: index);
+}
+
+/// The search's field row (Library search, and the @ picker over a note):
+/// back, the field, then the spinner while searching or Clear.
+class LibrarySearchFieldRow extends StatelessWidget {
+  const LibrarySearchFieldRow({
+    super.key,
+    required this.controller,
+    required this.hint,
+    required this.searching,
+    required this.hasQuery,
+    required this.onChanged,
+    required this.onClear,
+    this.onSubmitted,
+    this.autofocus = true,
+    this.selectAllOnFocus = false,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final bool searching;
+  final bool hasQuery;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  /// After the field was cleared by its Clear button.
+  final VoidCallback onClear;
+  final bool autofocus;
+  final bool selectAllOnFocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = LibraryStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: 56 + 16,
+        child: Row(
+          children: [
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: strings.cdCloseSearch,
+              icon: const Icon(YoinSymbols.back),
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                autofocus: autofocus,
+                selectAllOnFocus: selectAllOnFocus,
+                textInputAction: TextInputAction.search,
+                style: Theme.of(context).textTheme.bodyLarge,
+                onChanged: onChanged,
+                onSubmitted: onSubmitted,
+                decoration: InputDecoration.collapsed(
+                  hintText: hint,
+                  hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ),
+            ),
+            if (searching)
+              const Padding(padding: EdgeInsets.all(15), child: YoinLoadingIndicator(size: 18, contained: false))
+            else if (hasQuery)
+              IconButton(
+                tooltip: strings.cdClearSearch,
+                icon: const Icon(YoinSymbols.close),
+                onPressed: () {
+                  controller.clear();
+                  onClear();
+                },
+              ),
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The search's chip row: the scope pair (catalogue | library) when [onScope]
+/// is set (a service with a catalogue), a hairline, then the type chips.
+class LibrarySearchFilterRow extends StatelessWidget {
+  const LibrarySearchFilterRow({
+    super.key,
+    required this.filters,
+    required this.selected,
+    required this.onFilter,
+    this.scope = LibrarySearchScope.library,
+    this.onScope,
+  });
+
+  final List<LibrarySearchFilter> filters;
+  final LibrarySearchFilter selected;
+  final ValueChanged<LibrarySearchFilter> onFilter;
+  final LibrarySearchScope scope;
+  final ValueChanged<LibrarySearchScope>? onScope;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = LibraryStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final onScope = this.onScope;
+    Widget divider() => SizedBox(
+      height: LibraryTokens.searchScopeDividerHeight,
+      child: VerticalDivider(width: 1, thickness: 1, color: colors.outlineVariant),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: SearchTokens.filterRowPaddingV),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        // The scope pair (catalogue | library, where the service has a catalogue), a hairline, the types.
+        child: Row(
+          children: [
+            if (onScope != null) ...[
+              for (final (i, s) in const [LibrarySearchScope.catalog, LibrarySearchScope.library].indexed) ...[
+                if (i > 0) const SizedBox(width: LibraryTokens.chipGap),
+                ExpressiveSegmentChip(
+                  label: s == LibrarySearchScope.catalog ? strings.searchScopeAppleMusic : strings.searchScopeLibrary,
+                  selected: scope == s,
+                  onTap: () => onScope(s),
+                ),
+              ],
+              const SizedBox(width: LibraryTokens.chipGap),
+              divider(),
+              const SizedBox(width: LibraryTokens.chipGap),
+            ],
+            for (final (i, f) in filters.indexed) ...[
+              if (i > 0) const SizedBox(width: LibraryTokens.chipGap),
+              ExpressiveSegmentChip(
+                label: librarySearchFilterLabel(strings, f),
+                selected: selected == f,
+                onTap: () => onFilter(f),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a tap on a search result does: the Library search opens and plays;
+/// the @ picker mentions it.
+final class LibrarySearchTaps {
+  const LibrarySearchTaps({
+    required this.actions,
+    required this.onSong,
+    required this.onItem,
+    required this.onRetry,
+    this.onSongLongPress,
+    this.onAddToLibrary,
+  });
+
+  /// The All and Memories pages' taps, for these results.
+  final SearchTileActions Function(SearchResults results) actions;
+
+  /// A row of the Songs list: the list and the one tapped.
+  final void Function(List<Track> tracks, int index) onSong;
+
+  /// A grid cell or a playlist row, from where it was tapped.
+  final void Function(BuildContext context, LibraryItem item) onItem;
+
+  /// The error line's Retry.
+  final VoidCallback onRetry;
+
+  /// A held song row; null = the song sheet.
+  final ValueChanged<Track>? onSongLongPress;
+
+  /// A catalogue song row's Add to library; null = no button.
+  final ValueChanged<Track>? onAddToLibrary;
+}
+
+/// Whether the service's answer is still awaited with nothing to show
+/// meanwhile: the ledger answers first, so All and Memories show its hits
+/// while the service searches (Android: loading only while both are empty).
+bool _waiting(LibrarySearchState s) =>
+    s.isSearching &&
+    (s.memories.isEmpty || (s.filter != LibrarySearchFilter.all && s.filter != LibrarySearchFilter.memories));
+
+/// Which face the results show: what a cross-fade between them keys on.
+String librarySearchPhase(LibrarySearchState s) => _waiting(s)
+    ? 'searching'
+    : s.error != null
+    ? 'error'
+    : s.results == null && s.memories.isEmpty
+    ? 'none'
+    : 'results';
+
+/// The search's results for [state]: the All page's tiles, the Memories list,
+/// the Songs list, the Artists and Albums grids, Playlists; the error line and
+/// the empty state. [taps] decide what a result does. [provider] names the
+/// searched service ("N less relevant from …"); null = the account in use's.
+class LibrarySearchResults extends ConsumerStatefulWidget {
+  const LibrarySearchResults({
+    super.key,
+    required this.state,
+    required this.taps,
+    required this.scrollFor,
+    this.provider,
+  });
+
+  final LibrarySearchState state;
+  final LibrarySearchTaps taps;
+
+  /// The scroll of a scope's type; a [LibraryGridScrollController] for Artists and Albums.
+  final ScrollController Function(LibrarySearchScope scope, LibrarySearchFilter filter) scrollFor;
+  final String? provider;
+
+  @override
+  ConsumerState<LibrarySearchResults> createState() => _LibrarySearchResultsState();
+}
+
+class _LibrarySearchResultsState extends ConsumerState<LibrarySearchResults> {
+  @override
+  Widget build(BuildContext context) => _results(context, widget.state, LibraryStrings.of(context));
+
+  Widget _results(BuildContext context, LibrarySearchState state, LibraryStrings strings) {
+    if (_waiting(state)) return const Center(child: YoinLoadingIndicator());
+    if (state.error != null) {
+      // The cut cable over a quiet line (not alarm red, owner 2026-12-02), where there is room for it.
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
+        child: EmptyDoodleColumn(
+          doodle: EmptyDoodle.offline,
+          reserve: DoodleTokens.libraryErrorReserve,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The failure's own line (connectivity, the server's words), else Search failed.
+              EmptyStateLine(userMessageText(context, state.error, strings.errorSearch)),
+              TextButton(onPressed: widget.taps.onRetry, child: Text(strings.searchRetry)),
+            ],
+          ),
+        ),
+      );
+    }
+    // While the service searches, its rows are the last query's: leave them out.
+    final found = state.isSearching ? null : state.results;
+    if (found == null && state.memories.isEmpty) return const SizedBox.shrink();
+    // A playlist deleted on its page (or on its way out) leaves the results too.
+    final base = found ?? const SearchResults();
+    final shownPlaylists = ref
+        .watch(playlistDeletionsProvider)
+        .visible(base.playlists, ref.watch(playlistAccountProvider).value);
+    final r = identical(shownPlaylists, base.playlists)
+        ? base
+        : SearchResults(tracks: base.tracks, albums: base.albums, artists: base.artists, playlists: shownPlaylists);
+    final bottom = SearchTokens.resultsBottomReserve + MediaQuery.paddingOf(context).bottom;
+    final controller = widget.scrollFor(state.scope, state.filter);
+    final window = YoinWindowInfo.of(context);
+    final columns = state.filter == LibrarySearchFilter.all ? searchTileColumns(window) : SearchTokens.tileMinColumns;
+    final page = _pageFor(state, r, columns);
+    final empty = switch (state.filter) {
+      LibrarySearchFilter.all => page.isEmpty,
+      LibrarySearchFilter.memories => false, // its own empty line
+      LibrarySearchFilter.artists => r.artists.isEmpty,
+      LibrarySearchFilter.albums => r.albums.isEmpty,
+      LibrarySearchFilter.songs => r.tracks.isEmpty,
+      LibrarySearchFilter.playlists => r.playlists.isEmpty,
+    };
+    if (empty) return EmptyStatePanel(message: strings.emptySearch, doodle: EmptyDoodle.noResults);
+    switch (state.filter) {
+      case LibrarySearchFilter.artists:
+        return _grid(
+          context,
+          [for (final a in r.artists) LibraryArtistItem(a)],
+          controller as LibraryGridScrollController,
+          bottom,
+        );
+      case LibrarySearchFilter.albums:
+        return _grid(
+          context,
+          [for (final a in r.albums) LibraryAlbumItem(a)],
+          controller as LibraryGridScrollController,
+          bottom,
+        );
+      case LibrarySearchFilter.songs:
+        return ListView.builder(
+          controller: controller,
+          padding: EdgeInsets.only(bottom: bottom),
+          itemCount: r.tracks.length,
+          itemBuilder: (context, i) => _songRow(
+            state,
+            r.tracks[i],
+            key: ValueKey('${r.tracks[i].id}#$i'),
+            onTap: () => widget.taps.onSong(r.tracks, i),
+          ),
+        );
+      case LibrarySearchFilter.playlists:
+        return ListView(
+          controller: controller,
+          padding: EdgeInsets.only(bottom: bottom),
+          children: [for (final p in r.playlists) _playlistRow(context, p)],
+        );
+      case LibrarySearchFilter.memories:
+        return SearchMemoriesList(
+          page: page,
+          query: state.searched,
+          actions: widget.taps.actions(r),
+          controller: controller,
+          bottom: bottom,
+        );
+      case LibrarySearchFilter.all:
+        return SearchAllTiles(
+          page: page,
+          query: state.searched,
+          actions: widget.taps.actions(r),
+          controller: controller,
+          columns: columns,
+          providerName: librarySearchProviderName(widget.provider ?? ref.watch(activeSourceProvider).value?.provider),
+          bottom: bottom,
+        );
+    }
+  }
+
+  // ---------------------------------------------------------------- the tiled page
+
+  (Object?, Object?, Object?, String, int, Object?, Object?)? _pageKey;
+  LibrarySearchPage _page = LibrarySearchPage.empty;
+
+  /// The All page and the Memories list, rebuilt only when what they read changes.
+  LibrarySearchPage _pageFor(LibrarySearchState state, SearchResults results, int columns) {
+    final key = (
+      results,
+      state.memories,
+      state.ledger,
+      state.searched,
+      columns,
+      state.pinnedBest,
+      state.pinnedRelevantKeys,
+    );
+    final was = _pageKey;
+    if (was != null &&
+        identical(was.$1, key.$1) &&
+        identical(was.$2, key.$2) &&
+        identical(was.$3, key.$3) &&
+        was.$4 == key.$4 &&
+        was.$5 == key.$5 &&
+        identical(was.$6, key.$6) &&
+        identical(was.$7, key.$7)) {
+      return _page;
+    }
+    _pageKey = key;
+    return _page = buildLibrarySearchPage(
+      state.searched,
+      results,
+      state.memories,
+      state.ledger,
+      columns: columns,
+      pinnedBest: state.pinnedBest,
+      pinnedRelevantKeys: state.pinnedRelevantKeys,
+    );
+  }
+
   /// A song row; in the catalogue, with Add to library and the line it leaves
   /// under the row (Android SearchSongRow).
   Widget _songRow(LibrarySearchState state, Track track, {required Key key, required VoidCallback onTap}) {
-    if (!state.canAddToLibrary || state.scope != LibrarySearchScope.catalog) {
-      return LibrarySongRow(key: key, track: track, onTap: onTap);
+    final held = widget.taps.onSongLongPress;
+    final onLongPress = held == null ? null : () => held(track);
+    final add = widget.taps.onAddToLibrary;
+    if (add == null || !state.canAddToLibrary || state.scope != LibrarySearchScope.catalog) {
+      return LibrarySongRow(key: key, track: track, onTap: onTap, onLongPress: onLongPress);
     }
     final membership = state.membership[track.id] ?? LibraryMembership.unknown;
     final feedback = state.feedback[track.id];
@@ -657,10 +813,11 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
         LibrarySongRow(
           track: track,
           onTap: onTap,
+          onLongPress: onLongPress,
           trailing: TrackLibraryButton(
             membership: membership,
             working: state.adding.contains(track.id),
-            onPressed: () => _search.addToLibrary(track),
+            onPressed: () => add(track),
           ),
         ),
         SpringReveal(
@@ -682,11 +839,8 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
     url: libraryCoverUrl(ref, p.coverArt),
     fallbackIcon: YoinSymbols.playlist,
     title: p.name,
-    onTap: () => openLibraryItem(context, ref, LibraryPlaylistItem(p)),
+    onTap: () => widget.taps.onItem(context, LibraryPlaylistItem(p)),
   );
-
-  void _playSong(List<Track> tracks, int index) =>
-      ref.read(playbackControllerProvider.notifier).playTracks(tracks, startIndex: index);
 
   /// A result grid: the usual cells, however few the results.
   Widget _grid(BuildContext context, List<LibraryItem> items, LibraryGridScrollController controller, double bottom) {
@@ -725,7 +879,7 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
   }
 
   Widget _cell(BuildContext context, LibraryItem item) {
-    void open() => openLibraryItem(context, ref, item);
+    void open() => widget.taps.onItem(context, item);
     return switch (item) {
       LibraryArtistItem(:final artist) => ArtistGridCell(key: ValueKey(item.key), artist: artist, onTap: open),
       LibraryAlbumItem(:final album) => AlbumGridCell(key: ValueKey(item.key), album: album, onTap: open),

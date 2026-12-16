@@ -240,14 +240,12 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final list = widget.layout == LibraryLayout.list;
-        final kindFilter = model.cells.contains(const LibraryKindFilterCell());
         final gridColumns = libraryViewGridColumns(
           width: width,
           height: constraints.maxHeight,
           itemCount: model.itemCount,
           bottom: bottom,
           sortRow: true,
-          filterRow: kindFilter,
           compactHeight: window.isCompactHeight,
           scaler: scaler,
         );
@@ -424,14 +422,6 @@ class _LibraryCollectionViewState extends ConsumerState<LibraryCollectionView> w
         sort: state.sorts[tab] ?? librarySortOptions(tab).firstOrNull ?? LibrarySort.recents,
         layout: widget.layout,
         onLayoutChange: widget.onLayoutChange,
-      ),
-      LibraryKindFilterCell() => Padding(
-        padding: const EdgeInsets.only(bottom: LibraryTokens.kindFilterBottom),
-        child: LibraryKindFilterRow(
-          filters: state.albumKindFilters,
-          selected: state.activeAlbumKindFilter,
-          onSelect: vm.selectAlbumKindFilter,
-        ),
       ),
       LibrarySectionCell(:final section) => _SectionTitle(switch (section) {
         LibraryFavoritesSection.artists => strings.favoritesSectionArtists,

@@ -160,7 +160,7 @@ class LibraryFeed(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                CrashLog.warn("library", "library read failed: ${e::class.java.simpleName}")
+                CrashLog.warn("library", "library read failed: ${com.gpo.yoin.desktop.data.LibraryException.describe(e)}")
                 if (gen == generation) _state.update { it.copy(refreshing = false, error = e, albumsSoFar = 0) }
             }
         }

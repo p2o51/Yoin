@@ -74,6 +74,8 @@
     <string name="done">Done</string>
     <string name="edit_home">Edit Home</string>
     <string name="edit_home_body">Show, hide and reorder Home's sections for this account. Cloud sync brings them to your phone.</string>
+    <string name="home_section_failed">Couldn't load this section just now.</string>
+    <string name="home_section_retry">Try again</string>
     <string name="error_load">Couldn't load this page</string>
     <string name="error_sign_in_again">Sign in again to load this</string>
     <string name="error_unavailable">Not available on this Mac yet</string>
@@ -120,6 +122,7 @@
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
     <string name="mouse_hold_heart">Hold the heart: add to a playlist</string>
+    <string name="mouse_cover">Click a cover: play it · the words: open it</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
     <string name="mouse_right">Track and record menu</string>
@@ -141,9 +144,11 @@
     <string name="panel_note">Note</string>
     <string name="queue_empty">Nothing queued</string>
     <string name="queue_title">Queue</string>
-    <string name="rail_collapse">Collapse</string>
-    <string name="rail_expand">Expand</string>
-    <string name="rail_title">Your library</string>
+    <string name="library_collapse">Collapse Library</string>
+    <string name="library_full_screen">Full screen</string>
+    <string name="library_exit_full_screen">Exit full screen</string>
+    <string name="library_resize">Resize the library</string>
+    <string name="rail_expand">Expand Library</string>
     <string name="retry">Try again</string>
     <string name="sc_esc">Back out one layer</string>
     <string name="sc_focus">Focus</string>
@@ -155,7 +160,7 @@
     <string name="sc_play_pause">Play / pause</string>
     <string name="sc_playback">Playback</string>
     <string name="sc_prev_next">Previous / next</string>
-    <string name="sc_rail">Collapse / expand the rail</string>
+    <string name="sc_rail">Collapse / expand the library</string>
     <string name="sc_search">Search</string>
     <string name="sc_seek">Back / forward 5 s</string>
     <string name="sc_sheet">This sheet</string>
@@ -244,6 +249,14 @@
     <string name="spotify_reconnect">Spotify access expired. Reconnect in Settings.</string>
     <string name="spotify_devices_permission">Spotify needs re-connecting to list devices (new permission).</string>
     <string name="spotify_unavailable">Spotify playback is unavailable.</string>
+    <string name="settings_spotify_background_title">Play through Spotify in the background (hidden)</string>
+    <string name="settings_spotify_background_body">When nothing is playing, Yoin starts the Spotify app hidden and plays on this Mac. Spotify's Dock icon stays.</string>
+    <string name="settings_spotify_background_missing">Needs the Spotify app on this Mac, and it isn't installed.</string>
+    <string name="settings_spotify_get">Get Spotify</string>
+    <string name="spotify_starting_background">Starting Spotify in the background…</string>
+    <string name="spotify_background_failed">Spotify didn't start in the background. Open it to play.</string>
+    <string name="devices_play_here">Play on this Mac</string>
+    <string name="devices_play_here_sub">Starts Spotify in the background, hidden</string>
     <string name="settings_add_spotify">Add Spotify</string>
     <string name="spotify_tagline">Your Spotify library, played through the Spotify app</string>
     <string name="spotify_intro_library_title">Library</string>
@@ -256,7 +269,7 @@
     <string name="spotify_intro_extras_body">Saved locally in Yoin</string>
     <string name="spotify_needs">Spotify Premium and the Spotify app</string>
     <string name="spotify_client_id">Client ID</string>
-    <string name="spotify_client_help">Create an app at developer.spotify.com and register these redirect URIs:</string>
+    <string name="spotify_client_help">Create an app at developer.spotify.com and add this redirect URI to it, exactly as shown. The browser comes back to Yoin on this computer.</string>
     <string name="spotify_continue">Continue with Spotify</string>
     <string name="spotify_need_client">Add your Client ID below first.</string>
     <string name="spotify_waiting">Finish signing in in your browser, then come back.</string>
@@ -560,8 +573,8 @@
     <string name="mb_search">Search</string>
     <string name="mb_back">Back</string>
     <string name="mb_forward">Forward</string>
-    <string name="mb_expand_rail">Expand Sidebar</string>
-    <string name="mb_collapse_rail">Collapse Sidebar</string>
+    <string name="mb_expand_rail">Expand Library</string>
+    <string name="mb_collapse_rail">Collapse Library</string>
     <string name="mb_show_panel">Show Lyrics, About and Note</string>
     <string name="mb_hide_panel">Hide Lyrics, About and Note</string>
     <string name="mb_focus">Focus</string>

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 
 /**
  * App-wide menus built on the Material Design 3 Expressive dropdown
@@ -49,6 +50,9 @@ fun YoinDropdownMenu(
     // Drop shadow under the menu container. Defaults to the Expressive token so
     // existing menus are unchanged; pass 0.dp for a flat (shadow-less) menu.
     shadowElevation: Dp = MenuDefaults.ShadowElevation,
+    // Pass PopupProperties(focusable = false) for a menu opened beside a text field: a focusable popup
+    // takes the window's focus and the keyboard goes down with it.
+    properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     DropdownMenuPopup(
@@ -59,6 +63,7 @@ fun YoinDropdownMenu(
             MenuAnchorPosition.Below,
             offset,
         ),
+        properties = properties,
     ) {
         DropdownMenuGroup(
             shapes = MenuDefaults.groupShapes(),

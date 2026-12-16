@@ -251,4 +251,53 @@ class MemoriesTest {
         // Fewer than ten active days in 17 weeks: a cell a month.
         assertEquals(MemoryGridScale.Month, buildMemoryGrid(entries, MemoryDates.localDate(now, zone), zone).scale)
     }
+    /**
+     * YOI-95: a title you gave on the phone arrives by cloud sync (`album_title`, through the same adapter and domain
+     * calls the sync runs) next to the phone's AI title (`memory_title`); every Mac surface shows yours: the Memories
+     * card, and All Memories — also on a Timeline month that holds the album's later marks but not the title (the
+     * owner's edited titles showed as the AI ones there).
+     */
+    @Test
+    fun should_showYourSyncedTitleOverTheAiTitle_everywhere() = kotlinx.coroutines.runBlocking {
+        val local = LocalStore(null)
+        local.update {
+            store {
+                copy(
+                    localRatings = listOf(rating("h-t2", 9.3f, at = now - day)),
+                    notes = mapOf("subsonic:h-t2" to listOf(Note(id = "n1", atMs = 74_000, text = "Lanterns come in", accountId = "nav", createdAt = now - day))),
+                    albumRatings = listOf(AlbumRatingRecord("nav", "subsonic", "h", 8.7f, "Walk home", now - day, now - day)),
+                    plays = listOf(play("h", 1, now - 5 * day), play("h", 2, now - day)),
+                )
+            }
+        }
+        val domain = com.gpo.yoin.desktop.sync.MacSyncDomain(local)
+        val ai = com.gpo.yoin.shared.sync.adapters.MemoryTitleSyncAdapter(domain)
+        val titles = com.gpo.yoin.shared.sync.adapters.AlbumTitleSyncAdapter(domain)
+        val key = com.gpo.yoin.shared.sync.SyncFormat.compositeKey("subsonic", "album", "h")
+        ai.apply("nav", key, kotlinx.serialization.json.buildJsonObject { put("title", kotlinx.serialization.json.JsonPrimitive("Lanterns over the harbor")); put("titlePromptHash", kotlinx.serialization.json.JsonPrimitive("th")) }, now - 60 * day, null)
+        // Your title, given two months before the album's latest marks.
+        val titleAt = now - 50 * day
+        titles.apply("nav", com.gpo.yoin.shared.sync.SyncFormat.compositeKey("subsonic", "h"), kotlinx.serialization.json.buildJsonObject { put("title", kotlinx.serialization.json.JsonPrimitive("Harbor at dusk")) }, titleAt, null)
+        val d = local.data.value
+        assertEquals("Harbor at dusk", d.albumMemoryTitle("nav", "subsonic", "h")?.title, "the synced title is kept")
+        assertEquals("Lanterns over the harbor", d.memoryCopy("nav", "subsonic", "album", "h")?.title)
+
+        // The Memories card.
+        val m = MacMemories.resolve(d, MacMemories.candidate(d, ref("h"), detail("h", 4), null)!!, null, now, zone, MemoryProseLanguage.EN)
+        assertEquals("Harbor at dusk", m.title.text)
+        assertEquals(MemoryTitleKind.USER, m.title.kind)
+        assertTrue(m.title.canRestoreGenerated)
+
+        // All Memories: Cards / List (every entry) and the Timeline's latest month (the title isn't in it).
+        val entries = MacMemoryLedger.entries(d, emptyMap())
+        val item = memoryLedgerItems(entries).filterIsInstance<MemoryLedgerItem.Album>().single()
+        assertEquals("Harbor at dusk", MacMemoryLedger.title(d, item.album, item.title))
+        val latest = memoryTimelineRows(entries, MemoryDates.localDate(now, zone), zone).filterIsInstance<MemoryTimelineRow.Album>().first()
+        assertNull(latest.item.title, "the month's card doesn't hold the title's entry")
+        assertEquals("Harbor at dusk", MacMemoryLedger.title(d, latest.item.album, latest.item.title), "yet it shows your title, not the AI's")
+
+        // Restored to Yoin's title on the phone (a synced delete): the AI title comes back.
+        titles.delete("nav", com.gpo.yoin.shared.sync.SyncFormat.compositeKey("subsonic", "h"), titles.readAll("nav").single().projection.let { com.gpo.yoin.shared.sync.CanonicalJson.hash(it) })
+        assertEquals("Lanterns over the harbor", MacMemoryLedger.title(local.data.value, latest.item.album, null))
+    }
 }

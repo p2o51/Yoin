@@ -390,6 +390,16 @@ internal class SpotifyAppRemotePlayer(
         if (replaceable) replaceableOperationJob = job
     }
 
+    private fun publishConnecting() {
+        publish(
+            lastSnapshot.copy(
+                connectionPhase = ConnectionPhase.Connecting,
+                connectionErrorMessage = null,
+                connectionFailure = null,
+            ),
+        )
+    }
+
     private fun connectIfPossible() {
         if (session.isConnected || connectJob?.isActive == true) return
         val context = hostContext ?: return
@@ -401,14 +411,11 @@ internal class SpotifyAppRemotePlayer(
         }
         watch.onClientIdPresent()
         connectJob = scope.launch {
-            if (lastSnapshot.connectionPhase == ConnectionPhase.Error && !watch.parked) {
-                publish(
-                    lastSnapshot.copy(
-                        connectionPhase = ConnectionPhase.Connecting,
-                        connectionErrorMessage = null,
-                        connectionFailure = null,
-                    ),
-                )
+            if (lastSnapshot.connectionPhase == ConnectionPhase.Error &&
+                !watch.parked &&
+                (pendingStart == null || pendingOperations.isNotEmpty())
+            ) {
+                publishConnecting()
             }
             runCatching {
                 if (watch.shouldBoundConnectTimeout) {
@@ -457,11 +464,17 @@ internal class SpotifyAppRemotePlayer(
         }
         session.attach(connected)
         watch.onConnectionReady()
-        publish(lastSnapshot.copy(connectionErrorMessage = null, connectionFailure = null))
+        if (pendingOperations.isNotEmpty() && pendingStart != null) {
+            publishConnecting()
+        } else if (pendingStart == null) {
+            publish(lastSnapshot.copy(connectionErrorMessage = null, connectionFailure = null))
+        }
         flushPendingOperations(connected)
     }
 
     private fun flushPendingOperations(connected: SpotifyAppRemote) {
+        // An empty replacement would cancel the in-flight start waiting for PlayerState.
+        if (pendingOperations.isEmpty()) return
         val operations = pendingOperations.toList()
         pendingOperations.clear()
         Log.d(tag, "flushPendingOperations: count=${operations.size}")
@@ -502,8 +515,12 @@ internal class SpotifyAppRemotePlayer(
     private fun disconnectRemote(preserveSnapshot: Boolean) {
         Log.d(tag, "disconnectRemote(preserveSnapshot=$preserveSnapshot)")
         session.disconnect()
-        if (preserveSnapshot) {
-            publish(lastSnapshot.copy(connectionPhase = ConnectionPhase.Idle, connectionErrorMessage = null))
+        if (!preserveSnapshot) return
+        // An in-flight command or a completed failure keeps its phase across host changes.
+        when {
+            pendingStart == null ->
+                publish(lastSnapshot.copy(connectionPhase = ConnectionPhase.Idle, connectionErrorMessage = null))
+            pendingOperations.isNotEmpty() -> publishConnecting()
         }
     }
 
@@ -536,11 +553,7 @@ internal class SpotifyAppRemotePlayer(
         publish(
             lastSnapshot.copy(
                 pendingTrack = null,
-                connectionPhase = if (lastSnapshot.connectionPhase == ConnectionPhase.Error) {
-                    ConnectionPhase.Idle
-                } else {
-                    lastSnapshot.connectionPhase
-                },
+                connectionPhase = ConnectionPhase.Idle,
                 connectionFailure = null,
                 connectionErrorMessage = null,
             ),

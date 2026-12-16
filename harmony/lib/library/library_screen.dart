@@ -21,9 +21,13 @@ import '../ui/component/yoin_pull_to_refresh.dart';
 import '../data/inbox/inbox_providers.dart';
 import '../inbox/inbox_pane.dart';
 import '../inbox/inbox_strings.dart';
+import '../data/inbox/inbox_models.dart';
+import '../detail/detail_strings.dart';
+import '../detail/release_kind_labels.dart';
 import 'library_collection.dart';
 import 'library_collection_view.dart';
 import 'library_filter_row.dart';
+import 'library_tab_chip.dart';
 import 'library_search.dart';
 import 'library_search_view.dart';
 import 'library_strings.dart';
@@ -204,6 +208,34 @@ class _Content extends ConsumerStatefulWidget {
 }
 
 class _ContentState extends ConsumerState<_Content> {
+  /// The Inbox chip's split pill (YOI-92): All, then each kind its entries are, while two or more.
+  LibraryTabParts? _inboxParts(BuildContext context) {
+    ref.watch(inboxRevisionProvider);
+    final repository = ref.watch(inboxRepositoryProvider);
+    final kinds = inboxKindsOffered([
+      for (final i in repository.items) i.entry.kind,
+      for (final e in repository.archived) e.kind,
+    ]);
+    if (kinds.isEmpty) return null;
+    final s = LibraryStrings.of(context);
+    final picked = inboxKindShown(ref);
+    return LibraryTabParts(
+      labels: [
+        s.searchFilterAll,
+        for (final kind in kinds)
+          switch (kind) {
+            InboxKind.song => s.tabSongs,
+            InboxKind.album => s.tabAlbums,
+            InboxKind.playlist => s.tabPlaylists,
+            InboxKind.artist => s.tabArtists,
+          },
+      ],
+      selected: picked == null ? 0 : kinds.indexOf(picked) + 1,
+      onSelect: (i) => ref.read(libraryInboxKindProvider.notifier).set(i == 0 ? null : kinds[i - 1]),
+      keys: ['library-part-inbox-all', for (final kind in kinds) 'library-part-inbox-${kind.name}'],
+    );
+  }
+
   LibraryContent? _modelOf;
   late LibraryCollectionModel _model;
 
@@ -232,8 +264,7 @@ class _ContentState extends ConsumerState<_Content> {
           tabs: state.availableTabs,
           selected: state.selected,
           onSelect: vm.selectTab,
-          byYou: state.playlistsByYou,
-          onByYouChange: vm.selectPlaylistsByYou,
+          parts: (tab) => _parts(context, tab, state, vm),
           // The Inbox, Library's first chip (docs/design.md › Inbox).
           inbox: !ref.watch(libraryInboxChipProvider)
               ? null
@@ -244,6 +275,7 @@ class _ContentState extends ConsumerState<_Content> {
                   fullLabel: inboxStrings.fullBadge,
                   onSelectedChange: ref.read(libraryInboxOnProvider.notifier).set,
                   onFullTap: () => openInboxCapacity(context),
+                  parts: _inboxParts(context),
                 ),
         ),
         const SizedBox(height: 4),
@@ -281,6 +313,54 @@ class _ContentState extends ConsumerState<_Content> {
         ),
       ],
     );
+  }
+}
+
+/// A view's own sub-views for the chip row's split pill (YOI-92, Android rememberLibraryTabParts): Playlists'
+/// All | By You (while mixed), Albums' kinds and Favorites' groups (while two or more). Each is the view model's,
+/// kept for the session.
+LibraryTabParts? _parts(BuildContext context, LibraryTab tab, LibraryContent state, LibraryViewModel vm) {
+  final s = LibraryStrings.of(context);
+  switch (tab) {
+    case LibraryTab.playlists:
+      final byYou = state.playlistsByYou;
+      if (!byYou.available) return null;
+      return LibraryTabParts(
+        labels: [s.searchFilterAll, s.filterByYou],
+        selected: byYou.selected ? 1 : 0,
+        onSelect: (i) => vm.selectPlaylistsByYou(i == 1),
+        keys: const ['library-part-playlists-all', 'library-part-playlists-by-you'],
+      );
+    case LibraryTab.albums:
+      final kinds = state.albumKindFilters;
+      if (kinds.isEmpty) return null;
+      final detail = DetailStrings.of(context);
+      return LibraryTabParts(
+        labels: [for (final k in kinds) releaseKindFilterLabel(detail, k)],
+        selected: kinds.indexOf(state.activeAlbumKindFilter).clamp(0, kinds.length - 1),
+        onSelect: (i) => vm.selectAlbumKindFilter(kinds[i]),
+        keys: [for (final k in kinds) 'library-kind-${k.name}'],
+      );
+    case LibraryTab.favorites:
+      final sections = state.favoritesSectionsOffered;
+      if (sections.isEmpty) return null;
+      final picked = state.activeFavoritesSection;
+      return LibraryTabParts(
+        labels: [
+          s.searchFilterAll,
+          for (final section in sections)
+            switch (section) {
+              LibraryFavoritesSection.artists => s.favoritesSectionArtists,
+              LibraryFavoritesSection.albums => s.favoritesSectionAlbums,
+              LibraryFavoritesSection.songs => s.favoritesSectionSongs,
+            },
+        ],
+        selected: picked == null ? 0 : sections.indexOf(picked) + 1,
+        onSelect: (i) => vm.selectFavoritesSection(i == 0 ? null : sections[i - 1]),
+        keys: ['library-part-favorites-all', for (final section in sections) 'library-part-favorites-${section.name}'],
+      );
+    default:
+      return null;
   }
 }
 

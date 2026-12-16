@@ -16,7 +16,7 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
 4. Navidrome / Subsonic: Settings (⌘,) → **Add Navidrome / Subsonic** → server URL, user, password. Only
    the Subsonic token pair is kept, in the login Keychain (item "com.gpo.yoin.desktop").
 5. Spotify: Settings → **Add Spotify** → paste the Client ID of **your own** Spotify app (developer.spotify.com; Yoin
-   ships none, as on Android) whose redirect URIs include `yoin://auth/spotify/callback` → **Continue with Spotify**.
+   ships none, as on Android) whose redirect URIs include `http://127.0.0.1:43819/callback` (YOI-95; the sheet shows it with a copy key) → **Continue with Spotify**.
    The browser signs in and comes back to Yoin; the tokens go to the login Keychain. Audio plays in the Spotify app
    (on this Mac or elsewhere) or on a Connect speaker — Yoin is the remote ("Spotify" below). Needs Premium.
 6. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, plays, settings).
@@ -69,7 +69,8 @@ Spotify, against a fake server only (`scripts/mac/mock_spotify_desktop.py`: the 
 JSON, PKCE checked, a Connect player that is only a clock; `--free` = 403 PREMIUM_REQUIRED, `--no-device`,
 `--rate-limit N`, `--record <file>`). `yoin.spotify.apiBase` / `authBase` point the app at it; `yoin.dev.spotify=<any
 client id>` signs in at launch through the real PKCE flow (the hook follows the authorize URL instead of a browser
-and hands the redirect to the same handler macOS calls for `yoin://`; tokens in memory only); Open Spotify posts the
+and delivers the redirect to the loopback listener, or to the handler macOS calls for `yoin://` with
+`yoin.spotify.urlScheme`; tokens in memory only); Open Spotify posts the
 fake's `/_dev/open-spotify` (adds this Mac's "Spotify app" device) instead of opening the real app:
 
 ```bash
@@ -103,17 +104,18 @@ queue — song ids only — after each edit).
 
 | Piece | File | Notes |
 |---|---|---|
-| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; as the window narrows the expanded rail collapses, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
-| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred, greeting + shortcuts + settings + avatar (account menu with Edit Home) |
-| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp collapsed, 48 dp expanded; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail, collapsed or expanded (the collapsed rail's tooltip has it); ⌘B expands (filters, titles) |
+| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; the Library panel is the rail (76) or open 264 … 45 % of the window; as the window narrows the open Library narrows, then folds to the rail, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
+| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred (one Home key; the Library is the panel, YOI-93), greeting + shortcuts + settings + avatar (account menu with Edit Home) |
+| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp on the rail, 48 dp in the open panel's rows; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail or the panel (the rail's tooltip has it); the handle at its foot (or ⌘B) opens the panel: "Library panel" below |
 | Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like, on the press (YOI-61); **Add to playlist** is its right-click menu (Add to playlist ›, the picker cascading as in the track menus; it was a 0.45 s hold, Android's `onLongClick`, owner 2026-12-07) and ⇧⌘D; where the account can't add to playlists (Apple Music's library key, as Android) there's no menu. Mode and volume persist in settings |
 | Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`ported/component/EdgeFade.kt`) |
 | Add to playlist | `shell/PlaylistPopover.kt` | a popover ("Popup system" below) from ⇧⌘D and the menus' Add to playlist › submenu (the heart's right-click menu too): search, New playlist (inline, or `New playlist "query"`), Saved in (Liked Songs) / Recently updated, multi-toggle, Cancel / Done, Undo toast. Playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time, most recently changed first |
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
-| Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
-| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2 (Home / Library), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
+| Library panel | `shell/LibraryShell.kt`, `shell/LibraryRail.kt` | YOI-93, below |
+| Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"; the Library panel's full screen, not a page of its own), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1 / ⌘2 (Home / the Library full screen), ⌘B (fold / unfold the Library panel), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
 **First acceptance pass (YOI-43, 2026-12-05).** Ring hold rates / heart hold adds to a playlist (above); side-panel
@@ -184,7 +186,11 @@ an Undo of an add removes every copy of the song (its API removes by URI).
 - `data/SubsonicLibrary.kt` over `:shared`'s `SubsonicClient`; sign-in pings with the password and
   keeps only the token pair, in the login Keychain (`data/Secrets.kt`, `security -i` on stdin).
 - `data/AppleMusicLibrary.kt`: REST (`/v1/me/library/*`, `/v1/me/recent/played`, catalog search and
-  albums) with `AppleMusicTokens` from the player library.
+  albums) with `AppleMusicTokens` from the player library. Artwork comes as a template (`…/{w}x{h}bb.jpg`, sometimes
+  `{c}` / `{f}`): `image/ArtworkUrls.fill` sets them where the library builds URLs, where another account's cover
+  reference is used as a URL (Memories, All Memories, the Inbox), and in `CoverImages` as a last resort (YOI-95: a
+  template from the Apple Music account reached the loader while Spotify was in use and every fetch failed with
+  `URISyntaxException`).
 - `spotify/SpotifyLibrary.kt` over the Web API (`spotify/SpotifyApi.kt`); the tokens (`SpotifyTokens`, with the Client ID
   they belong to) in the login Keychain under the account id, written back on every refresh; the Client ID itself in
   settings (`spotifyClientId`, a public identifier).
@@ -373,7 +379,9 @@ an Apple Music account already in Drive), as Android. Paused / removed-from-clou
 `com.gpo.yoin.mac`, no secret) through a plain Authorization Code + PKCE flow in Kotlin (what GoogleSignIn does
 underneath; no SDK): **Turn on with Google** opens Google's consent page in the browser with scope
 `drive.appdata` only; Google redirects to `com.googleusercontent.apps.747031130557-jc008vcot35888b7aj057fptkhd8lnkt:/oauthredirect`,
-a URL scheme the app registers in Info.plist next to `yoin`, and macOS hands it to the app (AWT open-URI handler);
+a URL scheme the app registers in Info.plist next to `yoin`, and macOS hands it to the app (AWT open-URI handler) — or,
+since YOI-95, when the build has the Desktop app client (`yoin.google.desktopClientId` / `…Secret`, local.properties and
+the CI secrets), through the loopback redirect as on Windows ("Sign-in redirects" below);
 state checked, code swapped at `oauth2.googleapis.com/token`, the granted scopes checked ("Google didn't allow Drive
 access." if Drive was unticked). The refresh token goes to the login Keychain (service `com.gpo.yoin.desktop`, account
 `google-drive-sync`); access tokens stay in memory, refreshed a minute before expiry and after a 401 (Drive retries
@@ -461,7 +469,7 @@ Android's code stays in `app/` (it depends on OkHttp / Room / App Remote); the M
 
 | Android | Mac |
 |---|---|
-| Account: the user's own Client ID (Settings › Spotify, `spotifyClientIdFlow`; none built in), PKCE, redirect `yoin://auth/spotify/callback`, Android's scope list; tokens encrypted per profile | the same Client ID rule, PKCE, redirect and scopes; the **Add Spotify** sheet (Android's intro rows and copy, the redirect URI with a copy key); the browser signs in and macOS hands `yoin://…` back (`CFBundleURLTypes` in Info.plist, AWT `setOpenURIHandler`); state checked; tokens in the login Keychain, the Client ID in settings |
+| Account: the user's own Client ID (Settings › Spotify, `spotifyClientIdFlow`; none built in), PKCE, redirect `yoin://auth/spotify/callback`, Android's scope list; tokens encrypted per profile | the same Client ID rule, PKCE, redirect and scopes; the **Add Spotify** sheet (Android's intro rows and copy, the redirect URI with a copy key); the browser signs in and comes back to a one-shot listener on `127.0.0.1:43819` (YOI-95; it was `yoin://…` through `CFBundleURLTypes` / AWT `setOpenURIHandler`, which still handles other `yoin://` links); state checked; tokens in the login Keychain, the Client ID in settings |
 | Refresh: coalesced, rotated refresh token saved; `invalid_grant` → profile needs reconnecting | the same (`SpotifyTransport`); the account shows "Sign in again" in Settings, snackbar "Spotify access expired. Reconnect in Settings." |
 | Library: saved albums, playlists, followed + library artists, Liked Songs, album / playlist / artist pages, search; Development Mode's 403 on others' playlists opens the page without songs; in-memory single-flight caches + Room mirror | the same calls and rules; in-memory caches for the session (no persistent mirror; Settings › Reload library drops them) |
 | Start: `PUT /me/player/play` with the album / playlist / Liked Songs (`spotify:collection:tracks`) context at the song's URI (a playlist's proven raw offset), else the plain list (100-song window, 20 back); then the saved play mode | the same plan (`spotifyStartAttempts`, `startWindow`); then shuffle / repeat from Yoin's mode, only the setting that differs |
@@ -486,9 +494,96 @@ device, Open Spotify (the fake's stand-in) then the waiting start, Settings.
 **Not verified with a real Spotify account** (nothing here signed in to Spotify, drove the Spotify app or played
 audio): Spotify's real answers and timings (how fast `GET /me/player` reflects a command; relinked songs; Development
 Mode limits on another user's app); the Mac Spotify app's Connect device name matching the computer name; volume on
-devices that refuse it; `yoin://` reaching this app when another app on the Mac claims the scheme too (the iPad build
-of Yoin registers `yoin` as well — macOS picks one); the browser hand-off from the packaged, signed app. The owner's
-Spotify app must list `yoin://auth/spotify/callback` among its redirect URIs (Android and iOS use the same one).
+devices that refuse it; the browser hand-off from the packaged, signed app. The owner's Spotify app must list
+`http://127.0.0.1:43819/callback` among its redirect URIs (next to `yoin://auth/spotify/callback`, which Android and
+iOS use) — sign-in on the Mac no longer goes through `yoin://` ("Sign-in redirects" below).
+
+### Sign-in redirects (YOI-95, 2026-12-15)
+
+macOS hands a URL scheme to whichever app claims it, and an old iPad build of Yoin running on the owner's Mac claims
+`yoin` too: Spotify's `yoin://auth/spotify/callback` went there and the Mac app never saw it. Sign-in no longer depends
+on a URL scheme:
+- **Spotify**: always the loopback redirect (`SpotifyAuthConfig.usesLoopback`, `auth/LoopbackRedirect.kt`), as on
+  Windows: `http://127.0.0.1:43819/callback` (any free port if that one's taken; Spotify accepts any port on a
+  registered loopback path). **Register it** in the Spotify app (developer.spotify.com → the app → Edit settings →
+  Redirect URIs) — Settings › Add Spotify shows it with a copy key. Signed-in accounts keep working (refreshing needs no
+  redirect). `-Dyoin.spotify.urlScheme` / `YOIN_SPOTIFY_URLSCHEME` goes back to `yoin://` (development only).
+- **Google** (cloud sync): Google takes loopback redirects only for a "Desktop app" OAuth client, not the iOS-type
+  "Yoin Mac" — so the Mac uses the loopback redirect with the Desktop app client whenever the build has it
+  (`yoin.google.desktopClientId` / `yoin.google.desktopClientSecret`; already in local.properties and the CI secrets,
+  as Windows), and keeps "Yoin Mac" with its own scheme (`com.googleusercontent.apps.…`, not `yoin`) otherwise.
+  A refresh token from an earlier "Yoin Mac" sign-in keeps refreshing through "Yoin Mac" (`GoogleSecret.clientId`
+  records the client; none recorded = Yoin Mac on the Mac, `GoogleAuthConfig.clientFor`), so nobody is signed out; a
+  new sign-in uses the Desktop client. Google needs nothing registered for loopback on a Desktop app client.
+  `-Dyoin.google.urlScheme` keeps the URL scheme.
+- `yoin://` links other than sign-in are still handled (`YoinApp.handleOpenUri`); Info.plist keeps both schemes.
+- Tests: `SpotifyAuthTest.should_useTheRegisteredLoopbackRedirect_onEveryOs`, `GoogleAuthTest.should_signInOnTheMacThroughLoopback_…`,
+  `…should_refreshAMacTokenThroughItsOwnClient_afterSwitchingToTheDesktopClient`, `SpotifySheetsUiTest` (the sheet's URI).
+
+**Home when one library endpoint fails (YOI-95, 2026-12-15).** On the owner's Mac a Spotify account's Home said
+"Couldn't load this page" while search worked; the log said only `library read failed: LibraryException`. Home's
+Recently Added (`recentlyAdded` → `GET /v1/me/albums`, which also feeds Jump Back In's frequent half and Library's albums)
+was the one read not caught, so one endpoint took the page down. Now:
+- the log line names the failure: `LibraryException.describe` — the reason, the HTTP status and the endpoint's path
+  template (`GET /v1/me/albums`, never a URL with its query or a token), and Spotify's message (`library read failed:` from
+  Library, `Home newest read failed:` etc. from Home);
+- Home reads its four parts (recently played, recently added, frequent, playlists) each on its own; a part that fails
+  leaves its section with one line, "Couldn't load this section just now. · Try again" (Recently Added for its read, Your
+  Playlists for theirs, Recently Played for the history, Jump Back In only when both of its reads failed); the page fails
+  only when every read failed. `HomeSectionFailureUiTest` (the fake answering 403 / 429 on `me/albums` only, PNGs),
+  `SpotifyLibraryTest.should_sayTheStatusAndEndpoint_…`.
+- Which endpoint, and why: Spotify's February 2026 development-mode changes (and the December 2026 "Personal" tier
+  changelog) keep `GET /me/albums`, `/me/tracks`, `/me/playlists`, `/me/following`, `/me/player/recently-played` and
+  `/me/top/{type}`; what went were the batch reads (`GET /albums?ids=`, back in December), `/browse/*`,
+  `/artists/{id}/top-tracks`, `/users/{id}…`, the per-type save / contains calls (Yoin already uses `/me/library`) and
+  `/playlists/{id}/tracks` (Yoin uses `/items`). So `/me/albums` isn't gone; the likely cause is **429**: the first
+  read of a session pages Liked Songs (up to 40 calls), saved albums (up to 20), playlists and followed artists at once
+  plus album pages for Memories, which a Personal-tier app's rate limit refuses; after a 429 the transport holds every
+  call until Retry-After (the three failures 2 s and 9 s apart in the log fit that). A 403 on it would mean the token
+  lacks `user-library-read` (sign in again). The next log line on the owner's Mac will say which.
+
+## Spotify in the background, hidden (M1, 2026-12-15)
+
+Settings › Accounts, under the Spotify account: **Play through Spotify in the background (hidden)** (off by default;
+Mac only — `SpotifyAppHost.supported` is false on Windows or without the Swift library, and the row isn't shown).
+With it on, Yoin can be the only interface while the Spotify app plays out of sight. Code: `spotify/SpotifyBackground.kt`
+(host, hide rule, watch), `SpotifyConnectPlayer` (`startInBackground`, `awaitThisMac`, `playOnLaunched`,
+`playOnThisMac`), `mac/YoinMacPlayer/Sources/YoinMacPlayer/BackgroundApp.swift` (the AppKit calls), Settings
+(`SpotifyBackgroundSetting`), Devices (Play on this Mac).
+
+- **When**: a Spotify song is started (or resumed) and Spotify reports no active device, nothing was picked in Devices,
+  and this Mac's Spotify isn't listed yet — even if other idle devices are listed (instead of "Pick a Spotify device").
+  Or Devices › **Play on this Mac** (shown in place of Open Spotify while this Mac isn't a device). With a device
+  already playing (the phone, a speaker) or this Mac's Spotify already listed, nothing changes.
+- **Launch**: `NSWorkspace.openApplication` for `com.spotify.client` with `activates = false`, `hides = true`,
+  `addsToRecentItems = false` (`open -g -j -b`). A Spotify that is already running is left exactly as it is. Snackbar:
+  "Starting Spotify in the background…".
+- **Wait**: `GET /me/player/devices` every 1.5 s for up to 30 s (after any Retry-After) until this Mac's device is there —
+  the one named after the Mac, else the one new computer that wasn't listed before the launch (`is_restricted` devices
+  are never picked).
+- **Transfer and play**: `PUT /me/player {device_ids:[mac], play:false}` (from Play on this Mac: `play` = whether it was
+  playing), then the waiting start (`PUT /me/player/play?device_id=…`) as before; a just-started app answering "no device"
+  is tried twice more, 1.5 s apart. Only endpoints the remote already used; tokens, 401 refresh, 429 / Retry-After and
+  Premium as everywhere else.
+- **Hide rule** (`SpotifyHideRule`; the watch reads Spotify's state every 200 ms): Yoin hides Spotify again
+  (`NSRunningApplication.hide()`, as ⌘H) when it comes forward or puts a normal window on screen, but only (1) if Yoin
+  started it this time, (2) within 20 s of that start, (3) unless the user clicked or pressed a key outside Yoin's window
+  in the last 1.5 s after the start (a Dock click, ⌘-Tab, a click on Spotify — the system's "seconds since last event",
+  compared with Yoin's own last click from an AWT listener; watching then stops for good), (4) at most 3 times. Open
+  Spotify and Open in Spotify end the watch at once; turning the setting off does too. After that Spotify is an ordinary
+  app: the Dock icon (which stays — Spotify's bundle is never touched) shows it.
+- **Failures**: Spotify not installed → the setting says so with **Get Spotify** (spotify.com/download/mac) and the
+  switch is off; at play time the old "Can't reach Spotify… Open Spotify" applies. Launch failed or no device within 30 s
+  → "Spotify didn't start in the background. Open it to play." + **Open Spotify** (the song stays waiting and plays once
+  a device appears, as before). Free plan → "Spotify Premium is required…". Busy → the usual 429 message.
+- **Dev**: against `mock_spotify_desktop.py` (`yoin.spotify.apiBase`), the "launch" posts the fake's
+  `/_dev/open-spotify` instead; the real app is never started or hidden. `SpotifyBackgroundTest` (rule, watch, player
+  flow on `FakeSpotifyServer` + a fake app), `SpotifyBackgroundUiTest` (Settings on / not installed / hidden, Devices'
+  Play on this Mac; PNGs), Swift `BackgroundAppTests` (a bundle id that doesn't exist only).
+
+**Not verified with the real Spotify app** (needs the owner's session): whether Spotify honours `hides` on launch or
+shows its window anyway (the rule covers it), how long its Connect device takes to appear, and whether it still shows a
+login / update window that needs the user.
 
 ## Apple Music queue: "Prepare queue failed with unexpected start item"
 
@@ -551,7 +646,7 @@ longer rows (`AppleMusicMapper.song`).
   flushes the store and stops the player). Then:
   - **File**: Close Window ⌘W.
   - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A — a click sends the chord to the focused field.
-  - **View**: Home ⌘1, Library ⌘2, Search ⌘F, Back ⌘[, Forward ⌘], Expand / Collapse Sidebar ⌘B, Show / Hide Lyrics,
+  - **View**: Home ⌘1, Library ⌘2, Search ⌘F, Back ⌘[, Forward ⌘], Expand / Collapse Library ⌘B, Show / Hide Lyrics,
     About and Note ⇧⌘P, Focus ⌘L (checked).
   - **Playback**: Play / Pause (Space; the label follows the player), Next Song ⌘→, Previous Song ⌘←, Shuffle (checked),
     Repeat › Off / All / One (the phone's modes: shuffle always loops, so Off is greyed while shuffled), Increase /
@@ -932,7 +1027,10 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
   Recent, Highest score or Name; the view is kept in settings), "From <account>" when two accounts have memories, and
   "Kept since …". Entries are every account's song notes, scored songs, album notes, album scores, reviews and titles, the
   phone's synced ones too (`MacMemoryLedger`, Android's ids and kinds); an album opens its page (another account's after
-  the notice).
+  the notice). An album's title on every view is **yours** as the store holds it now (set here or on the phone, through
+  `album_title`), else the phone's AI title (`MacMemoryLedger.title`). YOI-95: the Timeline builds a month's album card from
+  that month's entries only, so a title given in an earlier month was missing from it and the AI title showed instead — the
+  owner's edited titles never appeared on the Mac; the title is now read from the store.
 - **Home**: All Memories' slot (now named so in Edit Home, with Android's supporting line) shows the Memories deck — the
   pool's best five, fanned; the top card opens Memories on it — and Android's All Memories card (the count of memories
   written, or of scores, over the wall), which opens All Memories.
@@ -1008,20 +1106,60 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
   PNGs light / dark).
 
+## Library panel: always there, resizable, full screen (YOI-93, 2026-12-15)
+
+The owner (round 2, after a first take that swapped Library and a compact Home): keep the Mac / Windows logic with
+**one Home key**; the Library is **always there** on the left; the **gap** between it and the page **drags** to size
+it, as on Spotify's site; the page (Home) takes the rest and shows one or two columns by its width — one column is the
+phone's Home, never a list; the Library's head has **Full screen**, **Collapse** and **Search** (searches the Library).
+
+- **Panel** (`shell/LibraryShell.kt` `LibraryAndPage`, `shell/LibraryRail.kt`): collapsed it is the rail of covers
+  (76 dp, the handle at its foot opens it); open it is 264 dp … 45 % of the window: "资料库 / Library", then
+  **Search** (a field under the title that filters the panel by title or artist — not the global search; Esc or the
+  key again clears it), **Full screen** (⌘2) and **Collapse** (⌘B); the chips All / Playlists / Albums / Artists; then
+  the whole library as rows (cover on its shape, title, artist or kind; from 400 dp the kind at the row's end), what
+  was played lately first (the rail's shelf), then playlists, albums, artists from the Library cache. Click opens,
+  double-click plays, right-click has the item menu, the open / playing record is marked on the edge.
+- **The gap** (8 dp): the resize cursor; a hairline while hovered (outline) or dragged (primary). Dragging follows the
+  pointer live (the page lays out as it goes); narrower than half way between the rail and 264 it snaps to the rail;
+  the most is 45 % of the window or what leaves the page 560. A **double-click** folds / unfolds. The open width and
+  the open / rail state are kept (settings `libraryWidth`, `railExpanded`); folding keeps the width for next time.
+- **The page** takes the rest. Home picks two columns at ≥ 1064 dp of page (`ShellLayout.homeTwoColumns`) — beside
+  the rail on a 1280 window — and one column beside an open Library: the phone's Home composition (Activities' bento,
+  Jump Back In, …), not a list.
+- **Full screen** (the panel's key, ⌘2, View › Library): the Library fills the content area — the full Library page
+  (Inbox, chips, search, sort, grid / list) — with "Exit full screen" at its head's end; Home (⌘1, the Home key) also
+  leaves it. It is a state of the place you're on (`Navigator.libraryFullScreen`): toggling never enters Back /
+  Forward; an album / artist / playlist opened from it shows as a page beside the panel, and **Back returns to the
+  full-screen Library**. There is no Library route.
+- **Motion**: fold / unfold and full screen glide on `YoinMotion.swapSpec` (critically damped, ≈ 300 ms); each side's
+  content keeps its width while the edge moves (no reflow per frame) and the outgoing one fades by 30 %; a drag follows
+  the pointer; a page change snaps (YOI-61). Reduce motion: sizes change at once, contents only cross-fade.
+- **Narrow windows**: the page keeps ≥ 560; the open Library narrows, then folds to the rail, then the right panel
+  narrows, then closes.
+- **Focus**: only what shows is composed: Tab goes top row → Library (rail, or the panel's keys, field, chips, rows)
+  → page → right panel → bar. The gap has no key stop (⌘B folds / unfolds).
+- Tests: `ShellLayoutTest` (widths, the snap, the narrowing order, Home's columns, the panel's items and filters),
+  `NavigatorTest` (full screen as a state of the place), `MacMenusTest`, `LibraryPanelUiTest` (the real shell: drag
+  the gap and keep the width, snap to the rail, double-click unfolds gliding, Collapse; Search filters the panel; Full
+  screen, an album from it and Back; Reduce motion; the minimum window; PNGs `yoi93b-*`: rail, 320, 480, full screen,
+  search, dark, three frames of a drag, Chinese).
+
 ## Desktop feel: instant clicks, no phone motion (YOI-61 phase 1, 2026-12-07)
 
 The Mac app responds where and when you click, as AppKit and Spotify do. Owner's decisions (2026-12-07): the desktop
 is exempt from "animation is mandatory" — only short fades (≤ 150 ms) stay, for cover swaps; the rail's hover morph
-stays, without the bounce; cards open on a click and play from Spotify's hover key (no double-click to play); the
+stays, without the bounce; cards open on a click and play from Spotify's hover key (no double-click to play; since YOI-95 from a click on the
+cover itself, whose shape turns into the triangle under the pointer); the
 heart likes on a click and Add to playlist moves to its right-click menu (no hold); a click outside a popover only
 closes it; menu rows keep the arrow cursor, keys and cards the hand.
 
 | Piece | Where | Rule |
 |---|---|---|
 | Clicks | `shell/DesktopClickable.kt` (`Modifier.desktopClickable`) | acts on the **press** for selection and navigation (rail, cards, rows, chips, Back / Forward / Home / Settings, the Queue and Devices keys) and on the **release** for commits (play / pause, next / previous, dialog buttons); a double-click is told by macOS's click count (`MouseEvent.getClickCount`, the user's own speed), so the first click is never held back (Compose's `combinedClickable` waited 300 ms on every one). Hand cursor, Tab focus + the 2 dp ring, Return / Space, Button role and VoiceOver's click built in; the secondary button is left to `contextMenu`. Track rows: press selects, the second click plays; the rail: press opens, the second click plays; song rows (Library, Artist, Search) and Inbox rows: press plays / opens; lyric note lines: press seeks, the second click edits |
-| Cards | `pages/HomePage.kt` (`itemGestures`, `CoverWithPlay`) | Home, Library, Artist and Search cells open on the press; while hovered a primary play key sits on the cover's corner and plays on release. No double-click |
+| Cards | `pages/HomePage.kt` (`itemGestures`, `CoverWithPlay`) | Home, Library, Artist and Search cells open on the press. No double-click. **Since YOI-95** (owner 2026-12-15: the round play key over the cover was ugly — use the triangle) there is no play key: an album or playlist cover on its Yoin backdrop morphs into the rounded Triangle while the pointer is on it (the rail's hover morph, Android's press / playing-song shape) and a click on the cover plays it (on release); a click on the card's words opens it. Return / Space on the focused cover play, VoiceOver reads "Play ‹title›"; the ? sheet says "Click a cover: play it · the words: open it". Covers without a backdrop (Library's grid, Recently Added's thumbnails) and artists keep click = open; Play is in their right-click menu. The hover layer is the card's 12 dp rounded shape grown 6 dp around it (`ShapedStateLayer`) and the card is not clipped to it, so no letter is shaved off (it was: "LLIT" for ILLIT) |
 | State layer | `theme/DesktopFeel.kt` (`DesktopStateLayer`, the theme's `LocalIndication`) | the content colour at 8 % on hover and 12 % while pressed, drawn the frame after the event, no fade, draw-only; no ripple anywhere (`LocalRippleConfiguration` null) |
-| Motion | `ported/theme/YoinShapesMotion.kt` (`MotionProfile.DESKTOP`), `DesktopMotionScheme` for Material | every spring critically damped: movement ≈ 66 ms, fades ≈ 86 ms, cover cross-fades ≈ 133 ms, hover / press colours none; nothing scales or slides in; no press or hover scales (heart squish, bar cover 1.04, rail artist lift); the rail's morph ≈ 110 ms; the lyrics' auto-scroll keeps a calm glide. `-Pyoin.dev.motion=phone` brings the expressive springs back for A/B. Android is untouched |
+| Motion | `ported/theme/YoinShapesMotion.kt` (`MotionProfile.DESKTOP`), `DesktopMotionScheme` for Material | every spring critically damped: movement ≈ 66 ms, fades ≈ 86 ms, cover cross-fades ≈ 133 ms, hover / press colours none; nothing scales or slides in; no press or hover scales (heart squish, bar cover 1.04, rail artist lift); the rail's morph ≈ 110 ms; the lyrics' auto-scroll keeps a calm glide; the Library panel's fold / unfold and full screen ≈ 300 ms (YOI-93). `-Pyoin.dev.motion=phone` brings the expressive springs back for A/B. Android is untouched |
 | Pages | `shell/YoinShell.kt` | the new page replaces the old one in the next frame (no cross-fade, no scale) |
 | Surfaces | `shell/Popups.kt` (`AnchoredSurface`), `Overlays.kt`, `ConfirmDialog.kt`, `Common.kt` (`TipBubble`) | fully drawn in their first frame; close with a ≈ 74 ms fade; a click outside a popover closes it and does nothing else |
 | Theme | `theme/DesktopTheme.kt` | a new cover's colours snap (one recomposition) instead of 27 colours animating for ≈ 240 ms |
@@ -1053,7 +1191,7 @@ ms from the press; "before" = `claude/mac-ui` with the probe only):
 | Instant head | `pages/AlbumPage.kt`, `pages/ArtistSearchPages.kt`, `pages/DetailLoad.kt` | a page not kept yet stands on the item it was opened from (`DetailCache.rememberItem`: a card, a rail row, a menu; Go to album from a song uses the song's album, artist and cover): the head (cover, title, artist, kind, year, the song count and length when the list had them) in the click's frame, the songs when they come; nothing for 400 ms, then a quiet ring (`QuietLoading`; also the other pages' `LoadingState` on the desktop profile); a failure shows in place of the songs with Retry. Play and Shuffle work before the songs are there |
 | Hover prefetch | `app/HoverPrefetch.kt`, `Modifier.prefetchOnHover` (cards via `itemGestures`, rail rows) | the pointer resting 150 ms on a card reads its page; leaving cancels the wait (a read already on the wire finishes into the cache); held while the wheel or trackpad scrolled in the last 150 ms (`ScrollActivity`); two reads at a time and eight per 5 s at most; nothing for a kept page, a song or another account's item |
 | Back / Forward | `app/Navigation.kt` (`currentKey`), `shell/YoinShell.kt` (`SaveableStateHolder`) | each place in the history keeps its saved state (scroll positions, the artist's kind filter) under its own key: Back and Forward land where the page was left; opening a page anew starts at the top (a browser's rule); places that leave the history (forward history cleared, beyond 100) let theirs go. Home draws its last read at once and reads again quietly |
-| Scroll bars | `shell/Common.kt` (`PageScrollbar`, `FittedScrollbar`, `YoinScrollbar`), `theme/ScrollbarMode.kt` | they follow macOS (`+[NSScroller preferredScrollerStyle]`, read at launch, on focus and every 5 s): with overlay scrollers (a trackpad, "When scrolling") a bar shows the moment its list scrolls or the pointer reaches it and fades 900 ms after (draw-only); with "Always" or a mouse they're always shown, as in phase 1. Now also on Artist, Settings, Memories (deck and diary), All Memories, the Inbox, the scrapbook, the expanded rail, the playlist popover and the licenses. `-Pyoin.dev.scrollbars=overlay\|always` overrides |
+| Scroll bars | `shell/Common.kt` (`PageScrollbar`, `FittedScrollbar`, `YoinScrollbar`), `theme/ScrollbarMode.kt` | they follow macOS (`+[NSScroller preferredScrollerStyle]`, read at launch, on focus and every 5 s): with overlay scrollers (a trackpad, "When scrolling") a bar shows the moment its list scrolls or the pointer reaches it and fades 900 ms after (draw-only); with "Always" or a mouse they're always shown, as in phase 1. Now also on Artist, Settings, Memories (deck and diary), All Memories, the Inbox, the scrapbook, the open Library panel, the playlist popover and the licenses. `-Pyoin.dev.scrollbars=overlay\|always` overrides |
 | Wheel | `Main.kt` | per notch, drawn in the next frame, no animation (phase 1's `compose.scrolling.smooth.enabled=false`). No extra glide after a wheel or trackpad burst: Compose 1.13 only flings after the wheel for a non-default `FlingBehavior` (`ScrollingLogic.onScrollStopped` → `shouldBeTriggeredByMouseWheel` is false for `ScrollableDefaultFlingBehavior`, checked in the bytecode), and Yoin's lists use the default; the trackpad's momentum is macOS's own events. Only the Echoes pager snaps after the wheel (a pager should) |
 | Cursors | `shell/DesktopClickable.kt` (`Modifier.handCursor`) | the hand on every Material button and switch (Settings, sign-in, Cloud sync, Spotify, Edit Home, About, licenses, Retry), the rating bar, the Cloud sync row and a lyric note's ⋯; a disabled button keeps the arrow; menu rows keep the arrow (macOS) |
 

@@ -101,6 +101,24 @@ class NoteBacklinksTest {
     }
 
     @Test
+    fun should_notTakeAnotherServersSongOfTheSameId_forThisOne() {
+        fun accLink(id: String, title: String, account: String?) =
+            NoteMarkup.serializeMention(NoteMention(MentionKind.Track, sub, id, title, "Someone Else", account = account))
+        val writings = listOf(
+            songNoteWriting("mine", "t-1", "听 ${accLink("t-andromeda", "Andromeda", "s-home")}", at = 1L),
+            songNoteWriting("old", "t-2", "听 ${accLink("t-andromeda", "Andromeda", null)}", at = 2L),
+            // picked from the studio server's library (YOI-94): its t-andromeda is another song
+            songNoteWriting("studio", "t-3", "听 ${accLink("t-andromeda", "Low Tide", "s-studio")}", at = 3L),
+        )
+
+        val ids = findBacklinks(writings, titanic, accountKey = "s-home").map { (it.source as BacklinkSource.SongNote).noteId }
+        assertEquals(listOf("old", "mine"), ids)
+        // the studio song by its name is this album's song: then it counts
+        val named = songNoteWriting("named", "t-4", "听 ${accLink("t-x", "Andromeda", "s-studio").replace("Someone%20Else", "Weyes%20Blood")}", at = 4L)
+        assertEquals(listOf("named"), findBacklinks(listOf(named), titanic, accountKey = "s-home").map { (it.source as BacklinkSource.SongNote).noteId })
+    }
+
+    @Test
     fun should_markOnlyTheMentionThatPointsHere_notTheSameWordElsewhere() {
         val writing = songNoteWriting(
             "n1",
