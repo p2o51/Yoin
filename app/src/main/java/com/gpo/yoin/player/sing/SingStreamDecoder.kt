@@ -5,6 +5,8 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.util.Log
+import com.gpo.yoin.shared.sing.SingProgressivePcm
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.io.IOException
 import java.nio.ByteOrder
 import kotlinx.coroutines.CancellationException

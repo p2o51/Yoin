@@ -1,6 +1,8 @@
 package com.gpo.yoin.player.sing
 
-import com.gpo.yoin.player.sing.SingReadiness.Handover
+import com.gpo.yoin.shared.sing.SingReadiness
+import com.gpo.yoin.shared.sing.SingReadiness.Handover
+import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.nio.FloatBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

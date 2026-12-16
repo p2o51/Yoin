@@ -40,6 +40,18 @@ kotlin {
         }
     }
 
+    // jvmCommon: code for the two JVMs only (Android and the desktop), which may use java.* (DLNA's XML and sockets;
+    // Sing's memory-mapped vocal tracks and FloatBuffer DSP); iOS never sees it. The default hierarchy (common → native /
+    // apple / ios) stays as it is.
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmCommon") {
+                withJvm()
+                withCompilations { it.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             implementation(libs.ktor.client.core)
