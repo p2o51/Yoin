@@ -31,6 +31,9 @@ object Anchors {
     const val LIBRARY_SORT = "library.sort"
     const val LIBRARY_CHIPS = "library.chips"
 
+    /** Settings' Backup and migration rows (their one-time tip rings them). */
+    const val SETTINGS_BACKUP = "settings.backup"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
 

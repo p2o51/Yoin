@@ -106,8 +106,11 @@ private fun RichTip(app: YoinApp, spec: RichTipSpec, firstRow: Rect, visible: Bo
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(spec.footer, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
-                        Kbd("?")
+                        // A tip with no footer (Settings' Backup and migration) has no ? sheet entry to point at.
+                        if (spec.footer.isNotEmpty()) {
+                            Text(spec.footer, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
+                            Kbd("?")
+                        }
                     }
                     PopTextButton(spec.gotIt, Modifier.testTag(TipTags.GOT_IT)) { app.dismissTip() }
                 }

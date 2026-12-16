@@ -159,6 +159,12 @@ sealed interface Overlay {
 
     /** Settings › Cloud sync (Android's Cloud sync page): Google Drive sync with Android. */
     data object CloudSync : Overlay
+
+    /** Settings › Backup and migration: Download all data / Import from backup, after the file dialog. */
+    data class Backup(val flow: com.gpo.yoin.desktop.portability.BackupFlow) : Overlay
+
+    /** Settings › Backup and migration › Transfer Memories. */
+    data class Transfer(val flow: com.gpo.yoin.desktop.portability.TransferFlow) : Overlay
 }
 
 /**
@@ -235,6 +241,22 @@ class YoinApp(
     var windowVisible: Boolean = true
 
     val nav = Navigator()
+
+    /**
+     * Settings › Backup and migration (Download all data, Import from backup, Transfer Memories): :shared's portability over
+     * this computer's store and Cloud sync's replica ([com.gpo.yoin.desktop.portability.DesktopPortability]).
+     */
+    val portability: com.gpo.yoin.desktop.portability.DesktopPortability by lazy {
+        com.gpo.yoin.desktop.portability.DesktopPortability(store, cloudSync, catalogFor = { id -> memoryCatalogFor(id) }, removeAccount = ::signOut)
+    }
+
+    /** A transfer's matching catalog for an account here (its service's search); tests hand a fake one. */
+    internal var memoryCatalogFor: (accountId: String) -> com.gpo.yoin.desktop.portability.MemoryCatalog? = { id ->
+        store.data.value.accounts.firstOrNull { it.id == id }?.let { openLibrary(it) }?.let { com.gpo.yoin.desktop.portability.LibraryMemoryCatalog(it) }
+    }
+
+    /** The scope work that outlives a page runs in (a backup being written, a transfer's copy). */
+    internal val backgroundScope: CoroutineScope get() = scope
 
     /** Inbox entries being looked for in the account in use (Mac 0.8 WP17). */
     val inboxSearchingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()

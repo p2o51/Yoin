@@ -184,9 +184,27 @@ fun Overlays(app: YoinApp) {
                 Overlay.EditHome -> EditHomeSheet(app)
                 is Overlay.AddSpotify -> AddSpotifySheet(app, o.reuseId)
                 Overlay.CloudSync -> app.cloudSync?.let { sync -> CloudSyncSheet(app, sync) }
+                is Overlay.Backup -> com.gpo.yoin.desktop.portability.BackupSheet(app, o.flow)
+                is Overlay.Transfer -> com.gpo.yoin.desktop.portability.TransferSheet(app, o.flow)
             }
         }
     }
+}
+
+/**
+ * Esc on Backup and migration's sheets (Android: Back refuses busy steps): a write or a copy in progress keeps the sheet;
+ * a transfer steps back within its flow, and its done page finishes (removing the original card when asked).
+ */
+private fun keepsOverlay(o: Overlay?): Boolean = when (o) {
+    is Overlay.Backup -> o.flow.busy
+    is Overlay.Transfer -> o.flow.state.value.let { s ->
+        when {
+            s.busy -> true
+            s.step == com.gpo.yoin.desktop.portability.TransferStep.Done -> { o.flow.finish(); true }
+            else -> o.flow.back()
+        }
+    }
+    else -> false
 }
 
 @Composable
@@ -207,7 +225,7 @@ private fun Scrim(app: YoinApp, visible: Boolean, onGone: () -> Unit, dismissOnS
         }
         if (!visible) gone()
     }
-    KeyLayerEffect(app, enabled = visible) { k -> if (k.key == PopKey.ESCAPE && app.dialog == null) { app.overlay = null; true } else false }
+    KeyLayerEffect(app, enabled = visible) { k -> if (k.key == PopKey.ESCAPE && app.dialog == null) { if (!keepsOverlay(app.overlay)) app.overlay = null; true } else false }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Box(
             Modifier.fillMaxSize().testTag(OverlayTags.SCRIM)

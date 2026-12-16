@@ -154,6 +154,8 @@ import com.gpo.yoin.desktop.res.sync_delete_dialog_body
 import com.gpo.yoin.desktop.res.sync_delete_confirm
 import com.gpo.yoin.desktop.res.sync_deleted
 import com.gpo.yoin.desktop.sync.MacCloudSync
+import com.gpo.yoin.desktop.portability.startTransfer
+import com.gpo.yoin.desktop.res.port_xfer_from_cloud_key
 import com.gpo.yoin.shared.sync.CloudSyncPhase
 import com.gpo.yoin.shared.sync.CloudSyncState
 import com.gpo.yoin.shared.sync.SyncAccountRow
@@ -191,6 +193,7 @@ object CloudSyncTags {
     fun startFresh(id: String) = "sync-fresh-$id"
     fun removeAccount(id: String) = "sync-remove-account-$id"
     fun removeDevice(id: String) = "sync-remove-device-$id"
+    fun transfer(id: String) = "sync-transfer-$id"
     const val DELETE_CLOUD = "sync-delete-cloud"
 }
 
@@ -357,6 +360,12 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
             state.cloudOnlyAccounts.forEach { c ->
                 val detail = listOfNotNull(c.hint, c.fromDeviceName?.let { stringResource(Res.string.sync_from_device, it) }).joinToString(" · ")
                 TwoLine(YoinSymbols.Cloud, c.displayName, detail.ifEmpty { null }) {
+                    // Android's cloud-only account › 转移 Memories: copy its Memories into an account here.
+                    TextButton(
+                        onClick = { app.startTransfer(c.syncProfileId) },
+                        enabled = !working,
+                        modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.transfer(c.syncProfileId)),
+                    ) { Text(stringResource(Res.string.port_xfer_from_cloud_key)) }
                     RemoveFromCloudKey(app, sync, c.syncProfileId, c.displayName, working)
                 }
             }

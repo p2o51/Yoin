@@ -266,6 +266,10 @@ fun SettingsPage(app: YoinApp) {
                     Chip(stringResource(r), mode == m) { app.store.settings { it.copy(themeMode = m.name) } }
                 }
             }
+            // Backup and migration (Android Cloud sync's 备份与迁移): Download all data, Import from backup, Transfer Memories.
+            // Last, so the sections above keep their places; its one-time tip waits until it is scrolled into view.
+            Spacer(Modifier.height(16.dp))
+            com.gpo.yoin.desktop.portability.BackupSettingsSection(app)
             Spacer(Modifier.height(16.dp))
             // What this build is: the version, and About Yoin / Open-source licenses (the app menu and Help have them too).
             Text(
