@@ -458,6 +458,19 @@ internal fun PlaylistPaneEntry(
         onMessage = onMessage,
     )
     val onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp }
+    val blendEnabled by app.container.blendLabsStore.enabled.collectAsState()
+    val addToBlendAction: (() -> Unit)? = content?.let {
+        viewModel.getPlaylist()?.takeIf { playlist ->
+            com.gpo.yoin.ui.blend.canAddToBlend(blendEnabled, playlist.id.provider)
+        }?.let { playlist ->
+            {
+                app.container.blendQuickAdd.requestPlaylist(
+                    playlist = playlist,
+                    profileId = app.container.profileManager.activeProfileId.value,
+                )
+            }
+        }
+    }
     // The page's ▾ rows ride on the shell's one bar; their dialogs stay with the page.
     val menuState = rememberPlaylistPageMenuState()
 
@@ -486,6 +499,7 @@ internal fun PlaylistPaneEntry(
                         backingUp = backingUp,
                         state = menuState,
                         dismissMenu = dismissMenu,
+                        onAddToBlend = addToBlendAction,
                     )
                 }
             },
@@ -508,6 +522,7 @@ internal fun PlaylistPaneEntry(
         onDelete = viewModel::delete,
         onBackUp = onBackUp,
         backingUp = backingUp,
+        onAddToBlend = addToBlendAction,
         offline = offline,
         menuState = menuState,
         onShare = share,

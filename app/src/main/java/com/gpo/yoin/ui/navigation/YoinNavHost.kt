@@ -169,6 +169,7 @@ import com.gpo.yoin.ui.home.rememberMemoryBubbleShell
 import com.gpo.yoin.ui.home.reportMemoryBubbleShellPresses
 import com.gpo.yoin.ui.inbox.openInboxPlaylist
 import com.gpo.yoin.ui.inbox.openLinkOutside
+import com.gpo.yoin.ui.blend.BlendListViewModel
 import com.gpo.yoin.ui.library.LibraryScreen
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryViewModel
@@ -318,6 +319,12 @@ internal fun YoinNavHost(
                 backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
             }
         }
+        val pushNav3Blend: (String) -> Unit = remember(backStack) {
+            { blendId ->
+                val id = nextRouteInstance++
+                backStack.add(YoinRoute.Blend(blendId = blendId, instanceId = id))
+            }
+        }
         val musicConfigRev by app.container.musicConfigurationRevision.collectAsState()
         LaunchedEffect(musicConfigRev) {
             if (musicConfigRev == 0L) return@LaunchedEffect
@@ -438,6 +445,7 @@ internal fun YoinNavHost(
                                         )
                                     }
                                 },
+                                onNavigateToBlend = { blendId -> pushNav3Blend(blendId) },
                                 sharedTransitionScope = sharedTransitionScope,
                                 shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
                             )
@@ -453,6 +461,7 @@ internal fun YoinNavHost(
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
+                            onPushBlend = pushNav3Blend,
                         )
                     }
                     entry<YoinRoute.Artist> { route ->
@@ -465,6 +474,7 @@ internal fun YoinNavHost(
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
+                            onPushBlend = pushNav3Blend,
                         )
                     }
                     entry<YoinRoute.Playlist> { route ->
@@ -477,6 +487,20 @@ internal fun YoinNavHost(
                             onPushAlbum = pushNav3Album,
                             onPushArtist = pushNav3Artist,
                             onPushPlaylist = pushNav3Playlist,
+                            onPushBlend = pushNav3Blend,
+                        )
+                    }
+                    entry<YoinRoute.Blend> { route ->
+                        Nav3BlendDetailEntry(
+                            route = route,
+                            app = app,
+                            nowPlayingViewModel = nowPlayingViewModel,
+                            isTop = topRoute == route,
+                            onBack = { popPage() },
+                            onPushAlbum = pushNav3Album,
+                            onPushArtist = pushNav3Artist,
+                            onPushPlaylist = pushNav3Playlist,
+                            onPushBlend = pushNav3Blend,
                         )
                     }
                 },
@@ -506,6 +530,7 @@ private fun YoinShell(
     onNavigateToAlbum: (String, String?) -> Unit,
     onNavigateToArtist: (String, String?) -> Unit,
     onNavigateToPlaylist: (String, String?) -> Unit,
+    onNavigateToBlend: (String) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     shellAnimatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
@@ -1186,6 +1211,24 @@ private fun YoinShell(
             }
         }
     }
+    val navigateToBlendFromShell: (String) -> Unit = { blendId ->
+        if (hasDetailPane) {
+            YoinPerf.detailClick("blend", blendId, via = "pane")
+            openPaneFromShell(DetailPaneRoute.Blend(blendId))
+        } else {
+            YoinPerf.detailClick("blend", blendId, via = "nav3")
+            dismissMemoriesIfActive()
+            experienceSessionStore.setNowPlayingExpanded(false)
+            onNavigateToBlend(blendId)
+        }
+    }
+    val pendingOpenBlendId by app.container.blendQuickAdd.openBlendRequest.collectAsState()
+    LaunchedEffect(pendingOpenBlendId, isShellTop) {
+        val targetId = pendingOpenBlendId ?: return@LaunchedEffect
+        if (!isShellTop) return@LaunchedEffect
+        app.container.blendQuickAdd.consumeOpenBlend(targetId)
+        navigateToBlendFromShell(targetId)
+    }
 
     // External widget taps use the very same column / Activity decision and
     // origin-sensitive bar choreography as taps inside the shell. Keep a
@@ -1231,7 +1274,10 @@ private fun YoinShell(
                         is DetailPaneRoute.Album -> onNavigateToAlbum(top.albumId, null)
                         is DetailPaneRoute.Artist -> onNavigateToArtist(top.artistId, null)
                         is DetailPaneRoute.Playlist -> onNavigateToPlaylist(top.playlistId, null)
+                        is DetailPaneRoute.Blend -> onNavigateToBlend(top.blendId)
                     }
+                } else if (top is DetailPaneRoute.Blend) {
+                    onNavigateToBlend(top.blendId)
                 } else if (canLaunchDetail()) {
                     detailLaunchPending = true
                     try {
@@ -1240,6 +1286,7 @@ private fun YoinShell(
                             is DetailPaneRoute.Album -> onNavigateToAlbum(top.albumId, null)
                             is DetailPaneRoute.Artist -> onNavigateToArtist(top.artistId, null)
                             is DetailPaneRoute.Playlist -> onNavigateToPlaylist(top.playlistId, null)
+                            is DetailPaneRoute.Blend -> onNavigateToBlend(top.blendId)
                         }
                     } catch (error: RuntimeException) {
                         detailLaunchPending = false
@@ -1808,6 +1855,13 @@ private fun YoinShell(
                             onSongLongClick = { song, leave -> librarySongMenu = song to leave },
                             accountSwitcher = accountSwitcher,
                             inboxViewModel = viewModel(factory = com.gpo.yoin.ui.inbox.InboxViewModel.Factory(app.container)),
+                            blendViewModel = viewModel(factory = BlendListViewModel.Factory(app.container)),
+                            onBlendClick = navigateToBlendFromShell,
+                            onBlendMessage = { message ->
+                                shellScope.launch {
+                                    snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(edgeContentPadding),
@@ -1913,6 +1967,7 @@ private fun YoinShell(
                         is DetailPaneRoute.Album -> navigateToAlbumFromShell(route.albumId, null)
                         is DetailPaneRoute.Artist -> navigateToArtistFromShell(route.artistId, null)
                         is DetailPaneRoute.Playlist -> navigateToPlaylistFromShell(route.playlistId, null)
+                        is DetailPaneRoute.Blend -> navigateToBlendFromShell(route.blendId)
                     }
                 },
                 onOpenNowPlaying = openNowPlayingFromShell,
@@ -2079,6 +2134,7 @@ private fun YoinShell(
             onAlbumClick = { albumId -> navigateToAlbumFromShell(albumId, null) },
             onArtistClick = { artistId -> navigateToArtistFromShell(artistId, null) },
             onPlaylistClick = { playlistId -> navigateToPlaylistFromShell(playlistId, null) },
+            onBlendClick = { blendId -> navigateToBlendFromShell(blendId) },
             sharedTransitionScope = sharedTransitionScope,
             panelMotion = npPanelMotion,
             panelMinContentWidth = npPanelMinContent,
@@ -2522,6 +2578,7 @@ private fun YoinRepository.prefetchPaneDetail(route: DetailPaneRoute) = when (ro
     is DetailPaneRoute.Album -> prefetchAlbumDetail(route.albumId)
     is DetailPaneRoute.Artist -> prefetchArtistDetail(route.artistId)
     is DetailPaneRoute.Playlist -> prefetchPlaylistDetail(route.playlistId)
+    is DetailPaneRoute.Blend -> Unit
 }
 
 /** Debug-only `detail.click` for a page opened into the shell's detail column. */
@@ -2530,6 +2587,7 @@ private fun markDetailClick(route: DetailPaneRoute, via: String) {
         is DetailPaneRoute.Album -> "album"
         is DetailPaneRoute.Artist -> "artist"
         is DetailPaneRoute.Playlist -> "playlist"
+        is DetailPaneRoute.Blend -> "blend"
     }
     YoinPerf.detailClick(kind, route.entityId, via)
 }

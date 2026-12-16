@@ -264,6 +264,9 @@ class AppContainer(private val context: Context) {
     }
     val playlistBackupService: PlaylistBackupService get() = featureGraph.playlistBackupService
     val blendRepository: BlendRepository get() = featureGraph.blendRepository
+    val blendQuickAdd: com.gpo.yoin.ui.blend.BlendQuickAddHost by lazy {
+        com.gpo.yoin.ui.blend.BlendQuickAddHost()
+    }
     val memoriesPortability: MemoriesPortability get() = featureGraph.memoriesPortability
     val lyricHighlightProcessor: LyricHighlightProcessor get() = featureGraph.lyricHighlightProcessor
     val aboutFollowUpGenerator: AboutFollowUpGenerator get() = featureGraph.aboutFollowUpGenerator

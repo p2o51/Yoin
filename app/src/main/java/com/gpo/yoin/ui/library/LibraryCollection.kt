@@ -364,6 +364,16 @@ internal fun LibraryCollection(
                             list = shownList,
                             metrics = metrics,
                             onClick = { onPlaylistClick(cell.playlist.id.toString()) },
+                            onLongClick = entityLongClick?.let { open ->
+                                {
+                                    open(
+                                        LibraryEntityMenuTarget.PlaylistTarget(
+                                            cell.playlist,
+                                            playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
+                                        ),
+                                    )
+                                }
+                            },
                             modifier = itemModifier,
                         )
                         is LibraryCell.SongCell -> SongCell(
@@ -718,6 +728,7 @@ private fun PlaylistCell(
     list: Boolean,
     metrics: LibraryMorphMetrics,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -729,6 +740,7 @@ private fun PlaylistCell(
         metrics = metrics,
         interactionSource = interactionSource,
         onClick = onClick,
+        onLongClick = onLongClick,
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,

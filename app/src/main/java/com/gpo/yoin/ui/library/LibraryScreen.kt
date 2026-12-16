@@ -112,6 +112,8 @@ import com.gpo.yoin.ui.home.HomeAccountButton
 import com.gpo.yoin.ui.home.HomeAccountHold
 import com.gpo.yoin.ui.home.HomeAccountSwitcherHost
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.blend.BlendListPane
+import com.gpo.yoin.ui.blend.BlendListViewModel
 import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
 import com.gpo.yoin.ui.inbox.InboxPane
@@ -412,6 +414,41 @@ class LibraryInboxSlot(
     val content: @Composable (Modifier) -> Unit,
 )
 
+/** The Blend tab in Library (YOI-137): present only while Labs Blend is enabled. */
+@androidx.compose.runtime.Immutable
+class LibraryBlendSlot(
+    val chip: LibraryBlendChip,
+    val content: @Composable (Modifier) -> Unit,
+)
+
+private enum class LibraryBodySurface { Collection, Inbox, Blend }
+
+@Composable
+private fun rememberLibraryBlendSlot(
+    viewModel: BlendListViewModel?,
+    enabled: Boolean,
+    onBlendClick: (String) -> Unit,
+    onMessage: (String) -> Unit,
+): LibraryBlendSlot? {
+    var selected by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled && selected) selected = false
+    }
+    if (!enabled || viewModel == null) return null
+    val chip = LibraryBlendChip(
+        selected = selected,
+        onSelectedChange = { selected = it },
+    )
+    return LibraryBlendSlot(chip) { modifier ->
+        BlendListPane(
+            viewModel = viewModel,
+            onBlendClick = onBlendClick,
+            onMessage = onMessage,
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
@@ -449,11 +486,24 @@ fun LibraryScreen(
     accountSwitcher: AccountSwitcherViewModel? = null,
     // The Inbox (its chip first in the row); null = none.
     inboxViewModel: InboxViewModel? = null,
+    // Yoin Blend (YOI-137); shown only when Labs Blend is enabled.
+    blendViewModel: BlendListViewModel? = null,
+    onBlendClick: (String) -> Unit = {},
+    onBlendMessage: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick) }
     // An album's or artist's long-press (the collection, search results): its sheet, with 加入收件箱 (YOI-63).
     val appContainer = (LocalContext.current.applicationContext as? com.gpo.yoin.YoinApplication)?.container
+    val blendEnabled by remember(appContainer) {
+        appContainer?.blendLabsStore?.enabled ?: kotlinx.coroutines.flow.flowOf(false)
+    }.collectAsState(initial = appContainer?.blendLabsStore?.isEnabled == true)
+    val blend = rememberLibraryBlendSlot(
+        viewModel = blendViewModel,
+        enabled = blendEnabled,
+        onBlendClick = onBlendClick,
+        onMessage = onBlendMessage,
+    )
     var entityMenu by remember { mutableStateOf<LibraryEntityMenuTarget?>(null) }
     val entityLongClick: ((LibraryEntityMenuTarget) -> Unit)? = remember(appContainer) {
         appContainer?.let { { target: LibraryEntityMenuTarget -> entityMenu = target } }
@@ -630,6 +680,7 @@ fun LibraryScreen(
                         layoutStore.setLayout(picked)
                     },
                     inbox = inbox,
+                    blend = blend,
                 )
             }
             HomeAccountAvatarHold(
@@ -711,6 +762,8 @@ fun LibraryContent(
     onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
     // The Inbox's chip and view (docs/design.md › Inbox); null = no Inbox chip (previews, the tip pages' demos).
     inbox: LibraryInboxSlot? = null,
+    // Yoin Blend's chip and view (YOI-137); null when Labs Blend is off.
+    blend: LibraryBlendSlot? = null,
 ) {
     var ownLayout by rememberSaveable { mutableStateOf(LibraryLayout.Grid) }
     val shownLayout = libraryLayout ?: ownLayout
@@ -832,6 +885,7 @@ fun LibraryContent(
                             libraryLayout = shownLayout,
                             onLibraryLayoutChange = changeLayout,
                             inbox = inbox,
+                            blend = blend,
                         )
                     }
                 }
@@ -886,6 +940,7 @@ private fun LibraryContentBody(
     libraryLayout: LibraryLayout = LibraryLayout.Grid,
     onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
     inbox: LibraryInboxSlot? = null,
+    blend: LibraryBlendSlot? = null,
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -1147,6 +1202,7 @@ private fun LibraryContentBody(
                 onNavigateToSettings = onNavigateToSettings,
                 headerAction = headerAction,
                 inbox = inbox?.chip,
+                blend = blend?.chip,
                 showTitle = false,
                 searchMaxWidth = LibraryLandscapeSearchWidth,
                 horizontalPadding = 16.dp,
@@ -1166,6 +1222,7 @@ private fun LibraryContentBody(
                 onNavigateToSettings = onNavigateToSettings,
                 headerAction = headerAction,
                 inbox = inbox?.chip,
+                blend = blend?.chip,
             )
         } else if (isMediumHeader) {
             // [Library][pill ———][settings]; the chips keep their own row
@@ -1242,6 +1299,7 @@ private fun LibraryContentBody(
                     onTabSelected = onTabSelected,
                     tabParts = tabParts,
                     inbox = inbox?.chip,
+                    blend = blend?.chip,
                 )
             }
             // A pull on any view reads that view again (iOS's .refreshable). The
@@ -1250,59 +1308,72 @@ private fun LibraryContentBody(
             // (seamDissolveViewport), so at rest the seam has nothing to cut and
             // the fixed header and chips above stay as they are.
             // The Inbox chip on: its own view in the collection's place, cross-faded.
+            val bodySurface = when {
+                inbox?.chip?.selected == true -> LibraryBodySurface.Inbox
+                blend?.chip?.selected == true -> LibraryBodySurface.Blend
+                else -> LibraryBodySurface.Collection
+            }
             AnimatedContent(
-                targetState = inbox?.chip?.selected == true,
+                targetState = bodySurface,
                 transitionSpec = {
                     YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
                         YoinMotion.fadeOut(role = YoinMotionRole.Standard)
                 },
-                label = "libraryInbox",
+                label = "librarySurface",
                 modifier = Modifier.weight(1f),
-            ) { inboxOn ->
-                if (inboxOn && inbox != null) {
-                    inbox.content(Modifier.fillMaxSize())
-                } else {
-                    YoinPullToRefreshBox(
-                        isRefreshing = state.isRefreshing,
-                        onRefresh = {
-                            haptics.performTick()
-                            onRefresh?.invoke()
-                        },
-                        enabled = onRefresh != null,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        // Spans the page gutter (overhangEnd) so the fast scroller's handle
-                        // hugs the page's edge, and keeps its content off it with padding.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .overhangEnd(scrollerEndOverhang)
-                                .testTag(LIBRARY_VIEW_TAG)
-                                .padding(end = scrollerEndOverhang),
+            ) { surface ->
+                when (surface) {
+                    LibraryBodySurface.Inbox -> {
+                        if (inbox != null) inbox.content(Modifier.fillMaxSize())
+                    }
+
+                    LibraryBodySurface.Blend -> {
+                        if (blend != null) blend.content(Modifier.fillMaxSize())
+                    }
+
+                    LibraryBodySurface.Collection -> {
+                        YoinPullToRefreshBox(
+                            isRefreshing = state.isRefreshing,
+                            onRefresh = {
+                                haptics.performTick()
+                                onRefresh?.invoke()
+                            },
+                            enabled = onRefresh != null,
+                            modifier = Modifier.fillMaxSize(),
                         ) {
-                            LibraryCollection(
-                                state = state,
-                                layout = libraryLayout,
-                                onLayoutChange = onLibraryLayoutChange,
-                                gridState = collectionGrid,
-                                scrollerEndOverhang = scrollerEndOverhang,
-                                activeSongId = activeSongId,
-                                isPlaying = isPlaying,
-                                notedSongIds = notedSongIds,
-                                onSortSelected = onSortSelected,
-                                onArtistClick = onArtistClick,
-                                onAlbumClick = onAlbumClick,
-                                onPlaylistClick = onPlaylistClick,
-                                onSongsListClick = onSongsListClick,
-                                onFavoriteSongClick = onFavoriteSongClick,
-                                onSongLongClick = { song -> onSongLongClick(song) {} },
-                                onReshuffleSongs = onReshuffleSongs,
-                                onLoadMoreSongs = onLoadMoreSongs,
-                                onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
-                                coverArtUrlBuilder = coverArtUrlBuilder,
-                                kindFilter = kindFilter.value,
-                                favoritesSection = favoritesSection.value,
-                            )
+                            // Spans the page gutter (overhangEnd) so the fast scroller's handle
+                            // hugs the page's edge, and keeps its content off it with padding.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .overhangEnd(scrollerEndOverhang)
+                                    .testTag(LIBRARY_VIEW_TAG)
+                                    .padding(end = scrollerEndOverhang),
+                            ) {
+                                LibraryCollection(
+                                    state = state,
+                                    layout = libraryLayout,
+                                    onLayoutChange = onLibraryLayoutChange,
+                                    gridState = collectionGrid,
+                                    scrollerEndOverhang = scrollerEndOverhang,
+                                    activeSongId = activeSongId,
+                                    isPlaying = isPlaying,
+                                    notedSongIds = notedSongIds,
+                                    onSortSelected = onSortSelected,
+                                    onArtistClick = onArtistClick,
+                                    onAlbumClick = onAlbumClick,
+                                    onPlaylistClick = onPlaylistClick,
+                                    onSongsListClick = onSongsListClick,
+                                    onFavoriteSongClick = onFavoriteSongClick,
+                                    onSongLongClick = { song -> onSongLongClick(song) {} },
+                                    onReshuffleSongs = onReshuffleSongs,
+                                    onLoadMoreSongs = onLoadMoreSongs,
+                                    onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
+                                    coverArtUrlBuilder = coverArtUrlBuilder,
+                                    kindFilter = kindFilter.value,
+                                    favoritesSection = favoritesSection.value,
+                                )
+                            }
                         }
                     }
                 }
@@ -1434,6 +1505,7 @@ private fun LibraryFilterChips(
     modifier: Modifier = Modifier,
     tabParts: (LibraryTab) -> LibraryTabParts? = { null },
     inbox: LibraryInboxChip? = null,
+    blend: LibraryBlendChip? = null,
 ) {
     // Render only tabs the active source supports (e.g. drop Playlists on a
     // provider without PLAYLISTS_READ). Callers pass
@@ -1448,7 +1520,8 @@ private fun LibraryFilterChips(
         onTabSelected = onTabSelected,
         modifier = modifier,
         parts = tabParts,
-        inbox = inbox
+        inbox = inbox,
+        blend = blend,
     )
 }
 
@@ -1567,6 +1640,7 @@ private fun LibraryWideHeaderRow(
     headerAction: (@Composable (Modifier) -> Unit)? = null,
     tabParts: (LibraryTab) -> LibraryTabParts? = { null },
     inbox: LibraryInboxChip? = null,
+    blend: LibraryBlendChip? = null,
     showTitle: Boolean = true,
     // Without the chips the pill takes the row between title and settings.
     showChips: Boolean = true,
@@ -1611,6 +1685,7 @@ private fun LibraryWideHeaderRow(
                 modifier = Modifier.weight(1f),
                 tabParts = tabParts,
                 inbox = inbox,
+                blend = blend,
             )
         }
         if (headerAction != null) {
