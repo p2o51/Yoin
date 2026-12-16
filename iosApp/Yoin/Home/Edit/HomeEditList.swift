@@ -142,7 +142,7 @@ struct HomeEditList: View {
                     // Where the feed's header was: "Edit Home", then the switch back, Undo or Add, and Done.
                     HStack(spacing: 2) {
                         Text("Edit Home")
-                            .font(YoinFont.rounded(28, relativeTo: .largeTitle))
+                            .font(YoinFont.rounded(28, relativeTo: .largeTitle, display: true))
                             .foregroundStyle(s.onSurface)
                             .lineLimit(1)
                         Spacer(minLength: 0)
