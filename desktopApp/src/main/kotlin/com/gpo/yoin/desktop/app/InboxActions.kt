@@ -38,6 +38,7 @@ import com.gpo.yoin.desktop.res.inbox_file_too_large
 import com.gpo.yoin.desktop.res.inbox_drop_kept_failed
 import com.gpo.yoin.desktop.res.inbox_drop_not_kept
 import com.gpo.yoin.desktop.res.inbox_image_not_image
+import com.gpo.yoin.desktop.res.inbox_image_unsupported
 import com.gpo.yoin.desktop.res.inbox_image_save_failed
 import com.gpo.yoin.desktop.res.inbox_image_saved
 import com.gpo.yoin.desktop.res.inbox_image_too_large
@@ -517,8 +518,9 @@ suspend fun YoinApp.inboxAddImageBytes(bytes: ByteArray, name: String?, origin: 
 
 private suspend fun YoinApp.keepImage(read: () -> InboxImageFiles.Imported): String? {
     when (val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }) {
-        is InboxImageFiles.Imported.Kept -> return inboxAdd(r.entry)
+        is InboxImageFiles.Imported.Kept -> return inboxAdd(r.entry).also { inboxReadPictures() }
         InboxImageFiles.Imported.NotImage -> showSnack(getString(Res.string.inbox_image_not_image))
+        InboxImageFiles.Imported.Unsupported -> showSnack(getString(Res.string.inbox_image_unsupported))
         InboxImageFiles.Imported.TooLarge -> showSnack(getString(Res.string.inbox_image_too_large))
         InboxImageFiles.Imported.Failed -> showSnack(getString(Res.string.inbox_drop_kept_failed))
     }
@@ -552,20 +554,22 @@ fun YoinApp.inboxImageStick(entryId: String, song: TrackItem) {
     val stuck = InboxImageSongRecord(
         accountId = account, source = song.track.source, mediaId = song.track.id, title = song.track.title,
         artist = song.track.artist, album = song.track.album, coverRef = song.coverRef,
-        durationSec = song.track.durationMs?.div(1000)?.toInt(), saved = song.starred,
+        durationSec = song.track.durationMs?.div(1000)?.toInt(), saved = song.starred, fixed = true,
     )
     updateImage(entryId) { songs -> songs.filterNot { it.key == stuck.key } + stuck }
 }
 
-/** A song taken off the picture (Android's ✕ 「不是这首」), with Undo. */
+/**
+ * A song taken off the picture (Android's ✕ 「不是这首」), with Undo: kept as torn off, so looking the names up again
+ * doesn't stick it back on.
+ */
 fun YoinApp.inboxImageTearOff(entryId: String, key: String) {
     val entry = store.data.value.inbox.firstOrNull { it.id == entryId } ?: return
-    val before = entry.image?.songs ?: return
-    val at = before.indexOfFirst { it.key == key }.takeIf { it >= 0 } ?: return
-    updateImage(entryId) { songs -> songs.filterNot { it.key == key } }
+    if (entry.image?.songs?.none { it.key == key } != false) return
+    updateImage(entryId) { songs -> songs.map { if (it.key == key) it.copy(dismissed = true) else it } }
     launch {
         showSnack(getString(Res.string.inbox_image_torn), getString(Res.string.inbox_card_undo)) {
-            updateImage(entryId) { songs -> if (songs.any { it.key == key }) songs else songs.toMutableList().apply { add(at.coerceAtMost(size), before[at]) } }
+            updateImage(entryId) { songs -> songs.map { if (it.key == key) it.copy(dismissed = false) else it } }
         }
     }
 }

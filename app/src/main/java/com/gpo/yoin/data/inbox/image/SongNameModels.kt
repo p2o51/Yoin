@@ -5,6 +5,13 @@ import com.google.mlkit.genai.schema.annotations.Guide
 import com.gpo.yoin.data.highlight.LyricHighlightModel
 import com.gpo.yoin.data.highlight.NanoAnswer
 import com.gpo.yoin.data.highlight.NanoTypedAnswer
+import com.gpo.yoin.shared.inbox.image.CandidateRule
+import com.gpo.yoin.shared.inbox.image.CombinedExtractor
+import com.gpo.yoin.shared.inbox.image.ImageNoise
+import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
+import com.gpo.yoin.shared.inbox.image.SongCandidate
+import com.gpo.yoin.shared.inbox.image.SongCandidateExtractor
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json

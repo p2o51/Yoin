@@ -210,12 +210,24 @@ class YoinApp(
     inboxAudioDir: java.nio.file.Path? = null,
     /** Where pictures put in the Inbox are kept (YOI-97; null: none kept). */
     inboxImageDir: java.nio.file.Path? = null,
+    /** Reads the words in an Inbox picture: Vision on a Mac, none elsewhere (YOI-97); tests hand one. */
+    val pictureText: PictureTextReader? = PictureTextReader.platform(),
+    /** Where 选词 cuts the words read: macOS's tokenizer on a Mac, the JDK's elsewhere. */
+    val wordBreaker: com.gpo.yoin.shared.inbox.image.WordBreaker =
+        com.gpo.yoin.desktop.mac.MacPictures.instance?.wordBreaker ?: com.gpo.yoin.shared.inbox.image.platformWordBreaker,
+    /** Turns a picture Skia can't open (HEIC) into a JPEG: ImageIO on a Mac, none elsewhere. */
+    pictureConverter: ((java.nio.file.Path, java.nio.file.Path) -> Boolean)? =
+        com.gpo.yoin.desktop.mac.MacPictures.instance?.let { mac -> { from, to -> mac.toJpeg(from, to) } },
 ) {
     /** Audio files from this computer kept in the Inbox (Inbox phase 2). */
     val inboxAudio = com.gpo.yoin.desktop.data.InboxAudioFiles(inboxAudioDir)
 
     /** Screenshots and photos kept in the Inbox (YOI-97). */
-    val inboxImages = com.gpo.yoin.desktop.data.InboxImageFiles(inboxImageDir)
+    val inboxImages = com.gpo.yoin.desktop.data.InboxImageFiles(inboxImageDir, pictureConverter)
+
+    /** Pictures whose words are being read, and whose names are being looked up (YOI-97). */
+    val inboxReadingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+    val inboxLookingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
 
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile

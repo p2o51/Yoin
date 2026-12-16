@@ -44,4 +44,31 @@
     <string name="inbox_image_no_account">Add a music account to search.</string>
     <string name="inbox_image_open_file">Open picture file</string>
     <string name="inbox_piece_fold">Fold</string>
+    <!-- The words read off a picture on a Mac (Vision) and 选词. -->
+    <string name="inbox_image_reading">Reading the words</string>
+    <string name="inbox_image_looking">Looking for songs</string>
+    <string name="inbox_image_privacy">Words are read on this Mac and never uploaded</string>
+    <string name="inbox_image_section_review">Check these</string>
+    <string name="inbox_image_section_review_body">The name matches, but it may be another song by that name.</string>
+    <string name="inbox_image_section_not_found">Not found</string>
+    <string name="inbox_image_search_this">Search for it</string>
+    <string name="inbox_image_tools_words">Pick words</string>
+    <string name="inbox_image_no_text_body">No words in this picture. Search for its songs below.</string>
+    <string name="inbox_image_failed_body">Couldn't read it. Try Read again in the ⋯ menu.</string>
+    <string name="inbox_image_cleared_body">What was read is cleared.</string>
+    <string name="inbox_image_none_body">No song names found in the words.</string>
+    <string name="inbox_image_reread">Read again</string>
+    <string name="inbox_image_clear">Clear what was read</string>
+    <string name="inbox_image_copy_text">Copy text</string>
+    <string name="inbox_image_copied">Text copied</string>
+    <string name="inbox_image_look_again">Look again</string>
+    <string name="inbox_image_unsupported">This kind of picture can't be opened here. Save it as PNG or JPEG and try again.</string>
+    <string name="inbox_bigbang_characters">One by one</string>
+    <string name="inbox_bigbang_hint">Click words to pick them. Shift-click picks every word in between.</string>
+    <string name="inbox_bigbang_all">Select all</string>
+    <string name="inbox_bigbang_none">Clear</string>
+    <string name="inbox_bigbang_copy">Copy</string>
+    <string name="inbox_bigbang_field">Words to search</string>
+    <string name="inbox_bigbang_empty">No words read in this picture.</string>
+    <string name="inbox_bigbang_close">Close Pick words</string>
 </resources>

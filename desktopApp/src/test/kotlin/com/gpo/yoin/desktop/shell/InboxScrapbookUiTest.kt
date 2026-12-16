@@ -17,21 +17,27 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.ClipboardThing
+import com.gpo.yoin.desktop.app.PictureTextReader
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.app.inboxAdd
 import com.gpo.yoin.desktop.app.inboxDrop
 import com.gpo.yoin.desktop.app.inboxEntryOf
+import com.gpo.yoin.desktop.app.inboxRereadPicture
+import com.gpo.yoin.desktop.app.inboxWordTiles
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.FakeSubsonicServer
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.InboxEntries
+import com.gpo.yoin.desktop.data.InboxImageRecord
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.SubsonicSecret
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
@@ -43,6 +49,8 @@ import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
+import com.gpo.yoin.shared.inbox.image.ImageVerdict
+import com.gpo.yoin.shared.inbox.image.OcrLine
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
@@ -87,7 +95,7 @@ class InboxScrapbookUiTest {
             songsPerAlbum = 4
             artistName = "Kiri Ono"
             looks["al-0000"] = FakeSubsonicServer.AlbumLook("Harbor Lights", "Kiri Ono", listOf("Morning Static", "Night Ferry", "Slow Tide", "Paper Lanterns"))
-            looks["al-0001"] = FakeSubsonicServer.AlbumLook("Low Tide", "Kiri Ono", listOf("Tidepools", "Night Ferry (Live)", "Gull", "Shoal"))
+            looks["al-0001"] = FakeSubsonicServer.AlbumLook("Low Tide", "Mara Vell", listOf("Tidepools", "Night Ferry (Live)", "Paper Moon", "Shoal"))
         }
     }
 
@@ -123,9 +131,7 @@ class InboxScrapbookUiTest {
         g.font = Font(Font.SANS_SERIF, Font.BOLD, 26)
         g.drawString("mika", 120, 160)
         g.font = Font(Font.SANS_SERIF, Font.PLAIN, 26)
-        listOf("On repeat all week:", "《Night Ferry》 by Kiri Ono", "from Harbor Lights. Put it on", "for the late bus home.").forEachIndexed { i, line ->
-            g.drawString(line, 30, 250 + i * 42)
-        }
+        SHOT_LINES.forEachIndexed { i, line -> g.drawString(line, 30, 250 + i * 42) }
         g.paint = GradientPaint(30f, 440f, Color(0x6750A4), 510f, 760f, Color(0x7D5260))
         g.fillRoundRect(30, 440, 480, 320, 28, 28)
         g.color = Color(0xFFFFFF)
@@ -159,7 +165,23 @@ class InboxScrapbookUiTest {
         override fun getTransferData(flavor: DataFlavor): Any = files
     }
 
-    private fun app(clipboard: () -> ClipboardThing?): YoinApp {
+    /**
+     * Vision's reading of [screenshot] as the Mac would give it (the lines where they were drawn); a photo has no words.
+     * [reads] counts the pictures read.
+     */
+    private class FakeReader : PictureTextReader {
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+
+        override fun read(path: Path): List<OcrLine> {
+            reads.incrementAndGet()
+            if (ImageIO.read(path.toFile()).width != 540) return emptyList()
+            return (listOf("Friends" to 60, "mika" to 160) + SHOT_LINES.mapIndexed { i, l -> l to 250 + i * 42 }).map { (text, y) ->
+                OcrLine(text, 30, y - 24, 30 + text.length * 13, y + 6)
+            }
+        }
+    }
+
+    private fun app(clipboard: () -> ClipboardThing?, reader: PictureTextReader? = null): YoinApp {
         val store = LocalStore(null)
         val secrets = InMemorySecretStore().apply { put("nav", SubsonicSecret("token", "salt").encode()) }
         store.update {
@@ -170,6 +192,7 @@ class InboxScrapbookUiTest {
             store, secrets, NoTokens, MacDesktopPlayer(FakeMacPlayerNative()), clock = { NOW }, zone = ZoneOffset.UTC,
             readClipboard = { null }, readClipboardThing = clipboard,
             inboxAudioDir = work.resolve("audio"), inboxImageDir = work.resolve("images"),
+            pictureText = reader, pictureConverter = null,
         )
     }
 
@@ -205,23 +228,33 @@ class InboxScrapbookUiTest {
             frames(50)
             Thread.sleep(20)
         }
+        if (!ok()) runCatching { shot("failed-${what.replace(' ', '-')}", this) }
         assertTrue(ok(), what)
     }
 
     private fun DesktopComposeUiTest.exists(tag: String) = runCatching { onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode() }.isSuccess
+
+    /** A shot without the toasts over the pieces, the pointer off them (a hovered piece straightens). */
+    private fun DesktopComposeUiTest.cleanShot(name: String, app: YoinApp) {
+        onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(2f, 2f)) }
+        app.toasts.clear()
+        frames(900)
+        shot(name, this)
+    }
 
     private fun DesktopComposeUiTest.click(tag: String) =
         onNodeWithTag(tag, useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
 
     private fun YoinApp.picture() = store.data.value.inbox.single { it.isImage && it.image!!.screenshot }
 
+    /** Off the Mac (Windows): no words read; the picture's search is the way to its songs. */
     @Test
     fun scrapbookPicturesAndFindingTheirSongs() {
         for (dark in listOf(false, true)) {
             val mode = if (dark) "dark" else "light"
             home.writes.clear()
             val shotBytes = screenshot()
-            val app = app { ClipboardThing.Picture(shotBytes) }
+            val app = app({ ClipboardThing.Picture(shotBytes) })
             // Yesterday: a song and an album added from search; today: a photo and a text file dropped from Finder.
             runBlocking {
                 val lib = app.library.value!!
@@ -246,8 +279,7 @@ class InboxScrapbookUiTest {
                 val picture = app.picture()
                 assertEquals(InboxEntries.ORIGIN_PASTED, picture.origin)
                 until("its print") { exists(InboxTags.row(picture.id)) }
-                frames(900)
-                shot("inbox-scrapbook-$mode", this)
+                cleanShot("inbox-scrapbook-$mode", app)
 
                 // Opened in place: search the account in use, stick two, save the first, tear off the second.
                 click(InboxTags.expand(picture.id))
@@ -256,32 +288,31 @@ class InboxScrapbookUiTest {
                 click(InboxTags.pictureSearch(picture.id))
                 until("the hits") { exists(InboxTags.pictureStick(picture.id, 1)) }
                 click(InboxTags.pictureStick(picture.id, 0))
-                until("one stuck") { app.picture().image!!.songs.size == 1 }
+                until("one stuck") { app.picture().image!!.stuck.size == 1 }
                 click(InboxTags.pictureStick(picture.id, 1))
-                until("two stuck") { app.picture().image!!.songs.size == 2 }
+                until("two stuck") { app.picture().image!!.stuck.size == 2 }
                 val (first, second) = app.picture().image!!.songs
                 assertEquals("Night Ferry", first.title)
                 assertEquals("nav", first.accountId)
                 click(InboxTags.pictureSave(picture.id, first.key))
                 until("starred on the server") { home.writes.any { it.endpoint == "star" && it.id == first.mediaId } }
                 until("saved") { app.picture().image!!.songs.first().saved }
-                frames(600)
-                shot("inbox-picture-$mode", this)
+                cleanShot("inbox-picture-search-$mode", app)
                 click(InboxTags.pictureTear(picture.id, second.key))
-                until("torn off") { app.picture().image!!.songs.map { it.key } == listOf(first.key) }
+                until("torn off") { app.picture().image!!.stuck.map { it.key } == listOf(first.key) }
                 // The Undo puts it back where it was.
                 until("its Undo") { app.snack?.text == "Taken off" }
                 app.snack?.onAction?.invoke()
-                until("back") { app.picture().image!!.songs.size == 2 }
+                until("back") { app.picture().image!!.stuck.size == 2 }
                 until("its row back") { exists(InboxTags.pictureTear(picture.id, second.key)) }
                 click(InboxTags.pictureTear(picture.id, second.key))
-                until("torn off again") { app.picture().image!!.songs.size == 1 }
+                until("torn off again") { app.picture().image!!.stuck.size == 1 }
+                assertTrue(app.picture().image!!.songs.single { it.key == second.key }.dismissed, "kept as torn off")
 
                 // Folded: the song is stuck on the print's corner.
                 click(InboxTags.expand(picture.id))
                 until("folded") { !exists(InboxTags.pictureField(picture.id)) }
-                frames(900)
-                shot("inbox-scrapbook-found-$mode", this)
+                cleanShot("inbox-scrapbook-found-$mode", app)
 
                 // A song sticker opens in place too (its accounts and keys); a click never plays it.
                 val song = app.store.data.value.inbox.single { it.isSong }
@@ -290,8 +321,89 @@ class InboxScrapbookUiTest {
                 click(InboxTags.expand(song.id))
                 until("the opened song") { exists(InboxTags.go(song.id)) }
                 assertEquals(null, app.player.state.value.current, "opening doesn't play")
-                frames(600)
-                shot("inbox-opened-song-$mode", this)
+                cleanShot("inbox-opened-song-$mode", app)
+            }
+        }
+    }
+
+    /**
+     * On a Mac: the pasted screenshot's words read (a fake Vision), the names in them picked out by Android's rules and
+     * looked up with its verdicts — Night Ferry found (the picture names Kiri Ono), Paper Moon to check (by someone the
+     * picture doesn't name), Glass Harbor not found — then 选词, Clear what was read and Read again.
+     */
+    @Test
+    fun picturesReadOnThisMac() {
+        for (dark in listOf(false, true)) {
+            val mode = if (dark) "dark" else "light"
+            val reader = FakeReader()
+            val shotBytes = screenshot()
+            val app = app({ ClipboardThing.Picture(shotBytes) }, reader)
+            runBlocking {
+                val lib = app.library.value!!
+                app.inboxEntryOf(lib.search("Slow Tide").songs.first())?.let { app.inboxAdd(it) }
+                app.store.update { d -> d.copy(inbox = d.inbox.map { it.copy(listedAt = NOW - DAY) }) }
+                app.inboxDrop(FinderDrag(listOf(photo().toFile())))
+            }
+            runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark) { InboxPane(app) } }
+                until("the drop area") { exists(InboxTags.PASTE) }
+                click(InboxTags.PASTE)
+                until("the screenshot kept") { app.store.data.value.inbox.any { it.isImage && it.image!!.screenshot } }
+                val picture = app.picture()
+                until("read and looked up") { app.picture().image!!.songsChecked }
+                val photoEntry = app.store.data.value.inbox.single { it.isImage && !it.image!!.screenshot }
+                until("the photo read too") { app.store.data.value.inbox.first { it.id == photoEntry.id }.image!!.textState == InboxImageRecord.TEXT_NONE }
+                val image = app.picture().image!!
+                assertEquals(InboxImageRecord.TEXT_READ, image.textState)
+                val byState = image.songs.associate { (it.candidateTitle ?: it.title) to it.verdict }
+                assertEquals(
+                    mapOf("Night Ferry" to ImageVerdict.Found, "Paper Moon" to ImageVerdict.Review, "Glass Harbor" to ImageVerdict.NotFound),
+                    byState,
+                )
+                val found = image.songs.single { it.verdict == ImageVerdict.Found }
+                assertEquals("al-0000-2", found.mediaId)
+                cleanShot("inbox-scrapbook-read-$mode", app)
+
+                // Opened: the three sections; Paper Moon confirmed; Glass Harbor searched for.
+                click(InboxTags.expand(picture.id))
+                until("the opened picture") { exists(InboxTags.pictureWords(picture.id)) }
+                cleanShot("inbox-picture-$mode", app)
+                val review = image.songs.single { it.verdict == ImageVerdict.Review }
+                click(InboxTags.pictureConfirm(picture.id, review.key))
+                until("confirmed") { app.picture().image!!.stuck.size == 2 }
+                frames(400) // the section it was in folds away first
+                val unfound = image.songs.single { it.verdict == ImageVerdict.NotFound }
+                click(InboxTags.pictureFind(picture.id, unfound.key))
+                until("searched") { exists(InboxTags.pictureField(picture.id)) && onNodeWithText("No songs found").let { runCatching { it.fetchSemanticsNode() }.isSuccess } }
+
+                // 选词: two words picked join into the search.
+                frames(300)
+                click(InboxTags.pictureWords(picture.id))
+                until("the tiles") { exists(InboxTags.tile(picture.id, 0)) }
+                val tiles = app.inboxWordTiles(app.picture(), characters = false)
+                val paper = tiles.first { it.text == "Paper" }.index
+                val moon = tiles.first { it.text == "Moon" }.index
+                frames(300)
+                click(InboxTags.tile(picture.id, paper))
+                frames(100)
+                click(InboxTags.tile(picture.id, moon))
+                until("joined") { runCatching { onNodeWithText("Paper Moon", useUnmergedTree = true).fetchSemanticsNode() }.isSuccess }
+                click(InboxTags.tilesSearch(picture.id))
+                // Its hit (already on the picture: a tick, not That's it) under the song's own row.
+                until("its hit") { onAllNodesWithText("Mara Vell · Low Tide", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+                cleanShot("inbox-picture-words-$mode", app)
+
+                // ⋯ › Clear what was read: words and songs go; Read again brings them back.
+                click(InboxTags.pictureMore(picture.id))
+                until("the menu") { runCatching { onNodeWithText("Clear what was read").fetchSemanticsNode() }.isSuccess }
+                onNodeWithText("Clear what was read").performMouseInput { moveTo(center); press(); release() }
+                until("cleared") { app.picture().image!!.textState == InboxImageRecord.TEXT_CLEARED }
+                assertTrue(app.picture().image!!.songs.isEmpty())
+                val before = reader.reads.get()
+                app.inboxRereadPicture(picture.id)
+                until("read again") { app.picture().image!!.songsChecked && reader.reads.get() > before }
+                assertEquals(3, app.picture().image!!.songs.size)
             }
         }
     }
@@ -303,5 +415,11 @@ class InboxScrapbookUiTest {
         const val SEED = 0xFF6750A4.toInt()
         const val NOW = 1_800_000_000_000L
         const val DAY = 24 * 60 * 60 * 1000L
+
+        /** The post's lines in the screenshot (and in the fake reading of it). */
+        val SHOT_LINES = listOf(
+            "On repeat all week:", "《Night Ferry》 by Kiri Ono", "from Harbor Lights. Put it on", "for the late bus home.",
+            "More: 《Paper Moon》, 《Glass Harbor》",
+        )
     }
 }

@@ -1,8 +1,11 @@
-package com.gpo.yoin.data.inbox.image
+package com.gpo.yoin.shared.inbox.image
+
+import com.gpo.yoin.shared.data.lyrics.normalizeNfkc
 
 /*
  * Names of songs in the text read off a screenshot (YOI-97): what to look for in the listener's accounts. Only
- * candidates: nothing here is shown until a search finds it ([ImageSongFinder]).
+ * candidates: nothing here is shown until a search finds it ([ImageSongJudge]). Android's rules, moved here so the
+ * desktop picks the same names out of the same text.
  */
 
 /** How a candidate was read: the order they are tried in, most telling first. */
@@ -25,7 +28,7 @@ enum class CandidateRule {
     /** "title by artist". */
     By,
 
-    /** A language model named it ([ImageNameReader]). */
+    /** A language model named it (Android's ImageNameReader). */
     Model,
 }
 
@@ -46,7 +49,7 @@ data class SongCandidate(
     val key: String get() = ImageNoise.fold(title)
 }
 
-/** Picks the candidates out of what was read, on the device. A language model's go first ([ImageNameReader]). */
+/** Picks the candidates out of what was read, on the device. A language model's go first (Android's ImageNameReader). */
 fun interface SongCandidateExtractor {
     fun extract(text: OcrText): List<SongCandidate>
 }
@@ -274,15 +277,15 @@ object ImageNoise {
         return false
     }
 
-    fun isSingleHan(text: String): Boolean = text.length == 1 && Character.UnicodeScript.of(text[0].code) == Character.UnicodeScript.HAN
+    fun isSingleHan(text: String): Boolean = text.length == 1 && scriptOf(text[0].code) == TextScript.Han
 
     /** One Chinese character or one Hangul syllable: a whole title when it is bracketed (《糸》, ‘봄’). */
     fun isSingleSyllable(text: String): Boolean =
-        isSingleHan(text) || (text.length == 1 && Character.UnicodeScript.of(text[0].code) == Character.UnicodeScript.HANGUL)
+        isSingleHan(text) || (text.length == 1 && scriptOf(text[0].code) == TextScript.Hangul)
 
     /** Case, width and spaces folded: the same name however it was typed or read. */
-    fun fold(text: String): String = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
-        .lowercase(java.util.Locale.ROOT)
+    fun fold(text: String): String = normalizeNfkc(text)
+        .lowercase()
         .replace(Regex("\\s+"), " ")
         .trim()
 }

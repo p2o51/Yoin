@@ -100,6 +100,34 @@ skip:<i>,seek:<sec>,mode:<PlayMode>,open,hover:<i>,wait:<ms>` (queue edits throu
 each step prints the queue to stderr; with the real player, `YOIN_AV_DEBUG=1` makes AVQueuePlayer print its own
 queue — song ids only — after each edit).
 
+### Run a test copy beside the installed app
+
+A branch's app can run while the installed `/Applications/Yoin.app` is open, without touching its data or sign-ins:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew --no-configuration-cache :desktopApp:run \
+  -Pyoin.desktop.dataDir=/tmp/yoin-test-copy/data -Pyoin.desktop.logDir=/tmp/yoin-test-copy/logs
+```
+
+- `yoin.desktop.dataDir` (or `YOIN_DESKTOP_DATADIR`) moves everything kept on disk: `store.json`, the single-instance
+  lock and socket (so it is a second instance, not a hand-off to the open app), the library cache, downloads, Inbox
+  audio and pictures, the sync copy and Drive backups. A fresh folder starts with no accounts and cloud sync off.
+- **Sign-ins**: with any data folder but the usual one the copy keeps its secrets under a Keychain service of its own
+  (`com.gpo.yoin.desktop.dev-<hash of the folder>`, `KeychainSecretStore.serviceFor`; Windows' DPAPI files already live in
+  the data folder), so signing in or out there never reads, overwrites or deletes the installed app's (Google's fixed
+  `google-drive-sync` included); the same folder finds its own again next run. To keep nothing at all, add
+  `-Pyoin.dev.signin=<url>|<user>|<password>` (a mock server) — any dev sign-in keeps every secret in memory.
+- `yoin.desktop.logDir`: otherwise both apps append to `~/Library/Logs/Yoin Desktop/yoin.log`.
+- **Sign-in callbacks**: custom URL schemes (`yoin://`, Google's reversed client id) are registered only by the packaged
+  app, so macOS hands them to the installed Yoin, never to `gradle run`. Spotify and Google sign in through the loopback
+  redirect by default on the Mac (YOI-95; Google needs the build's desktop client id in `local.properties`); don't pass
+  `-Pyoin.spotify.urlScheme` / `-Pyoin.google.urlScheme`, or use `yoin.dev.signin` / the fake servers above.
+- **Media keys and Now Playing** go to whichever app played last; `-Pyoin.fakePlayer=1` keeps the copy out of them. Apple
+  Music under `gradle run` needs `-Pyoin.musickitToken=worker` (the bundle isn't signed as `com.gpo.yoin.mac`).
+- Cloud sync in the copy, if turned on with the real Google account, writes to the same Drive as the installed app (as a
+  device of its own); use the fake Google (below) unless that is the test.
+
 ## Layout
 
 | Piece | File | Notes |
@@ -1228,17 +1256,30 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   view when it lands low): the full row with Archive, the one key, Play (a found song) or Go to album / artist (the cover
   goes there too, #620), Fold, and In your accounts. **Pictures** (screenshots and photos, `KIND_IMAGE`, origin `picked` /
   `pasted`): copied into `inbox-images/` beside the store (40 MB in at most, kept no wider than 1600 and no larger than 16 MP,
-  else re-encoded with Skia; PNG / JPEG / WebP / GIF / BMP, not HEIC), ten at a time, one entry per picture (its SHA-256),
-  counted against the free ten, swept 30 s after no entry keeps them; a screenshot by its name or a tall PNG (Android's
-  rule). They sit as prints (a photo as a Polaroid), the songs stuck on them on the corner (two, then +N), the caption
-  "Screenshot · Just now" and "1 song found" / "Search for its songs". **Opened**: the picture large, **Songs in it** (Play
-  where found in the account in use, Save to library — Subsonic star, Spotify Liked Songs, Apple Music library — then a
-  tick, ✕ Not this one with Undo), a **search** of the account in use's songs in place with **That's it** to stick one on,
-  **Search Google** (the browser) and **Open in Library search**; ⋯ has Open picture file (the system viewer: Preview's Live
-  Text can copy the words) and Archive. **Not on desktop** (owner decisions pending): reading the text (the phone's ML Kit
-  OCR), names by Gemini Nano / the AI service / the rules (they read OCR text), so no 待确认 / 没找到 verdicts and no
-  underlines; 选词 word tiles (they need the text); Google Lens (no Lens app; the clipboard offer on return with it); 改's
-  version-tagged picker (search again and That's it instead).
+  else re-encoded with Skia; PNG / JPEG / WebP / GIF / BMP as they are; HEIC / HEIF / TIFF / AVIF through ImageIO on a Mac
+  (`yoin_image_to_jpeg`), refused off the Mac with "This kind of picture can't be opened here"), ten at a time, one entry
+  per picture (its SHA-256), counted against the free ten, swept 30 s after no entry keeps them. A picture **pasted from the
+  clipboard** is a screenshot; a picked or dropped file keeps Android's rule (its name, or a tall PNG). They sit as prints
+  (a photo as a Polaroid), the songs found on them stuck on the corner (two, then +N), the caption "Screenshot · Just now"
+  and Reading the words / Looking for songs / "1 song found" / Check these / "Search for its songs".
+  **Words read on the Mac** (`app/InboxPictureReading.kt`, Swift `TextReading.swift`, `mac/MacPictures.kt`): Vision's accurate
+  recognizer on this Mac (no generation, nothing uploaded; "Words are read on this Mac and never uploaded"), run once per
+  script as Android runs ML Kit's Chinese / Japanese / Korean recognizers and merged by Android's own `OcrMerge`; then
+  Android's rules, verdicts and word tiles, **moved to `:shared`** (`com.gpo.yoin.shared.inbox.image`: `RuleSongExtractor`,
+  `ImageNoise`, `OcrMerge`, `ImageSongJudge`, `WordTiles`; Android now calls them there with its own `TrackMatcher`, so its
+  behaviour is unchanged): ≤ 5 names, each looked up in every account (the one in use first) — **found** sticks on the
+  picture, **to check** and **not found** wait on the opened picture. No language model names them on the desktop (desktop
+  0.8 has no AI), so the rules alone, as on a phone without one. **Opened**: the picture large; **Songs in it** (Play where
+  found in the account in use, Save to library — Subsonic star, Spotify Liked Songs, Apple Music library — then a tick, ✕
+  Not this one with Undo, kept as torn off so a new look-up doesn't stick it back); **Check these** (That's it, ✕); **Not
+  found** (Search for it, into the search); **Pick words** (选词: the words read as tiles cut by macOS's ICU tokenizer
+  `CFStringTokenizer` — Android's `BreakIterator` — click to pick, Shift-click for every word in between (the phone's
+  slide), One by one, Select all / Clear, Copy, the joined words editable, Search); the search of the account in use's
+  songs with **That's it**, **Search Google** and **Open in Library search**; ⋯ has Open picture file, Copy text, Read
+  again, Clear what was read, Look again and Archive. **Windows** has no text reader (no hook wired yet: `PictureTextReader`
+  is where `Windows.Media.Ocr` would go), so there a picture's songs are found by the search, as before. **Not on
+  desktop**: names by Gemini Nano / the AI service (no AI in 0.8), Google Lens (left out), the faint underlines on the
+  picture, 改's version-tagged picker (search and That's it instead).
 - **Artist page** (2026-12-16): explicit / clean twins once (:shared `ExplicitTwins`: the edition rated here, else played
   more here, else the explicit one) and **Latest** on the newest release. **Spotify albums**: Save to library / Remove
   from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.
@@ -1246,16 +1287,20 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
   (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
   grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, song recognition, share
-  sheet, picture text reading, word picking or Google Lens (pictures come by drop, paste or picker; their songs by search); a text list's songs aren't matched one by one with Replace (they are looked for on Play); the artist page has no
+  sheet or Google Lens, and no AI names for a picture's songs (pictures come by drop, paste or picker; their words are read
+  on a Mac only); a text list's songs aren't matched one by one with Replace (they are looked for on Play); the artist page has no
   "Show all"; a Spotify library album is marked Explicit when any of its songs is (its list carries the album's songs, not
   an album flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
   the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
   PNGs light / dark), `InboxScrapbookTest` (days, leans, lanes, the opened piece's place, pictures kept / made smaller /
-  refused / deduped / counted / swept, old stores read), `InboxScrapbookUiTest` (a pasted screenshot, a dropped photo and a
-  refused text file, the opened picture searched, two stuck, one saved, one torn off and back with Undo, a song opened
-  without playing; PNGs light / dark).
+  refused / deduped / counted / swept, HEIC refused or converted, a pasted picture a screenshot, old stores read),
+  `InboxScrapbookUiTest` (off the Mac: a pasted screenshot, a dropped photo and a refused text file, the opened picture
+  searched, two stuck, one saved, one torn off and back with Undo, a song opened without playing; on a Mac with a fake
+  Vision: found / to check / not found, That's it, Search for it, 选词, Clear and Read again; PNGs light / dark),
+  `KeychainServiceTest` (a test copy's own Keychain service), `:shared` `ImageSongJudgeTest` (the moved rules, verdicts and
+  tiles).
 
 ## Library panel: always there, resizable, full screen (YOI-93, 2026-12-15)
 

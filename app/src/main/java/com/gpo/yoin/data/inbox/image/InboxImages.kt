@@ -8,6 +8,7 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.shared.inbox.image.OcrText
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest

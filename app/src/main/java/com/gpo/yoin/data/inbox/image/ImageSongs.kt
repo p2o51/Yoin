@@ -3,8 +3,10 @@ package com.gpo.yoin.data.inbox.image
 import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.transfer.TrackMatcher
+import com.gpo.yoin.shared.inbox.image.ImageSongJudge
+import com.gpo.yoin.shared.inbox.image.ImageSongMatching
+import com.gpo.yoin.shared.inbox.image.SongCandidate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -44,6 +46,7 @@ data class ImageSong(
     val query: String get() = listOfNotNull(candidateTitle, candidateArtist).joinToString(" ")
 
     companion object {
+        // ImageVerdict's codes.
         const val FOUND = "found"
         const val REVIEW = "review"
         const val NOT_FOUND = "not_found"
@@ -65,43 +68,37 @@ data class ImageSongChoice(val profileId: String, val track: Track) {
 
 /**
  * Looks the candidates up in the listener's accounts, the one in use first, with each service's own search, and
- * judges each hit (Rebecca and the recognition research, 2026-12-16):
- *
- * - [ImageSong.FOUND]: the title matches and so does the artist, either the one the text gives or one the picture
- *   names anywhere (a post that says 米津玄師 above 《さよーならまたいつか！》).
- * - [ImageSong.REVIEW]: the title matches but nothing in the picture says who sings it (a same-title cover is
- *   likely), or the title only nearly matches.
- * - [ImageSong.NOT_FOUND]: nothing near.
- *
- * Stops at the first account that finds it for sure. Throws only on cancellation; an account that can't be reached
- * counts as no answer, and when no account answered at all the whole check is left for later (null).
+ * judges each hit by the shared rules ([ImageSongJudge]: found, to check, not found), with this app's own
+ * [TrackMatcher]. Stops at the first account that finds it for sure. Throws only on cancellation; an account that
+ * can't be reached counts as no answer, and when no account answered at all the whole check is left for later (null).
  */
 class ImageSongFinder(private val accounts: InboxAccounts) {
 
+    /** A search hit in one account: the [track] and the service it came from. */
+    private data class Hit(val track: Track, val provider: String)
+
     suspend fun find(candidates: List<SongCandidate>, readText: String): List<ImageSong>? {
         val profiles = accounts.profiles()
-        if (profiles.isEmpty()) return null
-        var answered = false
-        val songs = candidates.map { candidate ->
-            var best: ImageSong? = null
-            for (profile in profiles) {
-                val judged = try {
-                    accounts.withSource(profile.id) { source -> judge(candidate, readText, source, profile.id) }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Exception) {
-                    null
-                } ?: continue
-                answered = true
-                if (judged.state == ImageSong.FOUND) {
-                    best = judged
-                    break
-                }
-                if (best == null || (best.state == ImageSong.NOT_FOUND && judged.state == ImageSong.REVIEW)) best = judged
+        val found = judge.find(candidates, profiles) { profile, candidate ->
+            accounts.withSource(profile.id) { source ->
+                judge.judge(
+                    candidate = candidate,
+                    readText = readText,
+                    search = { query -> source.library().search(query).tracks.map { Hit(it, source.id) } },
+                    titleOf = { it.track.title },
+                    artistOf = { it.track.artist },
+                )
             }
-            best ?: ImageSong(candidate.key, candidate.title, candidate.artist, ImageSong.NOT_FOUND, candidate.lines)
+        } ?: return null
+        return candidates.zip(found) { candidate, best ->
+            val judged = best?.second
+            val hit = judged?.hit
+            if (judged == null || hit == null) {
+                ImageSong(candidate.key, candidate.title, candidate.artist, ImageSong.NOT_FOUND, candidate.lines)
+            } else {
+                songOf(candidate, judged.verdict.code, hit.track, best.first.id, hit.provider, judged.title, judged.artist)
+            }
         }
-        return songs.takeIf { answered }
     }
 
     /** The search results for [query] in each account, the one in use first: the 改 picker's list. */
@@ -115,28 +112,6 @@ class ImageSongFinder(private val accounts: InboxAccounts) {
         } catch (_: Exception) {
             emptyList()
         }
-    }
-
-    private suspend fun judge(candidate: SongCandidate, readText: String, source: MusicSource, profileId: String): ImageSong {
-        val orders = buildList {
-            add(candidate.title to candidate.artist)
-            if (candidate.swappable && candidate.artist != null) add(candidate.artist to candidate.title)
-        }
-        var review: Pair<Track, Pair<String, String?>>? = null
-        for ((title, artist) in orders) {
-            val query = listOfNotNull(title, artist).joinToString(" ")
-            val tracks = source.library().search(query).tracks.take(SEARCH_DEPTH).ifEmpty {
-                if (artist != null) source.library().search(title).tracks.take(SEARCH_DEPTH) else emptyList()
-            }
-            for (track in tracks) {
-                when (verdict(title, artist, readText, track)) {
-                    ImageSong.FOUND -> return songOf(candidate, ImageSong.FOUND, track, profileId, source.id, title, artist)
-                    ImageSong.REVIEW -> if (review == null) review = track to (title to artist)
-                }
-            }
-        }
-        val near = review ?: return ImageSong(candidate.key, candidate.title, candidate.artist, ImageSong.NOT_FOUND, candidate.lines)
-        return songOf(candidate, ImageSong.REVIEW, near.first, profileId, source.id, near.second.first, near.second.second)
     }
 
     private fun songOf(
@@ -163,35 +138,29 @@ class ImageSongFinder(private val accounts: InboxAccounts) {
         durationSec = track.durationSec,
     )
 
-    companion object {
-        /** How many of a search's songs are weighed. */
-        const val SEARCH_DEPTH = 8
+    /** This app's [TrackMatcher], as the verdicts always used it. */
+    private object AppMatching : ImageSongMatching {
+        override fun titleSimilarity(a: String?, b: String?): Double = TrackMatcher.titleSimilarity(a, b)
 
-        private const val TITLE_SURE = 0.9
-        private const val TITLE_NEAR = 0.75
-        private const val ARTIST_SURE = 0.6
+        override fun artistSimilarity(a: String?, b: String?): Double = TrackMatcher.artistSimilarity(a, b)
+
+        override fun splitArtists(artist: String): List<String> = TrackMatcher.splitArtists(artist)
+    }
+
+    companion object {
+        private val judge = ImageSongJudge(AppMatching)
+
+        /** How many of a search's songs are weighed. */
+        const val SEARCH_DEPTH = ImageSongJudge.SEARCH_DEPTH
 
         /**
          * [ImageSong.FOUND], [ImageSong.REVIEW] or [ImageSong.NOT_FOUND] for [track] against a candidate [title] by
          * [artist] read off a picture whose whole text is [readText].
          */
-        fun verdict(title: String, artist: String?, readText: String, track: Track): String {
-            val titleScore = TrackMatcher.titleSimilarity(title, track.title)
-            if (titleScore < TITLE_NEAR) return ImageSong.NOT_FOUND
-            val artistSaid = artist != null && TrackMatcher.artistSimilarity(artist, track.artist) >= ARTIST_SURE
-            val artistInPicture = artistNamedIn(readText, track.artist)
-            return when {
-                titleScore >= TITLE_SURE && (artistSaid || artistInPicture) -> ImageSong.FOUND
-                else -> ImageSong.REVIEW
-            }
-        }
+        fun verdict(title: String, artist: String?, readText: String, track: Track): String =
+            judge.verdict(title, artist, readText, track.title, track.artist).code
 
         /** Whether one of [artist]'s names (a "A & B" line split) is written in [text], however it was cased. */
-        fun artistNamedIn(text: String, artist: String?): Boolean {
-            if (artist.isNullOrBlank()) return false
-            val haystack = ImageNoise.fold(text).replace(" ", "")
-            return TrackMatcher.splitArtists(artist).map { ImageNoise.fold(it).replace(" ", "") }
-                .any { it.length >= 2 && it in haystack }
-        }
+        fun artistNamedIn(text: String, artist: String?): Boolean = judge.artistNamedIn(text, artist)
     }
 }

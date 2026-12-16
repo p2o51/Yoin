@@ -20,6 +20,9 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("MediaPlayer"),
                 .linkedFramework("AppKit"),
+                // The Inbox's pictures (TextReading.swift): text read on the Mac, HEIC opened.
+                .linkedFramework("Vision"),
+                .linkedFramework("ImageIO"),
             ]
         ),
         // The spike's MusicKit calls from a plain Swift executable (debug aid), to tell a

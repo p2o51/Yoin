@@ -21,18 +21,24 @@ import org.jetbrains.skia.Surface
  * Screenshots and photos in the Inbox (Android `InboxImages`, YOI-97): each one picked, dropped or pasted is copied into
  * Yoin's own Inbox picture folder ([dir]), made no larger than it needs to be ([MAX_WIDTH], [MAX_PIXELS],
  * [MAX_KEPT_BYTES]) and kept as a picture entry. Decoded with Skia (what Compose draws with), so PNG, JPEG, WebP, GIF and
- * BMP come in; HEIC doesn't. The copy lives as long as an entry refers to it ([sweep]), as an audio file's does.
- *
- * Unlike the phone, the desktop reads no text off a picture (no on-device text reader or model here): the songs in it
- * are found by searching from the opened picture.
+ * BMP come in as they are; HEIC, HEIF, TIFF and AVIF go through [convert] first (on a Mac ImageIO turns them into a
+ * JPEG; elsewhere they are refused as [Imported.Unsupported]). The copy lives as long as an entry refers to it
+ * ([sweep]), as an audio file's does. The words in it are read afterwards (InboxPictureReading: on a Mac).
  */
-class InboxImageFiles(private val dir: Path?) {
+class InboxImageFiles(
+    private val dir: Path?,
+    /** Writes the picture at the first path as a JPEG at the second; false when it can't. Null: no converter here. */
+    private val convert: ((Path, Path) -> Boolean)? = null,
+) {
     /** The picture kept, or why not. */
     sealed interface Imported {
         data class Kept(val entry: InboxEntryRecord) : Imported
         data object NotImage : Imported
         data object TooLarge : Imported
         data object Failed : Imported
+
+        /** A kind of picture this computer can't open (HEIC off the Mac). */
+        data object Unsupported : Imported
     }
 
     /** A picture file from this computer ([origin]: picked or dropped). */
@@ -40,11 +46,31 @@ class InboxImageFiles(private val dir: Path?) {
         val name = source.fileName?.toString()
         val size = runCatching { Files.size(source) }.getOrElse { return Imported.Failed }
         if (size > MAX_INPUT_BYTES) return Imported.TooLarge
+        val converted = name?.let(::extensionOf) in CONVERTED
+        if (converted) return importConverted(source, name, origin, now)
         val bytes = runCatching { Files.readAllBytes(source) }.getOrElse { return Imported.Failed }
-        return importBytes(bytes, name, origin, now)
+        val kept = importBytes(bytes, name, origin, now)
+        // A picture Skia can't open by its looks (a HEIC named .jpg): ImageIO may.
+        return if (kept == Imported.NotImage && convert != null) importConverted(source, name, origin, now) else kept
     }
 
-    /** A picture's encoded bytes ([name] as it came, if it had one: "Screenshot 2026-12-16…" says what it is). */
+    /** [source] turned into a JPEG by [convert], then kept as that. */
+    private fun importConverted(source: Path, name: String?, origin: String, now: Long): Imported {
+        val convert = convert ?: return Imported.Unsupported
+        val temp = runCatching { Files.createTempFile("yoin-picture", ".jpg") }.getOrElse { return Imported.Failed }
+        return try {
+            if (!convert(source, temp)) return Imported.NotImage
+            val bytes = runCatching { Files.readAllBytes(temp) }.getOrElse { return Imported.Failed }
+            importBytes(bytes, name, origin, now)
+        } finally {
+            runCatching { Files.deleteIfExists(temp) }
+        }
+    }
+
+    /**
+     * A picture's encoded bytes ([name] as it came, if it had one: "Screenshot 2026-12-16…" says what it is). A picture
+     * pasted from the clipboard is a screenshot (what one copies there, ⇧⌘⌃4); a file keeps Android's rule.
+     */
     fun importBytes(bytes: ByteArray, name: String?, origin: String, now: Long): Imported {
         if (bytes.isEmpty()) return Imported.Failed
         if (bytes.size > MAX_INPUT_BYTES) return Imported.TooLarge
@@ -79,7 +105,8 @@ class InboxImageFiles(private val dir: Path?) {
                 }
                 val record = InboxImageRecord(
                     fileUrl = file.toUri().toString(), width = w, height = h, contentHash = sha256(bytes),
-                    screenshot = looksLikeScreenshot(name, format, img.width, img.height),
+                    screenshot = (origin == InboxEntries.ORIGIN_PASTED && name == null) ||
+                        looksLikeScreenshot(name, format, img.width, img.height),
                 )
                 Imported.Kept(
                     InboxEntryRecord(
@@ -126,10 +153,16 @@ class InboxImageFiles(private val dir: Path?) {
 
         private const val JPEG_QUALITY = 90
 
-        /** The kinds a file dialog offers, by extension (what Skia decodes). */
+        /** The kinds Skia decodes, by extension. */
         val EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
-        fun isImageName(name: String): Boolean = name.substringAfterLast('.', "").lowercase(Locale.ROOT) in EXTENSIONS
+        /** The kinds only a converter opens (ImageIO on a Mac): an iPhone's photos, scans. */
+        val CONVERTED = setOf("heic", "heif", "hif", "avif", "tif", "tiff")
+
+        /** A picture by its name: one Skia opens, or one a converter may (refused with a message where there's none). */
+        fun isImageName(name: String): Boolean = extensionOf(name).let { it in EXTENSIONS || it in CONVERTED }
+
+        private fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
         private val SCREENSHOT_NAMES = listOf("screenshot", "screen_shot", "screen shot", "截屏", "截图", "螢幕截圖", "スクリーンショット", "スクショ", "capture")
 

@@ -1,6 +1,8 @@
 package com.gpo.yoin.data.inbox.image
 
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.OcrText
 import java.io.File
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent

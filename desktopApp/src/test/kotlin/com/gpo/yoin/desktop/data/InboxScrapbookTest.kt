@@ -140,7 +140,24 @@ class InboxScrapbookTest {
         assertIs<InboxImageFiles.Imported.NotImage>(files.importBytes("not a picture".toByteArray(), "notes.png", InboxEntries.ORIGIN_PICKED, now))
         assertIs<InboxImageFiles.Imported.Failed>(InboxImageFiles(null).importBytes(png(10, 10), null, InboxEntries.ORIGIN_PICKED, now))
         assertTrue(InboxImageFiles.isImageName("a.JPEG"))
-        assertFalse(InboxImageFiles.isImageName("a.heic"))
+        // HEIC: refused where nothing converts it (Windows), turned into a JPEG where something does (ImageIO on a Mac).
+        assertTrue(InboxImageFiles.isImageName("a.heic"))
+        val work = dir()
+        val heic = work.resolve("IMG_0001.HEIC").also { java.nio.file.Files.write(it, "not really heic".toByteArray()) }
+        assertIs<InboxImageFiles.Imported.Unsupported>(files.import(heic, InboxEntries.ORIGIN_PICKED, now))
+        val converting = InboxImageFiles(work.resolve("converted")) { _, to -> java.nio.file.Files.write(to, png(40, 30)); true }
+        val converted = assertIs<InboxImageFiles.Imported.Kept>(converting.import(heic, InboxEntries.ORIGIN_PICKED, now))
+        assertEquals(40, converted.entry.image!!.width)
+    }
+
+    @Test
+    fun should_countAPastedPictureAsAScreenshot_and_keepTheRuleForFiles() {
+        val files = InboxImageFiles(Files.createTempDirectory("pasted"))
+        val wide = png(1600, 1000)
+        val pasted = assertIs<InboxImageFiles.Imported.Kept>(files.importBytes(wide, null, InboxEntries.ORIGIN_PASTED, 0L))
+        assertTrue(pasted.entry.image!!.screenshot)
+        val picked = assertIs<InboxImageFiles.Imported.Kept>(files.importBytes(wide, "IMG_1.png", InboxEntries.ORIGIN_PICKED, 0L))
+        assertFalse(picked.entry.image!!.screenshot)
     }
 
     @Test

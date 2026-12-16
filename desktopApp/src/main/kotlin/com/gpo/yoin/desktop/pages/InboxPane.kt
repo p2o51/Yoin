@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.app.inboxReadPictures
 import com.gpo.yoin.desktop.app.inboxAddFiles
 import com.gpo.yoin.desktop.app.inboxDrop
 import com.gpo.yoin.desktop.app.inboxOpenImageFile
@@ -216,6 +217,14 @@ object InboxTags {
     fun picturePlay(id: String, key: String) = "inbox.picture.$id.play.$key"
     fun pictureSave(id: String, key: String) = "inbox.picture.$id.save.$key"
     fun pictureTear(id: String, key: String) = "inbox.picture.$id.tear.$key"
+    fun pictureConfirm(id: String, key: String) = "inbox.picture.$id.confirm.$key"
+    fun pictureFind(id: String, key: String) = "inbox.picture.$id.find.$key"
+    fun pictureWords(id: String) = "inbox.picture.$id.words"
+    fun pictureStatus(id: String) = "inbox.picture.$id.status"
+    fun tile(id: String, i: Int) = "inbox.picture.$id.tile.$i"
+    fun tilesCharacters(id: String) = "inbox.picture.$id.tiles.characters"
+    fun tilesField(id: String) = "inbox.picture.$id.tiles.field"
+    fun tilesSearch(id: String) = "inbox.picture.$id.tiles.search"
     fun go(id: String) = "inbox.go.$id"
     fun add(key: String) = "inbox.add.$key"
     fun row(id: String) = "inbox.row.$id"
@@ -278,6 +287,8 @@ fun InboxPane(app: YoinApp) {
     var openedId by remember { mutableStateOf<String?>(null) }
     var dragging by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Pictures not read yet (kept while the Inbox was closed, or before this Mac could read them): read now.
+    LaunchedEffect(Unit) { app.inboxReadPictures() }
     val lib = app.library.value
     val pasted = remember(query, store.accounts) { if (InboxPaste.looksPasted(query)) app.inboxClassify(query) else null }
     val hits by produceState<SearchHits?>(null, query, lib, pasted) {

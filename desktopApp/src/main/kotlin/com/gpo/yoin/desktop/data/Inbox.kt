@@ -1,6 +1,8 @@
 package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.shared.inbox.image.ImageVerdict
+import com.gpo.yoin.shared.inbox.image.OcrLine
 import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
@@ -30,29 +32,51 @@ data class InboxMatchRecord(
 )
 
 /**
- * A song stuck on a picture (Android `ImageSong` in its found state): picked from a search of [accountId] ([source],
- * [mediaId]); [coverRef] its cover there. [saved]: put in that library from the picture.
+ * A name read off a picture and what came of it (Android `ImageSong`): [state] an [ImageVerdict] code (found: a sticker
+ * on the picture; review: to check; not_found: only the words read, [candidateTitle] / [candidateArtist]). A song is
+ * the one in [accountId] ([source], [mediaId]); [coverRef] its cover there. [saved]: put in that library from the
+ * picture; [dismissed]: torn off (✕); [fixed]: stuck on by hand (a search's 「就是这首」, or a song to check confirmed).
+ * [lines]: the picture's lines it was read from.
  */
 @Serializable
 data class InboxImageSongRecord(
-    val accountId: String,
-    val source: DesktopSource,
-    val mediaId: String,
-    val title: String,
+    val accountId: String = "",
+    val source: DesktopSource = DesktopSource.SUBSONIC,
+    val mediaId: String = "",
+    val title: String = "",
     val artist: String = "",
     val album: String? = null,
     val coverRef: String? = null,
     val durationSec: Int? = null,
     val saved: Boolean = false,
+    val state: String = FOUND,
+    val candidateTitle: String? = null,
+    val candidateArtist: String? = null,
+    val lines: List<Int> = emptyList(),
+    val dismissed: Boolean = false,
+    val fixed: Boolean = false,
 ) {
-    /** One per song and account. */
-    val key: String get() = "$accountId:$mediaId"
+    /** One per song and account; a name not found by the words read. */
+    val key: String get() = if (mediaId.isEmpty()) "read:${candidateTitle.orEmpty()}" else "$accountId:$mediaId"
+
+    val verdict: ImageVerdict get() = ImageVerdict.of(state) ?: ImageVerdict.Found
+
+    /** On the picture as a sticker: found (or stuck on by hand), not torn off. */
+    val stuck: Boolean get() = verdict == ImageVerdict.Found && mediaId.isNotEmpty() && !dismissed
+
+    /** What to search for it again: the words read. */
+    val query: String get() = listOfNotNull(candidateTitle ?: title, candidateArtist).joinToString(" ")
+
+    companion object {
+        val FOUND = ImageVerdict.Found.code
+    }
 }
 
 /**
  * A screenshot or photo kept in the Inbox (Android `InboxImageRow`, YOI-97): the copy in Yoin's own folder ([fileUrl], a
- * file: URL), its size, whether it looks like a screenshot, its content's hash (the same picture twice is one entry), and
- * the songs stuck on it ([songs], newest last). The desktop reads no text off it: its songs are found by searching.
+ * file: URL), its size, whether it looks like a screenshot, its content's hash (the same picture twice is one entry), the
+ * words read off it on this computer ([textState], [lines]: on a Mac by Vision; elsewhere none) and the names in them
+ * and what Yoin's search made of each ([songs]; [songsChecked] once looked up), with the songs stuck on by hand.
  */
 @Serializable
 data class InboxImageRecord(
@@ -62,7 +86,24 @@ data class InboxImageRecord(
     val contentHash: String,
     val screenshot: Boolean = false,
     val songs: List<InboxImageSongRecord> = emptyList(),
+    /** Android `InboxImageRow.textState`: null never read (pending), read, none (no words), failed, cleared. */
+    val textState: String? = null,
+    val lines: List<OcrLine> = emptyList(),
+    val songsChecked: Boolean = false,
 ) {
+    /** The words read, one line each. */
+    val text: String get() = lines.joinToString("\n") { it.text }
+
+    /** The songs on the picture (found or stuck on by hand). */
+    val stuck: List<InboxImageSongRecord> get() = songs.filter { it.stuck }
+
+    companion object {
+        const val TEXT_READ = "read"
+        const val TEXT_NONE = "none"
+        const val TEXT_FAILED = "failed"
+        const val TEXT_CLEARED = "cleared"
+    }
+
     /** Height over width, kept within what a scrapbook piece shows (a long screenshot shows its top; Android `InboxImageUi`). */
     val aspect: Float get() = if (width <= 0 || height <= 0) 1f else (height.toFloat() / width).coerceIn(0.6f, 1.35f)
 }
