@@ -99,6 +99,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import androidx.compose.ui.semantics.semantics
@@ -368,7 +369,7 @@ private fun Header(
         // and weights read as cramped).
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium)
+                val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.Medium)
                 Text(
                     // Apple Music's " - EP" / " - Single" isn't said twice: the kind is in the line below (Android `nameWithoutKindSuffix`).
                     if (head.kind == ItemKind.ALBUM) com.gpo.yoin.shared.release.YoinReleaseMarks.nameWithoutKindSuffix(head.title, head.releaseKind) else head.title,
