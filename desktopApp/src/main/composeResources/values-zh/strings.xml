@@ -929,12 +929,6 @@
     <string name="lyrics_applied">歌词已换好</string>
     <string name="lyrics_applied_from">已换成 %1$s 的歌词</string>
     <string name="lyrics_apply_failed">没能换上这份歌词</string>
-    <string name="lyrics_card_copy">复制图片</string>
-    <string name="lyrics_card_save">存为图片…</string>
-    <string name="lyrics_card_copied">歌词卡片已复制</string>
-    <string name="lyrics_card_saved">已存到 %1$s</string>
-    <string name="lyrics_card_failed">没能生成歌词卡片</string>
-    <string name="lyrics_card_brand">Yoin</string>
     <string name="provider_manual">你自己</string>
     <string name="mb_find_lyrics">查找歌词…</string>
     <string name="mb_edit_lyrics">编辑歌词…</string>

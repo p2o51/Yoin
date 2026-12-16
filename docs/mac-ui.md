@@ -845,8 +845,10 @@ Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idi
   cache that never expires), toast "Lyrics applied from X". Not synced (Android doesn't sync it either).
 - **Edit lyrics** (popover, 440): the current lyrics as LRC; ⌘↵ applies them as a "manual" pick. The empty state offers
   Find lyrics and Paste lyrics.
-- **Lyrics card** (Android's share sheet, lyrics Classic in Soft): a popover with the card, Copy image and Save image…
-  (PNG 1440 wide, rendered off screen by `ImageComposeScene`; file name as Android's `Yoin - <title> - <ms>.png`).
+- **Lyrics card** (Android's share sheet, lyrics tab, Classic): a popover drawn with the share toolkit
+  (`com.gpo.yoin.desktop.share`: `ShareCardFrame(…, ShareRole.Lyrics)`, `ShareHead` / `ShareFoot`) — the Lyrics tones
+  and Card / Story like the song and album images (the style row is the share popover's `ShareStyleRow`) — with Copy
+  image and Save image… through `ShareCardExport` (Card 1440 wide, Story 1080 × 1920; `YoinShareCards.fileName`).
 - **YOI-48**: the next two songs' lyrics are fetched once the queue holds still for 2 s; a song that starts while its
   fetch runs joins it. (The title card before the first line is not ported: the bar and panel show the title.)
 - **YOI-70**: dragging the progress bar shows the lyrics at the drag point live (panel and Focus). No slide-up cancel:

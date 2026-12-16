@@ -260,9 +260,11 @@ private fun LyricRow(
     val distance = if (currentIndex < 0) 3 else abs(i - currentIndex)
     val alpha by animateFloatAsState(
         when {
+            // Select mode: every line is something to read and pick, so none fades like the far lines do (Focus's
+            // bright aurora left half-faded lines unreadable); the ones left out of a pick step back only a little.
             pick == LinePick.PICKED -> 1f
-            pick == LinePick.IDLE -> 0.85f
-            pick == LinePick.OPEN -> 0.5f
+            pick == LinePick.IDLE -> 0.92f
+            pick == LinePick.OPEN -> 0.78f
             currentIndex < 0 -> 0.85f
             active -> 1f
             distance <= 1 -> 0.55f
@@ -276,6 +278,8 @@ private fun LyricRow(
         when {
             picked -> MaterialTheme.colorScheme.onSecondaryContainer
             active -> activeColor
+            // Select mode reads the lines in the surface's full ink, not the resting variant.
+            pick != null -> MaterialTheme.colorScheme.onSurface
             else -> restColor
         },
         YoinMotion.defaultEffectsSpec(),

@@ -955,12 +955,6 @@
     <string name="lyrics_applied">Lyrics applied</string>
     <string name="lyrics_applied_from">Lyrics applied from %1$s</string>
     <string name="lyrics_apply_failed">Couldn't apply lyrics</string>
-    <string name="lyrics_card_copy">Copy image</string>
-    <string name="lyrics_card_save">Save image…</string>
-    <string name="lyrics_card_copied">Lyrics card copied</string>
-    <string name="lyrics_card_saved">Saved to %1$s</string>
-    <string name="lyrics_card_failed">Couldn't make the card</string>
-    <string name="lyrics_card_brand">Yoin</string>
     <string name="provider_manual">you</string>
     <string name="mb_find_lyrics">Find Lyrics…</string>
     <string name="mb_edit_lyrics">Edit Lyrics…</string>

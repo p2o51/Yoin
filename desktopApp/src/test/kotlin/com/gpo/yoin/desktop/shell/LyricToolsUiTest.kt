@@ -53,7 +53,9 @@ import com.gpo.yoin.shared.data.lyrics.LyricsTranslationResult
 import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.shared.data.model.LyricLine
 import com.gpo.yoin.shared.data.model.Lyrics
-import java.awt.image.BufferedImage
+import com.gpo.yoin.desktop.share.ShareCardPng
+import com.gpo.yoin.shared.share.ShareFormat
+import com.gpo.yoin.shared.share.ShareTone
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -76,7 +78,7 @@ import kotlin.test.assertTrue
 class LyricToolsUiTest {
     private val shots = File(System.getProperty("yoin.shots") ?: "build/ui-shots").apply { mkdirs() }
     private var savedLocale: Locale = Locale.getDefault()
-    private val savedCopyImage = LyricsCardOutput.copyImage
+    private val savedCopy = LyricsCardOutput.copy
 
     @BeforeTest
     fun setUp() {
@@ -87,7 +89,7 @@ class LyricToolsUiTest {
     @AfterTest
     fun tearDown() {
         Locale.setDefault(savedLocale)
-        LyricsCardOutput.copyImage = savedCopyImage
+        LyricsCardOutput.copy = savedCopy
     }
 
     private val lines = listOf(
@@ -234,8 +236,8 @@ class LyricToolsUiTest {
         for (dark in listOf(false, true)) {
             val app = app()
             val mode = if (dark) "dark" else "light"
-            val images = mutableListOf<BufferedImage>()
-            LyricsCardOutput.copyImage = { images += it }
+            val images = mutableListOf<ShareCardPng>()
+            LyricsCardOutput.copy = { images += it; true }
             run(app, dark, content = { Panel(app) }) { test ->
                 test.until("the lines") { test.exists(LyricsTags.line(3)) }
                 test.drag(LyricsTags.line(0), LyricsTags.line(2))
@@ -245,16 +247,25 @@ class LyricToolsUiTest {
                 test.until("the card") { test.exists(LyricsCardTags.CARD) }
                 test.frames(900)
                 test.shot("lyrics-card-$mode")
+                // The share toolkit's style: the Lyrics tones and Card / Story, as the song and album images.
+                assertTrue(test.exists(ShareTags.tone(ShareTone.Deep)))
+                test.tap(ShareTags.tone(ShareTone.Deep))
+                test.tap(ShareTags.format(ShareFormat.Story))
+                test.frames(900)
+                test.shot("lyrics-card-story-$mode")
+                test.tap(ShareTags.format(ShareFormat.Card))
+                test.frames(600)
                 test.tap(LyricsCardTags.COPY)
                 test.until("the image") { images.isNotEmpty() }
                 assertEquals(1_440, images.single().width)
                 assertTrue(images.single().height > 600, "four lines and the header fit: ${images.single().height}")
-                test.until("the toast") { app.snack?.text == "Lyrics card copied" }
+                test.until("the toast") { app.snack?.text == "Image copied" }
                 assertFalse(app.lyricTools.selecting)
-                if (!dark) ImageIO.write(images.single(), "png", File(shots, "lyrics-card-export.png"))
+                if (!dark) File(shots, "lyrics-card-export.png").writeBytes(images.single().bytes)
 
                 // A line's right-click Share as image…: that line alone as a card.
                 test.until("the card closed") { app.popover == null }
+                test.frames(800) // the popover's exit runs out before the next click
                 test.rightTap(LyricsTags.line(4))
                 test.until("the line's menu") { app.menu != null }
                 test.tap(MenuTags.row("Share as image…"))
