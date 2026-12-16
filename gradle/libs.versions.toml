@@ -6,7 +6,7 @@ kotlin = "2.4.21"
 ksp = "2.3.12"
 
 # Compose
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 material3Expressive = "1.5.0"
 # Window size class + fold posture (currentWindowAdaptiveInfo). NOT in the
 # Compose BOM — versioned independently. Pulls androidx.window transitively.
@@ -72,7 +72,7 @@ graphicsShapes = "1.1.0"
 # Home-screen widgets (Play / Memory)
 glance = "1.2.0"
 # 回响 / Echoes' background work (Glance already brings WorkManager; this pins the version the app calls).
-work = "2.11.2"
+work = "2.12.0"
 
 # DI — manual (no Hilt/Dagger for lightweight MVP)
 
