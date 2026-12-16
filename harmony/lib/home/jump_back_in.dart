@@ -463,7 +463,8 @@ class RenderJbiWideCard extends RenderBox
 /// score, or N/A when there is none. Android's cards always carry a rating
 /// text — formatMemoryScore gives "N/A" for no rating and ratingUnavailable
 /// swaps in home_widget_rating_na — so an unrated note or memory reads N/A
-/// there too; a null [JbiSignal.scoreText] is that same unrated case.
+/// there too; a null [JbiSignal.scoreText] is that same unrated case. N/A is
+/// set quieter than a score (_SignalCopy).
 String jbiSignalHeadline(JbiSignal signal, HomeStrings strings) => signal.scoreText ?? strings.widgetRatingNa;
 
 class _SignalCopy extends ConsumerWidget {
@@ -486,6 +487,9 @@ class _SignalCopy extends ConsumerWidget {
     final image = resolveHomeCover(ref, context, card.cover,
         requestSize: HomeCoverRequest.jbi, side: coverSide * HomeBackdropMetrics.artworkFraction);
     const tabular = [FontFeature.tabularFigures()];
+    // No score (N/A) stays quiet: regular weight in the secondary text colour,
+    // never louder than a real score (YOI-101).
+    final unscored = signal.scoreText == null;
     final comment = signal.comment;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,7 +506,11 @@ class _SignalCopy extends ConsumerWidget {
             children: [
               SeamText(
                 jbiSignalHeadline(signal, strings),
-                style: theme.textTheme.headlineSmall!.copyWith(fontWeight: FontWeight.w700, color: ink, fontFeatures: tabular),
+                style: theme.textTheme.headlineSmall!.copyWith(
+                  fontWeight: unscored ? FontWeight.w400 : FontWeight.w700,
+                  color: unscored ? colors.onSurfaceVariant : ink,
+                  fontFeatures: tabular,
+                ),
               ),
               if (basis != null)
                 Flexible(
@@ -511,7 +519,7 @@ class _SignalCopy extends ConsumerWidget {
                     child: SeamText(
                       basis,
                       style: theme.textTheme.labelSmall!.copyWith(
-                        color: ink.withValues(alpha: HomeJbiMetrics.signalBasisAlpha),
+                        color: (unscored ? colors.onSurfaceVariant : ink).withValues(alpha: HomeJbiMetrics.signalBasisAlpha),
                         fontFeatures: tabular,
                       ),
                     ),

@@ -1804,9 +1804,11 @@ private struct SignalCard: View {
     private func ratingColumn(_ s: CoverScheme, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             // Row(verticalAlignment = Bottom): the basis sits 3 dp off the score's line-box bottom.
+            // No score (N/A) stays quiet: regular weight in the secondary text colour,
+            // never louder than a real score (YOI-101).
             HStack(alignment: .bottom, spacing: 6) {
                 Text(signal.score)
-                    .homeType(Tokens.type.headlineSmall, .bold, digits: true)
+                    .homeType(Tokens.type.headlineSmall, signal.isUnscored ? .regular : .bold, digits: true)
                 if let basis = signal.basis {
                     Text(basis)
                         .homeType(Tokens.type.labelSmall, digits: true)
@@ -1814,7 +1816,7 @@ private struct SignalCard: View {
                         .padding(.bottom, 3)
                 }
             }
-            .foregroundStyle(ink)
+            .foregroundStyle(signal.isUnscored ? s.onSurfaceVariant : ink)
             if let comment = signal.comment {
                 // A memory's title in the headline face; a note is body text.
                 if signal.kind == .ratedAlbum {

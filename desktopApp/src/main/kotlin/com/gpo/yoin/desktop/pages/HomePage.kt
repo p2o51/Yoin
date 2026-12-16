@@ -777,13 +777,18 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
                         }
                         if (span == 2) {
                             Column(Modifier.padding(start = 12.dp, top = 4.dp).weight(1f)) {
+                                // No score (N/A) stays quiet: regular weight in the secondary text colour,
+                                // never louder than a real score (YOI-101).
+                                val ink = if (c.score == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
                                         c.score?.let { ratingLabel(it) } ?: na,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold).withTabularFigures(),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = if (c.score == null) FontWeight.Normal else FontWeight.SemiBold,
+                                        ).withTabularFigures(),
+                                        color = ink,
                                     )
-                                    c.atMs?.let { Text(monthDay(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) }
+                                    c.atMs?.let { Text(monthDay(it), style = MaterialTheme.typography.labelSmall, color = ink, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)) }
                                 }
                                 Text(
                                     c.note ?: listOfNotNull(c.item.year?.toString(), c.item.playCount?.let { stringResource(Res.string.n_plays, it) }).joinToString(" · "),

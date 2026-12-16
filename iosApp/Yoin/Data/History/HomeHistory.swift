@@ -15,6 +15,8 @@ struct JBISignal: Hashable, Sendable {
     var subtitle: String
     /// "%.1f", or "N/A".
     var score: String
+    /// No score: the card's N/A, set quieter than a score (YOI-101).
+    var isUnscored: Bool { score == HomeHistory.noScoreText }
     /// A date ("Nov 1") or "Based on 4/10 tracks"; nil hides it.
     var basis: String?
     /// The note (noted track); a memory title would go here (none on iOS yet).
@@ -608,9 +610,12 @@ enum HomeHistory {
         return m == 1 ? String(localized: "1 month away") : String(localized: "\(m) months away")
     }
 
+    /// A missing score, in every language.
+    static let noScoreText = "N/A"
+
     /// The seal's "%.1f", "N/A" without a score (0 is a score: "0.0").
     static func scoreText(_ r: Double?) -> String {
-        guard let r else { return "N/A" }
+        guard let r else { return noScoreText }
         return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), r)
     }
 
