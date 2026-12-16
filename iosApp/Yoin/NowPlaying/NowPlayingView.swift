@@ -3303,9 +3303,11 @@ struct NowPlayingView: View, Equatable {
             NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false,
                              backlinks: trackBacklinks,
                              onOpenBacklink: { link in
-                                 NoteMentions.navigate(ScrapBacklinkCard.target(link.source, provider: key.provider))
+                                 NoteMentions.shared.openBacklink(link, provider: key.provider, anchor: "np-backlink")
                              }) { startWriting() }
                 .frame(height: clear)
+                // Another account's clipping asks before switching (YOI-100).
+                .accountSwitchNotice(NoteMentions.shared.gate, anchor: "np-backlink")
         } else {
             PlaybackPosition(live: npMorph?.mounted != false) { position, _ in
                 NoteLinesView(notes: notes,

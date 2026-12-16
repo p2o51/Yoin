@@ -333,8 +333,17 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
     return null;
   }
 
-  /// Opens where a 被提及 clipping was written: that album's scrapbook (a song note: on its song).
-  Future<void> openSource(BuildContext context, BacklinkSource source) => _launch(context, () async {
+  /// Opens where a 被提及 clipping was written: that album's scrapbook (a song
+  /// note: on its song). One written in another account ([profileId], YOI-100)
+  /// opens there, after the switch notice and the switch.
+  Future<void> openSource(BuildContext context, BacklinkSource source, {String? profileId}) async {
+    final current = (await ref.read(mentionAccountsProvider.future)).current?.profileId;
+    if (!context.mounted) return;
+    if (profileId != null && profileId != current) return _openSourceElsewhere(context, source, profileId);
+    return _launch(context, () => _sourceDestination(source));
+  }
+
+  Future<NoteDestination?> _sourceDestination(BacklinkSource source) async {
     switch (source) {
       case BacklinkSongNote(:final albumId, :final trackId):
         final album = albumId ?? await _albumOf(trackId);
@@ -344,16 +353,57 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
       case BacklinkReview(:final albumId):
         return NoteAlbumScrapbook(albumId);
     }
-  });
+  }
+
+  /// A clipping from another account: the notice (every time), the switch, then
+  /// it opens as one of that account's own (Android openBacklinkElsewhere).
+  Future<void> _openSourceElsewhere(BuildContext context, BacklinkSource source, String profileId) async {
+    final owner = (await ref.read(mentionAccountsProvider.future)).owner(profileId);
+    if (owner == null || !context.mounted) return;
+    final subject = switch (source) {
+      BacklinkSongNote(:final trackTitle) => trackTitle,
+      BacklinkAlbumNote(:final albumName) => albumName,
+      BacklinkReview(:final albumName) => albumName ?? '',
+    };
+    final container = ProviderScope.containerOf(context, listen: false);
+    await requestAccountSwitch(
+      context,
+      owner: owner,
+      subject: subject,
+      purpose: AccountSwitchPurpose.openAlbum,
+      everyTime: true,
+      proceed: () => unawaited(
+        switchAccountThen(
+          container,
+          owner.id,
+          provider: owner.provider,
+          onLanded: (_) async {
+            if (!context.mounted || !ref.mounted) return;
+            await _launch(context, () => _sourceDestination(source));
+          },
+        ),
+      ),
+    );
+  }
 
   /// Opens [albumId]'s scrapbook (a linked copy, from the scrapbook's "also showing" line).
   Future<void> openAlbumScrapbook(BuildContext context, MediaId albumId) =>
       _launch(context, () async => NoteAlbumScrapbook(albumId));
 
-  /// A clipping's cover, from the storage key Yoin's plays kept.
-  String? coverUrl(String? coverKey) {
+  /// A clipping's cover, from the storage key Yoin's plays kept. One from
+  /// another account ([profileId], YOI-100) resolves on that account (a
+  /// Subsonic cover id on its own server).
+  String? coverUrl(String? coverKey, {String? profileId}) {
     final cover = CoverRef.fromStorageKey(coverKey);
     if (cover == null) return null;
+    if (profileId != null) {
+      for (final other in ref.read(otherProfileSourcesProvider).value ?? const <OtherProfileSource>[]) {
+        if (other.id != profileId) continue;
+        final url = other.coverFor(cover, size: NoteEditorTokens.coverSize);
+        return url is CoverUrl ? url.url : null;
+      }
+      return cover is CoverUrl ? cover.url : null;
+    }
     return ref.read(activeSourceProvider).value?.resolveCoverUrl(cover, size: NoteEditorTokens.coverSize);
   }
 

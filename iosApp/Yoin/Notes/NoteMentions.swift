@@ -187,6 +187,26 @@ final class NoteMentions {
         }
     }
 
+    /// Opens where a Mentioned in clipping was written ([provider]: the account in use's). One written in another
+    /// account (YOI-100) switches there first, behind the switch notice (from [anchor]), as a mention does.
+    func openBacklink(_ link: NoteBacklink, provider: String, anchor: String) {
+        guard let elsewhere = link.elsewhere else {
+            navigate(ScrapBacklinkCard.target(link.source, provider: provider))
+            return
+        }
+        if let at = openedAt, Date().timeIntervalSince(at) < Self.openCooldown { return }
+        let owner = elsewhere.owner
+        let target = ScrapBacklinkCard.target(link.source, provider: owner.provider)
+        openedAt = Date()
+        let navigate = navigate, switchAccount = switchAccount
+        gate.request(from: anchor, account: owner.name, subject: ScrapBacklinkCard.name(link.source), opensAlbum: true) {
+            Task { @MainActor in
+                guard await switchAccount(owner) else { return }
+                navigate(target)
+            }
+        }
+    }
+
     /// Whether a mention link just navigated within `window`: enclosing `Button` rows (notes/reviews)
     /// check this so tapping a mention pill never also fires the row's sheet presentation.
     func recentlyOpened(within window: TimeInterval = 0.4, now: Date = Date()) -> Bool {
