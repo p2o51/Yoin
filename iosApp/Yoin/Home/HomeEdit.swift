@@ -792,7 +792,7 @@ struct HomeBlockChrome: ViewModifier {
                     .padding(.horizontal, -8)
                     .padding(.vertical, -6)
                     .scaleEffect(0.96 + 0.04 * max(ripple, tint))
-                    .shadow(color: .black.opacity(0.2 * Double(lift)), radius: HomeEditMotionTokens.liftShadow * lift, y: 3 * lift)
+                    // No lift shadow while it is carried (YOI-97): the scale and the plate's tint say so.
             }
             .scaleEffect(charge * (1 + HomeEditMotionTokens.liftScale * lift))
     }

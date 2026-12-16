@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -584,7 +583,6 @@ private fun HomeEditListStrip(
     val height = HomeEditListTokens.RowHeight * fontScale
     val coverSize = (HomeEditListTokens.RowHeight - HomeEditTokens.StripCoverInset)
         .coerceIn(HomeEditTokens.StripCoverMin, HomeEditTokens.StripCoverMax)
-    val shape = remember { RoundedCornerShape(HomeEditTokens.PlateRadius) }
     val title = stringResource(section.titleRes)
     val moveUp = stringResource(R.string.home_edit_move_up)
     val moveDown = stringResource(R.string.home_edit_move_down)
@@ -602,9 +600,7 @@ private fun HomeEditListStrip(
                 val scale = liftScale(lift)
                 scaleX = scale
                 scaleY = scale
-                shadowElevation = HomeEditTokens.LiftShadow.toPx() * lift
-                this.shape = shape
-                clip = false
+                // No lift shadow (YOI-97): the scale and the lifted plate's tint say it is carried.
             }
             // The plate: at rest the strip's own; through the fold, the block's plate shrinking into it.
             .drawBehind {
