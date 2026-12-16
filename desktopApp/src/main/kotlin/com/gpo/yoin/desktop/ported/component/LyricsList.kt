@@ -8,6 +8,9 @@
  * under each translated line (bodyLarge under headlineSmall ≈ 0.68 of the line's size; Medium on the current line,
  * Normal elsewhere; the line's colour at 82 % / 70 %; 4 dp above), unrolling in a wave from the current line
  * (32 ms a row, at most 18 rows) while the current line stays seated.
+ * Lyric tools (desktop parity with Android's LyricsSelection / lyricsAutoScroll): a scroll by hand lets go of the
+ * playhead until [following] comes back ([recenterTick] seats the sung line again); [selection] picks lines — click,
+ * shift-click, ⌘-click (Ctrl on Windows), a drag across lines — and a right-click asks for a line's menu.
  */
 package com.gpo.yoin.desktop.ported.component
 
@@ -19,8 +22,27 @@ import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
@@ -62,6 +84,7 @@ import kotlin.math.abs
  * (0.5 = the middle). The top and bottom [fadeTop] / [fadeBottom] dissolve into the background. The list
  * pads itself so the first and the last line can reach the anchor too.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LyricsList(
     lines: List<LyricLine>,
@@ -80,13 +103,83 @@ fun LyricsList(
     translations: Map<Int, String> = emptyMap(),
     /** Show the translations (Android `showTranslation`). */
     showTranslation: Boolean = false,
+    /** Keep the sung line seated (false once the list was scrolled by hand, or while lines are picked). */
+    following: Boolean = true,
+    /** Bumped to seat the sung line again (Back to current line). */
+    recenterTick: Int = 0,
+    /** The list was scrolled by hand (the wheel or the trackpad). */
+    onUserScroll: () -> Unit = {},
+    /** Picking lines; null: a click only seeks. */
+    selection: LyricsListSelection? = null,
 ) {
     val state = rememberLazyListState()
-    BoxWithConstraints(modifier.edgeFade(fadeTop, fadeBottom)) {
+    val latestSelection by rememberUpdatedState(selection)
+    val latestSeek by rememberUpdatedState(onSeek)
+    val latestLines by rememberUpdatedState(lines)
+    val latestUserScroll by rememberUpdatedState(onUserScroll)
+    val origin = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+
+    /** The line under [y] (the list's own pixels), if one is. */
+    fun lineAt(y: Float): Int? {
+        val info = state.layoutInfo
+        return info.visibleItemsInfo.firstOrNull { item ->
+            val top = item.offset - info.viewportStartOffset
+            y >= top && y < top + item.size
+        }?.index?.takeIf { it in latestLines.indices }
+    }
+    BoxWithConstraints(
+        modifier.edgeFade(fadeTop, fadeBottom)
+            .onGloballyPositioned { origin[0] = it }
+            .onPointerEvent(PointerEventType.Scroll) { latestUserScroll() }
+            // A right-click (or a two-finger click) asks for the line's menu (as Modifier.contextMenu: a secondary
+            // press doesn't start a gesture's first down).
+            .onPointerEvent(PointerEventType.Press) { e ->
+                val menu = latestSelection?.onMenu ?: return@onPointerEvent
+                if (!e.buttons.isSecondaryPressed) return@onPointerEvent
+                val pos = e.changes.first().position
+                val line = lineAt(pos.y) ?: return@onPointerEvent
+                val at = origin[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+                menu(line, at + pos)
+                e.changes.forEach { it.consume() }
+            }
+            .pointerInput(Unit) {
+                // One handler for the whole list, so a press can become a drag across lines: a click seeks (or picks, in
+                // select mode / with ⇧ or ⌘), a drag picks the lines it crosses.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val first = currentEvent
+                    val line = lineAt(down.position.y) ?: return@awaitEachGesture
+                    val pick = latestSelection
+                    if (!first.buttons.isPrimaryPressed) return@awaitEachGesture
+                    val mods = first.keyboardModifiers
+                    val shift = mods.isShiftPressed
+                    val toggle = if (com.gpo.yoin.desktop.DesktopOs.isMac) mods.isMetaPressed else mods.isCtrlPressed
+                    var last = line
+                    var dragged = false
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        val over = lineAt(c.position.y) ?: continue
+                        if (over != last && pick != null) {
+                            pick.onDrag(line, over, !dragged)
+                            dragged = true
+                            last = over
+                            c.consume()
+                        }
+                    }
+                    if (dragged) return@awaitEachGesture
+                    when {
+                        pick != null && (pick.selecting || shift || toggle) -> pick.onClick(line, shift, toggle)
+                        else -> latestLines.getOrNull(line)?.takeIf { it.timeMs > 0 }?.let { l -> latestSeek?.invoke(l.timeMs) }
+                    }
+                }
+            },
+    ) {
         val h = maxHeight
         val seated = remember(lines) { mutableStateOf(false) }
-        LaunchedEffect(currentIndex, lines) {
-            if (currentIndex < 0) return@LaunchedEffect
+        LaunchedEffect(currentIndex, lines, following, recenterTick) {
+            if (currentIndex < 0 || !following) return@LaunchedEffect
             snapshotFlow { state.layoutInfo.viewportSize.height }.first { it > 0 }
             // Scroll on a frame, never inside the layout pass that reported the size.
             androidx.compose.runtime.withFrameNanos { }
@@ -111,7 +204,7 @@ fun LyricsList(
         // Translations unrolling or folding change the rows' heights for a while: keep the current line seated
         // every frame until they settle (Android re-pins the focus line until the row sizes settle).
         LaunchedEffect(showTranslation) {
-            if (!seated.value || currentIndex < 0) return@LaunchedEffect
+            if (!seated.value || currentIndex < 0 || !following) return@LaunchedEffect
             val until = System.nanoTime() + 1_600_000_000L
             while (System.nanoTime() < until) {
                 androidx.compose.runtime.withFrameNanos { }
@@ -123,7 +216,7 @@ fun LyricsList(
         }
         val rounded = googleSansFlexRounded()
         // Where the wave starts: the current line, or the first one on screen.
-        val origin = if (currentIndex >= 0) currentIndex else state.firstVisibleItemIndex
+        val waveFrom = if (currentIndex >= 0) currentIndex else state.firstVisibleItemIndex
         LazyColumn(
             state = state, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = horizontalPadding, end = horizontalPadding, top = h * anchor, bottom = h * (1f - anchor)),
@@ -133,7 +226,13 @@ fun LyricsList(
                 LyricRow(
                     line, i, currentIndex, onSeek, lineStyle, rounded, activeColor, restColor, linePadding,
                     translation = translation, showTranslation = showTranslation && translation != null,
-                    waveDelayMs = minOf(abs(i - origin), 18) * 32L,
+                    waveDelayMs = minOf(abs(i - waveFrom), 18) * 32L,
+                    pick = when {
+                        selection == null || !selection.selecting -> null
+                        i in selection.selected -> LinePick.PICKED
+                        selection.selected.isEmpty() -> LinePick.IDLE
+                        else -> LinePick.OPEN
+                    },
                 )
             }
         }
@@ -154,11 +253,18 @@ private fun LyricRow(
     translation: String? = null,
     showTranslation: Boolean = false,
     waveDelayMs: Long = 0L,
+    /** In select mode, how the line stands in the pick; null outside it. */
+    pick: LinePick? = null,
 ) {
-    val active = i == currentIndex
+    val active = i == currentIndex && pick == null
     val distance = if (currentIndex < 0) 3 else abs(i - currentIndex)
     val alpha by animateFloatAsState(
         when {
+            // Select mode: every line is something to read and pick, so none fades like the far lines do (Focus's
+            // bright aurora left half-faded lines unreadable); the ones left out of a pick step back only a little.
+            pick == LinePick.PICKED -> 1f
+            pick == LinePick.IDLE -> 0.92f
+            pick == LinePick.OPEN -> 0.78f
             currentIndex < 0 -> 0.85f
             active -> 1f
             distance <= 1 -> 0.55f
@@ -167,21 +273,39 @@ private fun LyricRow(
         },
         YoinMotion.defaultEffectsSpec(),
     )
-    val color by animateColorAsState(if (active) activeColor else restColor, YoinMotion.defaultEffectsSpec())
-    val scale by animateFloatAsState(if (active || currentIndex < 0) 1f else 0.94f, YoinMotion.ambientSpring())
-    val style = if (active) lineStyle.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold) else lineStyle
+    val picked = pick == LinePick.PICKED
+    val color by animateColorAsState(
+        when {
+            picked -> MaterialTheme.colorScheme.onSecondaryContainer
+            active -> activeColor
+            // Select mode reads the lines in the surface's full ink, not the resting variant.
+            pick != null -> MaterialTheme.colorScheme.onSurface
+            else -> restColor
+        },
+        YoinMotion.defaultEffectsSpec(),
+    )
+    val scale by animateFloatAsState(if (active || currentIndex < 0 || pick != null) 1f else 0.94f, YoinMotion.ambientSpring())
+    val style = if (active || picked) lineStyle.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold) else lineStyle
+    val fill by animateColorAsState(
+        if (picked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0f),
+        YoinMotion.fastEffectsSpec(),
+    )
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val hoverFill = if (pick != null && !picked && hovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent
     Box(
-        Modifier.fillMaxWidth()
-            .then(
-                if (onSeek != null && line.timeMs > 0) {
-                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onSeek(line.timeMs) }
-                } else {
-                    Modifier
-                },
-            ),
+        Modifier.fillMaxWidth().testTag(LyricsTags.line(i))
+            .semantics { if (pick != null) selected = picked }
+            .hoverable(hover)
+            .then(if (pick != null || (onSeek != null && line.timeMs > 0)) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .drawBehind {
+                val r = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
+                val inset = 8.dp.toPx()
+                val box = androidx.compose.ui.geometry.Size(size.width + 2 * inset, size.height)
+                val at = Offset(-inset, 0f)
+                if (fill.alpha > 0f) drawRoundRect(fill, at, box, r)
+                if (hoverFill.alpha > 0f) drawRoundRect(hoverFill, at, box, r)
+            },
     ) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = linePadding).graphicsLayer {
@@ -223,4 +347,22 @@ private const val TRANSLATION_SCALE = 0.68f
 
 object LyricsTags {
     const val TRANSLATION = "lyrics.translation"
+    const val LIST = "lyrics.list"
+    fun line(i: Int) = "lyrics.line.$i"
 }
+
+/** A line in select mode: picked, an even candidate (nothing picked yet), or one more that may join. */
+enum class LinePick { PICKED, IDLE, OPEN }
+
+/**
+ * Picking lines in a [LyricsList] ([com.gpo.yoin.desktop.app.DesktopLyrics] behind it): [selecting] = select mode; a click
+ * ([onClick]: the line, ⇧ held, ⌘ / Ctrl held) picks in select mode or with ⇧ / ⌘, else it seeks; a drag across lines
+ * ([onDrag]: from, to, the drag's first step) picks the lines it crosses; [onMenu] a right-click (window px).
+ */
+class LyricsListSelection(
+    val selecting: Boolean,
+    val selected: Set<Int>,
+    val onClick: (line: Int, shift: Boolean, toggle: Boolean) -> Unit,
+    val onDrag: (from: Int, to: Int, starting: Boolean) -> Unit,
+    val onMenu: ((line: Int, at: Offset) -> Unit)? = null,
+)

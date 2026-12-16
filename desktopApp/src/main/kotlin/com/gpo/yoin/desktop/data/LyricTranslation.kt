@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.shared.data.lyrics.LyricsRegistry
+import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.shared.data.lyrics.LyricsResult
 import com.gpo.yoin.shared.data.lyrics.LyricsTranslationResult
 import com.gpo.yoin.shared.data.model.Lyrics
@@ -56,7 +57,21 @@ interface LyricsProviders {
     /** Lyrics + translation from [providerName] (by [providerSongId] when it can, else by searching); null without one. */
     suspend fun translation(providerName: String, providerSongId: String?, title: String, artist: String): LyricsTranslationResult?
 
+    /** The providers Find lyrics asks, in their order (its sections). */
+    val providerNames: List<String> get() = DEFAULT_PROVIDER_NAMES
+
+    /** Find lyrics: every provider asked for [query] (title and artist together), one section each, in order. */
+    suspend fun search(query: String): List<ProviderSection> = emptyList()
+
+    /** The lyrics of a search result the user picked; null when the provider has none for it. */
+    suspend fun fetchSelected(providerName: String, songId: String): LyricsResult? = null
+
     fun close() {}
+
+    companion object {
+        /** :shared LyricsRegistry's providers, in its order. */
+        val DEFAULT_PROVIDER_NAMES = listOf("qq", "netease", "huawei", "lrclib")
+    }
 }
 
 /** [LyricsProviders] over :shared's registry (QQ Music → NetEase → Huawei (manual) → LRCLIB). */
@@ -67,6 +82,9 @@ class RegistryLyricsProviders(private val registry: LyricsRegistry = LyricsRegis
         registry.translationSwitchCandidates(currentProviderName, targetLanguage)
     override suspend fun translation(providerName: String, providerSongId: String?, title: String, artist: String) =
         registry.fetchTranslation(providerName, providerSongId, title, artist)
+    override val providerNames: List<String> get() = registry.providerNames
+    override suspend fun search(query: String) = registry.search(query)
+    override suspend fun fetchSelected(providerName: String, songId: String) = registry.fetchSelected(providerName, songId)
     override fun close() = registry.close()
 }
 
