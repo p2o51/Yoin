@@ -1519,6 +1519,14 @@ abstract final class TypeTokens {
   /// The variable font's opsz range; opsz follows the type size inside it.
   static const double opticalSizeMin = 6;
   static const double opticalSizeMax = 144;
+
+  /// D2 (owner, option C): titles this size and larger (the display / headline roles, the big rounded
+  /// titles) are cut at [displayOpticalSize]; smaller text is unchanged.
+  static const double displayMinSize = 24;
+
+  /// The display master's optical size: tighter Latin fitting (about 3–5 % narrower), finer joins. CJK falls
+  /// back to other fonts and draws as before.
+  static const double displayOpticalSize = 72;
 }
 
 /// A spring: damping ratio and stiffness (s⁻², Compose units, mass 1).

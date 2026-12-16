@@ -51,8 +51,10 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.ported.theme.DisplayTypeMinSp
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.yoinTypography
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.share_card_brand
@@ -302,10 +304,13 @@ fun ShareSignText(text: String, color: Color) {
     Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = color, textAlign = TextAlign.End)
 }
 
-/** The hero type of the images: Google Sans Flex rounded, SemiBold (Android `lyricHeroStyle`). */
+/**
+ * The hero type of the images: Google Sans Flex rounded, SemiBold (Android `lyricHeroStyle`); 24sp and up at the
+ * display optical size.
+ */
 @Composable
 fun shareHeroStyle(size: Float, lineHeight: Float = 1.3f) = TextStyle(
-    fontFamily = googleSansFlexRounded(),
+    fontFamily = if (size >= DisplayTypeMinSp) googleSansFlexRoundedDisplay() else googleSansFlexRounded(),
     fontWeight = FontWeight.SemiBold,
     fontSize = size.sp,
     lineHeight = lineHeight.em,

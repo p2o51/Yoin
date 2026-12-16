@@ -77,6 +77,7 @@ import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import com.gpo.yoin.ui.experience.LocalWindowCovered
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -1245,7 +1246,10 @@ private fun LyricRow(
                 fontWeight = FontWeight.SemiBold,
             )
         } else {
+            // The static text cut, not the role's display cut (D2 is for titles): the line keeps its
+            // width when it becomes current, as the rounded cut above isn't at the display optical size.
             lineType.copy(
+                fontFamily = GoogleSansFlex,
                 fontWeight = FontWeight.Medium,
             )
         }
