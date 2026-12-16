@@ -284,6 +284,10 @@ data class StoreData(
      * Mac (no AI here), every language kept as written ([AlbumAboutRecord]).
      */
     val albumAbouts: List<AlbumAboutRecord> = emptyList(),
+    /** Songs' About rows from the phone (cloud sync's `song_about`): read only, every language kept ([SongAboutRecord]). */
+    val songAbouts: List<SongAboutRecord> = emptyList(),
+    /** Album link pairs per account (Android `album_links`, synced as `album_link`; [AlbumLinkRecord]). */
+    val albumLinks: List<AlbumLinkRecord> = emptyList(),
     /**
      * Each account's Home layout (Android's `home_layout` row, synced as `home_layout`): the shared layout document
      * (:shared `HomeLayoutCodec`) as written here or received from the phone, kept verbatim. No row = the default

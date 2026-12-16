@@ -1016,6 +1016,12 @@ class YoinApp(
         }
     }
 
+    /** The item's page on its service (Spotify, Apple Music), or null; song.link is built on it (share/SharePopover). */
+    suspend fun webUrlOf(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource): String? {
+        val lib = libraryOf(source)?.takeIf { it.webService(kind, id) != null } ?: return null
+        return runCatching { lib.webUrl(kind, id) }.getOrNull()
+    }
+
     /** Titles renamed this session (the page shows the new name at once; Android's optimistic rename). */
     val renamedPlaylists = androidx.compose.runtime.mutableStateMapOf<String, String>()
 

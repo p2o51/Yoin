@@ -711,6 +711,8 @@ private fun Scrapbook(
                     } else {
                         Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }, label = stringResource(Res.string.scrap_album_note)) }
                     }
+                    // Album links (Android's link hint, linked line and Link to…): pages/AlbumLinks.kt.
+                    AlbumLinkPiece(app, c, store, colors)
                 }
             }
             // Android's order: the About right after the opening, before the songs.
