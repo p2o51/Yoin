@@ -8,6 +8,7 @@
     <string name="sing_preparing">正在准备唱歌…</string>
     <string name="sing_unavailable_provider">跟唱支持 Navidrome 和已下载的歌曲。</string>
     <string name="sing_unavailable_no_source">现在读不到这首歌，无法跟唱。</string>
+    <string name="sing_unavailable_speaker">歌在这台 Mac 上播放时才能唱歌，音箱上不行。</string>
     <string name="sing_failed_model">跟唱模型加载失败。</string>
     <string name="sing_failed_generic">这首歌的跟唱没能准备好。</string>
     <string name="mb_sing">唱歌</string>

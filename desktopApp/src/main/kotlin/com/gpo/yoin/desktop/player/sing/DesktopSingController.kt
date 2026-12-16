@@ -31,6 +31,9 @@ enum class SingUnavailableReason {
 
     /** Nothing to read the song from (nothing playing, no stream URL). */
     NoSource,
+
+    /** A DLNA speaker plays the song: it fetches the stream itself, so this Mac's vocal removal can't reach it. */
+    OnSpeaker,
 }
 
 /** What a Sing UI shows: off, getting the vocal ready, singing, or why not. */
@@ -74,6 +77,8 @@ class DesktopSingController(
     private val avItem: () -> Pair<DesktopTrack, String>?,
     /** Monotonic ms, as [DesktopPlaybackState.positionSampledAtMs]. */
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** A DLNA speaker plays now ([com.gpo.yoin.desktop.player.RoutingDesktopPlayer.onDlna]). */
+    private val onSpeaker: () -> Boolean = { false },
 ) {
     var enabled by mutableStateOf(false)
         private set
@@ -235,6 +240,7 @@ class DesktopSingController(
     private fun availabilityOf(state: DesktopPlaybackState): SingAvailability {
         val track = state.queue.getOrNull(state.index) ?: return SingAvailability.Unavailable(SingUnavailableReason.NoSource)
         if (track.source != DesktopSource.SUBSONIC) return SingAvailability.Unavailable(SingUnavailableReason.ProviderUnsupported)
+        if (onSpeaker()) return SingAvailability.Unavailable(SingUnavailableReason.OnSpeaker)
         if (track.streamUrl.isNullOrBlank()) return SingAvailability.Unavailable(SingUnavailableReason.NoSource)
         return SingAvailability.Available
     }

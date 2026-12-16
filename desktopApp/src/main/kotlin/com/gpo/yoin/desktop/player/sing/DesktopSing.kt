@@ -30,6 +30,8 @@ object DesktopSing {
         downloads: DesktopDownloads,
         cacheRoot: Path,
         scope: CoroutineScope,
+        /** A DLNA speaker plays now: Sing is unavailable (the speaker fetches the original). */
+        onSpeaker: () -> Boolean = { false },
     ): DesktopSingController? {
         if (!DesktopOs.isMac || mac == null) return null
         val native = JnaSingNative.loadOrNull() ?: return null
@@ -52,6 +54,6 @@ object DesktopSing {
             scope = scope,
             log = { CrashLog.info("sing", it) },
         )
-        return DesktopSingController(scope, engine, native, playback, { mac.currentAvItem()?.let { it.track to it.item } })
+        return DesktopSingController(scope, engine, native, playback, { mac.currentAvItem()?.let { it.track to it.item } }, onSpeaker = onSpeaker)
     }
 }

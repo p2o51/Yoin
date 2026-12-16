@@ -169,6 +169,7 @@ fun main(args: Array<String>) {
         downloads = downloads,
         cacheRoot = com.gpo.yoin.desktop.data.LibraryCache.defaultDir(),
         scope = appScope,
+        onSpeaker = { routing.onDlna },
     )
     val app = YoinApp(
         store = store,

@@ -65,6 +65,7 @@ import com.gpo.yoin.desktop.res.sing_failed_model
 import com.gpo.yoin.desktop.res.sing_preparing
 import com.gpo.yoin.desktop.res.sing_unavailable_no_source
 import com.gpo.yoin.desktop.res.sing_unavailable_provider
+import com.gpo.yoin.desktop.res.sing_unavailable_speaker
 import com.gpo.yoin.desktop.res.sing_vocal_volume
 import com.gpo.yoin.shared.sing.SingGainCurve
 import com.gpo.yoin.symbols.YoinSymbols
@@ -233,6 +234,7 @@ fun singPercent(position: Float): Int = Math.round(position.coerceIn(0f, 1f) * 1
 fun singUnavailableText(reason: SingUnavailableReason): StringResource = when (reason) {
     SingUnavailableReason.ProviderUnsupported -> Res.string.sing_unavailable_provider
     SingUnavailableReason.NoSource -> Res.string.sing_unavailable_no_source
+    SingUnavailableReason.OnSpeaker -> Res.string.sing_unavailable_speaker
 }
 
 /** What a failure says (Android's sing_failed_*). */

@@ -166,6 +166,23 @@ class DesktopSingEngineTest {
     }
 
     @Test
+    fun aSongOnADlnaSpeakerCantBeSung() = runBlocking<Unit> {
+        var onSpeaker = true
+        val playback = MutableStateFlow(DesktopPlaybackState(queue = listOf(nd("a")), index = 0, isPlaying = true))
+        val sing = DesktopSingController(scope, engine, native, playback, { nd("a") to "http://nd/rest/stream?id=a&t=secret" }, onSpeaker = { onSpeaker })
+        withTimeout(5_000) { while (sing.availability == SingAvailability.Unavailable(SingUnavailableReason.NoSource)) kotlinx.coroutines.delay(5) }
+        assertEquals(SingAvailability.Unavailable(SingUnavailableReason.OnSpeaker), sing.availability)
+        assertFalse(sing.keyVisible)
+        assertFalse(sing.enter())
+        // Back on this Mac (the routing's state changes with it).
+        onSpeaker = false
+        playback.value = playback.value.copy(positionMs = 1_000)
+        withTimeout(5_000) { while (sing.availability != SingAvailability.Available) kotlinx.coroutines.delay(5) }
+        assertTrue(sing.enter())
+        sing.exit()
+    }
+
+    @Test
     fun aFailureTurnsSingOffAndSaysWhy() = runBlocking<Unit> {
         val noModel = DesktopSingEngine(native, { throw java.io.IOException("no model") }, "model1", cache, File(root, "work"), files, scope, log = {})
         val playback = MutableStateFlow(DesktopPlaybackState(queue = listOf(nd("a")), index = 0, isPlaying = true))

@@ -925,7 +925,8 @@ Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idi
   tip says "Preparing Sing…"; once the vocal covers the next 4 s it turns solid and the vocal glides out over 950 ms.
   With Sing on and an Apple Music song playing, the capsule stays, its tip "Sing works with Navidrome and downloaded
   songs."; the next Navidrome song is sung. The key shows only for a Navidrome / Subsonic song (or with Sing already on):
-  none for Apple Music or Spotify, as on Android; none on Windows (Sing there is phase 2). A song without lyrics (and
+  none for Apple Music or Spotify, as on Android; none on Windows (Sing there is phase 2); none while a DLNA speaker
+  plays (it fetches the original stream itself; with Sing already on, the capsule's tip says so). A song without lyrics (and
   one whose lyrics are loading) has no tool pill, so the Lyrics tab keeps a pill of just the Sing key at its foot
   (`SingPill`): the state and the vocal level stay reachable, as Android keeps them in the player's rating column.
   Playback › Sing toggles it (checked while on); turning it on there also opens the panel on Lyrics (Android opens its
