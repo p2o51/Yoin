@@ -916,41 +916,86 @@ class _WaysOut extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = NeoDbStrings.of(context);
     final neoDb = neoDbUrl;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SpringReveal(
-          visible: neoDb != null,
-          child: neoDb == null
-              ? null
-              : Padding(
-                  // The gap to the split button is the button's own, so it opens and closes with it.
-                  padding: const EdgeInsets.only(bottom: NeoDbTokens.waysOutGap),
-                  // Across the column like the split button under it: SpringReveal's
-                  // Align hands its child loose constraints.
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: NeoDbTokens.openNeoDbHeight,
-                    child: FilledButton(
-                      onPressed: () {
-                        YoinHaptics.click();
-                        onOpenUrl(neoDb);
-                      },
-                      child: Text(strings.voicesOpenNeoDb),
+    // One row, centred, each control as wide as its words (owner 2026-12-16: two full-width bars were too
+    // heavy). Without a NeoDB item the split button sits alone in the middle of the same slot.
+    return Center(
+      heightFactor: 1,
+      child: SizedBox(
+        height: NeoDbTokens.openNeoDbHeight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // NeoDB's link comes with the item, after the page is up: its button opens sideways on a spring and
+            // the split button slides over with it.
+            SpringReveal(
+              axis: Axis.horizontal,
+              visible: neoDb != null,
+              child: neoDb == null
+                  ? null
+                  : Padding(
+                      // The gap to the split button is the button's own, so it opens and closes with it.
+                      padding: const EdgeInsetsDirectional.only(end: NeoDbTokens.waysOutGap),
+                      child: _Squeeze(
+                        child: SizedBox(
+                          height: NeoDbTokens.openNeoDbHeight,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(shape: const StadiumBorder(), elevation: 0),
+                            onPressed: () {
+                              YoinHaptics.click();
+                              onOpenUrl(neoDb);
+                            },
+                            child: Text(strings.voicesOpenNeoDb, maxLines: 1, softWrap: false),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+            ),
+            _ElsewhereSplit(
+              targets: targets,
+              leadSite: leadSite,
+              onLeadSiteChanged: onLeadSiteChanged,
+              onOpenUrl: onOpenUrl,
+            ),
+          ],
         ),
-        _ElsewhereSplit(
-          targets: targets,
-          leadSite: leadSite,
-          onLeadSiteChanged: onLeadSiteChanged,
-          onOpenUrl: onOpenUrl,
-        ),
-      ],
+      ),
     );
   }
+}
+
+/// Yoin's press squeeze for a stock Material button (YoinButtons.kt pressSqueeze): the button scales to
+/// [NeoDbTokens.elsewhereSplitPressedScale] while a pointer is down, on the fast spatial spring; reduced motion
+/// holds it still.
+class _Squeeze extends StatefulWidget {
+  const _Squeeze({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Squeeze> createState() => _SqueezeState();
+}
+
+class _SqueezeState extends State<_Squeeze> with SingleTickerProviderStateMixin {
+  late final SpringValue _scale = SpringValue(vsync: this, initial: 1, spring: YoinSprings.fastSpatial);
+
+  @override
+  void dispose() {
+    _scale.dispose();
+    super.dispose();
+  }
+
+  void _press(bool down) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _scale.animateTo(down ? NeoDbTokens.elsewhereSplitPressedScale : 1);
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _press(true),
+    onPointerUp: (_) => _press(false),
+    onPointerCancel: (_) => _press(false),
+    child: ScaleTransition(scale: _scale.animation, child: widget.child),
+  );
 }
 
 /// The other places as one split button, tonal like the row it replaced: the
@@ -1011,6 +1056,8 @@ class _ElsewhereSplitState extends State<_ElsewhereSplit> {
     return Builder(
       builder: (buttonContext) => ExpressiveSplitButton(
         height: NeoDbTokens.elsewhereSplitHeight,
+        // As wide as the site's name: the row it sits in is centred, nothing stretches.
+        fillLeading: false,
         containerColor: scheme.secondaryContainer,
         contentColor: scheme.onSecondaryContainer,
         pressedScale: NeoDbTokens.elsewhereSplitPressedScale,

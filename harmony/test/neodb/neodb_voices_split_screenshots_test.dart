@@ -1,6 +1,7 @@
 // Screenshots of the "别人怎么说" page's split button (YOI-98): the page's bottom with NeoDB's button and the
-// split button under the list, and its ▾ menu open, on a phone (393 × 852), light and dark, Chinese and English,
-// with the app's fonts (Google Sans Flex, HarmonyOS Sans SC, Yoin Symbols). Off by default:
+// split button side by side in one centred row (the not-found page: the split button alone), and its ▾ menu
+// open, on a phone (393 × 852), light and dark, Chinese and English, with the app's fonts (Google Sans Flex,
+// HarmonyOS Sans SC, Yoin Symbols). Off by default:
 //
 //   flutter test test/neodb/neodb_voices_split_screenshots_test.dart \
 //     --dart-define=YOIN_SCREENSHOT_DIR=/some/dir [--dart-define=YOIN_CJK_FONT_DIR=~/Library/Fonts]
@@ -71,6 +72,7 @@ void main() {
     required Brightness brightness,
     required String lang,
     bool menuOpen = false,
+    NeoDbVoicesUiState? state,
   }) async {
     tester.view.physicalSize = _phone * 2;
     tester.view.devicePixelRatio = 2;
@@ -88,7 +90,7 @@ void main() {
           supportedLocales: const [Locale('en'), Locale('zh')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: NeoDbVoicesView(
-            state: _content,
+            state: state ?? _content,
             albumName: 'OK Computer',
             artistName: 'Radiohead',
             onRetry: () {},
@@ -116,14 +118,24 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
+  // NeoDB's button and the split button side by side in one centred row; the not-found page has the split alone.
   for (final brightness in Brightness.values) {
     for (final lang in ['zh', 'en']) {
       final tag = '${brightness.name}-$lang';
-      testWidgets('split button $tag', (tester) async {
-        await shoot(tester, name: 'harmony-split-$tag', brightness: brightness, lang: lang);
+      testWidgets('row $tag', (tester) async {
+        await shoot(tester, name: 'row-harmony-$tag', brightness: brightness, lang: lang);
       }, skip: _dir.isEmpty);
-      testWidgets('split button menu $tag', (tester) async {
-        await shoot(tester, name: 'harmony-split-menu-$tag', brightness: brightness, lang: lang, menuOpen: true);
+      testWidgets('row menu $tag', (tester) async {
+        await shoot(tester, name: 'row-harmony-menu-$tag', brightness: brightness, lang: lang, menuOpen: true);
+      }, skip: _dir.isEmpty);
+      testWidgets('row not found $tag', (tester) async {
+        await shoot(
+          tester,
+          name: 'row-harmony-notfound-$tag',
+          brightness: brightness,
+          lang: lang,
+          state: const NeoDbVoicesNotFound('https://neodb.social/search?c=music&q=OK+Computer'),
+        );
       }, skip: _dir.isEmpty);
     }
   }

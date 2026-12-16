@@ -3043,7 +3043,9 @@ abstract final class NeoDbTokens {
   static const double waysOutGap = 8;
   static const double waysOutTop = 8;
   static const double waysOutBottom = 12;
-  static const double openNeoDbHeight = 52;
+
+  /// NeoDB's pill, as tall as the split button beside it.
+  static const double openNeoDbHeight = 40;
 
   /// The other places' split button (RYM, AOTY, Discogs, AllMusic, Wikipedia): the old row's height, and
   /// the Yoin press squeeze (YoinButtonDefaults.PressedScale).

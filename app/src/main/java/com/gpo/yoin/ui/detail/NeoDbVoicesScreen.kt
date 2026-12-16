@@ -2,7 +2,6 @@ package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -619,8 +618,10 @@ private fun Grade(rating: Int, color: Color, size: Dp) {
 }
 
 /**
- * NeoDB filled (the one final action), then the other places as one tonal split button. NeoDB's link comes with
- * the item, after the page is up: its button opens on a spring and the split button gives way with it.
+ * One row, centred: NeoDB filled (the one final action), then the other places as a tonal split button, each as
+ * wide as its words (owner, 2026-12-16: two full-width bars stacked were too heavy). NeoDB's link comes with the
+ * item, after the page is up: its button opens sideways on a spring and the row re-centres with it. Without an
+ * item (loading, not found, NeoDB unreachable) the split button sits alone in the middle.
  */
 @Composable
 private fun WaysOut(
@@ -632,21 +633,35 @@ private fun WaysOut(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
-    Column(modifier = modifier.fillMaxWidth()) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         AnimatedVisibility(
             visible = neoDbUrl != null,
-            enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
-            exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
+            enter = YoinMotion.expandHorizontally(YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                YoinMotion.fadeIn(YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkHorizontally(YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                YoinMotion.fadeOut(YoinMotionRole.Standard),
+            // On a narrow window or at large text NeoDB's words give way before the split button does.
+            modifier = Modifier.weight(1f, fill = false),
         ) {
             YoinButton(
                 onClick = {
                     haptics.performClick()
                     neoDbUrl?.let(onOpenUrl)
                 },
-                contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                // The gap to the button below is this one's own, so it opens and closes with it.
-                modifier = Modifier.padding(bottom = WaysOutGap).fillMaxWidth().height(52.dp).handPointer(),
-            ) { Text(stringResource(R.string.neodb_voices_open_neodb)) }
+                contentPadding = WaysOutPadding,
+                // The gap to the split button is this one's own, so it opens and closes with it.
+                modifier = Modifier.padding(end = WaysOutGap).height(WaysOutHeight).handPointer(),
+            ) {
+                Text(
+                    stringResource(R.string.neodb_voices_open_neodb),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         ElsewhereSplitButton(
             lead = leadSite,
@@ -658,12 +673,12 @@ private fun WaysOut(
 }
 
 /**
- * M3 Expressive's split button, tonal, across the page's column: the main part opens [lead] and reads only its
- * name; the ▾ lists every site, [lead] ticked. A site picked there is opened and leads from then on.
+ * M3 Expressive's split button, tonal, as wide as its words: the main part opens [lead] and reads only its name;
+ * the ▾ lists every site, [lead] ticked. A site picked there is opened and leads from then on.
  *
  * The two halves sit in a plain Row rather than SplitButtonLayout, like [com.gpo.yoin.ui.component.PlaySplitButton]
- * (a custom measure policy under the detail pages' shared-element lookahead hangs), and the main part takes the
- * row's slack. No shadow; a press squeezes each half a little on top of its corner morph (YoinButtons.kt).
+ * (a custom measure policy under the detail pages' shared-element lookahead hangs). No shadow; a press squeezes
+ * each half a little on top of its corner morph (YoinButtons.kt).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -680,7 +695,7 @@ private fun ElsewhereSplitButton(
     val leadInteraction = remember { MutableInteractionSource() }
     val menuInteraction = remember { MutableInteractionSource() }
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -692,9 +707,9 @@ private fun ElsewhereSplitButton(
             colors = colors,
             elevation = null,
             interactionSource = leadInteraction,
+            contentPadding = WaysOutPadding,
             modifier = Modifier
-                .weight(1f)
-                .height(ElsewhereSplitHeight)
+                .height(WaysOutHeight)
                 .handPointer()
                 .pressSqueeze(leadInteraction),
         ) {
@@ -711,7 +726,7 @@ private fun ElsewhereSplitButton(
                 elevation = null,
                 interactionSource = menuInteraction,
                 modifier = Modifier
-                    .height(ElsewhereSplitHeight)
+                    .height(WaysOutHeight)
                     .handPointer()
                     .pressSqueeze(menuInteraction),
             ) {
@@ -768,5 +783,8 @@ private val SpreadBarMax = 92.dp
 private val SpreadBarShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
 private val WaysOutGap = 8.dp
 
-/** M3's small split button: the height of the row of buttons it replaced. */
-private val ElsewhereSplitHeight = 40.dp
+/** Both ways out are M3's small buttons, one height. */
+private val WaysOutHeight = 40.dp
+
+/** Room either side of a way out's words. */
+private val WaysOutPadding = PaddingValues(horizontal = 20.dp)

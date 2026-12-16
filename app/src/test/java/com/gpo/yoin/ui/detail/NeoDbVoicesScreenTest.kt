@@ -102,12 +102,14 @@ class NeoDbVoicesScreenTest {
 
         assertTrue(rule.onRoot().getUnclippedBoundsInRoot().width > YoinPageWidths.Feed)
         val card = rule.onNodeWithText(LONG_WORDS).getUnclippedBoundsInRoot()
-        val wayOut = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
-        // Both sit in the page's column, inside its 16dp gutters, not across the window.
+        val neoDb = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
+        val more = rule.onNodeWithContentDescription("More sites").getUnclippedBoundsInRoot()
+        // The card sits in the page's column, inside its 16dp gutters, not across the window; the ways out are
+        // centred under it.
         val column = (YoinPageWidths.Feed - 32.dp).value
         assertEquals(column, card.width.value, 0.5f)
-        assertEquals(column, wayOut.width.value, 0.5f)
-        assertEquals(card.left.value, wayOut.left.value, 0.5f)
+        val cardMiddle = (card.left.value + card.right.value) / 2
+        assertEquals(cardMiddle, (neoDb.left.value + more.right.value) / 2, 1f)
     }
 
     @Test
@@ -132,15 +134,31 @@ class NeoDbVoicesScreenTest {
     }
 
     @Test
-    fun should_stretchTheMainPart_when_theSplitButtonCrossesTheColumn() {
+    fun should_sitSideBySideInTheMiddle_when_bothWaysOutAreThere() {
         show(content())
 
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
+        val neoDb = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
         val main = rule.onNodeWithText("RYM").getUnclippedBoundsInRoot()
         val more = rule.onNodeWithContentDescription("More sites").getUnclippedBoundsInRoot()
-        val neoDb = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
-        // The ▾ ends where NeoDB's button ends, and the main part takes the rest of the width.
-        assertEquals(neoDb.right.value, more.right.value, 1f)
-        assertTrue("main ${main.width} should be most of ${neoDb.width}", main.width > neoDb.width * 0.6f)
+        // One row: NeoDB, then the split button's two parts, on one line.
+        val middle = { top: Float, bottom: Float -> (top + bottom) / 2 }
+        assertEquals(middle(neoDb.top.value, neoDb.bottom.value), middle(more.top.value, more.bottom.value), 1f)
+        assertTrue(neoDb.right < main.left && main.right < more.left)
+        // Each as wide as its words: together well short of the window, and centred in it.
+        val row = more.right - neoDb.left
+        assertTrue("row $row should be narrower than ${root.width}", row < root.width * 0.8f)
+        assertEquals(root.width.value / 2, (neoDb.left.value + more.right.value) / 2, 1f)
+    }
+
+    @Test
+    fun should_centreTheSplitButtonAlone_when_neoDbHasNoItem() {
+        show(NeoDbVoicesUiState.NotFound(searchUrl = SEARCH_URL))
+
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
+        val main = rule.onNodeWithText("RYM").getUnclippedBoundsInRoot()
+        val more = rule.onNodeWithContentDescription("More sites").getUnclippedBoundsInRoot()
+        assertEquals(root.width.value / 2, (main.left.value + more.right.value) / 2, 1f)
     }
 
     @Test

@@ -15,6 +15,7 @@ import 'package:yoin/neodb/neodb_providers.dart';
 import 'package:yoin/neodb/neodb_voices_screen.dart';
 import 'package:yoin/neodb/neodb_voices_view_model.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/ui/component/expressive/expressive_split_button.dart';
 
 const _album = NeoDbAlbumVoices(
   itemUuid: 'u1',
@@ -233,6 +234,31 @@ void main() {
         'https://rateyourmusic.com/search?searchtype=l&searchterm=Blue+Joni+Mitchell',
         'https://neodb.social/p/1',
       ]);
+    });
+
+    testWidgets('should_sitSideBySideInTheMiddle_when_neoDbHasTheAlbum', (tester) async {
+      await pump(tester, NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true));
+      final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;
+      final neoDb = tester.getRect(find.widgetWithText(FilledButton, 'See all on NeoDB'));
+      final split = tester.getRect(find.byType(ExpressiveSplitButton));
+      // One row: the same height and centre line, NeoDB on the left, 8 apart.
+      expect(neoDb.height, 40);
+      expect(split.height, 40);
+      expect(neoDb.center.dy, closeTo(split.center.dy, 0.5));
+      expect(split.left - neoDb.right, closeTo(8, 0.5));
+      // Each as wide as its words, and the pair centred.
+      expect(neoDb.width, lessThan(pageWidth / 2));
+      expect(split.width, lessThan(pageWidth / 2));
+      expect(neoDb.left, closeTo(pageWidth - split.right, 0.5));
+    });
+
+    testWidgets('should_centreTheSplitButtonAlone_when_neoDbHasNoItem', (tester) async {
+      await pump(tester, const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'));
+      final pageWidth = tester.getSize(find.byType(NeoDbVoicesView)).width;
+      expect(find.widgetWithText(FilledButton, 'See all on NeoDB'), findsNothing);
+      final split = tester.getRect(find.byType(ExpressiveSplitButton));
+      expect(split.width, lessThan(pageWidth / 2));
+      expect(split.left, closeTo(pageWidth - split.right, 0.5));
     });
 
     testWidgets('should_unfoldNotOpen_when_foldedVoiceTapped', (tester) async {

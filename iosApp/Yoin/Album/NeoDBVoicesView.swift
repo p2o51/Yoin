@@ -512,12 +512,14 @@ struct NeoDBGrade: View {
     }
 }
 
-/// The ways out, pinned over the scrolling words (glass, R1): NeoDB in the page's accent (the one final
-/// action, R2), then the other places as one Split Button, neutral (owner 2026-12-16). Its leading part opens
-/// the [lead] site; the ▾ lists all five, the lead checked, and a pick opens that site and leads from then
-/// on. M3's split shape, as the album page's Play split: full outer corners, small inner ones, 2 pt apart.
-/// A press squeezes each part (PressScale); nothing lifts or lights up behind it. NeoDB's link comes with
-/// the item, after the page is up: its button opens on a spring and the split moves down with it.
+/// The ways out, pinned over the scrolling words (glass, R1): one centred row, 8 pt apart, nothing stretched
+/// (owner 2026-12-16: two full-width bars stacked were too heavy). NeoDB on the left in the page's accent (the
+/// one final action, R2), then the other places as one Split Button, neutral. Its leading part opens the
+/// [lead] site; the ▾ lists all five, the lead checked, and a pick opens that site and leads from then on.
+/// M3's split shape, as the album page's Play split: full outer corners, small inner ones, 2 pt apart. Both
+/// 44 pt tall. A press squeezes each control (PressScale); nothing lifts or lights up behind it. NeoDB's link
+/// comes with the item, after the page is up: its button grows in from the split's side on a spring and the
+/// split slides over to keep the row centred.
 private struct NeoDBVoicesWaysOut: View {
     var scheme: CoverScheme
     var neoDBUrl: String?
@@ -528,25 +530,28 @@ private struct NeoDBVoicesWaysOut: View {
 
     private static let gap: CGFloat = 8
     private static let height: CGFloat = 44
+    private static let sidePadding: CGFloat = 20
 
     var body: some View {
         GlassEffectContainer(spacing: Self.gap) {
-            VStack(spacing: Self.gap) {
+            HStack(spacing: Self.gap) {
                 if let neoDBUrl {
                     Button { open(neoDBUrl) } label: {
                         Text("See all on NeoDB")
                             .yoinRole(Tokens.type.labelLarge, weight: .semibold)
                             .foregroundStyle(scheme.onPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
+                            .lineLimit(1)
+                            .padding(.horizontal, Self.sidePadding)
+                            .frame(height: Self.height)
                             .contentShape(.capsule)
+                            .yGlassEffect(.regular.tint(scheme.primary.opacity(0.85)), solid: scheme.primary, in: .capsule)
                     }
-                    .buttonStyle(.plain).pointerHighlight()
-                    .yGlassEffect(.regular.tint(scheme.primary.opacity(0.85)).interactive(), solid: scheme.primary, in: .capsule)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                    .buttonStyle(PressScale())
+                    .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .trailing)))
                 }
                 split
             }
+            .frame(maxWidth: .infinity)
         }
         .animation(Yoin.spatial, value: neoDBUrl != nil)
     }
@@ -568,7 +573,7 @@ private struct NeoDBVoicesWaysOut: View {
                         .yoinRole(Tokens.type.labelLarge)
                         .foregroundStyle(scheme.onSurface)
                         .lineLimit(1)
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, Self.sidePadding)
                         .frame(height: Self.height)
                         .contentShape(leadShape)
                         .yGlassEffect(tonal, in: leadShape, solid: scheme.surfaceContainerHighest)
@@ -589,7 +594,7 @@ private struct NeoDBVoicesWaysOut: View {
                 } label: {
                     YoinIcon("chevron_down", size: 18)
                         .foregroundStyle(scheme.onSurface)
-                        .frame(width: 48, height: Self.height)
+                        .frame(width: 46, height: Self.height)
                         .contentShape(moreShape)
                         .yGlassEffect(tonal, in: moreShape, solid: scheme.surfaceContainerHighest)
                 }
