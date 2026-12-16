@@ -251,6 +251,23 @@ fun androidAlbumId(source: DesktopSource, macId: String): String =
 fun macAlbumId(source: DesktopSource, albumId: String): String =
     if (source == DesktopSource.APPLE_MUSIC) macTrackId(source, albumId) else albumId
 
+/**
+ * Lyrics chosen by hand for one song: the LRC text (or plain text) as applied, where it came from ([provider]: "qq",
+ * "netease", "huawei", "lrclib", or [MANUAL] for lyrics pasted / edited here) and that provider's song id.
+ */
+@Serializable
+data class LyricsPick(
+    val lrc: String,
+    val provider: String,
+    val providerSongId: String? = null,
+    val pickedAt: Long = 0L,
+) {
+    companion object {
+        /** Lyrics typed or pasted in Edit lyrics (Android's `manual` provider). */
+        const val MANUAL = "manual"
+    }
+}
+
 @Serializable
 data class StoreData(
     val settings: Settings = Settings(),
@@ -321,6 +338,12 @@ data class StoreData(
     val inbox: List<InboxEntryRecord> = emptyList(),
     /** When each library item was last opened here (item key → time; Library's Recents, Android `LibraryRecents`), newest 300. */
     val libraryOpens: Map<String, Long> = emptyMap(),
+    /**
+     * Lyrics you chose for a song (track key → [LyricsPick]): a search result applied or lyrics pasted / edited by hand
+     * (Android's user-chosen `lyrics_cache` rows). They win over the server's and the automatic lookup, and never
+     * expire; newest [MAX_LYRICS_PICKS] kept. Local to this Mac (Android doesn't sync them either).
+     */
+    val lyricsPicks: Map<String, LyricsPick> = emptyMap(),
 ) {
     fun albumMemoryTitle(accountId: String, provider: String, albumId: String): AlbumTitleRecord? =
         albumMemoryTitles.firstOrNull { it.accountId == accountId && it.provider == provider && it.albumId == albumId }
@@ -484,6 +507,9 @@ data class StoreData(
 
     companion object {
         const val MAX_PLAYS = 600
+
+        /** Lyrics picks kept ([lyricsPicks]); the oldest go first. */
+        const val MAX_LYRICS_PICKS = 400
 
         /** The time of a score from before scores were kept per account (unknown): older than any real record. */
         const val LEGACY_SCORE_TIME = 0L
@@ -788,6 +814,13 @@ class LocalStore(
         val i = list.indexOfFirst { it.id == note.id }
         val updated = if (i >= 0) list.toMutableList().also { it[i] = back } else list + back
         shelf.put(d, shelf.get(d) + (key to updated))
+    }
+
+    /** Keeps [pick] as [trackKey]'s lyrics (replacing an earlier pick), the oldest dropped past [StoreData.MAX_LYRICS_PICKS]. */
+    fun putLyricsPick(trackKey: String, pick: LyricsPick) = update { d ->
+        val kept = (d.lyricsPicks - trackKey).entries.sortedByDescending { it.value.pickedAt }
+            .take(StoreData.MAX_LYRICS_PICKS - 1).associate { it.key to it.value }
+        d.copy(lyricsPicks = kept + (trackKey to pick))
     }
 
     fun recordPlay(record: PlayRecord) = update { d ->

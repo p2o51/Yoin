@@ -28,6 +28,8 @@ import com.gpo.yoin.desktop.res.mb_all_memories
 import com.gpo.yoin.desktop.res.mb_like
 import com.gpo.yoin.desktop.res.mb_licenses
 import com.gpo.yoin.desktop.res.mb_main_window
+import com.gpo.yoin.desktop.res.mb_edit_lyrics
+import com.gpo.yoin.desktop.res.mb_find_lyrics
 import com.gpo.yoin.desktop.res.mb_minimize
 import com.gpo.yoin.desktop.res.mb_mute
 import com.gpo.yoin.desktop.res.mb_next
@@ -43,6 +45,7 @@ import com.gpo.yoin.desktop.res.mb_repeat_off
 import com.gpo.yoin.desktop.res.mb_repeat_one
 import com.gpo.yoin.desktop.res.mb_report_problem
 import com.gpo.yoin.desktop.res.mb_search
+import com.gpo.yoin.desktop.res.mb_select_lyrics
 import com.gpo.yoin.desktop.res.mb_select_all
 import com.gpo.yoin.desktop.res.mb_shortcuts
 import com.gpo.yoin.desktop.res.mb_show_panel
@@ -203,6 +206,13 @@ object MacMenus {
                         "view.translate", Res.string.mb_translate_lyrics, MenuKey(KeyEvent.VK_T),
                         enabled = app.canTranslate || app.lyricsTranslated, checked = app.showTranslation, action = app::translateLyrics,
                     ),
+                    // The lyric tools' Find, Select and Edit (no chords: ⌘⇧L / ⌘E are not the lyrics' anywhere else).
+                    MenuCommand("view.findLyrics", Res.string.mb_find_lyrics, enabled = current != null, action = main { app.findLyrics() }),
+                    MenuCommand(
+                        "view.selectLyrics", Res.string.mb_select_lyrics, enabled = app.lyricTools.currentLines().isNotEmpty(),
+                        checked = app.lyricTools.selecting, action = main { app.selectLyrics() },
+                    ),
+                    MenuCommand("view.editLyrics", Res.string.mb_edit_lyrics, enabled = current != null, action = main { app.editLyrics() }),
                 ),
             ),
             TopMenu(

@@ -104,6 +104,7 @@ import com.gpo.yoin.desktop.share.kinds
 import com.gpo.yoin.desktop.share.songShareContent
 import com.gpo.yoin.shared.share.ShareAboutLabels
 import com.gpo.yoin.shared.share.ShareFormat
+import com.gpo.yoin.shared.share.ShareRole
 import com.gpo.yoin.shared.share.ShareTone
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
@@ -254,8 +255,7 @@ private fun ShareImagePicker(app: YoinApp, subject: ShareSubject, l: Loaded, dar
     var format by remember(l) { mutableStateOf(ShareFormat.Card) }
     // The tone the listener picked (kept across kinds, as Android's sheet); else each kind's role default.
     var picked by remember(l) { mutableStateOf<ShareTone?>(null) }
-    val tones = kind.role.tones()
-    val tone = picked?.takeIf { it in tones } ?: kind.role.defaultTone
+    val tone = picked?.takeIf { it in kind.role.tones() } ?: kind.role.defaultTone
     val copied = stringResource(Res.string.share_image_copied)
     val saved = stringResource(Res.string.share_image_saved)
     val failed = stringResource(Res.string.share_image_failed)
@@ -267,32 +267,9 @@ private fun ShareImagePicker(app: YoinApp, subject: ShareSubject, l: Loaded, dar
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        ShareCardTheme(l.seed, dark) {
-            val scheme = MaterialTheme.colorScheme
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                tones.forEach { t ->
-                    val sw = t.colors(scheme, kind.role)
-                    val label = toneLabel(t)
-                    Tip(label) {
-                        Box(
-                            Modifier.size(28.dp).clip(CircleShape).background(sw.card)
-                                .border(if (t == tone) 2.dp else 1.dp, if (t == tone) c.primary else c.outlineVariant, CircleShape)
-                                .pointerHoverIcon(PointerIcon.Hand).clickable { picked = t }
-                                .testTag(ShareTags.tone(t)),
-                            contentAlignment = Alignment.Center,
-                        ) { Box(Modifier.size(10.dp).clip(CircleShape).background(sw.content)) }
-                    }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip(stringResource(Res.string.share_format_card), format == ShareFormat.Card, Modifier.testTag(ShareTags.format(ShareFormat.Card))) { format = ShareFormat.Card }
-            Chip(stringResource(Res.string.share_format_story), format == ShareFormat.Story, Modifier.testTag(ShareTags.format(ShareFormat.Story))) { format = ShareFormat.Story }
-        }
-    }
+    ShareStyleRow(l.seed, dark, kind.role, tone, { picked = it }, format, { format = it })
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag(ShareTags.PREVIEW), contentAlignment = Alignment.Center) {
-        FitPreview(maxHeight = 400.dp) {
+        ShareFitPreview(maxHeight = 400.dp) {
             ShareCardTheme(l.seed, dark) {
                 Box(Modifier.clip(YoinShapeTokens.Medium)) { ShareImage(kind, format, tone, l.song, l.album) }
             }
@@ -331,6 +308,47 @@ private fun kindLabel(k: ShareImageKind) = stringResource(
         ShareImageKind.AlbumReview -> Res.string.share_tab_review
     },
 )
+
+/**
+ * The image's style: [role]'s tones as swatches in [seed]'s scheme ([tone] ringed), then Card / Story. Shared by the
+ * share popover and the lyrics card.
+ */
+@Composable
+internal fun ShareStyleRow(
+    seed: Int,
+    dark: Boolean,
+    role: ShareRole,
+    tone: ShareTone,
+    onTone: (ShareTone) -> Unit,
+    format: ShareFormat,
+    onFormat: (ShareFormat) -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ShareCardTheme(seed, dark) {
+            val scheme = MaterialTheme.colorScheme
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                role.tones().forEach { t ->
+                    val sw = t.colors(scheme, role)
+                    val label = toneLabel(t)
+                    Tip(label) {
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(sw.card)
+                                .border(if (t == tone) 2.dp else 1.dp, if (t == tone) c.primary else c.outlineVariant, CircleShape)
+                                .pointerHoverIcon(PointerIcon.Hand).clickable { onTone(t) }
+                                .testTag(ShareTags.tone(t)),
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.size(10.dp).clip(CircleShape).background(sw.content)) }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(stringResource(Res.string.share_format_card), format == ShareFormat.Card, Modifier.testTag(ShareTags.format(ShareFormat.Card))) { onFormat(ShareFormat.Card) }
+            Chip(stringResource(Res.string.share_format_story), format == ShareFormat.Story, Modifier.testTag(ShareTags.format(ShareFormat.Story))) { onFormat(ShareFormat.Story) }
+        }
+    }
+}
 
 @Composable
 private fun toneLabel(t: ShareTone) = stringResource(
@@ -379,7 +397,7 @@ private fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier
 
 /** The image at its own width, scaled down (never up) to fit [maxHeight] and the width there is. */
 @Composable
-private fun FitPreview(maxHeight: Dp, content: @Composable () -> Unit) {
+internal fun ShareFitPreview(maxHeight: Dp, content: @Composable () -> Unit) {
     Layout(content, Modifier.clipToBounds()) { measurables, constraints ->
         val placeable = measurables.first().measure(Constraints(maxHeight = Constraints.Infinity))
         val s = min(1f, min(maxHeight.toPx() / placeable.height.coerceAtLeast(1), constraints.maxWidth.toFloat() / placeable.width.coerceAtLeast(1)))

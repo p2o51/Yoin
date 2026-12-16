@@ -12,6 +12,7 @@ import com.gpo.yoin.desktop.res.lang_zh_hans
 import com.gpo.yoin.desktop.res.lang_zh_hant
 import com.gpo.yoin.desktop.res.provider_huawei
 import com.gpo.yoin.desktop.res.provider_lrclib
+import com.gpo.yoin.desktop.res.provider_manual
 import com.gpo.yoin.desktop.res.provider_netease
 import com.gpo.yoin.desktop.res.provider_qq
 import com.gpo.yoin.desktop.res.provider_server
@@ -25,6 +26,7 @@ fun providerName(provider: String): StringResource = when (provider) {
     "netease" -> Res.string.provider_netease
     "huawei" -> Res.string.provider_huawei
     "lrclib" -> Res.string.provider_lrclib
+    com.gpo.yoin.desktop.data.LyricsPick.MANUAL -> Res.string.provider_manual
     else -> Res.string.provider_server
 }
 
