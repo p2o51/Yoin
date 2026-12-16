@@ -44,10 +44,10 @@ private fun roundedFont(axes: YoinTokens.Typography.Axes, opticalSize: Float? = 
  * Latin fitting (≈3–5 % narrower at the same size), finer joins. Letter-spacing is unchanged; the CJK
  * fallback ([yoinFont]) has no opsz axis and draws exactly as before.
  */
-private const val DisplayOpticalSize = 72f
+private val DisplayOpticalSize = YoinTokens.Typography.DISPLAY_OPTICAL_SIZE.toFloat()
 
 /** Text this size (sp) and larger is a display title and takes the display optical size. */
-const val DisplayTypeMinSp = 24f
+val DisplayTypeMinSp = YoinTokens.Typography.DISPLAY_MIN_SIZE.toFloat()
 
 /**
  * Google Sans Flex at the display optical size ([DisplayOpticalSize]): the M3 display / headline roles.
