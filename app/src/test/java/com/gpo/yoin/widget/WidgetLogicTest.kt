@@ -241,5 +241,25 @@ class WidgetLogicTest {
         assertTrue(WidgetPreviews.due(1_000L, 1_000L + hour))
         assertTrue(WidgetPreviews.due(5_000L, 1_000L))
         assertFalse(WidgetPreviews.due(1_000L, 2_000L))
+        // Another drawing, language or theme: at once.
+        assertTrue(WidgetPreviews.due(1_000L, 2_000L, changed = true))
+    }
+
+    @Test
+    fun should_composePickerPreviewsAtTheirDefaultSpansLayout_when_thePickerShowsThem() {
+        // RemoteViews takes at most 16 sizes.
+        assertTrue(WidgetPreviewSizes.Strip.size <= 16)
+        assertTrue(WidgetPreviewSizes.Square.size <= 16)
+        // Continue playing's 4×1 preview is the strip at every size the picker may pick.
+        WidgetPreviewSizes.Strip.forEach { assertEquals("$it", WidgetSizeClass.Strip, widgetSizeClass(it)) }
+        // Memories' 2×2: the square up to the width a 2×2 cell has, the 4×2 / 4×4 layouts past it.
+        val squares = WidgetPreviewSizes.Square.filter { it.width == it.height && it.width.value < WIDGET_SQUARE_MAX_WIDTH_DP }
+        assertTrue(squares.size >= 8)
+        squares.forEach { assertEquals("$it", WidgetSizeClass.Square, widgetSizeClass(it)) }
+        // A Pixel phone's 2×2 frame gets a square within a step (~7%) of its shorter side.
+        val frame = DpSize(198.dp, 220.dp)
+        val best = WidgetPreviewSizes.Square.filter { it.width <= frame.width && it.height <= frame.height }
+            .minBy { (frame.width - it.width).value.let { d -> d * d } + (frame.height - it.height).value.let { d -> d * d } }
+        assertTrue("$best", best.width.value >= 198f * 0.93f)
     }
 }
