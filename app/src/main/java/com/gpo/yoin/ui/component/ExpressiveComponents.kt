@@ -320,13 +320,15 @@ internal fun ExpressiveTextField(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Under a page's top bar the field breaks up like a card, and its label and text fade (YOI-91).
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = labelColor,
+            modifier = Modifier.seamFade(),
         )
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().seamDissolve(),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 0.dp,
@@ -338,7 +340,8 @@ internal fun ExpressiveTextField(
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .seamFade(),
                 singleLine = true,
                 interactionSource = fieldInteractionSource,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(

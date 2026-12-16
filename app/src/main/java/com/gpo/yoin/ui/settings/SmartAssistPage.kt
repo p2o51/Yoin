@@ -478,10 +478,13 @@ private fun OnlineAiRows(content: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) { content() }
 }
 
-/** One of [OnlineAiRows]: a [SettingsItem] without onClick, so no surface, ripple or click semantics. */
+/**
+ * One of [OnlineAiRows]: a [SettingsItem] without onClick, so no surface, ripple or click semantics. With no segment
+ * under it to break up, its icon fades into the top bar with its words.
+ */
 @Composable
 private fun OnlineAiRow(icon: ImageVector, title: String, body: String) {
-    SettingsItem(icon = icon, title = title, summary = body)
+    SettingsItem(icon = icon, title = title, summary = body, leading = { SettingsRowIcon(icon, Modifier.seamFade()) })
 }
 
 /** A group of Gemini Nano switches, "Powered by Gemini Nano", with the reason under it when this device has none. */

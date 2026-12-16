@@ -64,6 +64,8 @@ import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.formatTrackDurationMs
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.LocalSettingsRowShape
 import com.gpo.yoin.ui.settings.SettingsGroup
@@ -110,7 +112,7 @@ internal fun CloudFilesPage(
                         stat(devices.size, R.plurals.settings_sync_unit_devices),
                     ),
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(start = 8.dp, top = 0.dp, bottom = 24.dp),
+                    modifier = Modifier.padding(start = 8.dp, top = 0.dp, bottom = 24.dp).seamFade(),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsGroup(title = stringResource(R.string.settings_sync_section_devices)) {
@@ -182,7 +184,7 @@ private fun DeviceFilesRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SettingsRowIcon(if (tablet) YoinSymbols.Tablet else YoinSymbols.Smartphone)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     TitleWithPill(
                         title = device.deviceName,
                         pill = staleDays?.let { days ->
@@ -250,6 +252,8 @@ private fun DeviceFilesRow(
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard),
             exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+            // Outside the visibility's own fade, so the lifted file names keep it.
+            modifier = Modifier.seamFade(),
         ) {
             Column(modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 12.dp)) {
                 device.files.forEach { FileRow(it) }
@@ -304,7 +308,7 @@ private fun LoadingRow(text: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         YoinLoadingIndicator(size = 40.dp)
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.seamFade())
     }
 }
 
@@ -364,18 +368,20 @@ internal fun CloudAccountPage(
                     stringResource(R.string.settings_sync_crumb_cloud),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).seamFade(),
                 )
                 AccountGlyph(account.provider, size = 88.dp)
                 Text(
                     account.displayName,
                     style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center,
-                    modifier = titleModifier.semantics { heading() },
+                    modifier = titleModifier
+                        .seamFade(MaterialTheme.typography.headlineMedium.fontSize)
+                        .semantics { heading() },
                 )
                 val line = accountLineGroups(account.provider, account.displayName, account.hint, account.fromDevice)
-                if (line.isNotEmpty()) MetaLine(groups = line, style = MaterialTheme.typography.bodyMedium)
-                if (account.cloudOnly) SyncPill(stringResource(R.string.settings_sync_cloud_only))
+                if (line.isNotEmpty()) MetaLine(groups = line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.seamFade())
+                if (account.cloudOnly) SyncPill(stringResource(R.string.settings_sync_cloud_only), modifier = Modifier.seamDissolve())
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -387,11 +393,11 @@ internal fun CloudAccountPage(
                             onTransfer()
                         },
                         contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                        modifier = Modifier.handPointer(),
+                        modifier = Modifier.seamDissolve().handPointer(),
                     ) {
                         Icon(YoinSymbols.Forward, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_xfer_title))
+                        Text(stringResource(R.string.settings_xfer_title), modifier = Modifier.seamFade())
                     }
                     OutlinedButton(
                         onClick = {
@@ -400,13 +406,13 @@ internal fun CloudAccountPage(
                         },
                         enabled = !removing,
                         shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.handPointer(enabled = !removing),
+                        modifier = Modifier.seamDissolve().handPointer(enabled = !removing),
                     ) {
                         if (removing) {
                             YoinLoadingIndicator(size = 20.dp)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(stringResource(R.string.settings_sync_remove_action))
+                        Text(stringResource(R.string.settings_sync_remove_action), modifier = Modifier.seamFade())
                     }
                 }
                 SyncNote(
@@ -524,7 +530,8 @@ private fun ItemList(items: List<@Composable () -> Unit>, emptyText: String) {
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 40.dp),
+                .padding(vertical = 40.dp)
+                .seamFade(),
         )
         return
     }
@@ -555,7 +562,7 @@ private fun BrowserItem(
         verticalAlignment = if (body == null) Alignment.CenterVertically else Alignment.Top,
     ) {
         if (icon != null) SettingsRowIcon(icon)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (meta.isNotEmpty()) MetaLine(groups = meta, style = MaterialTheme.typography.bodySmall)
             if (body != null) {
@@ -579,6 +586,7 @@ private fun BrowserItem(
                 String.format(locale, "%.1f", score),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.seamFade(),
             )
         }
     }
