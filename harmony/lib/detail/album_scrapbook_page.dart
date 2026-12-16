@@ -21,6 +21,7 @@ import '../data/notes/note_backlinks.dart';
 import '../data/notes/note_markup.dart';
 import '../home/widgets/spring_height.dart';
 import '../memories/memory_rate_sheet.dart';
+import '../memories/other_profiles.dart';
 import '../memories/palette/memory_palette.dart';
 import '../nowplaying/haptics.dart';
 import '../notes/editor/note_editor_controller.dart';

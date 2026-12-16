@@ -23,6 +23,9 @@ import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.OpenInWay
@@ -108,6 +111,8 @@ class InboxViewModel internal constructor(
     nowPlaying: Flow<InboxNowPlaying?> = flowOf(null),
     /** Deletes the copies of shared files whose entries left the list, after [delayMs] (the archive's Undo). */
     private val sweepFiles: (delayMs: Long) -> Unit = {},
+    /** Pictures put in from the drop area (YOI-97): 选图片's picks, a pasted picture. Null: not kept. */
+    private val keepImages: (suspend (List<InboxImages.SharedImage>, InboxOrigin) -> List<InboxImages.Imported>)? = null,
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -132,13 +137,21 @@ class InboxViewModel internal constructor(
         saveMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId) },
         player = InboxPlayback.of(container, container.appContext),
         nowPlaying = inboxNowPlaying(container.playbackManager.playbackState),
+        keepImages = { images, origin ->
+            val importer = container.inboxImages
+            images.take(InboxImages.MAX_PER_SHARE).map { importer.import(it, origin, appName = null) }
+        },
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
                 container.inboxAudioFiles.sweep()
             }
         },
-    )
+    ) {
+        // The pictures' reader runs in the app's scope once made: pictures kept before (the app closed mid-read)
+        // are read on from here.
+        container.backgroundScope.launch { container.inboxImages }
+    }
 
     private val archiveNote = MutableStateFlow(false)
 
@@ -164,8 +177,10 @@ class InboxViewModel internal constructor(
         PlaylistOverlay(matches, active, pending, saving)
     }
 
-    private val temporaryOverlay: Flow<Pair<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?>> =
-        combine(coordinator.repository.originals, nowPlaying) { originals, playing -> originals to playing }
+    private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxImageRow>>> =
+        combine(coordinator.repository.originals, nowPlaying, coordinator.repository.images) { originals, playing, images ->
+            Triple(originals, playing, images)
+        }
 
     private val listed: Flow<InboxUiState> = combine(
         combine(coordinator.items, profiles, activeProfileId, coordinator.searching, activeSource) { a, b, c, d, e ->
@@ -173,7 +188,7 @@ class InboxViewModel internal constructor(
         },
         playlistOverlay,
         temporaryOverlay,
-    ) { (items, accounts, active, searching, source), overlay, (originals, playing) ->
+    ) { (items, accounts, active, searching, source), overlay, (originals, playing, images) ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
@@ -205,6 +220,7 @@ class InboxViewModel internal constructor(
                 savingPlaylistKeys = overlay.saving,
                 originals = originals,
                 nowPlaying = playing,
+                images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
             ) { coverUrl(it, active, source) },
             loaded = true,
         )
@@ -448,6 +464,21 @@ class InboxViewModel internal constructor(
     }
 
     fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
+
+    /**
+     * Pictures from the drop area (YOI-97): 选图片's picks ([InboxOrigin.Picked]) or a picture on the clipboard
+     * ([InboxOrigin.Pasted]). Each lands on the wall at once; its words are read and its songs looked for after.
+     */
+    fun keepPictures(images: List<InboxImages.SharedImage>, origin: InboxOrigin) {
+        val keep = keepImages ?: return
+        if (images.isEmpty()) return
+        viewModelScope.launch {
+            val results = keep(images, origin)
+            if (results.none { it is InboxImages.Imported.Kept }) {
+                notices.post(AppNotice(UiText.Res(R.string.inbox_drop_kept_failed)))
+            }
+        }
+    }
 
     /**
      * 粘贴链接 (YOI-63): [text] is what the clipboard held (read on the tap; nothing when it was empty) or what was
@@ -810,6 +841,14 @@ class InboxViewModel internal constructor(
     private fun InboxHitUi.draftKey() = InboxDedupe.key(draft.kind, draft.title, draft.artist)
 
     /** A public cover, else one the account in use can draw (a Subsonic cover id from that account). */
+    private fun songCover(song: ImageSong, active: String?, source: MusicSource?): String? =
+        when (val ref = song.coverKey?.let(CoverRef::fromStorageKey)) {
+            is CoverRef.Url -> ref.url
+            null -> null
+            else -> ref.takeIf { song.profileId == active }?.let { source?.resolveCoverUrl(it, COVER_PX) }
+        }
+
+    /** A public cover, else one the account in use can draw (a Subsonic cover id from that account). */
     private fun coverUrl(entry: InboxEntry, active: String?, source: MusicSource?): String? =
         entry.artworkUrl ?: entry.coverKey
             ?.takeIf { entry.coverProfileId == active }
@@ -838,7 +877,7 @@ private fun pasteProblemOf(reason: ShareToInboxState.Refused.Reason): InboxPaste
     ShareToInboxState.Refused.Reason.OwnServer -> InboxPasteProblem.OwnServer
     ShareToInboxState.Refused.Reason.NeedsPublicShare -> InboxPasteProblem.NeedsPublicShare
     ShareToInboxState.Refused.Reason.ShareExpired -> InboxPasteProblem.ShareExpired
-    ShareToInboxState.Refused.Reason.NotAudio, ShareToInboxState.Refused.Reason.FileUnreadable -> InboxPasteProblem.NoLink
+    ShareToInboxState.Refused.Reason.NotAudio, ShareToInboxState.Refused.Reason.NotImage, ShareToInboxState.Refused.Reason.FileUnreadable -> InboxPasteProblem.NoLink
 }
 
 /** [text] as a song list for the confirm page; null when it doesn't read as one (fewer than two songs). */

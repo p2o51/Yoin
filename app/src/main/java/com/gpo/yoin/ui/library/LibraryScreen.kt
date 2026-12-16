@@ -311,6 +311,17 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
         }
     }
     val openCapacity = remember(context) { { context.startActivity(InboxCapacityActivity.intent(context)) } }
+    // 选图片 (YOI-97): the system photo picker, no permission asked; up to the most one share keeps.
+    val pickImages = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(
+            com.gpo.yoin.data.inbox.image.InboxImages.MAX_PER_SHARE,
+        ),
+    ) { uris ->
+        viewModel.keepPictures(
+            uris.map { com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, it) },
+            com.gpo.yoin.data.inbox.InboxOrigin.Picked,
+        )
+    }
     TakeInboxLaunch(viewModel, onShowInbox = { selected = true })
     val chip = LibraryInboxChip(
         selected = selected,
@@ -340,8 +351,29 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
-            addVisible = !sheet.open,
             kindFilter = shownKind,
+            onPaste = {
+                // A picture on the clipboard goes in as one; text (a link, a song list) through the sheet's paste.
+                val picture = com.gpo.yoin.ui.inbox.readClipboardImage(context)
+                if (picture != null) {
+                    viewModel.keepPictures(
+                        listOf(com.gpo.yoin.data.inbox.image.sharedImageOf(context.contentResolver, picture)),
+                        com.gpo.yoin.data.inbox.InboxOrigin.Pasted,
+                    )
+                } else {
+                    viewModel.openSheet()
+                    viewModel.pasteLink(com.gpo.yoin.ui.inbox.readClipboardText(context))
+                }
+            },
+            onPickImages = {
+                pickImages.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            },
+            onListen = { viewModel.openSheet(com.gpo.yoin.ui.inbox.InboxSheetMode.Recognize) }.takeIf { sheet.canRecognize },
+            onOpenImage = { id -> context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, id)) },
         )
         if (sheet.open) {
             InboxAddSheet(

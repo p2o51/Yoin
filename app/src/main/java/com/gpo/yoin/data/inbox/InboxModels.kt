@@ -25,6 +25,13 @@ enum class InboxKind(val token: String) {
 
     /** An artist shared in, kept like a [Playlist]: opened from the row, not matched per account. */
     Artist("artist"),
+
+    /**
+     * A screenshot or photo (YOI-97, the Inbox as a junk drawer): kept as a picture, its text read on the device and
+     * the songs it names found in the listener's accounts ([com.gpo.yoin.data.local.InboxImageRow]). Not matched
+     * itself, and not added to a library: the songs found in it are. A build before it reads the token as [Song].
+     */
+    Image("image"),
     ;
 
     /** Looked for in each account and added to a library from the row (songs and albums). */
@@ -71,6 +78,12 @@ enum class InboxOrigin(val token: String) {
      * reads the token as [Searched].
      */
     Text("text"),
+
+    /** Picked from the device's photos in the Inbox itself (YOI-97). A build before it reads the token as [Searched]. */
+    Picked("picked"),
+
+    /** Pasted from the clipboard in the Inbox itself (an image copied, YOI-97). */
+    Pasted("pasted"),
     ;
 
     companion object {
@@ -91,6 +104,8 @@ object InboxCapacity {
         InboxKind.Album -> 1
         InboxKind.Playlist -> 1
         InboxKind.Artist -> 1
+        // A screenshot is one thing in the drawer, like a song.
+        InboxKind.Image -> 1
     }
 
     /** The cap in force, or null for none. */
@@ -226,6 +241,9 @@ data class InboxAddResult(
     /** It was in the list already (not archived): the add only moved it to the top. */
     val wasListed: Boolean get() = previous?.state == InboxEntryRow.STATE_INBOX
 }
+
+/** What keeping a picture did ([InboxRepository.keepImage]): the add, and whether the copy kept before was reused. */
+data class InboxImageKept(val result: InboxAddResult, val reusedCopy: Boolean)
 
 /**
  * What keeping a shared link did ([InboxRepository.keepLink]): the entry (new and not read yet, or the one the

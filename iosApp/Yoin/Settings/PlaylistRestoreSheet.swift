@@ -189,7 +189,20 @@ struct PlaylistRestoreSheet: View {
             }
         }
         let count = RestoreReview.shared.trackIdsToWrite(rows: rows).count
-        return VStack(spacing: 0) {
+        return ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(Array(shown.enumerated()), id: \.element.position) { i, row in
+                    if Int(row.position) < tracks.count {
+                        reviewRow(row, track: tracks[Int(row.position)], enabled: !writing, t: t)
+                            .background(s.surfaceContainerHigh, in: CloudSyncView.segment(i, shown.count))
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .animation(Yoin.spatial, value: shown.map(\.position))
+        }
+        .safeAreaBar(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     title(String(localized: "Restore to \(t.label)"))
@@ -216,28 +229,16 @@ struct PlaylistRestoreSheet: View {
             .padding(.horizontal, 24)
             .padding(.top, 28)
             .padding(.bottom, 12)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(Array(shown.enumerated()), id: \.element.position) { i, row in
-                        if Int(row.position) < tracks.count {
-                            reviewRow(row, track: tracks[Int(row.position)], enabled: !writing, t: t)
-                                .background(s.surfaceContainerHigh, in: CloudSyncView.segment(i, shown.count))
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-                .animation(Yoin.spatial, value: shown.map(\.position))
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        // Create floats in the pill and the songs scroll on under it (Android YOI-54). No Cancel: a swipe
+        // down or a tap outside closes the sheet and keeps the review for later.
+        .safeAreaBar(edge: .bottom) {
+            FloatingActionsBar {
+                createButton(writing: writing, count: count)
             }
-            // Create floats in the pill and the songs scroll on under it (Android YOI-54). No Cancel: a swipe
-            // down or a tap outside closes the sheet and keeps the review for later.
-            .safeAreaBar(edge: .bottom) {
-                FloatingActionsBar {
-                    createButton(writing: writing, count: count)
-                }
-                .animation(Yoin.effects, value: count)
-                .animation(Yoin.effects, value: writing)
-            }
+            .animation(Yoin.effects, value: count)
+            .animation(Yoin.effects, value: writing)
         }
     }
 

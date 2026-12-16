@@ -122,7 +122,8 @@
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
     <string name="mouse_hold_heart">Hold the heart: add to a playlist</string>
-    <string name="mouse_cover">Click a cover: play it · the words: open it</string>
+    <string name="mouse_cover">Click a cover: open it</string>
+    <string name="mouse_rail_double">Play from the Library on the left</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
     <string name="mouse_right">Track and record menu</string>
@@ -229,6 +230,8 @@
     <string name="queue_now">Now playing</string>
     <string name="queue_queued">Next in queue</string>
     <string name="queue_next_up">Next up</string>
+    <string name="queue_next_from">Next from: %1$s</string>
+    <string name="queue_playing_from">Playing from</string>
     <string name="queue_clear">Clear</string>
     <string name="queue_remove">Remove from queue</string>
     <string name="queue_move">Drag to move</string>
@@ -537,6 +540,7 @@
     <string name="playback_stopped">Couldn't play %1$d songs in a row, so playback stopped.</string>
     <string name="playback_stopped_one">Couldn't play “%1$s”.</string>
     <string name="playback_restricted">Your Apple account's content restrictions block “%1$s” in other apps. Allow explicit content under Parental Controls at music.apple.com, then try again.</string>
+    <string name="playback_unavailable_region">“%1$s” isn't available in the Apple Music catalogue for your region (%2$s).</string>
     <string name="playback_reconnecting">Connection lost. “%1$s” carries on from here when it's back.</string>
     <string name="album_about">About</string>
     <string name="album_about_read_all">Read all</string>
@@ -737,6 +741,9 @@
     <string name="home_other_profiles">On Your Other Accounts</string>
     <string name="home_lyric_highlight">Lyric Cards</string>
     <string name="home_made_for_you">Made For You</string>
+    <string name="home_other_switch_title">Switch to %1$s?</string>
+    <string name="home_other_switch_body">To open %1$s, Yoin switches to that account first.</string>
+    <string name="home_other_switch_confirm">Switch and open</string>
     <string name="home_section_activities_supporting">Your recent plays and visits</string>
     <string name="home_section_jump_back_in_supporting">Albums, songs and playlists</string>
     <string name="home_section_recently_added_supporting">Added to your library this month</string>
@@ -763,6 +770,14 @@
     <string name="album_write_comment">Write a comment</string>
     <string name="album_rated">%1$d/%2$d rated</string>
     <string name="edit_home_drag">Drag to reorder</string>
+    <string name="edit_home_beside_previous">Place beside previous</string>
+    <string name="edit_home_full_width">Make full width</string>
+    <string name="edit_home_fewer_rows">Fewer rows</string>
+    <string name="edit_home_more_rows">More rows</string>
+    <plurals name="edit_home_rows">
+        <item quantity="one">%1$d row</item>
+        <item quantity="other">%1$d rows</item>
+    </plurals>
     <!-- Volume leveling (Mac 0.8 WP15; Android strings_volume_leveling.xml) -->
     <string name="settings_volume_leveling">Volume leveling</string>
     <string name="settings_volume_leveling_off">Off</string>
@@ -782,6 +797,8 @@
     <string name="mem_review_yours">Your review</string>
     <string name="mem_note_yours">Your note</string>
     <string name="mem_review_today">Today</string>
+    <string name="mem_cd_write_review">Write a review</string>
+    <string name="mem_review_placeholder">Write</string>
     <string name="mem_emblem_unrated">Unrated</string>
     <string name="mem_emblem_average">Avg.</string>
     <string name="mem_cd_emblem_album">Album rating %1$s</string>
@@ -865,6 +882,12 @@
     <string name="library_sort_recently_added">Recently added</string>
     <string name="library_sort_alphabetical">Alphabetical</string>
     <string name="library_sort_creator">Creator</string>
+    <string name="library_recents_today">Today</string>
+    <string name="library_recents_this_week">This week</string>
+    <string name="library_recents_this_month">This month</string>
+    <string name="library_recents_not_opened">Not opened</string>
+    <string name="library_index_month_pattern">MMM y</string>
+    <string name="library_index_short_month_pattern">MMM</string>
     <string name="library_sort_action">Sort</string>
     <string name="library_layout_show_list">Show as list</string>
     <string name="library_layout_show_grid">Show as grid</string>

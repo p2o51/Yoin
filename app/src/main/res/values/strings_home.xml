@@ -92,7 +92,8 @@
     </plurals>
 
     <string name="home_widget_basis_tracks">Based on %1$d/%2$d tracks</string>
-    <string name="home_widget_rating_na">N/A</string>
+    <!-- A missing score reads N/A in every language, as on Memories and album pages (YOI-101). -->
+    <string name="home_widget_rating_na" translatable="false">N/A</string>
     <plurals name="home_unit_songs">
         <item quantity="one">song</item>
         <item quantity="other">songs</item>

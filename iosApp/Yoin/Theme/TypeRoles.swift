@@ -38,8 +38,9 @@ extension View {
     /// role's size and static weight, its tracking (0, or 0.1 on
     /// labelMedium/Small) and its line box, so rows measure as on Android.
     /// One-line text: the line box is a minimum height, the glyphs centred.
+    /// Display / headline roles (24 pt and up) take the display optical size (D2, Type.kt GoogleSansFlexDisplay).
     func yoinRole(_ s: YoinTokens.TypographyStyle, weight: Font.Weight? = nil) -> some View {
-        font(.gsf(s.size.cg, weight ?? Font.Weight(gsf: s.weight)))
+        font(.gsf(s.size.cg, weight ?? Font.Weight(gsf: s.weight), display: YoinFont.isDisplayRole(s)))
             .tracking(s.letterSpacing.cg)
             .frame(minHeight: s.lineHeight.cg)
     }
@@ -58,7 +59,8 @@ extension View {
     func homeType(_ style: YoinTokens.TypographyStyle, _ weight: Font.Weight? = nil,
                   size: CGFloat? = nil, lineHeight: CGFloat? = nil, digits: Bool = false) -> some View {
         let sz = size ?? style.size.cg
-        let f = Font.gsf(sz, weight ?? Font.Weight(gsf: style.weight))
+        // A display / headline role at 24 pt and up is cut at the display optical size; shrunk below 24, the text cut.
+        let f = Font.gsf(sz, weight ?? Font.Weight(gsf: style.weight), display: YoinFont.isDisplayRole(style))
         return font(digits ? f.monospacedDigit() : f)
             .tracking(style.letterSpacing.cg)
             .homeLine(sz, lineHeight ?? style.lineHeight.cg)

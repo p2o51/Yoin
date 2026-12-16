@@ -950,8 +950,13 @@ private fun OpeningTitle(
     modifier: Modifier = Modifier,
 ) {
     val style = MaterialTheme.typography.headlineSmall.copy(
-        // Yoin's own motif reads in the app face; a title someone wrote, in the serif.
-        fontFamily = if (title.serif) YoinSerifTitle else null,
+        // Yoin's own motif reads in the app face; a title someone wrote, in the serif. The narrow 22sp
+        // size is below the display optical size's 24sp floor, so it keeps the text cut.
+        fontFamily = when {
+            title.serif -> YoinSerifTitle
+            wide -> null
+            else -> GoogleSansFlex
+        },
         fontWeight = FontWeight.SemiBold,
         fontSize = if (wide) 28.sp else 22.sp,
         lineHeight = 1.25.em,

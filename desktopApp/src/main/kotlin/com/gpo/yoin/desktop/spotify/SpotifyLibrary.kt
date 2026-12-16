@@ -88,7 +88,7 @@ class SpotifyLibrary(
     }
 
     override suspend fun recentlyAdded(count: Int) = guard {
-        savedAlbums.get().sortedByDescending { it.addedAt.orEmpty() }.mapNotNull { s -> s.album?.let { SpotifyMapper.album(it.simple(), s.addedAt) } }.take(count)
+        savedAlbums.get().sortedByDescending { it.addedAt.orEmpty() }.mapNotNull { s -> SpotifyMapper.savedAlbum(s) }.take(count)
     }
 
     /** Albums of the songs played lately (Android `getRecentlyPlayedAlbums`; needs `user-read-recently-played`). */
@@ -98,11 +98,11 @@ class SpotifyLibrary(
 
     /** Spotify keeps no play counts: the saved albums you've had longest. */
     override suspend fun frequent(count: Int) = guard {
-        savedAlbums.get().sortedBy { it.addedAt.orEmpty() }.mapNotNull { s -> s.album?.let { SpotifyMapper.album(it.simple(), s.addedAt) } }.take(count)
+        savedAlbums.get().sortedBy { it.addedAt.orEmpty() }.mapNotNull { s -> SpotifyMapper.savedAlbum(s) }.take(count)
     }
 
     override suspend fun albums(offset: Int, count: Int) = guard {
-        savedAlbums.get().mapNotNull { s -> s.album?.let { SpotifyMapper.album(it.simple(), s.addedAt) } }.drop(offset).take(count)
+        savedAlbums.get().mapNotNull { s -> SpotifyMapper.savedAlbum(s) }.drop(offset).take(count)
     }
 
     /** Followed artists, then the artists of saved albums and Liked Songs (Android `libraryArtists`). */
@@ -143,7 +143,7 @@ class SpotifyLibrary(
         val saved = savedIds()
         SearchHits(
             songs = savedTracks.get().filter { it.track?.id in saved }.mapNotNull { s -> s.track?.let { SpotifyMapper.track(it, saved = saved, addedAt = s.addedAt) } },
-            albums = savedAlbums.get().mapNotNull { s -> s.album?.let { SpotifyMapper.album(it.simple(), s.addedAt) } },
+            albums = savedAlbums.get().mapNotNull { s -> SpotifyMapper.savedAlbum(s) },
             artists = followed.get().map { SpotifyMapper.artist(it) },
         )
     }

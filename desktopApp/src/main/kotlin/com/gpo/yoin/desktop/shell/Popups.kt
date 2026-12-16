@@ -299,6 +299,7 @@ fun PopupLayer(app: YoinApp) {
     Box(Modifier.fillMaxSize()) {
         Overlays(app)
         PopoverHost(app)
+        com.gpo.yoin.desktop.notes.MentionPickerHost(app)
         RichTipHost(app)
         MenuHost(app)
         ToastHost(app)

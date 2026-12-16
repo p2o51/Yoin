@@ -434,7 +434,7 @@ class _LyricsPoster extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(poster.lead.text, style: shareHeroStyle(lead, 1.18).copyWith(color: colors.content)),
+              child: Text(poster.lead.text, style: shareHeroTitleStyle(lead, 1.18).copyWith(color: colors.content)),
             ),
             for (final (i, line) in poster.rest.indexed)
               Padding(
@@ -991,7 +991,7 @@ class _AboutLiner extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 2),
                           child: Text(
                             content.song.title,
-                            style: shareHeroStyle(36, 1.12).copyWith(color: colors.content),
+                            style: shareHeroTitleStyle(36, 1.12).copyWith(color: colors.content),
                           ),
                         ),
                         if (content.song.artist.trim().isNotEmpty)

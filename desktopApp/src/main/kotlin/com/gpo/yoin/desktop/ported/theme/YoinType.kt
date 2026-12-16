@@ -45,13 +45,57 @@ fun googleSansFlexRounded(): FontFamily {
     return remember(medium, semi) { FontFamily(medium, semi) }
 }
 
+/**
+ * [googleSansFlexRounded] at the display optical size (Android GoogleSansFlexRoundedDisplay): the rounded titles
+ * 24sp and up (D2).
+ */
 @Composable
-private fun roundedFont(axes: YoinTokens.Typography.Axes) = Font(
+fun googleSansFlexRoundedDisplay(): FontFamily {
+    val medium = roundedFont(YoinTokens.Typography.roundedMedium, DisplayOpticalSize)
+    val semi = roundedFont(YoinTokens.Typography.roundedSemiBold, DisplayOpticalSize)
+    return remember(medium, semi) { FontFamily(medium, semi) }
+}
+
+@Composable
+private fun roundedFont(axes: YoinTokens.Typography.Axes, opticalSize: Float? = null) = Font(
     Res.font.google_sans_flex_variable,
     FontWeight(axes.weight),
     variationSettings = FontVariation.Settings(
-        FontVariation.weight(axes.weight),
-        FontVariation.Setting("ROND", axes.round.toFloat()),
+        *listOfNotNull(
+            FontVariation.weight(axes.weight),
+            FontVariation.Setting("ROND", axes.round.toFloat()),
+            opticalSize?.let { FontVariation.Setting("opsz", it) },
+        ).toTypedArray(),
+    ),
+)
+
+/**
+ * D2 (owner, option C): titles 24sp and up are cut at the variable font's display optical size (opsz 72) instead
+ * of the static files' text master: Latin ≈3–5 % narrower, finer joins; the CJK fallback draws as before
+ * (Android Type.kt).
+ */
+private val DisplayOpticalSize = YoinTokens.Typography.DISPLAY_OPTICAL_SIZE.toFloat()
+
+/** Text this size (sp) and larger is a display title and takes the display optical size. */
+val DisplayTypeMinSp = YoinTokens.Typography.DISPLAY_MIN_SIZE.toFloat()
+
+/** Google Sans Flex at the display optical size (Android GoogleSansFlexDisplay): the M3 display / headline roles. */
+@Composable
+fun googleSansFlexDisplay(): FontFamily {
+    val f400 = displayFont(FontWeight.Normal)
+    val f500 = displayFont(FontWeight.Medium)
+    val f600 = displayFont(FontWeight.SemiBold)
+    val f700 = displayFont(FontWeight.Bold)
+    return remember(f400, f500, f600, f700) { FontFamily(f400, f500, f600, f700) }
+}
+
+@Composable
+private fun displayFont(weight: FontWeight) = Font(
+    Res.font.google_sans_flex_variable,
+    weight,
+    variationSettings = FontVariation.Settings(
+        FontVariation.weight(weight.weight),
+        FontVariation.Setting("opsz", DisplayOpticalSize),
     ),
 )
 
@@ -59,17 +103,20 @@ private val defaultTypography = Typography()
 
 /**
  * MD3 type scale on Google Sans Flex, tracking 0 except a hair on the two smallest labels (Android
- * YoinTypography: half the content is CJK, where positive tracking scatters glyphs).
+ * YoinTypography: half the content is CJK, where positive tracking scatters glyphs). Display and headline roles
+ * (24sp and up) use [googleSansFlexDisplay]; title and smaller keep the static text cut.
  */
 @Composable
 fun yoinTypography(): Typography {
     val gsf = googleSansFlex()
-    return remember(gsf) {
+    val display = googleSansFlexDisplay()
+    return remember(gsf, display) {
         fun TextStyle.g(track: Float = 0f) = copy(fontFamily = gsf, letterSpacing = track.sp)
+        fun TextStyle.d() = copy(fontFamily = display, letterSpacing = 0.sp)
         with(defaultTypography) {
             Typography(
-                displayLarge = displayLarge.g(), displayMedium = displayMedium.g(), displaySmall = displaySmall.g(),
-                headlineLarge = headlineLarge.g(), headlineMedium = headlineMedium.g(), headlineSmall = headlineSmall.g(),
+                displayLarge = displayLarge.d(), displayMedium = displayMedium.d(), displaySmall = displaySmall.d(),
+                headlineLarge = headlineLarge.d(), headlineMedium = headlineMedium.d(), headlineSmall = headlineSmall.d(),
                 titleLarge = titleLarge.g(), titleMedium = titleMedium.g(), titleSmall = titleSmall.g(),
                 bodyLarge = bodyLarge.g(), bodyMedium = bodyMedium.g(), bodySmall = bodySmall.g(),
                 labelLarge = labelLarge.g(), labelMedium = labelMedium.g(0.1f), labelSmall = labelSmall.g(0.1f),

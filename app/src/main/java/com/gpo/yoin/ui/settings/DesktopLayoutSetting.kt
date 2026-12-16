@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.desktop.DesktopLayoutMode
 import com.gpo.yoin.ui.desktop.DesktopLayoutPreference
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -61,10 +63,11 @@ internal fun DesktopLayoutSection(modifier: Modifier = Modifier) {
                     elevation = null,
                     modifier = Modifier
                         .weight(1f)
+                        .seamDissolve()
                         .semantics { role = Role.RadioButton }
                         .handPointer(),
                 ) {
-                    Text(stringResource(option.labelRes), maxLines = 1)
+                    Text(stringResource(option.labelRes), maxLines = 1, modifier = Modifier.seamFade())
                 }
             }
         }
@@ -72,7 +75,7 @@ internal fun DesktopLayoutSection(modifier: Modifier = Modifier) {
             text = stringResource(R.string.desktop_layout_summary),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = 4.dp).seamFade(),
         )
     }
 }

@@ -28,7 +28,9 @@ Widget _split({bool checked = false, VoidCallback? onTrailing, double height = 4
 /// The outline actually painted and clipped: the PhysicalShape Material
 /// builds, not the shape handed to Material (which it could tween behind).
 BorderRadiusDirectional _radius(WidgetTester tester, Finder material) {
-  final physical = tester.widget<PhysicalShape>(find.descendant(of: material, matching: find.byType(PhysicalShape)).first);
+  final physical = tester.widget<PhysicalShape>(
+    find.descendant(of: material, matching: find.byType(PhysicalShape)).first,
+  );
   final shape = (physical.clipper as ShapeBorderClipper).shape as RoundedRectangleBorder;
   return shape.borderRadius as BorderRadiusDirectional;
 }
@@ -114,5 +116,38 @@ void main() {
     final r = _radius(tester, _materials.at(0));
     expect(r.topEnd.x, 24);
     expect(tester.getSize(_materials.at(0)).width, 156);
+  });
+
+  testWidgets('should_standApartAsPillAndCircle_when_detached', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ExpressiveSplitButton(
+              height: 40,
+              detached: true,
+              spacing: 4,
+              fillLeading: false,
+              containerColor: Colors.pink,
+              contentColor: Colors.black,
+              onLeadingTap: () {},
+              leading: const Text('RYM'),
+              onTrailingTap: () {},
+              trailingSemanticLabel: 'More',
+              trailing: const ExpandChevron(expanded: true),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final leading = tester.getRect(_materials.at(0));
+    final trailing = tester.getRect(_materials.at(1));
+    expect(leading.height, 40);
+    expect(trailing.size, const Size(40, 40));
+    expect(trailing.left - leading.right, 4);
+    // Full corners on both ends of the pill and all round the circle: no small inner corners.
+    expect(_radius(tester, _materials.at(0)), BorderRadiusDirectional.circular(20));
+    expect(_radius(tester, _materials.at(1)), BorderRadiusDirectional.circular(20));
   });
 }
