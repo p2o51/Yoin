@@ -54,7 +54,7 @@ struct NoteMentionName: Sendable {
  * what this account knows locally — its plays' songs and albums and its notes' songs ([YoinNoteReader] /
  * MentionMatcher, the playlist transfer's rules); an artist has nothing local to match. Failing that, a mention
  * another account on this device owns (MentionAccounts.owner) still opens: it switches to that account first,
- * behind the one-off notice (AccountSwitchGate), as another account's memories do. Unresolved mentions draw as
+ * behind the switch notice (AccountSwitchGate.everyTime: asked every time, YOI-100). Unresolved mentions draw as
  * plain words and take no tap. Answers are the account's: another account starts over.
  */
 @MainActor
@@ -62,9 +62,11 @@ struct NoteMentionName: Sendable {
 final class NoteMentions {
     static let shared = NoteMentions(account: NoteMentions.currentAccount, names: NoteMentions.currentNames,
                                      navigate: NoteMentions.navigate, accountKey: NoteMentions.accountKey,
-                                     others: NoteMentions.otherAccounts, switchAccount: NoteMentions.switchAccount)
+                                     others: NoteMentions.otherAccounts, gate: .everyTime(),
+                                     switchAccount: NoteMentions.switchAccount)
 
-    /// Asks before a mention switches accounts, once (the notice Home's and Memories' other accounts show).
+    /// Asks before a mention switches accounts: every time in the app (YOI-100, `AccountSwitchGate.everyTime`);
+    /// the notice Home's and Memories' other accounts show once.
     let gate: AccountSwitchGate
 
     /// Name-matched answers, by account scope and mention link: the matched raw id, or nil (no match).
@@ -161,7 +163,7 @@ final class NoteMentions {
     static let defaultAnchor = "noteMention"
 
     /// Opens what [mention] names: an album's scrapbook, a song's album at its piece, an artist. One open at a
-    /// time. Another account's switches to it first, behind the one-off notice ([gate], from [anchor]).
+    /// time. Another account's switches to it first, behind the switch notice ([gate], from [anchor]).
     func open(_ mention: YoinNoteMention, anchor: String = NoteMentions.defaultAnchor) {
         if let at = openedAt, Date().timeIntervalSince(at) < Self.openCooldown { return }
         guard let current = account() else { return }
