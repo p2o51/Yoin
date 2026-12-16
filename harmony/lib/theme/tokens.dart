@@ -1570,6 +1570,11 @@ abstract final class MotionTokens {
   /// Fast scroller: hides this long after scrolling and holding stop, sliding toward the edge.
   static const int fastScrollerHideDelayMs = 1600;
   static const double fastScrollerHideSlide = 32;
+
+  /// Content filling in place, its container's size and place fixed (YOI-99: a
+  /// share-elsewhere tile's answer replacing its skeleton): a cross-fade on the
+  /// standard curve (Android YoinMotion.FILL_IN_PLACE_MS). Dart-only.
+  static const int fillInPlaceMs = 220;
 }
 
 /// The shared sheets: the queue sheet's editing (QueueSheet.kt), the song
@@ -3327,19 +3332,20 @@ abstract final class ShareElsewhereTokens {
   static const double tileWash = 0.10;
   static const double bannerWash = 0.10;
 
-  /// song.link's banner: its glyph, the gaps beside its words.
+  /// song.link's banner: its glyph, the gaps beside its words, its link line's skeleton while the page is read.
   static const double bannerGlyph = 20;
+  static const double bannerSkeleton = 96;
   static const double bannerGap = 12;
   static const double bannerBottom = 4;
 
-  /// "Search in the app": the group's label air, a row's padding, its badge and gap, its launch glyph.
-  static const double webTop = 8;
-  static const double webLabelBottom = 8;
-  static const double webRowPadH = 14;
-  static const double webRowPadV = 10;
-  static const double webBadge = 26;
+  /// The 去平台里搜 rows under the tiles (YOI-99): the air above them, a row's padding, its badge and gaps, its
+  /// launch glyph (Android WebSearchRows).
+  static const double webTop = 4;
+  static const double webRowPadH = 16;
+  static const double webRowPadV = 12;
+  static const double webBadge = 32;
   static const double webGap = 12;
-  static const double webLaunch = 18;
+  static const double webLaunch = 20;
   static const double segmentGap = 2;
   static const double segmentOuter = 20;
   static const double segmentInner = 4;
