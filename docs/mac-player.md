@@ -102,6 +102,13 @@ Background: `docs/mac-compose-spike.md`.
   its requests: an older request's failure is dropped (and it never sets the queue again over the newer one), and
   one that is still the latest is sent starting `superseded: ` (`isQueueInterrupted`). The JVM never skips or toasts
   for it: it loads the current song once more, and if that is dropped too it waits paused.
+  The last click decides the song (YOI-138, after #621). Until MusicKit has done a skip, its current entry and time are
+  the song before, or one that an older request is still finishing. So while a skip settles, the engine sends no state
+  and infers no end. The next skip never uses MusicKit's relative `skipToNextEntry` from that entry: it sets the queue
+  again at its song instead. A skip that lands elsewhere is set again once. The JVM, for its part, drops states for
+  any item but the last skip's target for `SKIP_SETTLE_MS` (3 s), so next / previous step from the last click's song.
+  It also ignores an `ended` in that time. If the engine is still elsewhere after that, the JVM asks once more, then
+  follows the engine.
 - Play reporting (WP5, `player/MacScrobbler.kt`, Android's `ScrobbleReporter` without OpenSubsonic `reportPlayback`):
   `scrobble` submission=false once a Subsonic song is playing, submission=true with its start time once it counts by
   :shared `ScrobbleRule` (over 30 s, half its length or 4 minutes listened, pauses and seeks not counted; a repeat is
