@@ -7,9 +7,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The sign-in round trip (Android `SpotifyOAuthActivity`): open Spotify's authorize page in the browser with a
- * fresh PKCE pair and state, wait for `yoin://auth/spotify/callback` ([handleCallback], from the URL-scheme
- * handler) — or, with [loopback] (off the Mac), for [SpotifyAuthConfig.LOOPBACK_REDIRECT_URI] on a [LoopbackRedirect]
- * — check the state, swap the code for tokens and read `/me`. One sign-in at a time; a new one cancels the old.
+ * fresh PKCE pair and state, wait for [SpotifyAuthConfig.LOOPBACK_REDIRECT_URI] on a [LoopbackRedirect] (with
+ * [loopback], the default on the Mac too since YOI-95) — or for `yoin://auth/spotify/callback` ([handleCallback], from
+ * the URL-scheme handler) — check the state, swap the code for tokens and read `/me`. One sign-in at a time; a new one
+ * cancels the old.
  */
 class SpotifySignIn(
     private val http: SpotifyHttp,

@@ -221,7 +221,7 @@ class NowPlayingChromeTest {
                         ) { lead ->
                             AskGeminiBar(
                                 askState = askState,
-                                onSubmit = {},
+                                onSubmit = { _, _ -> },
                                 onFocus = {},
                                 onCollapseRequest = {},
                                 onDismissError = {},

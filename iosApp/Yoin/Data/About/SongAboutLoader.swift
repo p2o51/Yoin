@@ -118,7 +118,8 @@ final class SongAboutLoader {
     /// Android `NowPlayingViewModel.askQuestion`: the bar shows the question,
     /// then Gemini's short heading for it, while the grounded answer comes;
     /// the answer is saved as an Ask row (`SongAboutStore.saveAsk`).
-    func ask(title: String, artist: String, album: String, question: String) {
+    /// `context` is what the listener attached with @ (lyrics, notes); it goes with this question only.
+    func ask(title: String, artist: String, album: String, question: String, context: AskContext = .none) {
         let asked = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !asked.isEmpty else { return }
         askRequestId += 1
@@ -144,7 +145,7 @@ final class SongAboutLoader {
             let next: AskBarState
             do {
                 let reply = try await routed.ask(apiKey: ai.apiKey, title: title, artist: artist, album: album,
-                                                 question: asked, targetLanguage: language)
+                                                 question: asked, targetLanguage: language, context: context)
                 store.saveAsk(title: title, artist: artist, album: album, question: asked, reply: reply,
                               language: language)
                 next = .idle

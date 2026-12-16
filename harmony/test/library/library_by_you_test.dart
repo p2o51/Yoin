@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/library/library_filter_row.dart';
+import 'package:yoin/library/library_tab_chip.dart';
 import 'package:yoin/library/library_playlists_by_you.dart';
 import 'package:yoin/library/library_sort.dart';
 import 'package:yoin/library/library_view_model.dart';
@@ -97,13 +98,20 @@ void main() {
             tabs: const [LibraryTab.playlists, LibraryTab.artists, LibraryTab.albums],
             selected: selected,
             onSelect: (_) {},
-            byYou: byYou,
-            onByYouChange: onByYou,
+            parts: (tab) => tab != LibraryTab.playlists || !byYou.available
+                ? null
+                : LibraryTabParts(
+                    labels: const ['All', 'By You'],
+                    selected: byYou.selected ? 1 : 0,
+                    onSelect: (i) => onByYou?.call(i == 1),
+                    keys: const ['all', 'by-you'],
+                  ),
           ),
         ),
       ),
     );
 
+    // By You is a part of Playlists' split pill (YOI-92), no longer a chip of its own.
     testWidgets('should_unfoldByYou_when_playlistsOnAndMixed', (tester) async {
       final toggles = <bool>[];
       await pump(

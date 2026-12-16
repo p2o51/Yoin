@@ -41,9 +41,12 @@ import com.gpo.yoin.data.notes.MentionAccount
 import com.gpo.yoin.ui.notes.LocalNoteBacklinks
 import com.gpo.yoin.ui.notes.LocalNoteMentions
 import com.gpo.yoin.ui.notes.NoteMentionController
-import com.gpo.yoin.ui.notes.editor.LocalMentionCandidates
-import com.gpo.yoin.ui.notes.editor.MentionCandidateSource
-import com.gpo.yoin.ui.notes.editor.RepositoryMentionCandidateSource
+import com.gpo.yoin.ui.memories.MemorySwitchNotice
+import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
+import com.gpo.yoin.ui.notes.editor.ContainerMentionPickerSource
+import com.gpo.yoin.ui.notes.editor.LocalMentionPicker
+import com.gpo.yoin.ui.notes.editor.MentionPickerSource
+import com.gpo.yoin.ui.notes.openMentionElsewhere
 import com.gpo.yoin.ui.notes.openNoteDestination
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -239,11 +242,17 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
 
     // Notes: mentions resolve for the account in use and open what they name; editors' @ rows.
     val noteScope = rememberCoroutineScope()
+    // A mention another account owns opens there: the one-off switch notice first (YOI-94).
+    val mentionSwitchGate = rememberMemorySwitchGate()
     val noteMentions = remember(app) {
         app?.container?.let { container ->
             NoteMentionController(
                 resolver = container.mentionResolver,
-                account = { container.profileManager.activeProfile.value?.let { MentionAccount(it.id, it.provider) } },
+                account = {
+                    container.profileManager.activeProfile.value?.let {
+                        MentionAccount(it.id, it.provider, container.mentionAccounts.knownKeyOf(it.id))
+                    }
+                },
                 scope = noteScope,
                 trackAlbum = { container.repository.findTrackAlbum(it) },
                 navigate = ::openNoteDestination,
@@ -252,17 +261,21 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                     container.repository.mentionArtworkUrl(resolved.mention.kind, resolved.id, MentionArtworkSizePx)
                 },
                 accountChanges = container.profileManager.activeProfileId,
+                openElsewhere = { context, elsewhere ->
+                    openMentionElsewhere(container, noteScope, mentionSwitchGate, context, elsewhere)
+                },
             )
         }
     }
     val windowTaps = remember { WindowTaps() }
-    val mentionCandidates = remember(app) {
+    // Editors' @ picker: the Library search over every account on this device (YOI-94).
+    val mentionPicker = remember(app) {
         app?.container?.let { container ->
-            RepositoryMentionCandidateSource(
-                repository = container.repository,
+            ContainerMentionPickerSource(
+                container = container,
                 nowPlaying = { container.playbackManager.playbackState.value.currentTrack },
             )
-        } ?: MentionCandidateSource.None
+        } ?: MentionPickerSource.None
     }
 
     // Copy names the AI service in use ("Ask DeepSeek"), and follows a switch in Settings.
@@ -273,7 +286,7 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
         LocalAiProvider provides aiProvider,
         LocalNoteMentions provides noteMentions,
         LocalNoteBacklinks provides app?.container?.noteBacklinks,
-        LocalMentionCandidates provides mentionCandidates,
+        LocalMentionPicker provides mentionPicker,
         LocalWindowCovered provides windowCovered,
         LocalCoverField provides app?.container?.playbackThemeState?.coverField,
         LocalCoverDarkScheme provides app?.container?.playbackThemeState?.colorScheme(darkTheme = true),
@@ -319,6 +332,7 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                     )
                 }
             }
+            MemorySwitchNotice(mentionSwitchGate)
             // Last, over everything: the gesture handle's strip takes its own touches (YOI-89).
             GestureBarTapGuard()
         }

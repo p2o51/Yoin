@@ -79,10 +79,10 @@ object DevHooks {
         if (popupSteps != null && !popupSteps.split(",").contains("tip")) app.store.settings { it.copy(albumTipShown = true) }
         if (noteSteps != null) app.store.settings { it.copy(albumTipShown = true) }
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
-        // A scene starts from the default window: rail collapsed, panel closed.
+        // A scene starts from the default window: the Library collapsed (its rail), panel closed.
         if (route != null) {
             if (app.panelOpen) app.togglePanel()
-            if (app.railExpanded) app.toggleRail()
+            if (app.libraryOpen) app.openLibrary(false)
         }
         if (marks != null && app.store.data.value.notes.isEmpty()) seedMarks(app)
         CoroutineScope(Dispatchers.Swing).launch {
@@ -134,7 +134,7 @@ object DevHooks {
                 val src = app.library.value?.source ?: DesktopSource.SUBSONIC
                 when (a[0]) {
                     "home" -> app.nav.go(Route.Home)
-                    "library" -> app.nav.go(Route.Library)
+                    "library" -> app.showLibrary()
                     "album" -> app.nav.go(Route.Album(a[1], src, a.getOrNull(2)))
                     "artist" -> app.nav.go(Route.Artist(a[1], src))
                     "playlist" -> app.nav.go(Route.Playlist(a[1], src))
@@ -145,7 +145,7 @@ object DevHooks {
                     "ledger" -> app.nav.go(Route.MemoryLedger)
                     "signin" -> app.nav.go(Route.SignIn)
                     "focus" -> app.focusMode = true
-                    "rail" -> app.toggleRail()
+                    "rail" -> app.toggleLibrary()
                     "shortcuts" -> app.overlay = Overlay.Shortcuts
                     "edithome" -> app.overlay = Overlay.EditHome
                     "pause" -> app.player.pause()
