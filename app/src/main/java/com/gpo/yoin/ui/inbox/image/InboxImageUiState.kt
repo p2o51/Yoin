@@ -2,8 +2,8 @@ package com.gpo.yoin.ui.inbox.image
 
 import androidx.compose.runtime.Immutable
 import com.gpo.yoin.data.inbox.image.NamesBy
-import com.gpo.yoin.data.inbox.image.OcrLine
-import com.gpo.yoin.data.inbox.image.WordTile
+import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.ui.inbox.InboxImageReading
 
 /** What a name read off the picture came to (research: every one shows, none dropped quietly). */

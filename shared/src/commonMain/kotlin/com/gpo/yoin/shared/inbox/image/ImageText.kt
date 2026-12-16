@@ -1,4 +1,4 @@
-package com.gpo.yoin.data.inbox.image
+package com.gpo.yoin.shared.inbox.image
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient

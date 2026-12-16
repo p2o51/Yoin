@@ -135,7 +135,8 @@ fun main(args: Array<String>) {
     // The Keychain on the Mac, DPAPI-encrypted files on Windows; elsewhere (Linux, not packaged yet) only for this run.
     val secrets = when {
         com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets -> com.gpo.yoin.desktop.data.InMemorySecretStore()
-        DesktopOs.isMac -> KeychainSecretStore()
+        // Another data folder (a test copy beside the installed app) keeps its sign-ins under a Keychain service of its own.
+        DesktopOs.isMac -> KeychainSecretStore(KeychainSecretStore.serviceFor(storeFile.parent, DesktopOs.dataDir()))
         DesktopOs.isWindows -> com.gpo.yoin.desktop.data.DpapiSecretStore(storeFile.parent.resolve("secrets"))
         else -> com.gpo.yoin.desktop.data.InMemorySecretStore()
     }
@@ -175,6 +176,8 @@ fun main(args: Array<String>) {
         libraryCache = com.gpo.yoin.desktop.data.LibraryCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
         // Audio files put in the Inbox are copied beside the store (Inbox phase 2).
         inboxAudioDir = storeFile.parent.resolve("inbox-audio"),
+        // …and its screenshots and photos (YOI-97).
+        inboxImageDir = storeFile.parent.resolve("inbox-images"),
     )
     com.gpo.yoin.desktop.image.CoverImages.useDiskCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir().resolve("covers"))
     appRef = app

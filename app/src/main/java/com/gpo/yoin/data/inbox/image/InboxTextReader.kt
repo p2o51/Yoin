@@ -13,6 +13,9 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.OcrMerge
+import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.util.runSuspendCatching
 import java.io.File
 import kotlin.coroutines.resume

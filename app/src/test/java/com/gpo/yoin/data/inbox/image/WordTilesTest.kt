@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.inbox.image
 
+import com.gpo.yoin.shared.inbox.image.WordTiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,8 +24,8 @@ class WordTilesTest {
 
     @Test
     fun should_splitJapaneseByItsOwnRules_when_lineHasKana() {
-        assertEquals(java.util.Locale.JAPANESE, WordTiles.localeOf("夜に駆ける"))
-        assertEquals(java.util.Locale.SIMPLIFIED_CHINESE, WordTiles.localeOf("晴天"))
+        assertEquals(WordTiles.JAPANESE, WordTiles.languageOf("夜に駆ける"))
+        assertEquals(WordTiles.CHINESE, WordTiles.languageOf("晴天"))
         val tiles = WordTiles.words("YOASOBIの夜に駆ける")
         assertTrue(tiles.toString(), tiles.any { it.text == "YOASOBI" })
         assertEquals("YOASOBIの夜に駆ける", tiles.joinToString("") { it.text })

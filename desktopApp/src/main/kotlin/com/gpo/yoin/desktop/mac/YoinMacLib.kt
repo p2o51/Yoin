@@ -58,6 +58,11 @@ interface YoinMacLib : Library {
     fun yoin_am_user_token(timeout: Int): Pointer?
     fun yoin_free(p: Pointer?)
 
+    // The Inbox's pictures (TextReading.swift): text read with Vision, word breaks, HEIC → JPEG. Blocking.
+    fun yoin_text_read(path: String, languages: String): Pointer?
+    fun yoin_text_words(text: String, language: String): Pointer?
+    fun yoin_image_to_jpeg(path: String, outPath: String, maxPixel: Int): Int
+
     // The spike's MusicKit calls (MusicKitSpike.swift): blocking, status codes + last message.
     fun yoin_mk_last_message(): String?
     fun yoin_mk_bundle_info(): Int

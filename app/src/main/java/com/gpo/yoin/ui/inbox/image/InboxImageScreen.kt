@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.min
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
-import com.gpo.yoin.data.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
@@ -91,8 +91,8 @@ import com.gpo.yoin.ui.settings.SettingsBackButton
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import kotlinx.coroutines.delay
 import java.io.File
+import kotlinx.coroutines.delay
 
 /** What the opened picture's page can do; the view model's, or nothing (renders). */
 interface InboxImageActions {

@@ -204,6 +204,8 @@ class YoinApp(
     private val copyText: (String) -> Unit = ::copyToClipboard,
     /** Reads the clipboard's text (the Inbox's Paste); tests hand it text. */
     val readClipboard: () -> String? = ::readClipboardText,
+    /** Reads the clipboard's files or picture (the Inbox's Paste, YOI-97), before its text; tests hand one. */
+    val readClipboardThing: () -> ClipboardThing? = ::readSystemClipboardThing,
     /** Now, for what depends on the day (Home's 回响, Rediscover's 90 days); tests fix it. */
     val clock: () -> Long = System::currentTimeMillis,
     /** The time zone days are counted in (回响's "this day in years past"); tests fix it. */
@@ -212,9 +214,26 @@ class YoinApp(
     val inboxHttp: com.gpo.yoin.desktop.data.InboxHttp = com.gpo.yoin.desktop.data.JdkInboxHttp(),
     /** Where audio files put in the Inbox are kept (null: none kept, as in tests that don't need it). */
     inboxAudioDir: java.nio.file.Path? = null,
+    /** Where pictures put in the Inbox are kept (YOI-97; null: none kept). */
+    inboxImageDir: java.nio.file.Path? = null,
+    /** Reads the words in an Inbox picture: Vision on a Mac, none elsewhere (YOI-97); tests hand one. */
+    val pictureText: PictureTextReader? = PictureTextReader.platform(),
+    /** Where 选词 cuts the words read: macOS's tokenizer on a Mac, the JDK's elsewhere. */
+    val wordBreaker: com.gpo.yoin.shared.inbox.image.WordBreaker =
+        com.gpo.yoin.desktop.mac.MacPictures.instance?.wordBreaker ?: com.gpo.yoin.shared.inbox.image.platformWordBreaker,
+    /** Turns a picture Skia can't open (HEIC) into a JPEG: ImageIO on a Mac, none elsewhere. */
+    pictureConverter: ((java.nio.file.Path, java.nio.file.Path) -> Boolean)? =
+        com.gpo.yoin.desktop.mac.MacPictures.instance?.let { mac -> { from, to -> mac.toJpeg(from, to) } },
 ) {
     /** Audio files from this computer kept in the Inbox (Inbox phase 2). */
     val inboxAudio = com.gpo.yoin.desktop.data.InboxAudioFiles(inboxAudioDir)
+
+    /** Screenshots and photos kept in the Inbox (YOI-97). */
+    val inboxImages = com.gpo.yoin.desktop.data.InboxImageFiles(inboxImageDir, pictureConverter)
+
+    /** Pictures whose words are being read, and whose names are being looked up (YOI-97). */
+    val inboxReadingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+    val inboxLookingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
 
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
@@ -885,6 +904,12 @@ class YoinApp(
 
     /** ⌘2, View › Library: the Library full screen (the one Library: there is no Library page). */
     fun showLibrary() = nav.setLibraryFullScreen(true)
+
+    /** The Library panel's Inbox chip: the Library full screen on its Inbox (the panel is too narrow for the scrapbook). */
+    fun showInbox() {
+        store.settings { it.copy(libraryFilter = com.gpo.yoin.desktop.pages.LibraryFilter.INBOX.name) }
+        nav.setLibraryFullScreen(true)
+    }
 
     /** ⌘1, the Home key, View › Home: Home — on Home under the full-screen Library, the Library steps back (no new place). */
     fun showHome() {

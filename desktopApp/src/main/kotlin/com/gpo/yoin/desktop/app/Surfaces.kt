@@ -34,6 +34,9 @@ object Anchors {
     /** Settings' Backup and migration rows (their one-time tip rings them). */
     const val SETTINGS_BACKUP = "settings.backup"
 
+    /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
+    const val INBOX_PICTURE_MORE = "inbox.picture.more"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
 
