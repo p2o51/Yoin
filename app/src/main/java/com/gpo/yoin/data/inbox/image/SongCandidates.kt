@@ -88,8 +88,8 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     // ── Labelled lines ──────────────────────────────────────────────────────────────────────────
 
-    private val TITLE_LABEL = Regex("""^\s*(?:歌名|歌曲名?|曲名|单曲|單曲|曲目|タイトル|楽曲|Song|Title|Track)\s*[:：]\s*(.+)$""", RegexOption.IGNORE_CASE)
-    private val ARTIST_LABEL = Regex("""^\s*(?:歌手|演唱|演唱者|艺人|藝人|艺术家|歌|アーティスト|Artist|Singer|By)\s*[:：]\s*(.+)$""", RegexOption.IGNORE_CASE)
+    private val TITLE_LABEL = Regex("""^\s*(?:歌名|歌曲名?|曲名|单曲|單曲|曲目|タイトル|楽曲|곡명|제목|노래|Song|Title|Track)\s*[:：]\s*(.+)$""", RegexOption.IGNORE_CASE)
+    private val ARTIST_LABEL = Regex("""^\s*(?:歌手|演唱|演唱者|艺人|藝人|艺术家|歌|アーティスト|가수|아티스트|Artist|Singer|By)\s*[:：]\s*(.+)$""", RegexOption.IGNORE_CASE)
 
     private fun labeled(lines: List<OcrLine>): List<SongCandidate> {
         val titles = lines.withIndex().mapNotNull { (i, l) -> TITLE_LABEL.find(l.text)?.groupValues?.get(1)?.let { it to i } }
@@ -100,12 +100,15 @@ object RuleSongExtractor : SongCandidateExtractor {
         }
     }
 
-    // ── Possessives: 米津玄師的《…》, YOASOBIの「…」, YOASOBI「…」 ────────────────────────────────────
+    // ── Possessives: 米津玄師的《…》, YOASOBIの「…」, 아이유의 ‘밤편지’, YOASOBI「…」 ────────────────────────────────────
 
-    private const val OPEN = "《「『“\"〈＂"
-    private const val CLOSE = "》」』”\"〉＂"
-    private val BRACKETS = listOf("《" to "》", "「" to "」", "『" to "』", "“" to "”", "\"" to "\"", "〈" to "〉", "＂" to "＂", "【" to "】")
-    private val POSSESSIVE = Regex("""([^\s，。、,.!！?？:：;；《「『“"〈＂（）()]{1,24}?)\s*(的|の)?\s*[《「『“"〈＂]([^《》「」『』“”"〈〉＂]{1,40})[》」』”"〉＂]""")
+    // ‘…’: Korean writes song titles in single quotes ("아이유의 ‘밤편지’").
+    private const val OPEN = "《「『“\"〈＂‘"
+    private const val CLOSE = "》」』”\"〉＂’"
+    private val BRACKETS = listOf(
+        "《" to "》", "「" to "」", "『" to "』", "“" to "”", "\"" to "\"", "〈" to "〉", "＂" to "＂", "【" to "】", "‘" to "’",
+    )
+    private val POSSESSIVE = Regex("""([^\s，。、,.!！?？:：;；《「『“"〈＂‘（）()]{1,24}?)\s*(的|の|의)?\s*[《「『“"〈＂‘]([^《》「」『』“”"〈〉＂‘’]{1,40})[》」』”"〉＂’]""")
 
     /** Words that end what came before the artist in a sentence ("随机到米津玄師的《…》": the artist after 到). */
     private val LEAD_INS = listOf(
@@ -134,6 +137,9 @@ object RuleSongExtractor : SongCandidateExtractor {
         val katakana = Regex("""[゠-ヿ]+$""").find(trimmed)?.value
         if (katakana != null && katakana.length >= 2) return katakana
         if (!withParticle) return null
+        // Korean spaces its words: the last one, Hangul, before 의 ("출근길에 아이유의 ‘…’" → "아이유").
+        val hangul = Regex("""[가-힣]+$""").find(trimmed)?.value
+        if (hangul != null && hangul.length >= 2) return hangul
         var start = 0
         for (lead in LEAD_INS) {
             val at = trimmed.lastIndexOf(lead)
@@ -198,7 +204,7 @@ object RuleSongExtractor : SongCandidateExtractor {
         val title = a.substring(open + 1) + b.substring(0, close)
         val particle = a.substring(0, open).trimEnd()
         val artist = when {
-            particle.endsWith("的") || particle.endsWith("の") -> artistBefore(particle.dropLast(1), withParticle = true)
+            particle.endsWith("的") || particle.endsWith("の") || particle.endsWith("의") -> artistBefore(particle.dropLast(1), withParticle = true)
             else -> artistBefore(particle, withParticle = false)
         }
         SongCandidate(title, artist, if (artist != null) CandidateRule.Possessive else CandidateRule.Bracketed, listOf(i, i + 1))
@@ -232,7 +238,7 @@ object RuleSongExtractor : SongCandidateExtractor {
         val a = artist?.trim()?.trim(*TRIM_MARKS)?.takeIf { it.isNotEmpty() && !ImageNoise.isNoise(it) }
         // A single character is a title only when it was put in brackets (《糸》).
         val bracketed = rule == CandidateRule.Bracketed || rule == CandidateRule.Possessive
-        if (t.isEmpty() || t.length > MAX_TITLE || (ImageNoise.isNoise(t) && !(bracketed && ImageNoise.isSingleHan(t)))) return null
+        if (t.isEmpty() || t.length > MAX_TITLE || (ImageNoise.isNoise(t) && !(bracketed && ImageNoise.isSingleSyllable(t)))) return null
         return copy(title = t, artist = a)
     }
 
@@ -245,7 +251,7 @@ object RuleSongExtractor : SongCandidateExtractor {
 object ImageNoise {
     private val NUMBERISH = Regex("""^[\d\s.,:：/\-+%·万千百亿wWkKmM]+$""")
     private val TIME = Regex("""^\d{1,2}[:：]\d{2}(?:[:：]\d{2})?$""")
-    private val COUNTED = Regex("""^(?:赞|评论|转发|收藏|分享|回复|播放|喜欢|点赞|弹幕|关注|粉丝|Likes?|Comments?|Shares?|Plays?)?\s*[\d.,]+\s*[万千wWkK]?\s*(?:赞|评论|转发|收藏|分享|回复|播放|次播放|人喜欢|条评论|万|千|likes?|comments?|shares?|plays?|views?)?$""", RegexOption.IGNORE_CASE)
+    private val COUNTED = Regex("""^(?:赞|评论|转发|收藏|分享|回复|播放|喜欢|点赞|弹幕|关注|粉丝|좋아요|댓글|공유|조회수|재생|Likes?|Comments?|Shares?|Plays?)?\s*[\d.,]+\s*[万千만천wWkK]?\s*(?:赞|评论|转发|收藏|分享|回复|播放|次播放|人喜欢|条评论|万|千|회|개|likes?|comments?|shares?|plays?|views?)?$""", RegexOption.IGNORE_CASE)
 
     /** What apps put around a post or a player: never a song's name. */
     val UI_WORDS: Set<String> = setOf(
@@ -253,6 +259,8 @@ object ImageNoise {
         "评论区", "私信", "首页", "发现", "我的", "消息", "搜索", "返回", "完成", "取消", "全部", "热门", "最新", "推荐",
         "微博正文", "正文", "动态", "粉丝", "置顶", "展开", "收起", "查看更多", "打开", "链接", "网页链接", "相关推荐",
         "单曲循环", "列表循环", "随机播放", "下一首", "上一首", "播放列表", "立即播放", "加入歌单", "音质", "会员",
+        "좋아요", "댓글", "공유", "팔로우", "팔로잉", "구독", "재생", "일시정지", "다음 곡", "이전 곡", "더보기", "가사", "답글", "저장",
+        "다운로드", "검색", "홈", "보관함", "재생목록",
         "いいね", "フォロー", "リポスト", "返信", "シェア", "コメント", "再生", "ダウンロード", "歌詞", "もっと見る",
         "like", "likes", "share", "comment", "comments", "follow", "following", "repost", "reply", "play", "more", "lyrics",
         "pause", "next", "previous", "shuffle", "repeat", "queue", "download", "home", "search", "library", "now playing",
@@ -270,6 +278,10 @@ object ImageNoise {
     }
 
     fun isSingleHan(text: String): Boolean = text.length == 1 && Character.UnicodeScript.of(text[0].code) == Character.UnicodeScript.HAN
+
+    /** One Chinese character or one Hangul syllable: a whole title when it is bracketed (《糸》, ‘봄’). */
+    fun isSingleSyllable(text: String): Boolean =
+        isSingleHan(text) || (text.length == 1 && Character.UnicodeScript.of(text[0].code) == Character.UnicodeScript.HANGUL)
 
     /** Case, width and spaces folded: the same name however it was typed or read. */
     fun fold(text: String): String = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)

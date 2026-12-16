@@ -171,6 +171,7 @@ cast-framework = { group = "com.google.android.gms", name = "play-services-cast-
 genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "genaiPrompt" }
 mlkit-text-recognition-chinese = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition-chinese", version.ref = "mlkitTextRecognitionPlay" }
 mlkit-text-recognition-japanese = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition-japanese", version.ref = "mlkitTextRecognitionPlay" }
+mlkit-text-recognition-korean = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition-korean", version.ref = "mlkitTextRecognitionPlay" }
 genai-schema-compiler = { group = "com.google.mlkit", name = "genai-schema-compiler", version.ref = "genaiSchemaCompiler" }
 
 # Google authorization (cloud sync)

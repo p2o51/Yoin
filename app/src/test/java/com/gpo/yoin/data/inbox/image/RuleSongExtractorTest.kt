@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The song names read out of a screenshot's text (YOI-97): Chinese and Japanese posts, players and share cards. */
+/** The song names read out of a screenshot's text (YOI-97): Chinese, Japanese and Korean posts, players and share cards. */
 class RuleSongExtractorTest {
 
     private fun lines(vararg text: String): OcrText =
@@ -64,6 +64,45 @@ class RuleSongExtractorTest {
         val found = RuleSongExtractor.extract(text)
         assertEquals("夜に駆ける" to "YOASOBI", found.first().title to found.first().artist)
         assertEquals(CandidateRule.Layout, found.first().rule)
+    }
+
+    @Test
+    fun should_readHangulTitleOverArtist_when_aKoreanPlayerShowsThemByLetterSize() {
+        // A Melon-style now-playing card: the Hangul title large, the group a little smaller below, then buttons.
+        val text = OcrText(
+            listOf(
+                OcrLine("빌려온 고양이", left = 80, top = 900, right = 640, bottom = 960),
+                OcrLine("ILLIT (아일릿)", left = 80, top = 975, right = 420, bottom = 1011),
+                OcrLine("좋아요 1.2만", left = 80, top = 1200, right = 300, bottom = 1230),
+                OcrLine("가사", left = 400, top = 1200, right = 470, bottom = 1230),
+                OcrLine("다음 곡", left = 560, top = 1200, right = 680, bottom = 1230),
+            ),
+        )
+        val found = RuleSongExtractor.extract(text)
+        val top = found.first()
+        assertEquals("빌려온 고양이", top.title)
+        assertEquals("ILLIT (아일릿)", top.artist)
+        assertEquals(CandidateRule.Layout, top.rule)
+        assertTrue(found.toString(), found.none { it.title == "좋아요 1.2만" || it.title == "가사" || it.title == "다음 곡" })
+    }
+
+    @Test
+    fun should_readArtistAndTitle_when_koreanPostUsesUiAndSingleQuotes() {
+        val found = extract(
+            lines(
+                "출근길에 아이유의 ‘밤편지’ 듣는 중",
+                "요즘 ILLIT ‘Magnetic’ 무한 반복",
+                "곡명: 봄날",
+                "가수: 방탄소년단",
+                "댓글 128",
+            ),
+        )
+        assertTrue(found.toString(), "밤편지" to "아이유" in found)
+        assertTrue(found.toString(), "Magnetic" to "ILLIT" in found)
+        assertTrue(found.toString(), "봄날" to "방탄소년단" in found)
+        assertTrue(found.toString(), found.none { it.first == "댓글 128" })
+        // One bracketed Hangul syllable is a whole title, as 《糸》 is.
+        assertTrue(extract(lines("오늘의 노래 ‘봄’")).toString(), extract(lines("오늘의 노래 ‘봄’")).any { it.first == "봄" })
     }
 
     @Test

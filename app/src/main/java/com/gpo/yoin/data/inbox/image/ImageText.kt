@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.inbox.image
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -10,7 +11,10 @@ import kotlinx.serialization.json.Json
  * from its artist (a little smaller, just below), and lets the opened image mark where a song was read.
  */
 
-/** One line of text in the picture: [left]..[right] × [top]..[bottom] in the kept copy's pixels. */
+/**
+ * One line of text in the picture: [left]..[right] × [top]..[bottom] in the kept copy's pixels. [confidence] is the
+ * recognizer's own (0..1), used only while merging the recognizers' readings and never stored.
+ */
 @Serializable
 data class OcrLine(
     val text: String,
@@ -18,6 +22,7 @@ data class OcrLine(
     val top: Int,
     val right: Int,
     val bottom: Int,
+    @Transient val confidence: Float = 1f,
 ) {
     val height: Int get() = (bottom - top).coerceAtLeast(1)
     val width: Int get() = (right - left).coerceAtLeast(1)
@@ -52,30 +57,25 @@ data class OcrText(val lines: List<OcrLine>) {
 }
 
 /**
- * The Chinese and the Japanese recognizer each read the whole picture (one recognizer reads one script well); this
- * keeps one reading of each line. Where both read the same place, the one with kana wins when either has kana (a
- * Japanese title read by the Chinese model loses its kana), else the Chinese one (it reads simplified Chinese and
- * Latin letters better). Lines only one model saw are kept. The result is in reading order: top to bottom, then left
+ * The Chinese, Japanese and Korean recognizers each read the whole picture (one recognizer reads one script well);
+ * this keeps one reading of each line. Where they read the same place, the one with kana wins when either has kana (a
+ * Japanese title read by the Chinese model loses its kana); then a Korean reading with Hangul over one without, when
+ * the Korean model is at least as sure of it (surer, over one with kana); else the Chinese one (it reads simplified Chinese and Latin letters
+ * better). Lines only one model saw are kept. The result is in reading order: top to bottom, then left
  * to right for lines on the same row.
  */
 object OcrMerge {
     /** Two boxes this much on top of each other are one line read twice. */
     private const val SAME_PLACE = 0.5f
 
-    fun merge(chinese: List<OcrLine>, japanese: List<OcrLine>): List<OcrLine> {
-        val taken = BooleanArray(japanese.size)
-        val merged = ArrayList<OcrLine>(chinese.size + japanese.size)
-        for (zh in chinese) {
-            val twin = japanese.indices
-                .filter { !taken[it] && japanese[it].overlap(zh) >= SAME_PLACE }
-                .maxByOrNull { japanese[it].overlap(zh) }
-            if (twin == null) {
-                merged += zh
-                continue
-            }
-            taken[twin] = true
-            val ja = japanese[twin]
-            merged += when {
+    /**
+     * One line list from the recognizers' readings of the same picture. Where two read the same place: the reading
+     * with kana over one without (Japanese), then the one with Hangul over one without when the Korean model is as
+     * sure (surer, over kana), else the Chinese model's.
+     */
+    fun merge(chinese: List<OcrLine>, japanese: List<OcrLine>, korean: List<OcrLine> = emptyList()): List<OcrLine> {
+        val withJapanese = overlay(chinese, japanese) { zh, ja ->
+            when {
                 hasKana(ja.text) && !hasKana(zh.text) -> ja
                 hasKana(zh.text) -> zh
                 // Neither has kana: the Chinese model's, unless it read less of the line.
@@ -83,8 +83,36 @@ object OcrMerge {
                 else -> zh
             }
         }
-        japanese.indices.filterNot { taken[it] }.forEach { merged += japanese[it] }
-        return readingOrder(merged.filter { it.text.isNotBlank() })
+        val withKorean = overlay(withJapanese, korean) { base, ko ->
+            // Only the Korean model writes Hangul, but it writes any line as Hangul: its reading wins where it is at
+            // least as sure as the other (surer than a reading with kana, which is Japanese more often than not).
+            val surer = if (hasKana(base.text)) ko.confidence > base.confidence else ko.confidence >= base.confidence
+            when {
+                hasHangul(ko.text) && !hasHangul(base.text) && surer -> ko
+                base.text.isBlank() -> ko
+                else -> base
+            }
+        }
+        return readingOrder(withKorean.filter { it.text.isNotBlank() })
+    }
+
+    /** [base]'s lines, each one [other] also read in the same place settled by [pick]; then [other]'s own. */
+    private fun overlay(base: List<OcrLine>, other: List<OcrLine>, pick: (OcrLine, OcrLine) -> OcrLine): List<OcrLine> {
+        val taken = BooleanArray(other.size)
+        val merged = ArrayList<OcrLine>(base.size + other.size)
+        for (line in base) {
+            val twin = other.indices
+                .filter { !taken[it] && other[it].overlap(line) >= SAME_PLACE }
+                .maxByOrNull { other[it].overlap(line) }
+            if (twin == null) {
+                merged += line
+                continue
+            }
+            taken[twin] = true
+            merged += pick(line, other[twin])
+        }
+        other.indices.filterNot { taken[it] }.forEach { merged += other[it] }
+        return merged
     }
 
     /** Top to bottom; lines whose middles share a row, left to right. */
@@ -107,4 +135,6 @@ object OcrMerge {
     }
 
     fun hasKana(text: String): Boolean = text.any { it in '぀'..'ヿ' && it != '・' && it != 'ー' }
+
+    fun hasHangul(text: String): Boolean = text.any { it in '가'..'힣' || it in 'ᄀ'..'ᇿ' || it in 'ㄱ'..'ㆎ' }
 }

@@ -420,7 +420,7 @@
              Japanese models with the app rather than on the first screenshot. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr_chinese,ocr_japanese" />
+            android:value="ocr_chinese,ocr_japanese,ocr_korean" />
 
         <!-- Files handed to other apps via the share sheet (lyrics image card:
              ui/nowplaying/LyricsShareCard.kt, paths in res/xml/file_paths.xml). -->
