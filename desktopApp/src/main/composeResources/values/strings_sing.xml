@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sing (karaoke, the Mac only: the vocal separated on this Mac). The wording is Android's (np_sing, np_cd_exit_sing,
+         np_cd_sing_vocal_volume, strings_sing.xml); the cache entry and the preparing tip are the desktop's own. -->
+    <string name="sing">Sing</string>
+    <string name="sing_exit">Exit Sing</string>
+    <string name="sing_vocal_volume">Vocal volume</string>
+    <string name="sing_preparing">Preparing Sing…</string>
+    <string name="sing_unavailable_provider">Sing works with Navidrome and downloaded songs.</string>
+    <string name="sing_unavailable_no_source">This song can't be read for Sing right now.</string>
+    <string name="sing_failed_model">Couldn't load the Sing model.</string>
+    <string name="sing_failed_generic">Couldn't prepare Sing for this song.</string>
+    <string name="mb_sing">Sing</string>
+    <string name="settings_sing_cache">Sing cache</string>
+    <string name="settings_sing_cache_clear">Clear</string>
+    <string name="settings_sing_cache_cleared">Sing cache cleared</string>
+    <string name="settings_sing_cache_note">Vocals are separated on this Mac and never leave it. A song sung before is kept here, so it's ready at once.</string>
+</resources>

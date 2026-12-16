@@ -264,7 +264,7 @@ class MacDesktopPlayer(
             // Gapless: what follows the song is rewritten in place for the new order (nothing for repeat one, which
             // the engine plays again by itself); an unchanged next song keeps what it preloaded.
             val end = if (mode.repeatOne) index + 1 else runEnd(_state.value.queue, index, seg.engine)
-            native.replaceAfter(seg.engine, engineCurrent + 1, (index + 1 until end).map { itemFor(_state.value.queue[it]) })
+            native.replaceAfter(seg.engine, engineCurrent + 1, (index + 1 until end).map { sentItem(_state.value.queue[it]) })
             segment = Segment(seg.engine, start = index, end = end, base = index - engineCurrent)
         } else {
             // A segment that already refused an edit: end after this track, and go on from there.
@@ -403,7 +403,7 @@ class MacDesktopPlayer(
         val seg = segment ?: return
         if (finished || at > seg.end || at < seg.start) return
         if (!mode.repeatOne && !seg.sealed && tracks.all { engineFor(it) == seg.engine }) {
-            native.insert(seg.engine, at - seg.base, tracks.map { itemFor(it) })
+            native.insert(seg.engine, at - seg.base, tracks.map { sentItem(it) })
             segment = seg.copy(end = seg.end + tracks.size)
         } else if (at < seg.end) {
             native.remove(seg.engine, at - seg.base, seg.end - at)
@@ -483,7 +483,8 @@ class MacDesktopPlayer(
         }
         segment?.takeIf { it.engine != seg.engine }?.let { native.stop(it.engine) }
         segment = seg
-        val items = (seg.start until seg.end).map { itemFor(queue[it]) }
+        sentItems.clear()
+        val items = (seg.start until seg.end).map { sentItem(queue[it]) }
         if (seg.engine == MacEngine.AV) {
             native.setVolume(MacEngine.AV, volume)
             // Before the items: each one gets its gain as it is made.
@@ -843,6 +844,28 @@ class MacDesktopPlayer(
 
     /** [track]'s engine item at the quality chosen now. */
     private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality, playable, localAudio)
+
+    /** The item each AV song was last given to the engine as (by its stream URL): what Sing binds its vocal to. */
+    private val sentItems = HashMap<String, String>()
+
+    /** [itemFor], for an item that goes to the engine now (remembered for [currentAvItem]). */
+    private fun sentItem(track: DesktopTrack): String = itemFor(track).also { item ->
+        if (engineFor(track) == MacEngine.AV) track.streamUrl?.let { url -> sentItems[url] = item }
+    }
+
+    /** The song the AV engine plays: [item] is the URL it was given (a stream, or a file kept on this computer). */
+    data class AvItem(val track: DesktopTrack, val item: String)
+
+    /** The current song when the AV engine plays it (Sing, `player/sing/`); null for MusicKit, or nothing loaded. */
+    fun currentAvItem(): AvItem? = locked {
+        val seg = segment ?: return@locked null
+        if (seg.engine != MacEngine.AV || released) return@locked null
+        val s = _state.value
+        if (s.index !in seg.start until seg.end) return@locked null
+        val track = s.queue.getOrNull(s.index) ?: return@locked null
+        val item = track.streamUrl?.let(sentItems::get) ?: return@locked null
+        AvItem(track, item)
+    }
 
     internal companion object {
         const val RESTART_THRESHOLD_MS = 3_000L

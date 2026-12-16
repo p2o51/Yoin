@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 唱歌（卡拉 OK，仅 Mac：人声在这台 Mac 上分离）。用词同 Android（np_sing、np_cd_exit_sing、np_cd_sing_vocal_volume、
+         strings_sing.xml）；缓存条目和准备中的提示是桌面版自己的。 -->
+    <string name="sing">唱歌</string>
+    <string name="sing_exit">退出唱歌</string>
+    <string name="sing_vocal_volume">人声音量</string>
+    <string name="sing_preparing">正在准备唱歌…</string>
+    <string name="sing_unavailable_provider">跟唱支持 Navidrome 和已下载的歌曲。</string>
+    <string name="sing_unavailable_no_source">现在读不到这首歌，无法跟唱。</string>
+    <string name="sing_failed_model">跟唱模型加载失败。</string>
+    <string name="sing_failed_generic">这首歌的跟唱没能准备好。</string>
+    <string name="mb_sing">唱歌</string>
+    <string name="settings_sing_cache">唱歌缓存</string>
+    <string name="settings_sing_cache_clear">清除</string>
+    <string name="settings_sing_cache_cleared">已清除唱歌缓存</string>
+    <string name="settings_sing_cache_note">人声在这台 Mac 上分离，不会离开这台电脑。唱过的歌会留在这里，下次立刻就能唱。</string>
+</resources>

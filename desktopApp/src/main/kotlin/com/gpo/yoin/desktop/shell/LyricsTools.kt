@@ -151,6 +151,8 @@ fun LyricsToolPill(
                         modifier = Modifier.testTag(LyricsToolTags.SELECT), enabled = hasLines,
                         size = keySize, iconSize = iconSize, tipAbove = tipAbove,
                     )
+                    // Sing (the Mac): the 5th key, or its capsule while on.
+                    SingKey(app, keySize, iconSize, tipAbove)
                 }
             }
         }

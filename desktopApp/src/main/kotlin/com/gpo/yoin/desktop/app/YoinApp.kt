@@ -224,6 +224,8 @@ class YoinApp(
     /** Turns a picture Skia can't open (HEIC) into a JPEG: ImageIO on a Mac, none elsewhere. */
     pictureConverter: ((java.nio.file.Path, java.nio.file.Path) -> Boolean)? =
         com.gpo.yoin.desktop.mac.MacPictures.instance?.let { mac -> { from, to -> mac.toJpeg(from, to) } },
+    /** Sing (karaoke, `player/sing/`): the Mac's Swift player only; null on Windows, in tests, or without the library. */
+    val sing: com.gpo.yoin.desktop.player.sing.DesktopSingController? = null,
 ) {
     /** Audio files from this computer kept in the Inbox (Inbox phase 2). */
     val inboxAudio = com.gpo.yoin.desktop.data.InboxAudioFiles(inboxAudioDir)
@@ -523,6 +525,7 @@ class YoinApp(
         storeNotices()
         connectActiveAccount()
         wireDownloads()
+        sing?.onFailure = { reason -> launch { showSnack(getString(com.gpo.yoin.desktop.shell.singFailureText(reason))) } }
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
         player.notices.onEach(::playerNotice).launchIn(scope)
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)

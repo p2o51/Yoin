@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.player.PlayMode
+import com.gpo.yoin.desktop.player.sing.SingAvailability
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.mb_report_problem_win
 import com.gpo.yoin.desktop.res.app_about_title
@@ -50,6 +51,7 @@ import com.gpo.yoin.desktop.res.mb_select_all
 import com.gpo.yoin.desktop.res.mb_shortcuts
 import com.gpo.yoin.desktop.res.mb_show_panel
 import com.gpo.yoin.desktop.res.mb_shuffle
+import com.gpo.yoin.desktop.res.mb_sing
 import com.gpo.yoin.desktop.res.mb_undo
 import com.gpo.yoin.desktop.res.mb_view
 import com.gpo.yoin.desktop.res.mb_volume_down
@@ -255,7 +257,7 @@ object MacMenus {
                         action = main { item?.let { app.requestAddToPlaylist(it, Anchors.HEART) } },
                     ),
                     MenuCommand("playback.note", Res.string.mb_write_note, MenuKey(KeyEvent.VK_N), enabled = current != null, action = main { app.writeNoteNow() }),
-                ),
+                ) + singCommands(app),
             ),
             TopMenu(
                 "window", Res.string.mb_window,
@@ -286,6 +288,18 @@ object MacMenus {
                     // The Mac's About is in the app menu; Windows has none, so it closes Help (YOI-75).
                     listOf(MenuSeparator("help.s2"), MenuCommand("help.about", Res.string.app_about_title, action = w::showAbout))
                 },
+            ),
+        )
+    }
+
+    /** Playback › Sing (the Mac's player only; nothing on Windows): on / off for the playing song, checked while on. */
+    private fun singCommands(app: YoinApp): List<MenuEntry> {
+        val sing = app.sing ?: return emptyList()
+        return listOf(
+            MenuSeparator("playback.s4"),
+            MenuCommand(
+                "playback.sing", Res.string.mb_sing, enabled = sing.enabled || sing.availability is SingAvailability.Available,
+                checked = sing.enabled, action = sing::toggle,
             ),
         )
     }

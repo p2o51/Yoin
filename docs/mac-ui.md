@@ -916,7 +916,19 @@ Android's `LyricsActionBar` + selection bar + search sheet, in the desktop's idi
 - **YOI-70**: dragging the progress bar shows the lyrics at the drag point live (panel and Focus). No slide-up cancel:
   the desktop bar seeks on press (YOI-61).
 - **Menus**: View › Find Lyrics…, Select Lyrics, Edit Lyrics… (no chords). The ? sheet lists ⌘C and ⇧ click · drag.
-- Not ported: Sing (Android only), the card's other layouts / tones / Story format.
+- Not ported: the card's other layouts / tones / Story format.
+- **Sing** (the Mac only; Android's lyrics Sing key; design/hifi `lyrics.html` `sing=`): the lyric tools' last key
+  (`shell/SingKey.kt`, in the pill of the right panel's Lyrics tab and of Focus). Off, the mic key ("Sing"); on, the
+  short capsule (124 × 52 scaled to the pill's keys): a surfaceVariant track, the primary fill at the vocal level, the
+  detent notch at the default 12 % (`SingGainCurve`), the mic on its left = Exit Sing. Click or drag along it (or the
+  wheel) sets the level, snapping to 12 % near it; no % text. While the vocal is being separated the fill is faint and the
+  tip says "Preparing Sing…"; once the vocal covers the next 4 s it turns solid and the vocal glides out over 950 ms.
+  With Sing on and an Apple Music song playing, the capsule stays, its tip "Sing works with Navidrome and downloaded
+  songs."; the next Navidrome song is sung. The key shows only for a Navidrome / Subsonic song (or with Sing already on):
+  none for Apple Music or Spotify, as on Android; none on Windows (Sing there is phase 2). Playback › Sing toggles it
+  (checked while on); Settings › Playback › Sing cache shows the separated vocals kept and Clear. A failure turns Sing
+  off with a toast (Android's "Couldn't prepare Sing for this song." / "Couldn't load the Sing model.") and a red mic for
+  a moment. Engine and audio: [`mac-player.md`](mac-player.md#sing).
 - Tests: `DesktopLyricsTest` (pick rules, copy text, apply kept and preferred, manual, prefetch, follow),
   `LyricToolsUiTest` (pill, select / copy / drag / menu, Find lyrics, Edit, card export, empty state, Focus; PNGs).
 
