@@ -248,6 +248,56 @@ interface InboxDao {
     @Query("UPDATE inbox_originals SET expiredAt = :at WHERE entryId = :entryId")
     suspend fun setOriginalExpired(entryId: String, at: Long?)
 
+    // ── Screenshots and photos kept in the Inbox (YOI-97) ─────────────────────────────────────────────
+
+    @Query("SELECT * FROM inbox_images WHERE entryId = :entryId")
+    suspend fun image(entryId: String): InboxImageRow?
+
+    @Query("SELECT * FROM inbox_images WHERE entryId = :entryId")
+    fun observeImage(entryId: String): Flow<InboxImageRow?>
+
+    /** The images of the listed entries. */
+    @Query("SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'inbox'")
+    fun observeListedImages(): Flow<List<InboxImageRow>>
+
+    @Query("SELECT * FROM inbox_images")
+    suspend fun images(): List<InboxImageRow>
+
+    /** Listed images whose text isn't read yet, or whose names haven't been looked for yet, oldest first. */
+    @Query(
+        "SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'inbox' " +
+            "AND (i.textState = 'pending' OR (i.textState = 'read' AND i.songsState = 'pending')) ORDER BY e.listedAt ASC",
+    )
+    suspend fun listedImagesToWork(): List<InboxImageRow>
+
+    @Query("UPDATE inbox_images SET textState = 'pending' WHERE textState = 'failed'")
+    suspend fun retryFailedImages()
+
+    @Query("SELECT * FROM inbox_images WHERE contentHash = :hash LIMIT 1")
+    suspend fun imageByHash(hash: String): InboxImageRow?
+
+    @Upsert
+    suspend fun upsertImage(row: InboxImageRow)
+
+    @Query("DELETE FROM inbox_images WHERE entryId = :entryId")
+    suspend fun deleteImage(entryId: String)
+
+    @Query(
+        "UPDATE inbox_images SET textState = :state, text = :text, linesJson = :linesJson, readAt = :at, " +
+            "songsState = 'pending', songsJson = NULL, checkedAt = NULL WHERE entryId = :entryId",
+    )
+    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long)
+
+    @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE entryId = :entryId")
+    suspend fun setImageSongs(entryId: String, state: String, songsJson: String?, at: Long)
+
+    /** 清除识别结果: back to not read, so it is read again (or left, if the listener only wanted it gone). */
+    @Query(
+        "UPDATE inbox_images SET textState = :state, text = NULL, linesJson = NULL, readAt = NULL, " +
+            "songsState = 'pending', songsJson = NULL, checkedAt = NULL WHERE entryId = :entryId",
+    )
+    suspend fun clearImageReading(entryId: String, state: String)
+
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")
     fun changes(): Flow<Long>

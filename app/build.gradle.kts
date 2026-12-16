@@ -401,6 +401,9 @@ dependencies {
     implementation(libs.cast.framework)
     implementation(libs.genai.prompt)
     ksp(libs.genai.schema.compiler)
+    // The Inbox's screenshots (YOI-97): text read on the device, Chinese and Japanese, models from Play services.
+    implementation(libs.mlkit.text.recognition.chinese)
+    implementation(libs.mlkit.text.recognition.japanese)
     // Google authorization for optional Drive appDataFolder cloud sync
     // The Inbox's album barcode scan: Google's code scanner (its own camera UI from Play services, no
     // CAMERA permission and no camera code in Yoin), reading EAN / UPC only.

@@ -58,6 +58,13 @@ class InboxCoordinator(
     suspend fun undo(result: InboxAddResult) = outlivingThePage { repository.undo(result) }
 
     /**
+     * A song found in an Inbox picture (YOI-97) put in [profileId]'s library, as an entry's 加入资料库 writes. The
+     * picture's entry stays: it may hold more songs.
+     */
+    suspend fun addSong(profileId: String, id: MediaId): Result<Unit> =
+        outlivingThePage { writer.add(profileId, InboxKind.Song, id) }
+
+    /**
      * Searches every account [entryId] has no answer from yet. Not for an entry that isn't looked for per account
      * ([InboxEntry.matchable]: a playlist, an artist, a shared link not read yet).
      */

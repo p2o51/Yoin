@@ -37,6 +37,10 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.YoinApplication
 import android.net.Uri
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.sharedImageOf
+import com.gpo.yoin.ui.inbox.image.InboxImageActivity
 import android.provider.OpenableColumns
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxAudioFiles
@@ -87,7 +91,7 @@ class ShareToInboxActivity : ComponentActivity() {
         val state = model.session ?: when {
             savedInstanceState != null -> null
             text != null -> model.start(text)
-            files.isNotEmpty() -> model.startFiles(files.map(::sharedAudioOf), sourceAppName())
+            files.isNotEmpty() -> startFiles(files)
             else -> null
         }
         if (state == null) {
@@ -109,7 +113,22 @@ class ShareToInboxActivity : ComponentActivity() {
         }
         if (files.isEmpty()) return
         setIntent(intent)
-        show(model.startFiles(files.map(::sharedAudioOf), sourceAppName()))
+        show(startFiles(files, again = true))
+    }
+
+    /** Pictures (YOI-97) go in as image entries; anything else as audio. */
+    private fun startFiles(files: List<Uri>, again: Boolean = false): StateFlow<ShareToInboxState> {
+        val images = files.filter { isImage(it) }
+        return if (images.isNotEmpty()) {
+            model.startImages(images.map { sharedImageOf(contentResolver, it, intent?.type) }, sourceAppName(), again)
+        } else {
+            model.startFiles(files.map(::sharedAudioOf), sourceAppName())
+        }
+    }
+
+    private fun isImage(uri: Uri): Boolean {
+        val type = runCatching { contentResolver.getType(uri) }.getOrNull() ?: intent?.type
+        return type?.startsWith("image/") == true
     }
 
     /** A shared file as the Inbox reads it: its name, type and size from the provider, opened on demand. */
@@ -184,6 +203,12 @@ class ShareToInboxActivity : ComponentActivity() {
         val hooks = dependencies()
         when (state) {
             is ShareToInboxState.Kept -> {
+                // A picture (YOI-97): it opens on its own page, where its songs are.
+                if (state.kind == InboxKind.Image) {
+                    startActivity(InboxImageActivity.intent(this, state.entryId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    finish()
+                    return
+                }
                 // Audio of its own (a Navidrome share, a file): no link Yoin opens; Yoin comes forward to it.
                 val link = state.link ?: run {
                     MainActivity.bringForward(this)
@@ -225,6 +250,9 @@ class ShareToInboxActivity : ComponentActivity() {
     internal class Dependencies(
         val share: (String) -> StateFlow<ShareToInboxState>,
         val shareFiles: (List<InboxAudioFiles.SharedAudio>, String?) -> StateFlow<ShareToInboxState> = { _, _ ->
+            MutableStateFlow(ShareToInboxState.Refused("", ShareToInboxState.Refused.Reason.FileUnreadable))
+        },
+        val shareImages: (List<InboxImages.SharedImage>, String?) -> StateFlow<ShareToInboxState> = { _, _ ->
             MutableStateFlow(ShareToInboxState.Refused("", ShareToInboxState.Refused.Reason.FileUnreadable))
         },
         val openKept: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay,
@@ -328,6 +356,13 @@ class ShareToInboxActivity : ComponentActivity() {
             val label = appName?.let { app.getString(R.string.inbox_original_file_from, it) }
                 ?: app.getString(R.string.inbox_original_file)
             return app.container.shareToInbox.shareFiles(files, appName, label).also { session = it }
+        }
+
+        /** Pictures shared in from [appName] (YOI-97). */
+        fun startImages(images: List<InboxImages.SharedImage>, appName: String?, again: Boolean): StateFlow<ShareToInboxState> {
+            if (!again) session?.let { return it }
+            testDependencies?.let { return it.shareImages(images, appName).also { flow -> session = flow } }
+            return app.container.shareToInbox.shareImages(images, appName, appName).also { session = it }
         }
 
         companion object {

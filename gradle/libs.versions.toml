@@ -61,6 +61,9 @@ kotlinxCoroutines = "1.10.2"
 # On-device Gemini Nano (ML Kit GenAI Prompt API, AICore): Home's lyric highlights & structured output.
 genaiPrompt = "1.0.0-beta5"
 genaiSchemaCompiler = "1.0.0-alpha2"
+# The Inbox's screenshots (YOI-97): ML Kit text recognition v2 through Play services (the models download on
+# demand, ~260 KB each in the APK), Chinese and Japanese.
+mlkitTextRecognitionPlay = "16.0.2"
 
 # Image
 coil = "3.4.0"
@@ -166,6 +169,8 @@ cast-framework = { group = "com.google.android.gms", name = "play-services-cast-
 
 # On-device Gemini Nano
 genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "genaiPrompt" }
+mlkit-text-recognition-chinese = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition-chinese", version.ref = "mlkitTextRecognitionPlay" }
+mlkit-text-recognition-japanese = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition-japanese", version.ref = "mlkitTextRecognitionPlay" }
 genai-schema-compiler = { group = "com.google.mlkit", name = "genai-schema-compiler", version.ref = "genaiSchemaCompiler" }
 
 # Google authorization (cloud sync)

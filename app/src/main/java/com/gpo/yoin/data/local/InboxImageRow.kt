@@ -1,0 +1,55 @@
+package com.gpo.yoin.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+/**
+ * A screenshot or photo kept in the Inbox (YOI-97, the Inbox as a junk drawer): one row per image entry
+ * (`inbox_entries.kind = 'image'`). The picture itself is a copy in the app's own Inbox folder ([filePath]); the
+ * text read off it on the device ([text], [linesJson]) and the songs that text named and Yoin found
+ * ([songsJson]) are kept here so neither is worked out twice.
+ *
+ * Local to this device, like the rest of the Inbox: nothing in cloud sync or backup export reads this table.
+ */
+@Entity(tableName = "inbox_images")
+data class InboxImageRow(
+    @PrimaryKey val entryId: String,
+    /** The copy in the app's Inbox image folder (absolute path). */
+    val filePath: String,
+    val mimeType: String?,
+    val width: Int,
+    val height: Int,
+    val sizeBytes: Long,
+    /** SHA-256 of the copy's bytes: the same picture shared twice is one entry. */
+    val contentHash: String,
+    /** Looks like a screenshot (its name, its shape) rather than a photo. */
+    val screenshot: Boolean,
+    /** The app it was shared from, as it names itself ("微博"); null when picked or not known. */
+    val appName: String?,
+    /**
+     * [TEXT_PENDING], [TEXT_READ], [TEXT_NONE] (read, nothing there), [TEXT_FAILED], or [TEXT_CLEARED] (清除识别结果:
+     * the listener took what was read away; read again only when asked).
+     */
+    val textState: String,
+    /** What was read, line by line in reading order; null until read. */
+    val text: String?,
+    /** The lines with where they sit and how tall their letters are, as JSON ([com.gpo.yoin.data.inbox.image.OcrLine]). */
+    val linesJson: String?,
+    val readAt: Long?,
+    /** [SONGS_PENDING] until the names in [text] have been looked for, then [SONGS_CHECKED]. */
+    val songsState: String,
+    /** Every name looked for and what was found for it, as JSON ([com.gpo.yoin.data.inbox.image.ImageSong]). */
+    val songsJson: String?,
+    val checkedAt: Long?,
+) {
+    companion object {
+        const val TEXT_PENDING = "pending"
+        const val TEXT_READ = "read"
+        const val TEXT_NONE = "none"
+        const val TEXT_FAILED = "failed"
+        const val TEXT_CLEARED = "cleared"
+
+        const val SONGS_PENDING = "pending"
+        const val SONGS_CHECKED = "checked"
+    }
+}

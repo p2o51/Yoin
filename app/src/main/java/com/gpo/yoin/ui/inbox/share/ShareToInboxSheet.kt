@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -123,7 +124,11 @@ private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: 
             SettlingCover(kept, reading, reducedMotion)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val title = kept?.title ?: service?.let { stringResource(R.string.inbox_source_link, it).trim() }.orEmpty()
+                val title = when {
+                    // Pictures (YOI-97): how many went in; their songs are found afterwards, on the device.
+                    kept?.kind == InboxKind.Image -> pluralStringResource(R.plurals.share_inbox_images_kept, kept.count, kept.count)
+                    else -> kept?.title ?: service?.let { stringResource(R.string.inbox_source_link, it).trim() }.orEmpty()
+                }
                 AnimatedContent(
                     targetState = title,
                     transitionSpec = {
@@ -141,6 +146,7 @@ private fun KeptBody(kept: ShareToInboxState.Kept?, onOpen: () -> Unit, onDone: 
                 }
                 val subtitle = when {
                     reading -> stringResource(R.string.share_inbox_reading)
+                    kept?.kind == InboxKind.Image -> stringResource(R.string.share_inbox_image_body)
                     else -> kept?.artist
                 }
                 if (!subtitle.isNullOrBlank()) {
@@ -324,6 +330,7 @@ internal fun refusedWords(reason: ShareToInboxState.Refused.Reason?): Pair<Int, 
     ShareToInboxState.Refused.Reason.NeedsPublicShare -> R.string.share_inbox_needs_public to R.string.share_inbox_needs_public_body
     ShareToInboxState.Refused.Reason.ShareExpired -> R.string.share_inbox_share_expired to R.string.share_inbox_share_expired_body
     ShareToInboxState.Refused.Reason.NotAudio -> R.string.share_inbox_not_audio to R.string.share_inbox_not_audio_body
+    ShareToInboxState.Refused.Reason.NotImage -> R.string.share_inbox_not_image to R.string.share_inbox_not_image_body
     ShareToInboxState.Refused.Reason.FileUnreadable -> R.string.share_inbox_file_failed to R.string.share_inbox_file_failed_body
 }
 
@@ -374,6 +381,7 @@ private fun kindWord(kind: InboxKind): String = stringResource(
         InboxKind.Album -> R.string.inbox_kind_album
         InboxKind.Playlist -> R.string.inbox_kind_playlist
         InboxKind.Artist -> R.string.inbox_kind_artist
+        InboxKind.Image -> R.string.inbox_kind_image
     },
 )
 

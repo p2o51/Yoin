@@ -190,7 +190,7 @@ internal class InboxPlayback(
             scope = container.backgroundScope,
         )
 
-        private suspend fun playMatch(
+        internal suspend fun playMatch(
             container: AppContainer,
             profileId: String,
             kind: InboxKind,

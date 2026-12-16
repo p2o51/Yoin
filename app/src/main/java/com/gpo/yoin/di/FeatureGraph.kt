@@ -405,6 +405,7 @@ internal class FeatureGraph(
             navidrome = com.gpo.yoin.data.inbox.NavidromeShareReader.over(com.gpo.yoin.data.remote.YoinNetworkCore.apiClient),
             ownHosts = ::ownServerHosts,
             audioFiles = inboxAudioFiles,
+            images = { inboxImages },
             artistLine = { artists ->
                 val distinct = artists.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
                 when (distinct.size) {
@@ -433,6 +434,32 @@ internal class FeatureGraph(
             repository = inboxRepository,
             matchMissing = { inboxCoordinator.matchMissing(it) },
         ).also { it.watch(scope) }
+    }
+
+    /**
+     * Screenshots and photos in the Inbox (YOI-97): their copies, the text read off them on the device and the songs
+     * that text names. The worker starts with the first use and runs in the app's scope.
+     */
+    val inboxImages: com.gpo.yoin.data.inbox.image.InboxImages by lazy {
+        val profiles = profileManager()
+        com.gpo.yoin.data.inbox.image.InboxImages(
+            dir = java.io.File(context.noBackupFilesDir, "inbox-images"),
+            repository = inboxRepository,
+            reader = com.gpo.yoin.data.inbox.image.MlKitInboxTextReader(context),
+            finder = com.gpo.yoin.data.inbox.image.ImageSongFinder(
+                object : InboxAccounts {
+                    override suspend fun profiles(): List<Profile> {
+                        val active = profiles.activeProfileId.value
+                        return profiles.profiles.first().sortedByDescending { it.id == active }
+                    }
+
+                    override fun activeProfileId(): String? = profiles.activeProfileId.value
+
+                    override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                        profiles.withSourceFor(profileId, block)
+                },
+            ),
+        ).also { it.start(scope) }
     }
 
     /** The Open in Yoin card's 加入收件箱. */

@@ -14,6 +14,8 @@ import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.recognition.RecognitionError
@@ -85,6 +87,80 @@ data class InboxOriginalUi(
     val playable: Boolean,
 )
 
+/**
+ * A screenshot or photo kept in the Inbox, as the scrapbook shows it (YOI-97): the copy ([filePath]), its shape, and
+ * what reading it found. [stickers] are the songs found for sure (the wall shows two, then "+n"); [reviewCount] those
+ * only likely (待确认, on the opened image only).
+ */
+@Immutable
+data class InboxImageUi(
+    val filePath: String,
+    val width: Int,
+    val height: Int,
+    val screenshot: Boolean,
+    val appName: String?,
+    val reading: InboxImageReading,
+    val stickers: List<InboxStickerUi> = emptyList(),
+    val reviewCount: Int = 0,
+) {
+    /** Height over width, kept within what a scrapbook piece shows (a long screenshot shows its top). */
+    val aspect: Float get() = if (width <= 0 || height <= 0) 1f else (height.toFloat() / width).coerceIn(0.6f, 1.35f)
+}
+
+/** How far reading an image has got. */
+enum class InboxImageReading {
+    /** Its text is being read, or its names looked for. */
+    Working,
+
+    /** Read; songs found, likely, or none. */
+    Done,
+
+    /** No text in it (a photo): Google Lens is the way in. */
+    NoText,
+
+    /** The read failed for now (the models still downloading), or was cleared. */
+    NotRead,
+}
+
+/** A song found in a picture, stuck on its corner. */
+@Immutable
+data class InboxStickerUi(
+    val key: String,
+    val title: String,
+    val artist: String?,
+    val coverUrl: String?,
+    val saved: Boolean,
+)
+
+/** An image's row as the scrapbook shows it; [cover] draws a found song's cover (null when it can't). */
+internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxImageUi {
+    val songs = ImageSong.decode(row.songsJson).filterNot { it.dismissed }
+    val reading = when (row.textState) {
+        InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
+        InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
+        InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
+        else -> if (row.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
+    }
+    return InboxImageUi(
+        filePath = row.filePath,
+        width = row.width,
+        height = row.height,
+        screenshot = row.screenshot,
+        appName = row.appName,
+        reading = reading,
+        stickers = songs.filter { it.found }.map {
+            InboxStickerUi(
+                key = it.key,
+                title = it.title ?: it.candidateTitle,
+                artist = it.artist,
+                coverUrl = cover(it),
+                saved = it.saved,
+            )
+        },
+        reviewCount = songs.count { it.state == ImageSong.REVIEW },
+    )
+}
+
 /** Whether a row's entry is what plays now: its cover shows the playing or paused mark. */
 enum class InboxPlayState { Idle, Playing, Paused }
 
@@ -131,6 +207,8 @@ data class InboxRowUi(
     val original: InboxOriginalUi? = null,
     /** It is what plays now. */
     val playState: InboxPlayState = InboxPlayState.Idle,
+    /** A screenshot or photo (YOI-97): the picture and the songs found in it. */
+    val image: InboxImageUi? = null,
 ) {
     /** A tap on its cover plays it: its own audio, else the version the account in use has. */
     val canPlay: Boolean
@@ -350,6 +428,7 @@ internal fun inboxRows(
     savingPlaylistKeys: Set<InboxSearchKey> = emptySet(),
     originals: Map<String, InboxOriginal> = emptyMap(),
     nowPlaying: InboxNowPlaying? = null,
+    images: Map<String, InboxImageUi> = emptyMap(),
     coverUrl: (InboxEntry) -> String?,
 ): List<InboxRowUi> {
     val ordered = profiles.sortedByDescending { it.id == activeProfileId }
@@ -398,6 +477,7 @@ internal fun inboxRows(
             playlistAccounts = playlistAccountRows,
             original = originals[item.entry.id]?.let(::originalUi),
             playState = playStateOf(item, activeProfileId, nowPlaying),
+            image = images[item.entry.id],
             // A playlist, an artist or a link not read yet isn't looked for per account: no lines.
             accounts = if (!item.entry.matchable) emptyList() else ordered.map { profile ->
                 val match = item.matches[profile.id]
