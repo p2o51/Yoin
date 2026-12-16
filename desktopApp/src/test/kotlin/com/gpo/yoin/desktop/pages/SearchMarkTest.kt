@@ -27,3 +27,18 @@ class SearchMarkTest {
         assertTrue(markedFragment(SearchFragment("words", 3..9), Color.Black).spanStyles.isEmpty(), "a range past the text marks nothing")
     }
 }
+
+/** The score and the note's second keep tertiary where it reads on the row, else take the row's ink. */
+class SearchFigureTest {
+    @Test
+    fun tertiaryStaysWhereItReads_elseTheRowsInk() {
+        val lightRow = Color(0xFFEADDFF)
+        val darkGreen = Color(0xFF386A20)
+        val ink = Color(0xFF21005D)
+        assertEquals(darkGreen, readableOn(darkGreen, lightRow, ink), "light mode unchanged")
+        val paleGreen = Color(0xFFC4EBA5)
+        val lilacRow = Color(0xFFCBB6F7)
+        assertEquals(ink, readableOn(paleGreen, lilacRow, ink), "a pale tint on a light row gives way to the ink")
+        assertTrue(contrast(ink, lilacRow) >= MIN_FIGURE_CONTRAST)
+    }
+}

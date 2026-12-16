@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -158,6 +159,9 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
     val otherAccount = note?.isOtherAccount ?: memory?.isOtherAccount ?: false
     val owner = note?.profileId ?: memory?.album?.profileId
     val opens = open != SearchHitOpen.None
+    // The score and the note's second: tertiary where it reads on the row (light), else the row's own ink (dark, where
+    // the container is light and tertiary a pale tint on it).
+    val figure = remember(c.tertiary, c.primaryContainer, c.onPrimaryContainer) { readableOn(c.tertiary, c.primaryContainer, c.onPrimaryContainer) }
     Row(
         Modifier.widthIn(max = 760.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).testTag(SearchTags.hit(tile.key))
             .background(c.primaryContainer)
@@ -175,7 +179,7 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
                     Text(stringResource(Res.string.search_your_note), style = MaterialTheme.typography.labelMedium, color = c.onPrimaryContainer.copy(alpha = 0.75f))
                     note.positionMs?.takeIf { it > 0L }?.let {
                         Spacer(Modifier.width(8.dp))
-                        Text(MemoryExcerpt.anchorTime(it), style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = c.tertiary)
+                        Text(MemoryExcerpt.anchorTime(it), style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = figure)
                     }
                 } else if (memory != null) {
                     Text(
@@ -184,7 +188,7 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
                     )
                     ratingLabel(memory.albumScore ?: memory.mark?.score)?.let {
                         Spacer(Modifier.width(8.dp))
-                        Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = c.tertiary)
+                        Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = figure)
                     }
                 }
             }
@@ -216,6 +220,19 @@ internal fun markedFragment(f: SearchFragment, ink: androidx.compose.ui.graphics
         addStyle(SpanStyle(color = ink, fontWeight = FontWeight.Bold, background = ink.copy(alpha = MARK_ALPHA)), r.first, r.last + 1)
     }
 }
+
+/** [preferred] when it reads on [background] (WCAG contrast ≥ [MIN_FIGURE_CONTRAST]), else [fallback] (the row's ink). */
+internal fun readableOn(preferred: androidx.compose.ui.graphics.Color, background: androidx.compose.ui.graphics.Color, fallback: androidx.compose.ui.graphics.Color) =
+    if (contrast(preferred, background) >= MIN_FIGURE_CONTRAST) preferred else fallback
+
+internal fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float {
+    val la = a.luminance() + 0.05f
+    val lb = b.luminance() + 0.05f
+    return maxOf(la, lb) / minOf(la, lb)
+}
+
+/** Large-ish bold figures: WCAG AA for large text. */
+internal const val MIN_FIGURE_CONTRAST = 3f
 
 /** The marker behind a search hit's matched words: the row's ink, faint. */
 internal const val MARK_ALPHA = 0.14f
