@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 笔记：@ 提及弹窗、提及胶囊、格式工具栏和「被提及」。和 strings.xml 分开放。 -->
+<resources>
+    <string name="mention_title">提及歌曲、专辑或艺人</string>
+    <string name="mention_recent">最近播放</string>
+    <string name="mention_searching">正在搜索…</string>
+    <string name="mention_type_to_search">输入名字，在「%1$s」里搜索</string>
+    <string name="mention_none">「%1$s」里没有找到“%2$s”</string>
+    <string name="mention_keys">↑ ↓ 选择 · ↩ 提及 · Esc 关闭</string>
+    <string name="mention_no_album">没找到「%1$s」所在的专辑</string>
+    <string name="mention_switch_body">「%1$s」在「%2$s」里。打开它要先切换到这个账号，正在播放的内容会停下。</string>
+    <string name="mention_open">打开「%1$s」</string>
+    <string name="mention_in_account">在「%1$s」里</string>
+    <string name="note_tool_mention">提及</string>
+    <string name="note_tool_bold">粗体</string>
+    <string name="note_tool_italic">斜体</string>
+    <string name="note_tool_heading">标题</string>
+    <string name="note_tool_bullet">列表</string>
+    <string name="note_tool_checklist">待办</string>
+    <string name="backlinks_title">被提及</string>
+    <plurals name="backlinks_count">
+        <item quantity="one">%1$d 处</item>
+        <item quantity="other">%1$d 处</item>
+    </plurals>
+    <string name="backlink_song_note">笔记</string>
+    <string name="backlink_album_note">专辑笔记</string>
+    <string name="backlink_review">乐评</string>
+    <string name="search_noted">有笔记</string>
+</resources>

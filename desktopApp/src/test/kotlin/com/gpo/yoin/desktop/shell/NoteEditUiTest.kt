@@ -178,7 +178,9 @@ class NoteEditUiTest {
         run(app) {
             val shown = rowText("n1").replace("\u2060", "").replace('\u00A0', ' ')
             assertFalse("yoin:" in shown, shown)
-            assertTrue("Sounds like @Harbor Lights" in shown, shown)
+            // A mention reads as its pill: the name alone (no "@"), as Android's NoteMarkupText.
+            assertTrue("Sounds like Harbor Lights" in shown, shown)
+            assertFalse("@Harbor" in shown, shown)
             shoot("notes-panel-mention")
         }
     }

@@ -263,8 +263,8 @@ Notes are the listener's own writing and sync with the phone, so the Mac can fix
   light Markdown: bold, italic, headings, bullets, to-dos). In the note card the field edits the stored text through
   that display: a mention is one chip the caret steps over, and every edit passes `:shared`
   `NoteEditorText.reconcile`, so a Backspace at a chip takes the whole link and typing never lands inside one — the
-  link reaches the phone byte for byte. Not on the Mac yet: writing new mentions (the @ popup), the formatting row,
-  tapping a mention to open it, "Mentioned in".
+  link reaches the phone byte for byte. Read-only notes draw a mention as Android's pill (cover + name, no "@"); see
+  "Notes: @ mentions, pills, formatting, to-dos, 被提及" below for writing, opening and backlinks.
 - Dev: `-Pyoin.dev.notes=edit:<n>,delete:<n>,align:<n>,sticky:<albumId>:<n>,unsticky:<albumId>:<n>,undo,close,wait:<ms>`
   (after play and route; the playing song's n-th note by second). `yoin.dev.demoMarks` now seeds one note with a
   mention.
@@ -275,6 +275,31 @@ Mac's file carries Android's `song_note` record with `ts` = `updatedAt` and the 
 the deleted sticky, the phone takes the edit, loses the sticky, gets it back after Undo), `NoteEditUiTest` (menu →
 Edit → Done, double-click / Esc / ⌘↩, Align to now, Delete → Undo, emptied → deleted, Backspace takes a whole mention;
 PNGs light and dark).
+
+## Notes: @ mentions, pills, formatting, to-dos, 被提及 (2026-12-16)
+Android's notes revamp (YOI-94 picker, pills, backlinks) on the Mac, in desktop idioms. Code: `desktopApp/…/notes/`.
+- **@ picker** (`MentionPicker.kt`): typing `@` at a word start in any note field (Note panel composer and card,
+  scrapbook sticky writer and card, the album review field) opens a popover under the `@` (`PopupLayer`,
+  `MentionPickerHost`). Blank: the song playing and this Mac's plays; typed: Library's lists at once, then the
+  service's search (200 ms debounce). Rows ranked by `:shared` `YoinMentionRanking` (5 per kind, best kind first);
+  account chips list the Mac's other accounts (their plays, notes and kept albums; no covers). ↑ ↓ move, ↩ / ⇥
+  mention, Esc closes and leaves the `@` typed (it stays shut until another `@`); a press on a row mentions it without
+  taking the field's focus. The link keeps Android's ids and `acc` (the account's sync binding id, else the Subsonic
+  fingerprint id). No pinyin matching on the JVM (the romanizer returns null; Chinese names match by their characters).
+- **Formatting bar** (`NoteField.kt`): Mention, Bold, Italic, Heading, List, To-do (Android's order) under the field,
+  `:shared` `NoteEditorText.apply`; tools the caret sits in read pressed; each names itself on hover. No ⌘B / ⌘I
+  (⌘B is the rail). The Note panel's composer is multi-line now: ↩ saves, ⇧↩ breaks the line.
+- **Pills** (`NoteMarkupView.kt`, a port of Android `NoteMarkupText`): a mention that lands (`MentionResolver`: own id,
+  then by name, then another account via `MentionAccounts.owner`) is a pill; unresolved is plain words. A press opens
+  it (album → scrapbook; song → its album's scrapbook at the song; artist → page; another account's after a confirm
+  that switches); hovering 450 ms shows a peek card. A to-do's box ticks on press (saved, `updatedAt` stamped).
+- **被提及 / Mentioned in** (`Backlinks.kt`, `BacklinksView.kt`, rules in `:shared` `NoteBacklinks`): at the scrapbook's
+  foot (the album and its songs) and under the Note panel's notes (the song); every account's writings, YOI-100's
+  cross-account rule. A clipping opens where it was written.
+- **Search**: Library's instant hits and their highlight fold like `:shared` search (Björk for "bjork", full width);
+  a noted song wears the note mark (`SearchTags.noted`).
+- Tests: `NoteMentionsTest`, `NoteMentionsUiTest` (picker keys, Esc, pill opens, peek, backlink opens, to-do ticks,
+  the bar; PNGs light and dark), `NoteBacklinksTest` (`:shared`), `SearchMemoriesUiTest.aNotedSongWearsTheNoteMark`.
 
 ## Complete libraries, cache, large libraries (Mac 0.8 WP4, 2026-12-05)
 
@@ -980,7 +1005,7 @@ Your own score and comment for an album, Android's album rating UX (`AlbumDetail
   sections' handles are dimmed (they have no place to move to until shown).
 - **Not on the Mac**: NeoDB (its line in the sheet, pushing the score and review, "What others say"); the groove
   emblem and its award ceremony with haptics (the cookie and a small stamp instead); a linked album copy's score
-  (album links); typing new @ mentions in the review (existing ones edit as chips); page 1's three-line comment (one
+  (album links); page 1's three-line comment (one
   line in the desktop header).
 - Tests: `AlbumRatingsTest` (Android's store rules, ids, the shown score, the count, Echoes writings, Rediscover),
   `MacCloudSyncTest.should_syncAlbumScoresAndReviewsWithThePhone_inAndroidsFormat` (the golden Android records land on
