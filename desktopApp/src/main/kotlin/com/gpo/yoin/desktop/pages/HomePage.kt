@@ -177,7 +177,7 @@ import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 
-private data class HomeData(
+internal data class HomeData(
     val recent: List<LibraryItem>,
     val newest: List<LibraryItem>,
     val frequent: List<LibraryItem>,
@@ -230,8 +230,21 @@ fun HomePage(app: YoinApp) {
         Welcome(app)
         return
     }
-    // YOI-61 phase 2: Home as last read draws at once (Back, ⌘1) — with its scroll put back by the shell — and is read
-    // again quietly; the new read replaces it only if something changed.
+    val (load, retry) = rememberHomeData(app)
+    when (load) {
+        Load.Loading -> LoadingState()
+        is Load.Failed -> FailedState(load.error, retry)
+        is Load.Ready -> load.value?.let { HomeContent(app, it, retry) } ?: Welcome(app)
+    }
+}
+
+/**
+ * Home's lists. YOI-61 phase 2: Home as last read draws at once (Back, ⌘1, leaving the full-screen Library) — with its
+ * scroll put back by the shell — and is read again quietly; the new read replaces it
+ * only if something changed.
+ */
+@Composable
+internal fun rememberHomeData(app: YoinApp): Pair<Load<HomeData?>, () -> Unit> {
     val epoch = app.libraryEpoch
     var attempt by remember(epoch) { mutableStateOf(0) }
     var load by remember(epoch) {
@@ -249,12 +262,7 @@ fun HomePage(app: YoinApp) {
             if (shown) load else Load.Failed(e)
         }
     }
-    val retry = { attempt++; Unit }
-    when (val load = load) {
-        Load.Loading -> LoadingState()
-        is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> load.value?.let { HomeContent(app, it, retry) } ?: Welcome(app)
-    }
+    return load to { attempt++; Unit }
 }
 
 @Composable
