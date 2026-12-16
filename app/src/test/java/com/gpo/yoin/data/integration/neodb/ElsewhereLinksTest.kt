@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The "别人怎么说" page's 在别处看看 links: the searches they start as, MusicBrainz's and Wikidata's answers as
+ * The "别人怎么说" page's split button's links: the searches they start as, MusicBrainz's and Wikidata's answers as
  * the resolver reads them (payloads shaped like musicbrainz.org's and wikidata.org's, checked 2026-12-16), and
  * the resolver over an OkHttp interceptor (no network).
  */
@@ -29,6 +29,15 @@ class ElsewhereLinksTest {
     fun should_searchEachPlace_when_noPageIsKnown() {
         val targets = ElsewhereLinksParsing.targets(ElsewhereLinks.None, null, "OK Computer (Remastered)", "Radiohead", "en")
 
+        // RYM and AOTY search the title as it is, as their buttons always did.
+        assertEquals(
+            "https://rateyourmusic.com/search?searchtype=l&searchterm=OK+Computer+%28Remastered%29+Radiohead",
+            targets.rym,
+        )
+        assertEquals(
+            "https://www.albumoftheyear.org/search/albums/?q=OK+Computer+%28Remastered%29+Radiohead",
+            targets.aoty,
+        )
         assertEquals("https://www.discogs.com/search/?q=OK+Computer+Radiohead&type=master", targets.discogs)
         assertEquals("https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead", targets.allMusic)
         assertEquals("https://en.wikipedia.org/w/index.php?search=OK+Computer+Radiohead", targets.wikipedia)
@@ -50,16 +59,40 @@ class ElsewhereLinksTest {
     @Test
     fun should_openThePages_when_theyAreKnown() {
         val links = ElsewhereLinks(
+            rym = RYM_PAGE,
+            aoty = AOTY_PAGE,
             discogs = "https://www.discogs.com/master/21491",
             allMusic = "https://www.allmusic.com/album/mw0000024289",
             wikipedia = mapOf("en" to EN_ARTICLE, "zh" to ZH_ARTICLE),
         )
 
         val zh = ElsewhereLinksParsing.targets(links, null, "OK Computer", "Radiohead", "zh")
+        assertEquals(RYM_PAGE, zh.rym)
+        assertEquals(AOTY_PAGE, zh.aoty)
         assertEquals("https://www.discogs.com/master/21491", zh.discogs)
         assertEquals("https://www.allmusic.com/album/mw0000024289", zh.allMusic)
         assertEquals(ZH_ARTICLE, zh.wikipedia)
         assertEquals(EN_ARTICLE, ElsewhereLinksParsing.targets(links, null, "OK Computer", "Radiohead", "en").wikipedia)
+    }
+
+    @Test
+    fun should_openEachSitesTarget_when_theSiteIsPicked() {
+        val targets = ElsewhereTargets(rym = "r", aoty = "a", discogs = "d", allMusic = "m", wikipedia = "w")
+
+        assertEquals(
+            listOf("r", "a", "d", "m", "w"),
+            ElsewhereSite.entries.map(targets::url),
+        )
+        // The menu's order and names.
+        assertEquals(listOf("RYM", "AOTY", "Discogs", "AllMusic", "Wikipedia"), ElsewhereSite.entries.map { it.label })
+    }
+
+    @Test
+    fun should_leadWithRym_when_nothingOrAnUnknownSiteIsKept() {
+        assertEquals(ElsewhereSite.Rym, ElsewhereSite.Default)
+        assertEquals(ElsewhereSite.Rym, ElsewhereSite.fromKey(null))
+        assertEquals(ElsewhereSite.Rym, ElsewhereSite.fromKey("douban"))
+        ElsewhereSite.entries.forEach { assertEquals(it, ElsewhereSite.fromKey(it.key)) }
     }
 
     @Test
@@ -113,6 +146,10 @@ class ElsewhereLinksTest {
     @Test
     fun should_readDiscogsAllMusicAndWikidata_when_theReleaseGroupLinksThem() {
         val relations = ElsewhereLinksParsing.releaseGroupRelations(RELEASE_GROUP)!!
+
+        // RYM by its address under "other databases", over https; an ended AOTY link gives way to the current one.
+        assertEquals(RYM_PAGE, relations.rym)
+        assertEquals(AOTY_PAGE, relations.aoty)
 
         assertEquals("https://www.discogs.com/master/21491", relations.discogs)
         assertEquals("https://www.allmusic.com/album/mw0000024289", relations.allMusic)
@@ -176,6 +213,8 @@ class ElsewhereLinksTest {
 
         val links = resolver.resolve("OK Computer", "Radiohead")
 
+        assertEquals(RYM_PAGE, links.rym)
+        assertEquals(AOTY_PAGE, links.aoty)
         assertEquals("https://www.discogs.com/master/21491", links.discogs)
         assertEquals("https://www.allmusic.com/album/mw0000024289", links.allMusic)
         assertEquals(
@@ -238,6 +277,8 @@ class ElsewhereLinksTest {
         const val OK_COMPUTER = "b1392450-e666-3926-a536-22c65f834433"
         const val EN_ARTICLE = "https://en.wikipedia.org/wiki/OK_Computer"
         const val ZH_ARTICLE = "https://zh.wikipedia.org/wiki/OK%E7%94%B5%E8%84%91"
+        const val RYM_PAGE = "https://rateyourmusic.com/release/album/radiohead/ok-computer/"
+        const val AOTY_PAGE = "https://www.albumoftheyear.org/album/1592-radiohead-ok-computer.php"
 
         val SEARCH = """
             {"created":"2026-12-15T15:10:00.209Z","count":2,"offset":0,"release-groups":[
@@ -263,7 +304,15 @@ class ElsewhereLinksTest {
               {"type":"wikipedia","target-type":"url","ended":true,
                "url":{"resource":"https://fr.wikipedia.org/wiki/OK_Computer","id":"5"}},
               {"type":"wikidata","target-type":"url","ended":false,
-               "url":{"resource":"https://www.wikidata.org/wiki/Q202996","id":"6"}}
+               "url":{"resource":"https://www.wikidata.org/wiki/Q202996","id":"6"}},
+              {"type":"other databases","target-type":"url","ended":false,
+               "url":{"resource":"https://rateyourmusic.com/artist/radiohead","id":"7"}},
+              {"type":"other databases","target-type":"url","ended":false,
+               "url":{"resource":"http://rateyourmusic.com/release/album/radiohead/ok-computer/","id":"8"}},
+              {"type":"other databases","target-type":"url","ended":true,
+               "url":{"resource":"https://www.albumoftheyear.org/album/1-old.php","id":"9"}},
+              {"type":"other databases","target-type":"url","ended":false,
+               "url":{"resource":"https://www.albumoftheyear.org/album/1592-radiohead-ok-computer.php","id":"10"}}
             ]}
         """.trimIndent()
 

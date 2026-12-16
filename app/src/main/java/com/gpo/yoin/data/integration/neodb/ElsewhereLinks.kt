@@ -10,11 +10,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * The album's own pages on Discogs, AllMusic and Wikipedia, as far as they were found (owner, 2026-12-16: the
- * "别人怎么说" page ends in one quiet row, 在别处看看, for whoever wants to keep looking; nothing of what those
- * places say is shown in Yoin). Null where no page was found: the row links a search there instead.
+ * The album's own pages on RYM, AOTY, Discogs, AllMusic and Wikipedia, as far as they were found (owner,
+ * 2026-12-16: the "别人怎么说" page ends in one split button for whoever wants to keep looking; nothing of what
+ * those places say is shown in Yoin). Null where no page was found: the button opens a search there instead.
  */
 data class ElsewhereLinks(
+    val rym: String? = null,
+    val aoty: String? = null,
     val discogs: String? = null,
     val allMusic: String? = null,
     /** Wikipedia articles by language ("en", "zh"). */
@@ -25,11 +27,47 @@ data class ElsewhereLinks(
     }
 }
 
-/** What each link in the row opens: the album's page when it is known, else a search for it. */
-data class ElsewhereTargets(val discogs: String, val allMusic: String, val wikipedia: String)
+/**
+ * The places the page's split button opens, in its menu's order. [key] is what [ElsewhereSiteStore] keeps; RYM
+ * leads until the listener picks another.
+ */
+enum class ElsewhereSite(val key: String, val label: String) {
+    Rym("rym", "RYM"),
+    Aoty("aoty", "AOTY"),
+    Discogs("discogs", "Discogs"),
+    AllMusic("allmusic", "AllMusic"),
+    Wikipedia("wikipedia", "Wikipedia"),
+    ;
+
+    companion object {
+        val Default = Rym
+
+        /** The site kept as [key]; RYM for nothing kept or a key this version doesn't know. */
+        fun fromKey(key: String?): ElsewhereSite = entries.firstOrNull { it.key == key } ?: Default
+    }
+}
+
+/** What each site opens: the album's page when it is known, else a search for it. */
+data class ElsewhereTargets(
+    val rym: String,
+    val aoty: String,
+    val discogs: String,
+    val allMusic: String,
+    val wikipedia: String,
+) {
+    fun url(site: ElsewhereSite): String = when (site) {
+        ElsewhereSite.Rym -> rym
+        ElsewhereSite.Aoty -> aoty
+        ElsewhereSite.Discogs -> discogs
+        ElsewhereSite.AllMusic -> allMusic
+        ElsewhereSite.Wikipedia -> wikipedia
+    }
+}
 
 /** What a MusicBrainz release group links to, from its url-rels. */
 internal data class ReleaseGroupRelations(
+    val rym: String? = null,
+    val aoty: String? = null,
     val discogs: String?,
     val allMusic: String?,
     /** `Q202996`. */
@@ -41,7 +79,7 @@ internal data class ReleaseGroupRelations(
 internal object ElsewhereLinksParsing {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** The Wikipedia the row opens: Chinese for a Chinese UI, English otherwise. */
+    /** The Wikipedia the button opens: Chinese for a Chinese UI, English otherwise. */
     fun wikiLanguage(locale: Locale): String = if (locale.language == "zh") "zh" else "en"
 
     /**
@@ -55,6 +93,8 @@ internal object ElsewhereLinksParsing {
         artist: String?,
         wikiLanguage: String,
     ): ElsewhereTargets = ElsewhereTargets(
+        rym = links.rym ?: NeoDbVoicesParsing.rymSearchUrl(albumName, artist),
+        aoty = links.aoty ?: NeoDbVoicesParsing.aotySearchUrl(albumName, artist),
         discogs = links.discogs ?: neoDbDiscogs?.takeIf(::isDiscogsPage) ?: discogsSearchUrl(albumName, artist),
         allMusic = links.allMusic ?: allMusicSearchUrl(albumName, artist),
         wikipedia = links.wikipedia[wikiLanguage]
@@ -133,6 +173,9 @@ internal object ElsewhereLinksParsing {
             .distinctBy { it.first }
             .toMap()
         return ReleaseGroupRelations(
+            // RYM and AOTY come under "other databases" (or none in older entries): known by their address.
+            rym = urls.firstOrNull { (_, url) -> RymPage.containsMatchIn(url) }?.second?.https(),
+            aoty = urls.firstOrNull { (_, url) -> AotyPage.containsMatchIn(url) }?.second?.https(),
             discogs = urls.firstOrNull { (type, url) -> type == "discogs" && isDiscogsPage(url) }?.second?.https(),
             allMusic = urls.firstOrNull { (type, url) -> type == "allmusic" && AllMusicPage.containsMatchIn(url) }
                 ?.second?.https(),
@@ -179,6 +222,8 @@ internal object ElsewhereLinksParsing {
     val WIKIS = listOf("zh", "en")
 
     private val DiscogsPage = Regex("""^https?://(?:www\.)?discogs\.com/(?:[a-z]{2}/)?(?:master|release)/\d+""")
+    private val RymPage = Regex("""^https?://(?:www\.)?rateyourmusic\.com/release/""")
+    private val AotyPage = Regex("""^https?://(?:www\.)?albumoftheyear\.org/album/""")
     private val AllMusicPage = Regex("""^https?://(?:www\.)?allmusic\.com/album/""")
     private val WikidataId = Regex("""Q\d+$""")
     private val WikipediaArticle = Regex("""^https?://([a-z]{2,3})\.wikipedia\.org/wiki/.+""")

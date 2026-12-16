@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/providers.dart';
 import '../data/neodb/neodb_voices.dart';
 import 'neodb_providers.dart';
 
@@ -159,12 +160,55 @@ class NeoDbVoicesViewModel extends Notifier<NeoDbVoicesUiState> {
   }
 }
 
-/// The album's own pages on Discogs, AllMusic and Wikipedia for the page's
-/// 在别处看看 line (Android NeoDbVoicesViewModel.elsewhere). Apart from NeoDB's
-/// state: the line is there whatever NeoDB answers, with searches until (and
-/// unless) the pages are found. Never fails ([ElsewhereLinks.none] instead).
+/// The album's own pages on RYM, AOTY, Discogs, AllMusic and Wikipedia for
+/// the page's split button (Android NeoDbVoicesViewModel.elsewhere). Apart
+/// from NeoDB's state: the button is there whatever NeoDB answers, with
+/// searches until (and unless) the pages are found. Never fails
+/// ([ElsewhereLinks.none] instead).
 final neoDbElsewhereProvider = FutureProvider.autoDispose.family<ElsewhereLinks, NeoDbVoicesQuery>(
   (ref, query) => ref.watch(elsewhereLinksResolverProvider).resolve(query.albumName, query.artistName),
+);
+
+/// The lead site's key, kept on this device (Android SharedPreferences
+/// "yoin_neodb_voices" › elsewhere_site): [ElsewhereSite.key].
+const String neoDbElsewhereSiteKey = 'neodb_voices.elsewhere_site';
+
+/// The site the split button's lead opens: RYM until another is picked from
+/// its ▾, then that one, on every album and after a restart.
+class NeoDbElsewhereSiteNotifier extends Notifier<ElsewhereSite> {
+  bool _picked = false;
+
+  @override
+  ElsewhereSite build() {
+    unawaited(_restore());
+    return ElsewhereSite.lead;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final stored = await ref.read(keyValueStoreProvider).read(neoDbElsewhereSiteKey);
+      // A pick made while the store was still reading wins.
+      if (ref.mounted && !_picked) state = ElsewhereSite.fromKey(stored);
+    } catch (e) {
+      // No store (previews): RYM, kept for the session.
+      debugPrint('NeoDbVoices: lead site not read: ${e.runtimeType}');
+    }
+  }
+
+  /// [site] becomes the lead, now and next time.
+  void pick(ElsewhereSite site) {
+    _picked = true;
+    state = site;
+    try {
+      ref.read(keyValueStoreProvider).write(neoDbElsewhereSiteKey, site.key).ignore();
+    } catch (e) {
+      debugPrint('NeoDbVoices: lead site not kept: ${e.runtimeType}');
+    }
+  }
+}
+
+final neoDbElsewhereSiteProvider = NotifierProvider<NeoDbElsewhereSiteNotifier, ElsewhereSite>(
+  NeoDbElsewhereSiteNotifier.new,
 );
 
 final neoDbVoicesViewModelProvider = NotifierProvider.autoDispose

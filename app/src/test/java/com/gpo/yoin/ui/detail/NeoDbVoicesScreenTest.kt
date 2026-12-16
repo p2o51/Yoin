@@ -11,13 +11,16 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
+import com.gpo.yoin.data.integration.neodb.ElsewhereSite
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
 import com.gpo.yoin.ui.component.YoinPageWidths
@@ -30,7 +33,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The "别人怎么说" page as it is laid out and tapped: the spread's labels, the page's column on a tablet, the cards. */
+/**
+ * The "别人怎么说" page as it is laid out and tapped: the spread's labels, the page's column on a tablet, the cards,
+ * and the split button at the bottom with its menu of sites.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w412dp-h900dp")
 class NeoDbVoicesScreenTest {
@@ -47,6 +53,10 @@ class NeoDbVoicesScreenTest {
     /** The pages found elsewhere; a test moves it on to follow the lookup. */
     private var elsewhere by mutableStateOf(ElsewhereLinks.None)
 
+    /** The split button's lead, moved on by a pick from its menu as the ViewModel does. */
+    private var lead by mutableStateOf(ElsewhereSite.Default)
+    private val chosen = mutableListOf<ElsewhereSite>()
+
     private fun show(state: NeoDbVoicesUiState) {
         shown = state
         rule.setContent {
@@ -61,6 +71,11 @@ class NeoDbVoicesScreenTest {
                     onOpenUrl = { opened += it },
                     modifier = Modifier.fillMaxSize(),
                     elsewhere = elsewhere,
+                    leadSite = lead,
+                    onChooseSite = { site ->
+                        chosen += site
+                        lead = site
+                    },
                 )
             }
         }
@@ -96,39 +111,36 @@ class NeoDbVoicesScreenTest {
     }
 
     @Test
-    fun should_giveWayOnASpring_when_theItemsLinksArriveAfterThePage() {
+    fun should_openNeoDbAndRym_when_thePageEndsInItsTwoWaysOut() {
         show(NeoDbVoicesUiState.Loading)
-        fun width(label: String) = rule.onNodeWithText(label).getUnclippedBoundsInRoot().width.value
-        val half = width("RYM")
-        assertEquals(half, width("AOTY"), 0.5f)
+        // Before the item: no NeoDB button yet, the split button already there, leading with RYM.
         rule.onNodeWithText("See all on NeoDB").assertDoesNotExist()
-        rule.onNodeWithText("Douban").assertDoesNotExist()
+        val splitBefore = rule.onNodeWithText("RYM").assertIsDisplayed().getUnclippedBoundsInRoot()
 
-        rule.mainClock.autoAdvance = false
-        shown = content().run { copy(album = album.copy(doubanUrl = "https://music.douban.com/subject/1/")) }
-        // The state lands on one frame and the springs start on a later one: step until Douban's button is in,
-        // then a little further.
-        var frames = 0
-        while (rule.onAllNodesWithText("Douban").fetchSemanticsNodes().isEmpty()) {
-            rule.mainClock.advanceTimeByFrame()
-            check(++frames < 30) { "Douban's button never came in" }
-        }
-        rule.mainClock.advanceTimeBy(32)
-
-        // Under way: Douban's button is opening, and RYM is between its half of the row and its third.
-        val third = (half * 2 + 8f - 16f) / 3
-        val opening = width("Douban")
-        val moving = width("RYM")
-        assertTrue("Douban $opening should still be opening towards $third", opening > 0f && opening < third - 1f)
-        assertTrue("RYM $moving should be between $third and $half", moving > third + 1f && moving < half - 1f)
-
-        rule.mainClock.autoAdvance = true
+        shown = content()
         rule.waitForIdle()
 
-        // Settled: NeoDB's button is in, and the three catalogues share the row in thirds (to the pixel a
-        // row's weights round to).
-        rule.onNodeWithText("See all on NeoDB").assertIsDisplayed()
-        listOf("Douban", "RYM", "AOTY").forEach { label -> assertEquals(third, width(label), 1f) }
+        rule.onNodeWithText("See all on NeoDB").assertIsDisplayed().performClick()
+        rule.onNodeWithText("RYM").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("https://neodb.social/album/main", RYM_SEARCH), opened)
+        // The split button stays at the bottom; NeoDB's button opens above it.
+        assertEquals(splitBefore.bottom.value, rule.onNodeWithText("RYM").getUnclippedBoundsInRoot().bottom.value, 0.5f)
+        // Douban and the old line of text links are gone.
+        rule.onNodeWithText("Douban").assertDoesNotExist()
+        rule.onNodeWithText("Look elsewhere", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun should_stretchTheMainPart_when_theSplitButtonCrossesTheColumn() {
+        show(content())
+
+        val main = rule.onNodeWithText("RYM").getUnclippedBoundsInRoot()
+        val more = rule.onNodeWithContentDescription("More sites").getUnclippedBoundsInRoot()
+        val neoDb = rule.onNodeWithText("See all on NeoDB").getUnclippedBoundsInRoot()
+        // The ▾ ends where NeoDB's button ends, and the main part takes the rest of the width.
+        assertEquals(neoDb.right.value, more.right.value, 1f)
+        assertTrue("main ${main.width} should be most of ${neoDb.width}", main.width > neoDb.width * 0.6f)
     }
 
     @Test
@@ -180,19 +192,48 @@ class NeoDbVoicesScreenTest {
     }
 
     @Test
-    fun should_lookElsewhere_when_neoDbHasNoSuchAlbum() {
+    fun should_listEverySite_when_theMenuOpens() {
         show(NeoDbVoicesUiState.NotFound(searchUrl = SEARCH_URL))
 
-        // Searches until the album's pages are found.
-        rule.onNodeWithText("Look elsewhere", substring = true).assertIsDisplayed().clickLink("Discogs")
-        rule.onNodeWithText("Look elsewhere", substring = true).clickLink("AllMusic")
-        rule.onNodeWithText("Look elsewhere", substring = true).clickLink("Wikipedia")
+        rule.onNodeWithContentDescription("More sites").performClick()
+        rule.waitForIdle()
 
+        listOf("AOTY", "Discogs", "AllMusic", "Wikipedia").forEach { site ->
+            rule.onNodeWithText(site).assertIsDisplayed()
+        }
+        // RYM twice: the main part and its row in the menu, ticked.
+        assertEquals(2, rule.onAllNodesWithText("RYM").fetchSemanticsNodes().size)
+        rule.onAllNodes(isSelected()).assertCountEquals(1)
+        rule.onAllNodes(isSelected())[0].assert(hasText("RYM"))
+    }
+
+    @Test
+    fun should_openAndLeadWithTheSite_when_itIsPickedFromTheMenu() {
+        show(NeoDbVoicesUiState.NotFound(searchUrl = SEARCH_URL))
+
+        pick("Discogs")
+        // The pick is opened (a search: nothing found yet) and kept.
+        assertEquals(listOf(ElsewhereSite.Discogs), chosen)
+        assertEquals(listOf(DISCOGS_SEARCH), opened)
+
+        // From now on the main part reads Discogs and opens it.
+        rule.onNodeWithText("RYM").assertDoesNotExist()
+        rule.onNodeWithText("Discogs").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(DISCOGS_SEARCH, DISCOGS_SEARCH), opened)
+
+        pick("AllMusic")
+        pick("Wikipedia")
+        pick("AOTY")
+        pick("RYM")
         assertEquals(
             listOf(
-                "https://www.discogs.com/search/?q=OK+Computer+Radiohead&type=master",
+                DISCOGS_SEARCH,
+                DISCOGS_SEARCH,
                 "https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead",
                 "https://en.wikipedia.org/w/index.php?search=OK+Computer+Radiohead",
+                "https://www.albumoftheyear.org/search/albums/?q=OK+Computer+Radiohead",
+                RYM_SEARCH,
             ),
             opened,
         )
@@ -201,23 +242,25 @@ class NeoDbVoicesScreenTest {
     @Test
     fun should_openTheAlbumsPagesInPlace_when_theyAreFoundAfterThePage() {
         show(content(voices = listOf(voice(id = "a", text = "Still sounds new"))))
-        val line = rule.onNodeWithText("Look elsewhere", substring = true)
-        line.assertIsDisplayed()
-        val before = line.getUnclippedBoundsInRoot()
+        val before = rule.onNodeWithText("RYM").getUnclippedBoundsInRoot()
 
         elsewhere = ElsewhereLinks(
+            rym = RYM_PAGE,
             discogs = "https://www.discogs.com/master/21491",
             wikipedia = mapOf("en" to "https://en.wikipedia.org/wiki/OK_Computer"),
         )
         rule.waitForIdle()
 
-        // The same words in the same place; only where two of them lead has changed.
-        assertEquals(before, line.getUnclippedBoundsInRoot())
-        line.clickLink("Discogs")
-        line.clickLink("AllMusic")
-        line.clickLink("Wikipedia")
+        // The same words in the same place; only where they lead has changed.
+        assertEquals(before, rule.onNodeWithText("RYM").getUnclippedBoundsInRoot())
+        rule.onNodeWithText("RYM").performClick()
+        rule.waitForIdle()
+        pick("Discogs")
+        pick("AllMusic")
+        pick("Wikipedia")
         assertEquals(
             listOf(
+                RYM_PAGE,
                 "https://www.discogs.com/master/21491",
                 "https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead",
                 "https://en.wikipedia.org/wiki/OK_Computer",
@@ -226,8 +269,12 @@ class NeoDbVoicesScreenTest {
         )
     }
 
-    private fun SemanticsNodeInteraction.clickLink(name: String) {
-        performFirstLinkClick { (it.item as? LinkAnnotation.Clickable)?.tag == name }
+    /** Opens the ▾ menu and picks [site] there. */
+    private fun pick(site: String) {
+        rule.onNodeWithContentDescription("More sites").performClick()
+        rule.waitForIdle()
+        // The menu's row: the last node with the name (the main part may read the same).
+        rule.onAllNodesWithText(site).run { get(fetchSemanticsNodes().size - 1) }.performClick()
         rule.waitForIdle()
     }
 
@@ -272,6 +319,9 @@ class NeoDbVoicesScreenTest {
     private companion object {
         const val POST_URL = "https://neodb.social/@listener/posts/1/"
         const val SEARCH_URL = "https://neodb.social/search?c=music&q=OK+Computer+Radiohead"
+        const val RYM_SEARCH = "https://rateyourmusic.com/search?searchtype=l&searchterm=OK+Computer+Radiohead"
+        const val RYM_PAGE = "https://rateyourmusic.com/release/album/radiohead/ok-computer/"
+        const val DISCOGS_SEARCH = "https://www.discogs.com/search/?q=OK+Computer+Radiohead&type=master"
         const val LONG_WORDS = "Twenty-five years on and it still sounds like the future arriving a little too early."
     }
 }

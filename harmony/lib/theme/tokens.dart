@@ -3009,10 +3009,6 @@ abstract final class NeoDbTokens {
   static const double tailPaddingV = 8;
   static const double tailIndicator = 32;
 
-  /// The 在别处看看 line: its gap under the list's end, and under a message's action.
-  static const double elsewhereTop = 16;
-  static const double elsewhereMessageTop = 24;
-
   // ---- the spread ----
   static const double spreadPaddingV = 8;
   static const double spreadGap = 10;
@@ -3051,7 +3047,11 @@ abstract final class NeoDbTokens {
   static const double waysOutTop = 8;
   static const double waysOutBottom = 12;
   static const double openNeoDbHeight = 52;
-  static const double otherWayOutHeight = 40;
+
+  /// The other places' split button (RYM, AOTY, Discogs, AllMusic, Wikipedia): the old row's height, and
+  /// the Yoin press squeeze (YoinButtonDefaults.PressedScale).
+  static const double elsewhereSplitHeight = 40;
+  static const double elsewhereSplitPressedScale = 0.97;
 
   // ---- the rate sheet's line ----
   /// Between the review field and the line (the sheet's column spacing).

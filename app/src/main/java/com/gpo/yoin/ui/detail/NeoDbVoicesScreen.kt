@@ -3,7 +3,6 @@ package com.gpo.yoin.ui.detail
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
-import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -17,12 +16,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -46,9 +44,11 @@ import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -71,16 +70,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -89,14 +82,19 @@ import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinksParsing
+import com.gpo.yoin.data.integration.neodb.ElsewhereSite
 import com.gpo.yoin.data.integration.neodb.ElsewhereTargets
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbReferenceScore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesParsing
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.symbols.rememberExpandSymbolPainter
+import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
+import com.gpo.yoin.ui.component.pressSqueeze
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.yoinPageContentWidth
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -117,6 +115,7 @@ internal fun NeoDbVoicesRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val elsewhere by viewModel.elsewhere.collectAsStateWithLifecycle()
+    val leadSite by viewModel.leadSite.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The page wears the album's colours, like the album page.
     MaterialTheme(colorScheme = rememberCoverColorScheme(coverArtUrl) ?: MaterialTheme.colorScheme) {
@@ -130,6 +129,8 @@ internal fun NeoDbVoicesRoute(
             onOpenUrl = { url -> context.openExternal(url) },
             modifier = modifier,
             elsewhere = elsewhere,
+            leadSite = leadSite,
+            onChooseSite = viewModel::chooseSite,
         )
     }
 }
@@ -137,11 +138,10 @@ internal fun NeoDbVoicesRoute(
 /**
  * Top to bottom: the score spread (five columns, NeoDB's moons), a small line with the average and how many
  * rated, other catalogues' scores, then what people wrote (long words across the width, short ones two by two),
- * and at the bottom the ways out: NeoDB, Douban, RYM, AOTY. Nothing here compares anyone with the user.
- *
- * After the list (or under the message when NeoDB has nothing), one quiet line, 在别处看看: Discogs, AllMusic and
- * Wikipedia as plain text links, to the album's page there when [elsewhere] found it, else a search. Nothing of
- * what those places say comes into the page.
+ * and at the bottom the ways out: NeoDB, then one split button for the other places (owner, 2026-12-16): its main
+ * part opens [leadSite], its ▾ lists RYM, AOTY, Discogs, AllMusic and Wikipedia, and a site picked there is opened
+ * and leads from then on ([onChooseSite]). Each opens the album's page there when [elsewhere] found it, else a
+ * search. Nothing of what those places say comes into the page, and nothing here compares anyone with the user.
  */
 @Composable
 internal fun NeoDbVoicesScreen(
@@ -154,12 +154,20 @@ internal fun NeoDbVoicesScreen(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     elsewhere: ElsewhereLinks = ElsewhereLinks.None,
+    leadSite: ElsewhereSite = ElsewhereSite.Default,
+    onChooseSite: (ElsewhereSite) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val wikiLanguage = ElsewhereLinksParsing.wikiLanguage(LocalConfiguration.current.locales[0])
-    // The searches stand in until the pages are found: the line's words stay the same, only where they lead.
-    fun elsewhereTargets(neoDbDiscogs: String?) =
-        ElsewhereLinksParsing.targets(elsewhere, neoDbDiscogs, albumName, artistName, wikiLanguage)
+    val content = uiState as? NeoDbVoicesUiState.Content
+    // The searches stand in until the pages are found: the button's words stay the same, only where it leads.
+    val targets = ElsewhereLinksParsing.targets(
+        elsewhere,
+        content?.album?.discogsUrl,
+        albumName,
+        artistName,
+        wikiLanguage,
+    )
     val statusTop = WindowInsets.topBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
@@ -197,31 +205,25 @@ internal fun NeoDbVoicesScreen(
                     text = stringResource(R.string.neodb_voices_failed),
                     action = stringResource(R.string.detail_retry),
                     onAction = onRetry,
-                    elsewhere = elsewhereTargets(neoDbDiscogs = null),
-                    onOpenUrl = onOpenUrl,
                 )
                 is NeoDbVoicesUiState.NotFound -> VoicesMessage(
                     text = stringResource(R.string.neodb_voices_not_found),
                     action = stringResource(R.string.neodb_voices_search),
                     onAction = { onOpenUrl(state.searchUrl) },
-                    elsewhere = elsewhereTargets(neoDbDiscogs = null),
-                    onOpenUrl = onOpenUrl,
                 )
                 is NeoDbVoicesUiState.Content -> VoicesContent(
                     state = state,
-                    elsewhere = elsewhereTargets(neoDbDiscogs = state.album.discogsUrl),
                     onLoadMore = onLoadMore,
                     onOpenUrl = onOpenUrl,
                 )
             }
         }
-        val content = uiState as? NeoDbVoicesUiState.Content
         WaysOut(
             neoDbUrl = content?.album?.itemUrl,
-            doubanUrl = content?.album?.doubanUrl,
-            rymUrl = NeoDbVoicesParsing.rymSearchUrl(albumName, artistName),
-            aotyUrl = NeoDbVoicesParsing.aotySearchUrl(albumName, artistName),
+            leadSite = leadSite,
+            targets = targets,
             onOpenUrl = onOpenUrl,
+            onChooseSite = onChooseSite,
             modifier = Modifier
                 .yoinPageContentWidth()
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp + navBottom),
@@ -257,13 +259,7 @@ private fun VoicesTopBar(albumName: String, onBackClick: () -> Unit, modifier: M
 }
 
 @Composable
-private fun VoicesMessage(
-    text: String,
-    action: String,
-    onAction: () -> Unit,
-    elsewhere: ElsewhereTargets,
-    onOpenUrl: (String) -> Unit,
-) {
+private fun VoicesMessage(text: String, action: String, onAction: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -277,14 +273,12 @@ private fun VoicesMessage(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         TextButton(onClick = onAction, modifier = Modifier.handPointer()) { Text(action) }
-        Elsewhere(targets = elsewhere, onOpenUrl = onOpenUrl, modifier = Modifier.padding(top = 24.dp))
     }
 }
 
 @Composable
 private fun VoicesContent(
     state: NeoDbVoicesUiState.Content,
-    elsewhere: ElsewhereTargets,
     onLoadMore: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -373,7 +367,6 @@ private fun VoicesContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Elsewhere(targets = elsewhere, onOpenUrl = onOpenUrl, modifier = Modifier.padding(top = 16.dp))
             }
         }
     }
@@ -626,17 +619,16 @@ private fun Grade(rating: Int, color: Color, size: Dp) {
 }
 
 /**
- * NeoDB filled (the one final action), the other catalogues tonal beside each other. NeoDB's and Douban's links
- * come with the item, after the page is up: their buttons open on a spring and the rest gives way with them.
+ * NeoDB filled (the one final action), then the other places as one tonal split button. NeoDB's link comes with
+ * the item, after the page is up: its button opens on a spring and the split button gives way with it.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WaysOut(
     neoDbUrl: String?,
-    doubanUrl: String?,
-    rymUrl: String,
-    aotyUrl: String,
+    leadSite: ElsewhereSite,
+    targets: ElsewhereTargets,
     onOpenUrl: (String) -> Unit,
+    onChooseSite: (ElsewhereSite) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
@@ -652,94 +644,108 @@ private fun WaysOut(
                     neoDbUrl?.let(onOpenUrl)
                 },
                 contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                // The gap to the row below is the button's own, so it opens and closes with it.
+                // The gap to the button below is this one's own, so it opens and closes with it.
                 modifier = Modifier.padding(bottom = WaysOutGap).fillMaxWidth().height(52.dp).handPointer(),
             ) { Text(stringResource(R.string.neodb_voices_open_neodb)) }
         }
-        Row {
-            // Douban's share of the row, 0 to 1: its button and its gap grow from nothing, so the two beside it
-            // slide over to thirds instead of jumping there.
-            val doubanShare by animateFloatAsState(
-                targetValue = if (doubanUrl != null) 1f else 0f,
-                animationSpec = YoinMotion.spatialSpring(),
-                label = "waysOutDoubanShare",
-            )
-            val doubanAlpha by animateFloatAsState(
-                targetValue = if (doubanUrl != null) 1f else 0f,
-                animationSpec = YoinMotion.effectsSpring(),
-                label = "waysOutDoubanAlpha",
-            )
-            if (doubanShare > MIN_ROW_SHARE) {
-                OtherWayOut(
-                    label = stringResource(R.string.neodb_voices_douban),
-                    onClick = { doubanUrl?.let(onOpenUrl) },
-                    modifier = Modifier.weight(doubanShare).graphicsLayer { alpha = doubanAlpha },
-                )
-                Spacer(Modifier.width(WaysOutGap * doubanShare))
-            }
-            OtherWayOut(
-                label = stringResource(R.string.neodb_voices_rym),
-                onClick = { onOpenUrl(rymUrl) },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(WaysOutGap))
-            OtherWayOut(
-                label = stringResource(R.string.neodb_voices_aoty),
-                onClick = { onOpenUrl(aotyUrl) },
-                modifier = Modifier.weight(1f),
-            )
-        }
+        ElsewhereSplitButton(
+            lead = leadSite,
+            targets = targets,
+            onOpenUrl = onOpenUrl,
+            onChooseSite = onChooseSite,
+        )
     }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun OtherWayOut(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val haptics = rememberYoinHaptics()
-    YoinFilledTonalButton(
-        onClick = {
-            haptics.performClick()
-            onClick()
-        },
-        contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-        modifier = modifier.handPointer(),
-    ) { Text(label, maxLines = 1) }
 }
 
 /**
- * 在别处看看, then Discogs, AllMusic and Wikipedia as text links: one line in the page's quiet tone, no card and
- * no count. The words never change when a search gives way to the album's page, so the line never moves.
+ * M3 Expressive's split button, tonal, across the page's column: the main part opens [lead] and reads only its
+ * name; the ▾ lists every site, [lead] ticked. A site picked there is opened and leads from then on.
+ *
+ * The two halves sit in a plain Row rather than SplitButtonLayout, like [com.gpo.yoin.ui.component.PlaySplitButton]
+ * (a custom measure policy under the detail pages' shared-element lookahead hangs), and the main part takes the
+ * row's slack. No shadow; a press squeezes each half a little on top of its corner morph (YoinButtons.kt).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Elsewhere(targets: ElsewhereTargets, onOpenUrl: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun ElsewhereSplitButton(
+    lead: ElsewhereSite,
+    targets: ElsewhereTargets,
+    onOpenUrl: (String) -> Unit,
+    onChooseSite: (ElsewhereSite) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val haptics = rememberYoinHaptics()
-    val label = stringResource(R.string.neodb_voices_elsewhere)
-    val places = listOf(
-        stringResource(R.string.neodb_voices_discogs) to targets.discogs,
-        stringResource(R.string.neodb_voices_allmusic) to targets.allMusic,
-        stringResource(R.string.neodb_voices_wikipedia) to targets.wikipedia,
-    )
-    val linkStyles = TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline))
-    val text = buildAnnotatedString {
-        append(label)
-        append(ELSEWHERE_GAP)
-        places.forEachIndexed { i, (name, url) ->
-            if (i > 0) append(ELSEWHERE_SEPARATOR)
-            withLink(
-                LinkAnnotation.Clickable(tag = name, styles = linkStyles) {
-                    haptics.performClick()
-                    onOpenUrl(url)
+    var menuOpen by remember { mutableStateOf(false) }
+    val colors = ButtonDefaults.filledTonalButtonColors()
+    val leadInteraction = remember { MutableInteractionSource() }
+    val menuInteraction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SplitButtonDefaults.LeadingButton(
+            onClick = {
+                haptics.performClick()
+                onOpenUrl(targets.url(lead))
+            },
+            colors = colors,
+            elevation = null,
+            interactionSource = leadInteraction,
+            modifier = Modifier
+                .weight(1f)
+                .height(ElsewhereSplitHeight)
+                .handPointer()
+                .pressSqueeze(leadInteraction),
+        ) {
+            Text(lead.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box {
+            SplitButtonDefaults.TrailingButton(
+                checked = menuOpen,
+                onCheckedChange = {
+                    haptics.performContextClick()
+                    menuOpen = it
                 },
-            ) { append(name) }
+                colors = colors,
+                elevation = null,
+                interactionSource = menuInteraction,
+                modifier = Modifier
+                    .height(ElsewhereSplitHeight)
+                    .handPointer()
+                    .pressSqueeze(menuInteraction),
+            ) {
+                Icon(
+                    painter = rememberExpandSymbolPainter(menuOpen),
+                    contentDescription = stringResource(R.string.neodb_voices_more_sites),
+                    modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize),
+                )
+            }
+            YoinDropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                shadowElevation = 0.dp,
+            ) {
+                ElsewhereSite.entries.forEach { site ->
+                    YoinDropdownMenuItem(
+                        text = site.label,
+                        onClick = {
+                            menuOpen = false
+                            haptics.performClick()
+                            onChooseSite(site)
+                            onOpenUrl(targets.url(site))
+                        },
+                        trailingIcon = if (site == lead) {
+                            { Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp)) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.semantics { selected = site == lead },
+                    )
+                }
+            }
         }
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = modifier,
-    )
 }
 
 private fun Context.openExternal(url: String) {
@@ -756,13 +762,11 @@ private fun Context.openExternal(url: String) {
     }
 }
 
-private const val ELSEWHERE_GAP = "\u2002"
-private const val ELSEWHERE_SEPARATOR = " \u00B7 "
 private const val LOAD_MORE_AHEAD = 4
 private const val LONG_VOICE_CHARS = 40
 private val SpreadBarMax = 92.dp
 private val SpreadBarShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
 private val WaysOutGap = 8.dp
 
-/** Below this share of the row a button isn't laid out at all (a row weight must be above zero). */
-private const val MIN_ROW_SHARE = 0.001f
+/** M3's small split button: the height of the row of buttons it replaced. */
+private val ElsewhereSplitHeight = 40.dp

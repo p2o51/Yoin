@@ -389,20 +389,52 @@ abstract final class NeoDbVoicesParsing {
 enum _Agreement { same, differs, unknown }
 
 // ---------------------------------------------------------------------------
-// Look elsewhere (Android ElsewhereLinks.kt; owner 2026-12-16): the page ends in
-// one quiet line, 在别处看看, with Discogs, AllMusic and Wikipedia as text
-// links for whoever wants to keep looking. Nothing of what those places say is
-// shown in Yoin.
+// Elsewhere (Android ElsewhereLinks.kt; owner 2026-12-16): the page ends in
+// one split button, its lead the site picked last (RYM until then), its ▾ the
+// five places for whoever wants to keep looking: RYM, AOTY, Discogs, AllMusic,
+// Wikipedia. Nothing of what those places say is shown in Yoin.
 // ---------------------------------------------------------------------------
 
-/// The album's own pages on Discogs, AllMusic and Wikipedia, as far as they
-/// were found. Null where no page was found: the line links a search instead.
+/// A place the split button opens, in its menu's order. [key] is what is
+/// stored for the lead (Android ElsewhereSite).
+enum ElsewhereSite {
+  rym('rym', 'RYM'),
+  aoty('aoty', 'AOTY'),
+  discogs('discogs', 'Discogs'),
+  allMusic('allmusic', 'AllMusic'),
+  wikipedia('wikipedia', 'Wikipedia');
+
+  const ElsewhereSite(this.key, this.label);
+
+  /// The stored value.
+  final String key;
+
+  /// The site's own name, the same in every language.
+  final String label;
+
+  /// The lead before anything was picked.
+  static const lead = ElsewhereSite.rym;
+
+  /// The stored [key] back as a site; RYM for nothing or anything unknown.
+  static ElsewhereSite fromKey(String? key) {
+    for (final site in values) {
+      if (site.key == key) return site;
+    }
+    return lead;
+  }
+}
+
+/// The album's own pages on RYM, AOTY, Discogs, AllMusic and Wikipedia, as far
+/// as they were found. Null where no page was found: the button opens a search
+/// instead.
 @immutable
 final class ElsewhereLinks {
-  const ElsewhereLinks({this.discogs, this.allMusic, this.wikipedia = const {}});
+  const ElsewhereLinks({this.rym, this.aoty, this.discogs, this.allMusic, this.wikipedia = const {}});
 
   static const none = ElsewhereLinks();
 
+  final String? rym;
+  final String? aoty;
   final String? discogs;
   final String? allMusic;
 
@@ -412,33 +444,61 @@ final class ElsewhereLinks {
   @override
   bool operator ==(Object other) =>
       other is ElsewhereLinks &&
+      other.rym == rym &&
+      other.aoty == aoty &&
       other.discogs == discogs &&
       other.allMusic == allMusic &&
       mapEquals(other.wikipedia, wikipedia);
 
   @override
   int get hashCode =>
-      Object.hash(discogs, allMusic, Object.hashAllUnordered(wikipedia.entries.map((e) => e.toString())));
+      Object.hash(rym, aoty, discogs, allMusic, Object.hashAllUnordered(wikipedia.entries.map((e) => e.toString())));
 
   @override
-  String toString() => 'ElsewhereLinks($discogs, $allMusic, $wikipedia)';
+  String toString() => 'ElsewhereLinks($rym, $aoty, $discogs, $allMusic, $wikipedia)';
 }
 
-/// What each link in the line opens: the album's page when it is known, else a search for it.
+/// What each site opens: the album's page when it is known, else a search for it.
 @immutable
 final class ElsewhereTargets {
-  const ElsewhereTargets({required this.discogs, required this.allMusic, required this.wikipedia});
+  const ElsewhereTargets({
+    required this.rym,
+    required this.aoty,
+    required this.discogs,
+    required this.allMusic,
+    required this.wikipedia,
+  });
 
+  final String rym;
+  final String aoty;
   final String discogs;
   final String allMusic;
   final String wikipedia;
+
+  /// Where [site] leads.
+  String url(ElsewhereSite site) => switch (site) {
+    ElsewhereSite.rym => rym,
+    ElsewhereSite.aoty => aoty,
+    ElsewhereSite.discogs => discogs,
+    ElsewhereSite.allMusic => allMusic,
+    ElsewhereSite.wikipedia => wikipedia,
+  };
 }
 
 /// What a MusicBrainz release group links to, from its url-rels.
 @immutable
 final class ReleaseGroupRelations {
-  const ReleaseGroupRelations({this.discogs, this.allMusic, this.wikidataId, this.wikipedia = const {}});
+  const ReleaseGroupRelations({
+    this.rym,
+    this.aoty,
+    this.discogs,
+    this.allMusic,
+    this.wikidataId,
+    this.wikipedia = const {},
+  });
 
+  final String? rym;
+  final String? aoty;
   final String? discogs;
   final String? allMusic;
 
@@ -451,11 +511,11 @@ final class ReleaseGroupRelations {
 
 /// Android ElsewhereLinksParsing, line for line.
 abstract final class ElsewhereLinksParsing {
-  /// The Wikipedias the line may open: the UI's languages.
+  /// The Wikipedias the button may open: the UI's languages.
   static const wikis = ['zh', 'en'];
   static const _fallbackWiki = 'en';
 
-  /// The Wikipedia the line opens: Chinese for a Chinese UI, English otherwise.
+  /// The Wikipedia the button opens: Chinese for a Chinese UI, English otherwise.
   static String wikiLanguage(String? languageCode) => languageCode == 'zh' ? 'zh' : 'en';
 
   /// Each link: the page found ([links]; for Discogs NeoDB's link next), else
@@ -468,6 +528,8 @@ abstract final class ElsewhereLinksParsing {
     String? artist,
     required String wikiLanguage,
   }) => ElsewhereTargets(
+    rym: links.rym ?? NeoDbVoicesParsing.rymSearchUrl(albumName, artist),
+    aoty: links.aoty ?? NeoDbVoicesParsing.aotySearchUrl(albumName, artist),
     discogs:
         links.discogs ??
         (neoDbDiscogs != null && _discogsPage.hasMatch(neoDbDiscogs) ? neoDbDiscogs : null) ??
@@ -563,7 +625,12 @@ abstract final class ElsewhereLinksParsing {
     final discogs = first((type, url) => type == 'discogs' && _discogsPage.hasMatch(url));
     final allMusic = first((type, url) => type == 'allmusic' && _allMusicPage.hasMatch(url));
     final wikidata = first((type, _) => type == 'wikidata');
+    // RYM and AOTY come under "other databases": known by their address, whatever the type.
+    final rym = first((_, url) => _rymPage.hasMatch(url));
+    final aoty = first((_, url) => _aotyPage.hasMatch(url));
     return ReleaseGroupRelations(
+      rym: rym == null ? null : _https(rym),
+      aoty: aoty == null ? null : _https(aoty),
       discogs: discogs == null ? null : _https(discogs),
       allMusic: allMusic == null ? null : _https(allMusic),
       wikidataId: wikidata == null ? null : _wikidataId.firstMatch(wikidata)?.group(0),
@@ -611,6 +678,8 @@ abstract final class ElsewhereLinksParsing {
   static String _encode(String value) => Uri.encodeQueryComponent(value);
 
   static final _discogsPage = RegExp(r'^https?://(?:www\.)?discogs\.com/(?:[a-z]{2}/)?(?:master|release)/\d+');
+  static final _rymPage = RegExp(r'^https?://(?:www\.)?rateyourmusic\.com/release/');
+  static final _aotyPage = RegExp(r'^https?://(?:www\.)?albumoftheyear\.org/album/');
   static final _allMusicPage = RegExp(r'^https?://(?:www\.)?allmusic\.com/album/');
   static final _wikidataId = RegExp(r'Q\d+$');
   static final _wikipediaArticlePattern = RegExp(r'^https?://([a-z]{2,3})\.wikipedia\.org/wiki/.+');

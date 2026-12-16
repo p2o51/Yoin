@@ -33,6 +33,7 @@ class ExpressiveSplitButton extends StatelessWidget {
     this.trailingPadding = 14,
     this.trailingSemanticLabel,
     this.fillLeading = true,
+    this.pressedScale = 1,
   });
 
   final double height;
@@ -50,6 +51,9 @@ class ExpressiveSplitButton extends StatelessWidget {
   final String? trailingSemanticLabel;
   final bool fillLeading;
 
+  /// Each half's press squeeze ([ExpressiveSurfaceButton.pressedScale]); 1: none.
+  final double pressedScale;
+
   @override
   Widget build(BuildContext context) {
     final hasTrailing = onTrailingTap != null && trailing != null;
@@ -60,6 +64,7 @@ class ExpressiveSplitButton extends StatelessWidget {
       contentColor: contentColor,
       minWidth: M3eSplitButtonTokens.leadingMinWidth,
       padding: EdgeInsetsDirectional.symmetric(horizontal: leadingPadding),
+      pressedScale: pressedScale,
       onTap: onLeadingTap,
       child: leading,
     );
@@ -79,6 +84,7 @@ class ExpressiveSplitButton extends StatelessWidget {
             checked: trailingChecked,
             checkedStateLayer: true,
             opticalCentering: true,
+            pressedScale: pressedScale,
             onTap: onTrailingTap,
             semanticLabel: trailingSemanticLabel,
             child: trailing!,

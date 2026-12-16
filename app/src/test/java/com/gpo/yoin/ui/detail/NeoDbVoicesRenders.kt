@@ -3,11 +3,18 @@ package com.gpo.yoin.ui.detail
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
+import com.gpo.yoin.data.integration.neodb.ElsewhereSite
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
 import com.gpo.yoin.golden.Goldens
@@ -24,8 +31,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of the "别人怎么说" page (not a check: skipped unless YOIN_RENDER_OUT names a folder): the list
- * ending in the 在别处看看 line, and NeoDB having nothing, light and dark, in Chinese, into
- * `<YOIN_RENDER_OUT>/neodb-voices-<scene>-<theme>-<lang>.png`.
+ * above NeoDB's button and the split button for the other sites, the split button's menu open, and NeoDB having
+ * nothing, light and dark, into `<YOIN_RENDER_OUT>/neodb-voices-<scene>-<theme>-<lang>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*NeoDbVoicesRenders'`
  */
@@ -53,8 +60,28 @@ class NeoDbVoicesRenders {
     @Config(qualifiers = "w393dp-h852dp-notnight")
     @Test fun listLightEn() = render("list", "light", "en") { Page(Content) }
 
+    @Config(qualifiers = "w393dp-h852dp-night")
+    @Test fun listDarkEn() = render("list", "dark", "en") { Page(Content) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
+    @Test fun menuLightZh() = render("menu", "light", "zh", openMenu = true) { Page(Content) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-night")
+    @Test fun menuDarkZh() = render("menu", "dark", "zh", openMenu = true) { Page(Content) }
+
+    @Config(qualifiers = "w393dp-h852dp-notnight")
+    @Test fun menuLightEn() = render("menu", "light", "en", openMenu = true) { Page(Content) }
+
+    @Config(qualifiers = "w393dp-h852dp-night")
+    @Test fun menuDarkEn() = render("menu", "dark", "en", openMenu = true) { Page(Content) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
+    @Test fun ledByDiscogsLightZh() = render("discogs-leads", "light", "zh") {
+        Page(Content, lead = ElsewhereSite.Discogs)
+    }
+
     @Composable
-    private fun Page(state: NeoDbVoicesUiState) {
+    private fun Page(state: NeoDbVoicesUiState, lead: ElsewhereSite = ElsewhereSite.Default) {
         NeoDbVoicesScreen(
             uiState = state,
             albumName = "OK Computer",
@@ -65,10 +92,17 @@ class NeoDbVoicesRenders {
             onOpenUrl = {},
             modifier = Modifier.fillMaxSize(),
             elsewhere = ElsewhereLinks(discogs = "https://www.discogs.com/master/21491"),
+            leadSite = lead,
         )
     }
 
-    private fun render(scene: String, theme: String, lang: String, content: @Composable () -> Unit) {
+    private fun render(
+        scene: String,
+        theme: String,
+        lang: String,
+        openMenu: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
         val dir = out
         assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
@@ -79,8 +113,33 @@ class NeoDbVoicesRenders {
         }
         rule.mainClock.advanceTimeBy(3_000)
         rule.waitForIdle()
-        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        if (openMenu) {
+            rule.onNode(hasContentDescription("更多网站") or hasContentDescription("More sites"))
+                .performClick()
+            rule.mainClock.advanceTimeBy(3_000)
+            rule.waitForIdle()
+        }
+        val bitmap = if (openMenu) withMenu() else rule.onRoot().captureToImage().asAndroidBitmap()
         Goldens.saveRender(bitmap, File(dir, "neodb-voices-$scene-$theme-$lang.png"), golden = null)
+    }
+
+    /**
+     * The page with its open menu drawn over it. A popup is a window of its own, and Robolectric doesn't place it,
+     * so it goes where M3's DropdownMenu puts it here: above the ▾ (no room below), its right edge on the ▾'s.
+     */
+    private fun withMenu(): Bitmap {
+        val page = rule.onAllNodes(isRoot())[0]
+        val menu = rule.onAllNodes(isRoot())[1]
+        val anchor = rule.onNode(hasContentDescription("更多网站") or hasContentDescription("More sites"))
+            .fetchSemanticsNode()
+            .boundsInRoot
+        // captureToImage() reads the page's window for a popup here: the menu's own view is drawn instead.
+        val menuView = (menu.fetchSemanticsNode().root as ViewRootForTest).view
+        val menuImage = Bitmap.createBitmap(menuView.width, menuView.height, Bitmap.Config.ARGB_8888)
+        menuView.draw(Canvas(menuImage))
+        val out = page.captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
+        Canvas(out).drawBitmap(menuImage, anchor.right - menuImage.width, anchor.top - menuImage.height, null)
+        return out
     }
 
     private companion object {

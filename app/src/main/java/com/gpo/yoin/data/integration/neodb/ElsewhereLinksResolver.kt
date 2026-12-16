@@ -14,10 +14,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Finds the album's own pages for the "别人怎么说" page's 在别处看看 row: MusicBrainz's release group for the
- * album and artist (a search, then its links: Discogs master, AllMusic, Wikidata), then Wikidata's Wikipedia
- * articles. Three requests at most, MusicBrainz's two at its pace ([MusicBrainzPace]); asked only when the page
- * opens. Until it answers, and wherever it finds nothing, the row links searches.
+ * Finds the album's own pages for the "别人怎么说" page's split button: MusicBrainz's release group for the
+ * album and artist (a search, then its links: RYM, AOTY, Discogs master, AllMusic, Wikidata), then Wikidata's
+ * Wikipedia articles. Three requests at most, MusicBrainz's two at its pace ([MusicBrainzPace]); asked only when
+ * the page opens. Until it answers, and wherever it finds nothing, the button opens searches.
  *
  * Answers are kept per album for the app's life, a "MusicBrainz doesn't know it" too. A failed request isn't
  * kept, so the next visit asks again.
@@ -77,6 +77,8 @@ class ElsewhereLinksResolver(
                     .onFailure { Log.w(TAG, "wikipedia articles not found", it) }
             }
         val links = ElsewhereLinks(
+            rym = relations.rym,
+            aoty = relations.aoty,
             discogs = relations.discogs,
             allMusic = relations.allMusic,
             // MusicBrainz's own article wins over Wikidata's in the same language.

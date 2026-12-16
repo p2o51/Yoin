@@ -1,11 +1,13 @@
 import Foundation
 import os
 
-/// The album's own pages on Discogs, AllMusic and Wikipedia, as far as they were found (Android
-/// `ElsewhereLinks.kt`; owner, 2026-12-16: the "What others say" page ends in one quiet line, Look elsewhere,
-/// for whoever wants to keep looking; nothing of what those places say is shown in Yoin). Nil where no page
-/// was found: the line links a search there instead.
+/// The album's own pages on RYM, AOTY, Discogs, AllMusic and Wikipedia, as far as they were found (Android
+/// `ElsewhereLinks.kt`; owner, 2026-12-16: the "What others say" page ends in one Split Button that opens
+/// them; nothing of what those places say is shown in Yoin). Nil where no page was found: the button opens a
+/// search there instead.
 struct ElsewhereLinks: Equatable, Sendable {
+    var rym: String?
+    var aoty: String?
     var discogs: String?
     var allMusic: String?
     /// Wikipedia articles by language ("en", "zh").
@@ -14,15 +16,52 @@ struct ElsewhereLinks: Equatable, Sendable {
     static let none = ElsewhereLinks()
 }
 
-/// What each link in the line opens: the album's page when it is known, else a search for it.
+/// The places the page's Split Button opens, in its menu's order (Android `ElsewhereSite`). The raw value
+/// is what the device keeps for the button's lead.
+enum ElsewhereSite: String, CaseIterable, Sendable {
+    case rym, aoty, discogs, allmusic, wikipedia
+
+    /// The lead until the reader picks another: RYM.
+    static let lead: ElsewhereSite = .rym
+
+    /// A kept value, or RYM for nothing kept or a value this version doesn't know.
+    static func from(_ raw: String?) -> ElsewhereSite { raw.flatMap(ElsewhereSite.init(rawValue:)) ?? lead }
+
+    /// The site's own name, the same in every language.
+    var name: String {
+        switch self {
+        case .rym: "RYM"
+        case .aoty: "AOTY"
+        case .discogs: "Discogs"
+        case .allmusic: "AllMusic"
+        case .wikipedia: "Wikipedia"
+        }
+    }
+}
+
+/// What each site opens: the album's page when it is known, else a search for it.
 struct ElsewhereTargets: Equatable, Sendable {
+    var rym: String
+    var aoty: String
     var discogs: String
     var allMusic: String
     var wikipedia: String
+
+    func url(_ site: ElsewhereSite) -> String {
+        switch site {
+        case .rym: rym
+        case .aoty: aoty
+        case .discogs: discogs
+        case .allmusic: allMusic
+        case .wikipedia: wikipedia
+        }
+    }
 }
 
 /// What a MusicBrainz release group links to, from its url-rels.
 struct ReleaseGroupRelations: Equatable, Sendable {
+    var rym: String? = nil
+    var aoty: String? = nil
     var discogs: String?
     var allMusic: String?
     /// `Q202996`.
@@ -33,11 +72,11 @@ struct ReleaseGroupRelations: Equatable, Sendable {
 
 /// Android `ElsewhereLinksParsing`, line for line.
 enum ElsewhereLinksParsing {
-    /// The Wikipedias the line may open: the UI's languages.
+    /// The Wikipedias the button may open: the UI's languages.
     static let wikis = ["zh", "en"]
     private static let fallbackWiki = "en"
 
-    /// The Wikipedia the line opens: Chinese for a Chinese UI ("zh-Hans"), English otherwise.
+    /// The Wikipedia the button opens: Chinese for a Chinese UI ("zh-Hans"), English otherwise.
     static func wikiLanguage(_ localization: String?) -> String {
         (localization ?? "").lowercased().hasPrefix("zh") ? "zh" : "en"
     }
@@ -47,6 +86,8 @@ enum ElsewhereLinksParsing {
     static func targets(_ links: ElsewhereLinks, neoDBDiscogs: String?, albumName: String, artist: String?,
                         wikiLanguage: String) -> ElsewhereTargets {
         ElsewhereTargets(
+            rym: links.rym ?? NeoDBVoicesParsing.rymSearchUrl(albumName: albumName, artist: artist),
+            aoty: links.aoty ?? NeoDBVoicesParsing.aotySearchUrl(albumName: albumName, artist: artist),
             discogs: links.discogs ?? neoDBDiscogs.flatMap { isDiscogsPage($0) ? $0 : nil }
                 ?? discogsSearchUrl(albumName: albumName, artist: artist),
             allMusic: links.allMusic ?? allMusicSearchUrl(albumName: albumName, artist: artist),
@@ -127,7 +168,10 @@ enum ElsewhereLinksParsing {
                 wikipedia[language] = article
             }
         }
+        // RYM and AOTY come under "other databases" (or none at all): their address says which they are.
         return ReleaseGroupRelations(
+            rym: urls.first { matches(rymPage, $0.url) }.map { https($0.url) },
+            aoty: urls.first { matches(aotyPage, $0.url) }.map { https($0.url) },
             discogs: urls.first { $0.type == "discogs" && isDiscogsPage($0.url) }.map { https($0.url) },
             allMusic: urls.first { $0.type == "allmusic" && matches(allMusicPage, $0.url) }.map { https($0.url) },
             wikidataId: urls.first { $0.type == "wikidata" }.flatMap { firstMatch(wikidataId, $0.url) },
@@ -182,6 +226,8 @@ enum ElsewhereLinksParsing {
     // Literals: a bad pattern is a programming error.
     private static let discogsPage = try! NSRegularExpression(
         pattern: #"^https?://(?:www\.)?discogs\.com/(?:[a-z]{2}/)?(?:master|release)/[0-9]+"#)
+    private static let rymPage = try! NSRegularExpression(pattern: #"^https?://(?:www\.)?rateyourmusic\.com/release/"#)
+    private static let aotyPage = try! NSRegularExpression(pattern: #"^https?://(?:www\.)?albumoftheyear\.org/album/"#)
     private static let allMusicPage = try! NSRegularExpression(pattern: #"^https?://(?:www\.)?allmusic\.com/album/"#)
     private static let wikidataId = try! NSRegularExpression(pattern: #"Q[0-9]+$"#)
     private static let wikipediaArticlePattern = try! NSRegularExpression(pattern: #"^https?://([a-z]{2,3})\.wikipedia\.org/wiki/.+"#)
@@ -208,14 +254,14 @@ actor MusicBrainzPace {
     }
 }
 
-/// What the page's Look elsewhere line asks (a seam for tests).
+/// What the page's Split Button asks (a seam for tests).
 protocol ElsewhereLinksResolving: Sendable {
     /// The pages found, `.none` when none or when MusicBrainz failed. Never throws.
     func resolve(albumName: String, artist: String?) async -> ElsewhereLinks
 }
 
 /// Finds the album's own pages (Android `ElsewhereLinksResolver`): MusicBrainz's release group for the album
-/// and artist (a search, then its links: Discogs master, AllMusic, Wikidata), then Wikidata's Wikipedia
+/// and artist (a search, then its links: RYM, AOTY, Discogs master, AllMusic, Wikidata), then Wikidata's Wikipedia
 /// articles. Three requests at most, MusicBrainz's two at its pace; asked only when the page opens. Answers
 /// are kept per album for the app's life, a "MusicBrainz doesn't know it" too; a failed request isn't kept.
 actor ElsewhereLinksResolver: ElsewhereLinksResolving {
@@ -295,7 +341,7 @@ actor ElsewhereLinksResolver: ElsewhereLinksResolving {
                 complete = false
             }
         }
-        return (ElsewhereLinks(discogs: relations.discogs, allMusic: relations.allMusic, wikipedia: wikipedia), complete)
+        return (ElsewhereLinks(rym: relations.rym, aoty: relations.aoty, discogs: relations.discogs, allMusic: relations.allMusic, wikipedia: wikipedia), complete)
     }
 
     private struct HTTPFailure: Error, LocalizedError {

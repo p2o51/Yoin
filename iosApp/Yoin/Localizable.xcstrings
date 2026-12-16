@@ -9476,22 +9476,12 @@
         }
       }
     },
-    "Douban": {
+    "More sites": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "豆瓣"
-          }
-        }
-      }
-    },
-    "Look elsewhere": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在别处看看"
+            "value": "更多网站"
           }
         }
       }

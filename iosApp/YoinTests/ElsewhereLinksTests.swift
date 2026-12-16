@@ -1,7 +1,7 @@
 import XCTest
 @testable import Yoin
 
-/// The "What others say" page's Look elsewhere links (Android `ElsewhereLinksTest`): the searches they start
+/// The "What others say" page's Split Button links (Android `ElsewhereLinksTest`): the searches they start
 /// as, MusicBrainz's and Wikidata's answers as the resolver reads them (payloads shaped like musicbrainz.org's
 /// and wikidata.org's, checked 2026-12-16), and the resolver over a URLProtocol stub (no network).
 final class ElsewhereLinksTests: XCTestCase {
@@ -34,7 +34,13 @@ final class ElsewhereLinksTests: XCTestCase {
           {"type":"wikipedia","target-type":"url","ended":true,
            "url":{"resource":"https://fr.wikipedia.org/wiki/OK_Computer","id":"5"}},
           {"type":"wikidata","target-type":"url","ended":false,
-           "url":{"resource":"https://www.wikidata.org/wiki/Q202996","id":"6"}}
+           "url":{"resource":"https://www.wikidata.org/wiki/Q202996","id":"6"}},
+          {"type":"other databases","target-type":"url","ended":false,
+           "url":{"resource":"http://rateyourmusic.com/release/album/radiohead/ok-computer/","id":"7"}},
+          {"type":"other databases","target-type":"url","ended":false,
+           "url":{"resource":"https://www.albumoftheyear.org/album/1460-radiohead-ok-computer.php","id":"8"}},
+          {"type":"other databases","target-type":"url","ended":true,
+           "url":{"resource":"https://rateyourmusic.com/release/album/radiohead/old/","id":"9"}}
         ]}
         """
 
@@ -56,6 +62,43 @@ final class ElsewhereLinksTests: XCTestCase {
         XCTAssertEqual(t.discogs, "https://www.discogs.com/search/?q=OK+Computer+Radiohead&type=master")
         XCTAssertEqual(t.allMusic, "https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead")
         XCTAssertEqual(t.wikipedia, "https://en.wikipedia.org/w/index.php?search=OK+Computer+Radiohead")
+    }
+
+    func test_should_searchRymAndAoty_when_noPageIsKnown() {
+        let t = ElsewhereLinksParsing.targets(.none, neoDBDiscogs: nil, albumName: "OK Computer",
+                                              artist: "Radiohead", wikiLanguage: "en")
+        XCTAssertEqual(t.rym, "https://rateyourmusic.com/search?searchtype=l&searchterm=OK+Computer+Radiohead")
+        XCTAssertEqual(t.aoty, "https://www.albumoftheyear.org/search/albums/?q=OK+Computer+Radiohead")
+        XCTAssertEqual(t.url(.rym), t.rym)
+        XCTAssertEqual(t.url(.aoty), t.aoty)
+        XCTAssertEqual(t.url(.discogs), t.discogs)
+        XCTAssertEqual(t.url(.allmusic), t.allMusic)
+        XCTAssertEqual(t.url(.wikipedia), t.wikipedia)
+    }
+
+    func test_should_openRymAndAotysPages_when_theyAreKnown() {
+        let links = ElsewhereLinks(rym: "https://rateyourmusic.com/release/album/radiohead/ok-computer/",
+                                   aoty: "https://www.albumoftheyear.org/album/1460-radiohead-ok-computer.php")
+        let t = ElsewhereLinksParsing.targets(links, neoDBDiscogs: nil, albumName: "OK Computer", artist: "Radiohead",
+                                              wikiLanguage: "en")
+        XCTAssertEqual(t.url(.rym), links.rym)
+        XCTAssertEqual(t.url(.aoty), links.aoty)
+    }
+
+    // MARK: Sites
+
+    func test_should_listTheSitesInTheMenusOrder() {
+        XCTAssertEqual(ElsewhereSite.allCases, [.rym, .aoty, .discogs, .allmusic, .wikipedia])
+        XCTAssertEqual(ElsewhereSite.allCases.map(\.rawValue), ["rym", "aoty", "discogs", "allmusic", "wikipedia"])
+        XCTAssertEqual(ElsewhereSite.allCases.map(\.name), ["RYM", "AOTY", "Discogs", "AllMusic", "Wikipedia"])
+    }
+
+    func test_should_leadWithRym_when_nothingOrSomethingUnknownIsKept() {
+        XCTAssertEqual(ElsewhereSite.from(nil), .rym)
+        XCTAssertEqual(ElsewhereSite.from("douban"), .rym)
+        XCTAssertEqual(ElsewhereSite.from(""), .rym)
+        XCTAssertEqual(ElsewhereSite.from("wikipedia"), .wikipedia)
+        XCTAssertEqual(ElsewhereSite.from("allmusic"), .allmusic)
     }
 
     func test_should_searchChineseWikipedia_when_theUiIsChinese() {
@@ -122,6 +165,21 @@ final class ElsewhereLinksTests: XCTestCase {
         XCTAssertEqual(r.allMusic, "https://www.allmusic.com/album/mw0000024289")
         XCTAssertEqual(r.wikidataId, "Q202996")
         XCTAssertEqual(r.wikipedia, ["de": "https://de.wikipedia.org/wiki/OK_Computer"])
+        // RYM over https; the ended one left out.
+        XCTAssertEqual(r.rym, "https://rateyourmusic.com/release/album/radiohead/ok-computer/")
+        XCTAssertEqual(r.aoty, "https://www.albumoftheyear.org/album/1460-radiohead-ok-computer.php")
+    }
+
+    func test_should_readNoRymOrAoty_when_theReleaseGroupDoesntLinkThem() throws {
+        let body = """
+            {"relations":[
+              {"type":"other databases","ended":false,"url":{"resource":"https://rateyourmusic.com/artist/radiohead"}},
+              {"type":"other databases","ended":false,"url":{"resource":"https://www.albumoftheyear.org/artist/radiohead/"}}
+            ]}
+            """
+        let r = try XCTUnwrap(ElsewhereLinksParsing.releaseGroupRelations(data(body)))
+        XCTAssertNil(r.rym)
+        XCTAssertNil(r.aoty)
     }
 
     func test_should_readTheArticlesByLanguage_when_wikidataHasThem() {
@@ -150,7 +208,9 @@ final class ElsewhereLinksTests: XCTestCase {
     func test_should_findEveryPage_when_musicBrainzAndWikidataKnowTheAlbum() async {
         ElsewhereStub.reset(Self.answer)
         let links = await resolver().resolve(albumName: "OK Computer", artist: "Radiohead")
-        XCTAssertEqual(links, ElsewhereLinks(discogs: "https://www.discogs.com/master/21491",
+        XCTAssertEqual(links, ElsewhereLinks(rym: "https://rateyourmusic.com/release/album/radiohead/ok-computer/",
+                                             aoty: "https://www.albumoftheyear.org/album/1460-radiohead-ok-computer.php",
+                                             discogs: "https://www.discogs.com/master/21491",
                                              allMusic: "https://www.allmusic.com/album/mw0000024289",
                                              wikipedia: ["zh": Self.zhArticle, "en": Self.enArticle,
                                                          "de": "https://de.wikipedia.org/wiki/OK_Computer"]))
@@ -224,6 +284,25 @@ final class ElsewhereLinksTests: XCTestCase {
         await model.settle()
         XCTAssertEqual(model.state, .notFound(searchUrl: "https://neodb.social/search"))
         XCTAssertEqual(model.elsewhere.discogs, "https://www.discogs.com/master/21491")
+    }
+
+    @MainActor
+    func test_should_rememberTheSite_when_oneIsPickedFromTheMenu() throws {
+        let suite = "ElsewhereLinksTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = NeoDBVoicesModel(albumName: "OK Computer", artistName: "Radiohead", service: NoNeoDB(),
+                                     defaults: defaults)
+        XCTAssertEqual(first.lead, .rym)
+        first.choose(.discogs)
+        XCTAssertEqual(first.lead, .discogs)
+        XCTAssertEqual(defaults.string(forKey: NeoDBVoicesModel.leadKey), "discogs")
+        // Another album, later: the same lead.
+        let next = NeoDBVoicesModel(albumName: "Kid A", artistName: "Radiohead", service: NoNeoDB(), defaults: defaults)
+        XCTAssertEqual(next.lead, .discogs)
+        defaults.set("myspace", forKey: NeoDBVoicesModel.leadKey)
+        XCTAssertEqual(NeoDBVoicesModel(albumName: "Kid A", artistName: nil, service: NoNeoDB(), defaults: defaults).lead,
+                       .rym)
     }
 }
 

@@ -1,4 +1,4 @@
-// The "别人怎么说" page's 在别处看看 links (Android ElsewhereLinksTest): the
+// The "别人怎么说" page's split button links (Android ElsewhereLinksTest): the
 // searches they start as, MusicBrainz's and Wikidata's answers as the resolver
 // reads them (payloads shaped like musicbrainz.org's and wikidata.org's,
 // checked 2026-12-16), and the resolver over a MockClient (no network).
@@ -37,7 +37,11 @@ const _releaseGroup =
   {"type":"wikipedia","target-type":"url","ended":true,
    "url":{"resource":"https://fr.wikipedia.org/wiki/OK_Computer","id":"5"}},
   {"type":"wikidata","target-type":"url","ended":false,
-   "url":{"resource":"https://www.wikidata.org/wiki/Q202996","id":"6"}}
+   "url":{"resource":"https://www.wikidata.org/wiki/Q202996","id":"6"}},
+  {"type":"other databases","target-type":"url","ended":false,
+   "url":{"resource":"http://rateyourmusic.com/release/album/radiohead/ok_computer/","id":"7"}},
+  {"type":"other databases","target-type":"url","ended":true,
+   "url":{"resource":"https://www.albumoftheyear.org/album/1-radiohead-ok-computer.php","id":"8"}}
 ]}''';
 
 const _sitelinks = '''
@@ -56,6 +60,8 @@ void main() {
         artist: 'Radiohead',
         wikiLanguage: 'en',
       );
+      expect(t.rym, 'https://rateyourmusic.com/search?searchtype=l&searchterm=OK+Computer+%28Remastered%29+Radiohead');
+      expect(t.aoty, 'https://www.albumoftheyear.org/search/albums/?q=OK+Computer+%28Remastered%29+Radiohead');
       expect(t.discogs, 'https://www.discogs.com/search/?q=OK+Computer+Radiohead&type=master');
       expect(t.allMusic, 'https://www.allmusic.com/search/albums/OK%20Computer%20Radiohead');
       expect(t.wikipedia, 'https://en.wikipedia.org/w/index.php?search=OK+Computer+Radiohead');
@@ -74,6 +80,8 @@ void main() {
 
     test('should_openThePages_when_theyAreKnown', () {
       const links = ElsewhereLinks(
+        rym: 'https://rateyourmusic.com/release/album/radiohead/ok_computer/',
+        aoty: 'https://www.albumoftheyear.org/album/1-radiohead-ok-computer.php',
         discogs: 'https://www.discogs.com/master/21491',
         allMusic: 'https://www.allmusic.com/album/mw0000024289',
         wikipedia: {'en': _enArticle, 'zh': _zhArticle},
@@ -84,6 +92,8 @@ void main() {
         artist: 'Radiohead',
         wikiLanguage: 'zh',
       );
+      expect(zh.rym, 'https://rateyourmusic.com/release/album/radiohead/ok_computer/');
+      expect(zh.aoty, 'https://www.albumoftheyear.org/album/1-radiohead-ok-computer.php');
       expect(zh.discogs, 'https://www.discogs.com/master/21491');
       expect(zh.allMusic, 'https://www.allmusic.com/album/mw0000024289');
       expect(zh.wikipedia, _zhArticle);
@@ -98,6 +108,32 @@ void main() {
         ).wikipedia,
         _enArticle,
       );
+    });
+
+    test('should_leadEachSiteToItsTarget_when_askedBySite', () {
+      final t = ElsewhereLinksParsing.targets(
+        const ElsewhereLinks(discogs: 'https://www.discogs.com/master/21491'),
+        albumName: 'OK Computer',
+        artist: 'Radiohead',
+        wikiLanguage: 'en',
+      );
+      expect(ElsewhereSite.values.map((s) => s.key), ['rym', 'aoty', 'discogs', 'allmusic', 'wikipedia']);
+      expect(ElsewhereSite.values.map((s) => s.label), ['RYM', 'AOTY', 'Discogs', 'AllMusic', 'Wikipedia']);
+      expect(t.url(ElsewhereSite.rym), t.rym);
+      expect(t.url(ElsewhereSite.aoty), t.aoty);
+      expect(t.url(ElsewhereSite.discogs), 'https://www.discogs.com/master/21491');
+      expect(t.url(ElsewhereSite.allMusic), t.allMusic);
+      expect(t.url(ElsewhereSite.wikipedia), t.wikipedia);
+    });
+
+    test('should_leadWithRym_when_theStoredSiteIsMissingOrUnknown', () {
+      expect(ElsewhereSite.lead, ElsewhereSite.rym);
+      expect(ElsewhereSite.fromKey(null), ElsewhereSite.rym);
+      expect(ElsewhereSite.fromKey('douban'), ElsewhereSite.rym);
+      expect(ElsewhereSite.fromKey(''), ElsewhereSite.rym);
+      for (final site in ElsewhereSite.values) {
+        expect(ElsewhereSite.fromKey(site.key), site);
+      }
     });
 
     test('should_takeNeoDbsDiscogsPage_when_musicBrainzHasNone', () {
@@ -150,13 +186,27 @@ void main() {
       expect(ElsewhereLinksParsing.pickReleaseGroup('not json', 'OK Computer', 'Radiohead'), isNull);
     });
 
-    test('should_readDiscogsAllMusicAndWikidata_when_theReleaseGroupLinksThem', () {
+    test('should_readRymDiscogsAllMusicAndWikidata_when_theReleaseGroupLinksThem', () {
       final r = ElsewhereLinksParsing.releaseGroupRelations(_releaseGroup)!;
       expect(r.discogs, 'https://www.discogs.com/master/21491');
       expect(r.allMusic, 'https://www.allmusic.com/album/mw0000024289');
       expect(r.wikidataId, 'Q202996');
+      // RYM under "other databases", over https; an ended AOTY link is no longer the album's.
+      expect(r.rym, 'https://rateyourmusic.com/release/album/radiohead/ok_computer/');
+      expect(r.aoty, isNull);
       // An ended link is no longer the album's, and an http article is opened over https.
       expect(r.wikipedia, {'de': 'https://de.wikipedia.org/wiki/OK_Computer'});
+    });
+
+    test('should_readAoty_when_theReleaseGroupLinksIt', () {
+      final r = ElsewhereLinksParsing.releaseGroupRelations('''
+{"relations":[
+  {"type":"other databases","ended":false,"url":{"resource":"https://www.albumoftheyear.org/album/1-radiohead-ok-computer.php"}},
+  {"type":"other databases","ended":false,"url":{"resource":"https://rateyourmusic.com/artist/radiohead"}}
+]}''')!;
+      expect(r.aoty, 'https://www.albumoftheyear.org/album/1-radiohead-ok-computer.php');
+      // An artist's page on RYM is not the album's.
+      expect(r.rym, isNull);
     });
 
     test('should_readTheArticlesByLanguage_when_wikidataHasThem', () {
@@ -201,6 +251,7 @@ void main() {
       expect(
         links,
         const ElsewhereLinks(
+          rym: 'https://rateyourmusic.com/release/album/radiohead/ok_computer/',
           discogs: 'https://www.discogs.com/master/21491',
           allMusic: 'https://www.allmusic.com/album/mw0000024289',
           wikipedia: {'zh': _zhArticle, 'en': _enArticle, 'de': 'https://de.wikipedia.org/wiki/OK_Computer'},

@@ -49,13 +49,7 @@ class NeoDbStrings {
   String get voicesSearch => zh ? '在 NeoDB 搜索' : 'Search NeoDB'; // neodb_voices_search
   String get voicesFailed => zh ? '连不上 NeoDB。' : "Couldn't reach NeoDB."; // neodb_voices_failed
   String get voicesOpenNeoDb => zh ? '在 NeoDB 里看全部' : 'See all on NeoDB'; // neodb_voices_open_neodb
-  String get voicesDouban => zh ? '豆瓣' : 'Douban'; // neodb_voices_douban
-  String get voicesRym => 'RYM'; // neodb_voices_rym (not translated)
-  String get voicesAoty => 'AOTY'; // neodb_voices_aoty (not translated)
-  String get voicesElsewhere => zh ? '在别处看看' : 'Look elsewhere'; // neodb_voices_elsewhere
-  String get voicesDiscogs => 'Discogs'; // neodb_voices_discogs (not translated)
-  String get voicesAllMusic => 'AllMusic'; // neodb_voices_allmusic (not translated)
-  String get voicesWikipedia => 'Wikipedia'; // neodb_voices_wikipedia (not translated)
+  String get voicesMoreSites => zh ? '更多网站' : 'More sites'; // neodb_voices_more_sites
 
   // ---- Settings (strings_settings.xml) ----
   String get settingsTitle => 'NeoDB'; // settings_neodb_title / _title_page (not translated)

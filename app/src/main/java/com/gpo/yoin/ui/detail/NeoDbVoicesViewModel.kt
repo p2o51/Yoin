@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinks
 import com.gpo.yoin.data.integration.neodb.ElsewhereLinksResolver
+import com.gpo.yoin.data.integration.neodb.ElsewhereSite
+import com.gpo.yoin.data.integration.neodb.ElsewhereSiteStore
 import com.gpo.yoin.data.integration.neodb.NeoDbAlbumVoices
 import com.gpo.yoin.data.integration.neodb.NeoDbReferenceScore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoice
@@ -44,18 +46,30 @@ class NeoDbVoicesViewModel(
     val albumName: String,
     val artistName: String?,
     private val elsewhereResolver: ElsewhereLinksResolver? = null,
+    private val siteStore: ElsewhereSiteStore = ElsewhereSiteStore.InMemory(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow<NeoDbVoicesUiState>(NeoDbVoicesUiState.Loading)
     val uiState: StateFlow<NeoDbVoicesUiState> = _uiState.asStateFlow()
 
     /**
-     * The album's own pages on Discogs, AllMusic and Wikipedia, for the 在别处看看 row. Apart from NeoDB's state:
-     * the row is there whatever NeoDB answers, with searches until (and unless) the pages are found.
+     * The album's own pages on RYM, AOTY, Discogs, AllMusic and Wikipedia, for the split button at the bottom.
+     * Apart from NeoDB's state: the button is there whatever NeoDB answers, with searches until (and unless) the
+     * pages are found.
      */
     private val _elsewhere = MutableStateFlow(
         elsewhereResolver?.cached(albumName, artistName) ?: ElsewhereLinks.None,
     )
     val elsewhere: StateFlow<ElsewhereLinks> = _elsewhere.asStateFlow()
+
+    /** The site the split button's main part opens: the last one picked from its menu, RYM before any. */
+    private val _leadSite = MutableStateFlow(siteStore.lead())
+    val leadSite: StateFlow<ElsewhereSite> = _leadSite.asStateFlow()
+
+    /** A site picked from the menu: it is opened, and leads from now on, on this album and every other. */
+    fun chooseSite(site: ElsewhereSite) {
+        _leadSite.value = site
+        siteStore.setLead(site)
+    }
 
     private var nextPage = 1
     private var loadJob: Job? = null
@@ -142,6 +156,7 @@ class NeoDbVoicesViewModel(
                 albumName = albumName,
                 artistName = artistName,
                 elsewhereResolver = container.elsewhereLinksResolver,
+                siteStore = container.elsewhereSiteStore,
             ) as T
     }
 }

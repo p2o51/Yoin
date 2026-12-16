@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -166,6 +165,8 @@ void main() {
       NeoDbVoicesUiState state, {
       ElsewhereLinks elsewhere = ElsewhereLinks.none,
       Locale? locale,
+      ElsewhereSite leadSite = ElsewhereSite.lead,
+      ValueChanged<ElsewhereSite>? onLeadSiteChanged,
     }) async {
       final opened = <String>[];
       await tester.pumpWidget(
@@ -181,6 +182,8 @@ void main() {
             onLoadMore: () {},
             onOpenUrl: opened.add,
             elsewhere: elsewhere,
+            leadSite: leadSite,
+            onLeadSiteChanged: onLeadSiteChanged,
           ),
         ),
       );
@@ -188,16 +191,15 @@ void main() {
       return opened;
     }
 
-    /// Taps the link [name] in the Look elsewhere line.
-    void tapLink(WidgetTester tester, String name) {
-      final line = tester.widget<Text>(find.textContaining('Discogs'));
-      line.textSpan!.visitChildren((span) {
-        if (span is TextSpan && span.text == name) {
-          (span.recognizer! as TapGestureRecognizer).onTap!();
-          return false;
-        }
-        return true;
-      });
+    final lead = find.byKey(const ValueKey('elsewhere-lead'));
+    Finder more() => find.bySemanticsLabel('More sites');
+
+    /// Opens the split button's ▾ and picks [name].
+    Future<void> pickSite(WidgetTester tester, String name) async {
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
     }
 
     testWidgets('should_showSpreadVoicesAndWaysOut_when_content', (tester) async {
@@ -220,13 +222,14 @@ void main() {
       expect(find.text('A long review'), findsOneWidget);
       expect(find.text('2 comments in all'), findsOneWidget);
 
+      // Douban and the 在别处看看 line are gone: NeoDB's button, then the one split button.
+      expect(find.text('Douban'), findsNothing);
+      expect(find.textContaining('Look elsewhere'), findsNothing);
       await tester.tap(find.text('See all on NeoDB'));
-      await tester.tap(find.text('Douban'));
-      await tester.tap(find.text('RYM'));
+      await tester.tap(lead);
       await tester.tap(find.text('Short words.'));
       expect(opened, [
         'https://neodb.social/album/u1',
-        'https://music.douban.com/subject/1/',
         'https://rateyourmusic.com/search?searchtype=l&searchterm=Blue+Joni+Mitchell',
         'https://neodb.social/p/1',
       ]);
@@ -296,40 +299,89 @@ void main() {
       expect(find.text('No one on NeoDB has written about this album yet.'), findsOneWidget);
     });
 
-    testWidgets('should_lookElsewhere_when_neoDbHasNoSuchAlbum', (tester) async {
+    testWidgets('should_leadWithRym_when_nothingWasPicked', (tester) async {
       final opened = await pump(tester, const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'));
-      expect(find.textContaining('Look elsewhere'), findsOneWidget);
-      for (final name in ['Discogs', 'AllMusic', 'Wikipedia']) {
-        tapLink(tester, name);
+      expect(tester.widget<Text>(lead).data, 'RYM');
+      expect(find.text('AOTY'), findsNothing, reason: 'the other sites wait in the menu');
+      await tester.tap(lead);
+      expect(opened, ['https://rateyourmusic.com/search?searchtype=l&searchterm=Blue+Joni+Mitchell']);
+    });
+
+    testWidgets('should_listEverySiteWithTheLeadChecked_when_theMenuOpens', (tester) async {
+      await pump(tester, const NeoDbVoicesFailed(), leadSite: ElsewhereSite.allMusic);
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      for (final name in ['RYM', 'AOTY', 'Discogs', 'Wikipedia']) {
+        expect(find.text(name), findsOneWidget);
       }
+      // AllMusic is both the lead's label and a menu row.
+      expect(find.text('AllMusic'), findsNWidgets(2));
+      final top = <String, double>{
+        for (final name in ['RYM', 'AOTY', 'Discogs', 'Wikipedia']) name: tester.getRect(find.text(name)).top,
+      };
+      expect(
+        top['RYM']! < top['AOTY']! && top['AOTY']! < top['Discogs']! && top['Discogs']! < top['Wikipedia']!,
+        isTrue,
+      );
+    });
+
+    testWidgets('should_openAndLeadWithIt_when_aSiteIsPicked', (tester) async {
+      final picked = <ElsewhereSite>[];
+      var site = ElsewhereSite.lead;
+      final opened = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => NeoDbVoicesView(
+              state: const NeoDbVoicesNotFound('https://neodb.social/search?q=Blue'),
+              albumName: 'Blue',
+              artistName: 'Joni Mitchell',
+              onRetry: () {},
+              onLoadMore: () {},
+              onOpenUrl: opened.add,
+              leadSite: site,
+              onLeadSiteChanged: (s) {
+                picked.add(s);
+                setState(() => site = s);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await pickSite(tester, 'Discogs');
+      expect(picked, [ElsewhereSite.discogs]);
+      expect(tester.widget<Text>(lead).data, 'Discogs');
+      await tester.tap(lead);
       expect(opened, [
         'https://www.discogs.com/search/?q=Blue+Joni+Mitchell&type=master',
-        'https://www.allmusic.com/search/albums/Blue%20Joni%20Mitchell',
-        'https://en.wikipedia.org/w/index.php?search=Blue+Joni+Mitchell',
+        'https://www.discogs.com/search/?q=Blue+Joni+Mitchell&type=master',
       ]);
     });
 
-    testWidgets('should_openTheAlbumsPagesInPlace_when_theyAreFound', (tester) async {
+    testWidgets('should_openTheAlbumsPages_when_theyAreFound', (tester) async {
       final content = NeoDbVoicesContent(album: _album, voices: [_voice('1')], count: 1, endReached: true);
-      await pump(tester, content, locale: const Locale('zh'));
-      final before = tester.getRect(find.textContaining('Discogs'));
-      expect(find.textContaining('在别处看看'), findsOneWidget);
-
       final opened = await pump(
         tester,
         content,
         locale: const Locale('zh'),
         elsewhere: const ElsewhereLinks(
+          rym: 'https://rateyourmusic.com/release/album/joni-mitchell/blue/',
           discogs: 'https://www.discogs.com/master/1',
           wikipedia: {'zh': 'https://zh.wikipedia.org/wiki/Blue', 'en': 'https://en.wikipedia.org/wiki/Blue'},
         ),
       );
-      // The same words in the same place; only where they lead has changed.
-      expect(tester.getRect(find.textContaining('Discogs')), before);
-      for (final name in ['Discogs', 'AllMusic', 'Wikipedia']) {
-        tapLink(tester, name);
+      expect(find.text('在别处看看'), findsNothing);
+      await tester.tap(lead);
+      for (final name in ['AOTY', 'Discogs', 'AllMusic', 'Wikipedia']) {
+        await tester.tap(find.bySemanticsLabel('更多网站'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
       }
       expect(opened, [
+        'https://rateyourmusic.com/release/album/joni-mitchell/blue/',
+        'https://www.albumoftheyear.org/search/albums/?q=Blue+Joni+Mitchell',
         'https://www.discogs.com/master/1',
         'https://www.allmusic.com/search/albums/Blue%20Joni%20Mitchell',
         'https://zh.wikipedia.org/wiki/Blue',
@@ -340,9 +392,9 @@ void main() {
       await pump(tester, const NeoDbVoicesFailed());
       expect(find.text("Couldn't reach NeoDB."), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
-      // No item yet: NeoDB's own button stays folded; the other ways out are there.
+      // No item yet: NeoDB's own button stays folded; the split button is there.
       expect(find.text('See all on NeoDB'), findsNothing);
-      expect(find.text('AOTY'), findsOneWidget);
+      expect(tester.widget<Text>(lead).data, 'RYM');
     });
   });
 
@@ -374,5 +426,40 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.byType(NeoDbVoicesScreen), findsNothing);
+  });
+
+  group('lead site', () {
+    Future<ElsewhereSite> settled(ProviderContainer c) async {
+      c.read(neoDbElsewhereSiteProvider);
+      await Future<void>.delayed(Duration.zero);
+      return c.read(neoDbElsewhereSiteProvider);
+    }
+
+    test('should_leadWithRym_when_nothingIsStored', () async {
+      final c = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(InMemoryStore())]);
+      addTearDown(c.dispose);
+      expect(await settled(c), ElsewhereSite.rym);
+    });
+
+    test('should_keepThePick_when_theAppStartsAgain', () async {
+      final store = InMemoryStore();
+      final first = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(store)]);
+      await settled(first);
+      first.read(neoDbElsewhereSiteProvider.notifier).pick(ElsewhereSite.discogs);
+      await Future<void>.delayed(Duration.zero);
+      first.dispose();
+      expect(store.values[neoDbElsewhereSiteKey], 'discogs');
+
+      final next = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(store)]);
+      addTearDown(next.dispose);
+      expect(await settled(next), ElsewhereSite.discogs);
+    });
+
+    test('should_leadWithRym_when_theStoredSiteIsUnknown', () async {
+      final store = InMemoryStore()..values[neoDbElsewhereSiteKey] = 'douban';
+      final c = ProviderContainer(overrides: [keyValueStoreProvider.overrideWithValue(store)]);
+      addTearDown(c.dispose);
+      expect(await settled(c), ElsewhereSite.rym);
+    });
   });
 }
