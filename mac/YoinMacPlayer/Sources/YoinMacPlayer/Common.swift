@@ -72,6 +72,33 @@ func isNetworkError(_ error: Error) -> Bool {
     return false
 }
 
+/// How an Apple Music error's message starts when the account's content restrictions held the song back (the JVM
+/// names them in its toast; MacPlayerEvent.Error.restricted).
+let restrictedPrefix = "restricted: "
+
+/// Apple's failure code for a song the account's explicit-content restriction holds back (webPlayback `failureType`
+/// 3082, MusicKit JS's CONTENT_RESTRICTED; Android MUSICKIT_FAILURE_CONTENT_RESTRICTED).
+private let contentRestrictedCode = 3082
+
+/// Whether [error], or an error under it, is the account's content restrictions (explicit content blocked under
+/// Parental Controls / Screen Time) rather than the song or the network: Apple's code 3082, or a description that
+/// says so. MusicKit on the Mac has no documented code for it, so the words are read too.
+func isContentRestricted(_ error: Error) -> Bool {
+    var current: NSError? = error as NSError
+    var depth = 0
+    while let e = current, depth < 8 {
+        if e.code == contentRestrictedCode { return true }
+        let text = [e.localizedDescription, e.localizedFailureReason, e.userInfo[NSDebugDescriptionErrorKey] as? String]
+            .compactMap { $0?.lowercased() }.joined(separator: " ")
+        if restrictionWords.contains(where: { text.contains($0) }) { return true }
+        current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        depth += 1
+    }
+    return false
+}
+
+private let restrictionWords = ["explicit", "parental", "content restriction", "restricted content", "content_restricted"]
+
 /// An item error as the JVM gets it (and the log shows): "network: <domain> <code>" for a network failure (the JVM
 /// waits and reloads the song; MacPlayerEvent.Error.network), else the error's and its underlying errors' domains and
 /// codes with the first description. Never the userInfo: it holds the failing URL, and stream URLs carry auth.

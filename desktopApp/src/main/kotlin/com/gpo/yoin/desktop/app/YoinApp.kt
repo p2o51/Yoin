@@ -127,6 +127,7 @@ import com.gpo.yoin.desktop.res.spotify_background_failed
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.playback_reconnecting
+import com.gpo.yoin.desktop.res.playback_restricted
 import com.gpo.yoin.desktop.res.playback_skipped
 import com.gpo.yoin.desktop.res.playback_stopped
 import com.gpo.yoin.desktop.res.playback_stopped_one
@@ -539,13 +540,20 @@ class YoinApp(
 
     val streamQuality: StreamQuality get() = StreamQuality.fromKey(store.data.value.settings.streamQuality) ?: StreamQuality.Original
 
-    /** The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. */
+    /**
+     * The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. A
+     * song the Apple account's content restrictions held back names them (Android player_apple_music_content_restricted).
+     */
     private fun playerNotice(notice: PlayerNotice) {
         scope.launch {
             when (notice) {
-                is PlayerNotice.Skipped -> showSnack(getString(Res.string.playback_skipped, notice.track.title), coverUrl = notice.track.coverUrl)
+                is PlayerNotice.Skipped -> showSnack(
+                    getString(if (notice.restricted) Res.string.playback_restricted else Res.string.playback_skipped, notice.track.title),
+                    coverUrl = notice.track.coverUrl,
+                )
                 is PlayerNotice.Stopped -> showSnack(
-                    if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
+                    if (notice.restricted) getString(Res.string.playback_restricted, notice.track.title)
+                    else if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
                     else getString(Res.string.playback_stopped_one, notice.track.title),
                     coverUrl = notice.track.coverUrl,
                 )

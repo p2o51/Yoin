@@ -525,6 +525,7 @@
     <string name="playback_skipped">无法播放「%1$s」，已跳到下一首。</string>
     <string name="playback_stopped">连续 %1$d 首无法播放，已停止播放。</string>
     <string name="playback_stopped_one">无法播放「%1$s」。</string>
+    <string name="playback_restricted">你的 Apple 账号的内容限制不允许其他 App 播放「%1$s」。请在 music.apple.com 的「家长控制」里允许不良内容，然后重试。</string>
     <string name="playback_reconnecting">网络断开了。恢复后「%1$s」会从这里接着播放。</string>
     <string name="album_about">关于</string>
     <string name="album_about_read_all">阅读全部</string>
