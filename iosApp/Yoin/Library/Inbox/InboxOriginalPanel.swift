@@ -67,7 +67,8 @@ struct InboxOriginalPanel: View {
         }
         .padding(.vertical, 6)
         .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
-        .padding(.leading, 16 + InboxRowView.cover + 14)
+        // The row's full width, not under its words only (YOI-97: it read as a sliver).
+        .padding(.leading, 16)
         .padding(.trailing, 16)
         .padding(.bottom, 8)
         .alert(InboxOriginalCopy.renameTitle, isPresented: $renaming) {

@@ -465,6 +465,9 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.palette)
+    // Media3's Robolectric playback harness: a shared file (an Inbox .m4a) played end to end through the app's player setup.
+    testImplementation(libs.media3.test.utils)
+    testImplementation(libs.media3.test.utils.robolectric)
     // The desktop ONNX Runtime, test only: Sing's model parity test runs the exported model on it against Python
     // onnxruntime (LyraSingModelParityTest, skipped unless -PyoinSingModel is given). The app has no ONNX Runtime.
     testImplementation(libs.onnxruntime.jvm)
