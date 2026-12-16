@@ -1,0 +1,94 @@
+package com.gpo.yoin.shared.inbox.image
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+/**
+ * The Inbox picture's rules as the desktop runs them (YOI-97): Android's names, verdicts and word tiles, moved to
+ * :shared. Android's own tests (app RuleSongExtractorTest, OcrMergeTest, WordTilesTest) keep checking its side.
+ */
+class ImageSongJudgeTest {
+    private val judge = ImageSongJudge()
+
+    private data class Song(val title: String, val artist: String)
+
+    private fun lines(vararg text: String) = OcrText(text.mapIndexed { i, t -> OcrLine(t, 0, i * 40, 300, i * 40 + 30) })
+
+    @Test
+    fun should_readTheSameNames_as_Android() {
+        val read = RuleSongExtractor.extract(lines("下班路上随机到米津玄師的《さよーならまたいつか！》", "赞 2.1万"))
+        assertEquals("さよーならまたいつか！", read.first().title)
+        assertEquals("米津玄師", read.first().artist)
+        assertEquals(CandidateRule.Possessive, read.first().rule)
+        assertTrue(ImageNoise.isNoise("赞 2.1万"))
+        assertTrue(ImageNoise.isSingleSyllable("糸"))
+    }
+
+    @Test
+    fun should_judgeFoundReviewNotFound_when_titleAndArtistAgreeOrNot() {
+        assertEquals(ImageVerdict.Found, judge.verdict("Lemon", "米津玄師", "", "Lemon", "米津玄師"))
+        assertEquals(ImageVerdict.Found, judge.verdict("Lemon", null, "米津玄師\n《Lemon》", "Lemon", "米津玄師"))
+        assertEquals(ImageVerdict.Review, judge.verdict("Lemon", null, "今天听了《Lemon》", "Lemon", "米津玄師"))
+        assertEquals(ImageVerdict.NotFound, judge.verdict("晴天", "周杰伦", "", "Lemon", "米津玄師"))
+    }
+
+    @Test
+    fun should_tryTheOtherOrder_when_aDashLineIsSwappable() = runTest {
+        val song = Song("Night Ferry", "Kiri Ono")
+        val searched = mutableListOf<String>()
+        val judged = judge.judge(
+            candidate = SongCandidate("Kiri Ono", "Night Ferry", CandidateRule.Dash, swappable = true),
+            readText = "Kiri Ono - Night Ferry",
+            search = { q -> searched += q; if (q == "Night Ferry Kiri Ono") listOf(song) else emptyList() },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Found, judged.verdict)
+        assertEquals("Night Ferry", judged.title)
+        assertEquals(listOf("Kiri Ono Night Ferry", "Kiri Ono", "Night Ferry Kiri Ono"), searched)
+    }
+
+    @Test
+    fun should_keepTheBestAnswer_acrossAccounts() = runTest {
+        val candidate = SongCandidate("Lemon", null, CandidateRule.Bracketed)
+        val answers = mapOf(
+            "a" to JudgedSong(ImageVerdict.NotFound, null, "Lemon", null),
+            "b" to JudgedSong(ImageVerdict.Review, Song("Lemon", "Someone"), "Lemon", null),
+            "c" to JudgedSong(ImageVerdict.Found, Song("Lemon", "米津玄師"), "Lemon", null),
+        )
+        val best = judge.find(listOf(candidate), listOf("a", "x", "b", "c")) { account, _ ->
+            if (account == "x") error("offline") else answers.getValue(account)
+        }
+        assertEquals("c", best!!.single()!!.first)
+        // No account answered: left for later.
+        assertNull(judge.find(listOf(candidate), listOf("x")) { _, _ -> null as JudgedSong<Song>? })
+    }
+
+    @Test
+    fun should_tileWords_with_aGivenBreaker() {
+        val icu = WordBreaker { line, language ->
+            val breaker = com.ibm.icu.text.BreakIterator.getWordInstance(com.ibm.icu.util.ULocale.forLanguageTag(language))
+            breaker.setText(line)
+            val pieces = ArrayList<Pair<Int, Int>>()
+            var start = breaker.first()
+            var end = breaker.next()
+            while (end != com.ibm.icu.text.BreakIterator.DONE) {
+                pieces += start to end
+                start = end
+                end = breaker.next()
+            }
+            pieces
+        }
+        val text = "今晚就循环周杰伦的晴天\n赞 2.1万"
+        val tiles = WordTiles.words(text, breaker = icu)
+        assertEquals("今晚就循环周杰伦的晴天", tiles.filter { it.line == 0 }.joinToString("") { it.text })
+        assertTrue(tiles.size >= 4, tiles.toString())
+        assertEquals(WordTiles.CHINESE, WordTiles.languageOf("晴天"))
+        val oneByOne = WordTiles.words("YOASOBIの夜", characters = true)
+        assertEquals(listOf("YOASOBI", "の", "夜"), oneByOne.map { it.text })
+        assertEquals("周杰伦晴天", WordTiles.join("周杰伦晴天", WordTiles.words("周杰伦晴天", characters = true), (0..4).toSet()))
+    }
+}

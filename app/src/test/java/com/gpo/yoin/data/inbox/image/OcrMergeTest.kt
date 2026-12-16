@@ -1,5 +1,8 @@
 package com.gpo.yoin.data.inbox.image
 
+import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.inbox.image.OcrMerge
+import com.gpo.yoin.shared.inbox.image.OcrText
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
