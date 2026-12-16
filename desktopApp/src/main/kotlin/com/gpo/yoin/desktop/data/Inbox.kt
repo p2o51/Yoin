@@ -15,7 +15,8 @@ import kotlinx.serialization.Serializable
  *
  * Ways in (Android `InboxOrigin`): a search on the account in use, a pasted music link (Spotify, Apple Music, …, read
  * without signing in), a Navidrome public share (its own audio plays at once), text split into a song list, an audio
- * file from this computer (plays at once), and Yoin's own menus (Add to Inbox).
+ * file from this computer (plays at once), Yoin's own menus (Add to Inbox), and a picture (YOI-97: a screenshot or
+ * photo picked, dropped or pasted; its songs stuck on it by hand, [InboxImageRecord]).
  */
 
 /** Where an entry is in one account: [mediaId] (the app's id there) when found, null when searched and not found. */
@@ -27,6 +28,44 @@ data class InboxMatchRecord(
     val detail: String? = null,
     val inLibrary: Boolean = false,
 )
+
+/**
+ * A song stuck on a picture (Android `ImageSong` in its found state): picked from a search of [accountId] ([source],
+ * [mediaId]); [coverRef] its cover there. [saved]: put in that library from the picture.
+ */
+@Serializable
+data class InboxImageSongRecord(
+    val accountId: String,
+    val source: DesktopSource,
+    val mediaId: String,
+    val title: String,
+    val artist: String = "",
+    val album: String? = null,
+    val coverRef: String? = null,
+    val durationSec: Int? = null,
+    val saved: Boolean = false,
+) {
+    /** One per song and account. */
+    val key: String get() = "$accountId:$mediaId"
+}
+
+/**
+ * A screenshot or photo kept in the Inbox (Android `InboxImageRow`, YOI-97): the copy in Yoin's own folder ([fileUrl], a
+ * file: URL), its size, whether it looks like a screenshot, its content's hash (the same picture twice is one entry), and
+ * the songs stuck on it ([songs], newest last). The desktop reads no text off it: its songs are found by searching.
+ */
+@Serializable
+data class InboxImageRecord(
+    val fileUrl: String,
+    val width: Int,
+    val height: Int,
+    val contentHash: String,
+    val screenshot: Boolean = false,
+    val songs: List<InboxImageSongRecord> = emptyList(),
+) {
+    /** Height over width, kept within what a scrapbook piece shows (a long screenshot shows its top; Android `InboxImageUi`). */
+    val aspect: Float get() = if (width <= 0 || height <= 0) 1f else (height.toFloat() / width).coerceIn(0.6f, 1.35f)
+}
 
 /**
  * One song of a playlist entry (a list split from text, a Navidrome share of several songs; Android `InboxPlaylistTrack`):
@@ -75,11 +114,14 @@ data class InboxEntryRecord(
     val songs: List<InboxSongRecord> = emptyList(),
     /** When it was archived (the unlimited Inbox); null while listed. */
     val archivedAt: Long? = null,
+    /** A picture's copy and the songs stuck on it ([KIND_IMAGE][InboxEntries.KIND_IMAGE]). */
+    val image: InboxImageRecord? = null,
 ) {
     val isAlbum: Boolean get() = kind == InboxEntries.KIND_ALBUM
     val isSong: Boolean get() = kind == InboxEntries.KIND_SONG
     val isPlaylist: Boolean get() = kind == InboxEntries.KIND_PLAYLIST
     val isArtist: Boolean get() = kind == InboxEntries.KIND_ARTIST
+    val isImage: Boolean get() = kind == InboxEntries.KIND_IMAGE && image != null
 
     /** Looked for in each account and added to a library from the row: a song or album whose title is known. */
     val matchable: Boolean get() = (isSong || isAlbum) && title.isNotBlank()
@@ -92,6 +134,7 @@ data class InboxEntryRecord(
     /** One entry per thing: a link not read yet by its URL, a song list by itself, else kind, title and artist folded. */
     val dedupeKey: String
         get() = when {
+            image != null -> "image|${image.contentHash}"
             title.isBlank() && linkUrl != null -> "link|$linkUrl"
             origin == InboxEntries.ORIGIN_TEXT || origin == InboxEntries.ORIGIN_FILE -> "$origin|$id"
             else -> InboxEntries.dedupeKey(kind, title, artist)
@@ -109,12 +152,21 @@ object InboxEntries {
     const val KIND_ALBUM = "album"
     const val KIND_PLAYLIST = "playlist"
     const val KIND_ARTIST = "artist"
+
+    /** A screenshot or photo (Android `InboxKind.Image`): one thing in the drawer, like a song. */
+    const val KIND_IMAGE = "image"
     const val ORIGIN_SEARCHED = "searched"
     const val ORIGIN_LINK = "link"
     const val ORIGIN_SHARED = "shared"
     const val ORIGIN_TEXT = "text"
     const val ORIGIN_FILE = "file"
     const val ORIGIN_ADDED = "added"
+
+    /** A picture picked or dropped in from this computer (Android `InboxOrigin.Picked`). */
+    const val ORIGIN_PICKED = "picked"
+
+    /** A picture pasted from the clipboard (Android `InboxOrigin.Pasted`). */
+    const val ORIGIN_PASTED = "pasted"
     const val STATE_INBOX = "inbox"
     const val STATE_LIBRARY = "library"
     const val STATE_ARCHIVED = "archived"
@@ -168,6 +220,7 @@ object InboxEntries {
                 coverRef = previous.coverRef ?: entry.coverRef, coverAccountId = previous.coverAccountId ?: entry.coverAccountId,
                 artworkUrl = previous.artworkUrl ?: entry.artworkUrl, audioUrl = previous.audioUrl ?: entry.audioUrl,
                 linkUrl = previous.linkUrl ?: entry.linkUrl, songs = previous.songs.ifEmpty { entry.songs },
+                image = previous.image ?: entry.image,
             )
         }
         val rest = all.filterNot { it.id == kept.id }

@@ -175,6 +175,8 @@ fun main(args: Array<String>) {
         libraryCache = com.gpo.yoin.desktop.data.LibraryCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
         // Audio files put in the Inbox are copied beside the store (Inbox phase 2).
         inboxAudioDir = storeFile.parent.resolve("inbox-audio"),
+        // …and its screenshots and photos (YOI-97).
+        inboxImageDir = storeFile.parent.resolve("inbox-images"),
     )
     com.gpo.yoin.desktop.image.CoverImages.useDiskCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir().resolve("covers"))
     appRef = app

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Inbox as a scrapbook on desktop (YOI-97, Android strings_inbox_image.xml): the drop area, days, pictures. -->
+<resources>
+    <string name="inbox_drop_title">Drop anything in here</string>
+    <string name="inbox_drop_body">Screenshots, photos, links, song lists and audio files. Drag them here or paste.</string>
+    <string name="inbox_drop_release">Let go to keep it</string>
+    <string name="inbox_drop_paste">Paste</string>
+    <string name="inbox_drop_pick">Pick pictures</string>
+    <string name="inbox_drop_kept_failed">Couldn't keep that picture.</string>
+    <string name="inbox_drop_not_kept">Only pictures and audio files can be kept.</string>
+    <string name="inbox_day_today">Today</string>
+    <string name="inbox_day_yesterday">Yesterday</string>
+    <string name="inbox_day_pattern">MMM d</string>
+    <string name="inbox_day_pattern_year">MMM d, y</string>
+    <plurals name="inbox_day_count">
+        <item quantity="one">%1$d thing</item>
+        <item quantity="other">%1$d things</item>
+    </plurals>
+    <string name="inbox_kind_image">Picture</string>
+    <string name="inbox_source_pasted">Pasted</string>
+    <string name="inbox_image_screenshot">Screenshot</string>
+    <string name="inbox_image_photo">Photo</string>
+    <string name="inbox_image_open">Open picture</string>
+    <string name="inbox_image_more_songs">+%1$d</string>
+    <plurals name="inbox_image_found">
+        <item quantity="one">%1$d song found</item>
+        <item quantity="other">%1$d songs found</item>
+    </plurals>
+    <string name="inbox_image_search_prompt">Search for its songs</string>
+    <string name="inbox_image_not_image">Yoin can't open this picture</string>
+    <string name="inbox_image_too_large">This picture is too large (40 MB at most)</string>
+    <string name="inbox_image_section_found">Songs in it</string>
+    <string name="inbox_image_empty_body">No songs on it yet. Search for the names you see in it.</string>
+    <string name="inbox_image_save">Save to library</string>
+    <string name="inbox_image_saved">In your library</string>
+    <string name="inbox_image_save_failed">Couldn't save it to your library.</string>
+    <string name="inbox_image_tear_off">Not this one</string>
+    <string name="inbox_image_torn">Taken off</string>
+    <string name="inbox_image_confirm">That's it</string>
+    <string name="inbox_image_elsewhere">Open in Library search</string>
+    <string name="inbox_image_google_search">Search Google</string>
+    <string name="inbox_image_search_hint">Search for a song</string>
+    <string name="inbox_image_search_none">No songs found</string>
+    <string name="inbox_image_no_account">Add a music account to search.</string>
+    <string name="inbox_image_open_file">Open picture file</string>
+    <string name="inbox_piece_fold">Fold</string>
+</resources>

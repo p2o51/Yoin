@@ -1192,8 +1192,8 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   ago", and Add to Library where the account in use has the entry (Android's route: a song → Subsonic star / Spotify Liked
   Songs / Apple Music library; an album → Spotify Your Library / Subsonic star / Apple Music every song), "In Library" after,
   or a search again when not found; hover shows Archive (Android's swipe right): the free Inbox lets it go, Undo brings it back,
-  and the first archive shows Android's note. A click opens the album or plays the song; right-click has Add to Library and
-  Archive. An entry not yet looked for in the account in use is searched there once (Android `matchMissing`).
+  and the first archive shows Android's note. A click opens the entry in place (the scrapbook below; it never plays: #620),
+  right-click has Play, Go to album / artist, Add to Library and Archive. An entry not yet looked for in the account in use is searched there once (Android `matchMissing`).
 - **Mac tip**: Library's one-time tip (the album page's rich tip, under the filter row with a ring on it): "One Library, three
   ways in" — Inbox / Sort / List / grid. **Its words were written here, in Android's tip style, not by Argon: they need the
   owner's review** (AGENTS.md "Tips Follow Every Feature").
@@ -1215,20 +1215,47 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   account's library opened for the search and closed after; Apple Music only on a Mac), Found / Not found / In Library,
   and Add to Library in that account. The **unlimited Inbox** (no cap, Archived with its search and Back to Inbox) is what a
   debug build of the phone switches to; here `-Pyoin.dev.inboxUnlimited=1`. Released builds keep the free Inbox of ten.
+- **The Inbox as a scrapbook** (YOI-97 on desktop, 2026-12-16; Android `InboxScrapbook.kt`, `data/inbox/image/`; code
+  `pages/InboxScrapbook.kt`, `pages/InboxPane.kt`, `data/InboxImages.kt`, `app/InboxActions.kt`): the field and its keys sit
+  in a dashed **drop area** ("Drop anything in here" / 什么都可以丢进来) with **Paste** (the clipboard's picture, files copied
+  in Finder / Explorer, else its link, share or song list), **Pick pictures**, **Add an audio file…** and the count; the whole
+  pane takes a **drag-and-drop** (pictures and audio files, a picture from an app, a link from the browser; the outline goes
+  solid, "Let go to keep it"). The phone's 听歌识曲 isn't there (no recognizer on desktop). The list is grouped by **day**
+  (Today / Yesterday / "Dec 14", with the count); pieces lean ±1.65°, tuck up to 10 dp under the one above, two in three are
+  taped, in lanes ≥ 210 dp (the shortest lane first, as a staggered grid). Songs, albums, playlists and links are
+  **stickers** (the cover on its shape, a label with the title, byline, mark line and the one key); a hovered piece
+  straightens and shows Archive (the phone's pulls). A click **opens the piece in place**, spanning the day (scrolled into
+  view when it lands low): the full row with Archive, the one key, Play (a found song) or Go to album / artist (the cover
+  goes there too, #620), Fold, and In your accounts. **Pictures** (screenshots and photos, `KIND_IMAGE`, origin `picked` /
+  `pasted`): copied into `inbox-images/` beside the store (40 MB in at most, kept no wider than 1600 and no larger than 16 MP,
+  else re-encoded with Skia; PNG / JPEG / WebP / GIF / BMP, not HEIC), ten at a time, one entry per picture (its SHA-256),
+  counted against the free ten, swept 30 s after no entry keeps them; a screenshot by its name or a tall PNG (Android's
+  rule). They sit as prints (a photo as a Polaroid), the songs stuck on them on the corner (two, then +N), the caption
+  "Screenshot · Just now" and "1 song found" / "Search for its songs". **Opened**: the picture large, **Songs in it** (Play
+  where found in the account in use, Save to library — Subsonic star, Spotify Liked Songs, Apple Music library — then a
+  tick, ✕ Not this one with Undo), a **search** of the account in use's songs in place with **That's it** to stick one on,
+  **Search Google** (the browser) and **Open in Library search**; ⋯ has Open picture file (the system viewer: Preview's Live
+  Text can copy the words) and Archive. **Not on desktop** (owner decisions pending): reading the text (the phone's ML Kit
+  OCR), names by Gemini Nano / the AI service / the rules (they read OCR text), so no 待确认 / 没找到 verdicts and no
+  underlines; 选词 word tiles (they need the text); Google Lens (no Lens app; the clipboard offer on return with it); 改's
+  version-tagged picker (search again and That's it instead).
 - **Artist page** (2026-12-16): explicit / clean twins once (:shared `ExplicitTwins`: the edition rated here, else played
   more here, else the explicit one) and **Latest** on the newest release. **Spotify albums**: Save to library / Remove
   from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.
 - **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); the fast scroller (`pages/LibraryFastScroller.kt`, sections
   in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
   (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
-  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, song recognition or share
-  sheet; a text list's songs aren't matched one by one with Replace (they are looked for on Play); the artist page has no
+  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, song recognition, share
+  sheet, picture text reading, word picking or Google Lens (pictures come by drop, paste or picker; their songs by search); a text list's songs aren't matched one by one with Replace (they are looked for on Play); the artist page has no
   "Show all"; a Spotify library album is marked Explicit when any of its songs is (its list carries the album's songs, not
   an album flag).
 - Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
   the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
   sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
-  PNGs light / dark).
+  PNGs light / dark), `InboxScrapbookTest` (days, leans, lanes, the opened piece's place, pictures kept / made smaller /
+  refused / deduped / counted / swept, old stores read), `InboxScrapbookUiTest` (a pasted screenshot, a dropped photo and a
+  refused text file, the opened picture searched, two stuck, one saved, one torn off and back with Undo, a song opened
+  without playing; PNGs light / dark).
 
 ## Library panel: always there, resizable, full screen (YOI-93, 2026-12-15)
 

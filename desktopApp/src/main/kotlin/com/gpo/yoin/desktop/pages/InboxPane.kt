@@ -61,6 +61,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.app.inboxAddFiles
+import com.gpo.yoin.desktop.app.inboxDrop
+import com.gpo.yoin.desktop.app.inboxOpenImageFile
+import com.gpo.yoin.desktop.data.InboxImageFiles
+import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.desktop.res.inbox_drop_paste
+import com.gpo.yoin.desktop.res.inbox_drop_pick
+import com.gpo.yoin.desktop.res.inbox_image_open
+import com.gpo.yoin.desktop.res.inbox_image_open_file
+import com.gpo.yoin.desktop.res.inbox_piece_fold
+import com.gpo.yoin.desktop.res.menu_go_album
+import com.gpo.yoin.desktop.res.menu_go_artist
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import com.gpo.yoin.desktop.app.inInbox
 import com.gpo.yoin.desktop.app.inboxAdd
 import com.gpo.yoin.desktop.app.inboxAddToLibrary
@@ -185,6 +203,20 @@ object InboxTags {
     const val TEXT_LIST_SWAP_ALL = "inbox.textList.swapAll"
     const val ARCHIVED = "inbox.archived"
     const val ARCHIVED_SEARCH = "inbox.archived.search"
+    const val DROP = "inbox.drop"
+    const val PICK = "inbox.pick"
+    fun day(key: Long) = "inbox.day.$key"
+    fun pictureMore(id: String) = "inbox.picture.$id.more"
+    fun pictureField(id: String) = "inbox.picture.$id.field"
+    fun pictureSearch(id: String) = "inbox.picture.$id.search"
+    fun pictureGoogle(id: String) = "inbox.picture.$id.google"
+    fun pictureLibrary(id: String) = "inbox.picture.$id.library"
+    fun pictureStick(id: String, i: Int) = "inbox.picture.$id.stick.$i"
+    fun pictureSong(id: String, key: String) = "inbox.picture.$id.song.$key"
+    fun picturePlay(id: String, key: String) = "inbox.picture.$id.play.$key"
+    fun pictureSave(id: String, key: String) = "inbox.picture.$id.save.$key"
+    fun pictureTear(id: String, key: String) = "inbox.picture.$id.tear.$key"
+    fun go(id: String) = "inbox.go.$id"
     fun add(key: String) = "inbox.add.$key"
     fun row(id: String) = "inbox.row.$id"
     fun library(id: String) = "inbox.library.$id"
@@ -201,7 +233,7 @@ object InboxTags {
 
 /** "12 min ago" (Android's inbox_time_* steps). */
 @Composable
-private fun inboxAge(at: Long, now: Long): String {
+internal fun inboxAge(at: Long, now: Long): String {
     val min = ((now - at) / 60_000L).coerceAtLeast(0)
     return when {
         min < 1 -> stringResource(Res.string.inbox_time_now)
@@ -213,36 +245,38 @@ private fun inboxAge(at: Long, now: Long): String {
     }
 }
 
-private fun kindOf(e: InboxEntryRecord): ItemKind = when {
+internal fun kindOf(e: InboxEntryRecord): ItemKind = when {
     e.isAlbum -> ItemKind.ALBUM
     e.isPlaylist -> ItemKind.PLAYLIST
     e.isArtist -> ItemKind.ARTIST
     else -> ItemKind.SONG
 }
 
-/** The audio files the Add file key picks (the system's file dialog; several at once). */
-private fun pickAudioFiles(title: String): List<java.nio.file.Path> {
+/** The files the Add file and Pick pictures keys pick (the system's file dialog; several at once) that [keep] accepts. */
+private fun pickFiles(title: String, keep: (String) -> Boolean): List<java.nio.file.Path> {
     val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
     dialog.isMultipleMode = true
-    dialog.setFilenameFilter { _, name -> com.gpo.yoin.desktop.data.InboxAudioFiles.formatOf(name) != null }
+    dialog.setFilenameFilter { _, name -> keep(name) }
     dialog.isVisible = true
     return dialog.files.orEmpty().map { it.toPath() }
 }
 
 /**
- * The Inbox (Mac 0.8 WP17 + Inbox phase 2; Android `InboxPane`): Add to Inbox as a field at the top — a search of the account
- * in use's songs and albums, or a pasted music link, Navidrome public share or song list (Android's "+" sheet and share
- * sheet, without the barcode scan or song recognition) — with Paste link and Add an audio file keys, the count against the
- * free Inbox's ten, then the entries, newest first: the cover on its shape, the title, the byline, where it came from and
- * when, and its action (Add to Library, Play its own audio, Open its link). A row's chevron shows it in every account
- * ("In your accounts": found, not found, In Library, Add there). Hover shows Archive; on the unlimited Inbox the archive
- * is listed below, with a search and Back to Inbox.
+ * The Inbox (Mac 0.8 WP17 + Inbox phase 2 + the scrapbook, YOI-97; Android `InboxPane`): the drop area on top — what's
+ * dragged onto the Inbox, Paste (a picture, files, else a link, a Navidrome public share or a song list), Pick pictures,
+ * Add an audio file, and the field (a search of the account in use's songs and albums, or a pasted link or list) with
+ * the count against the free Inbox's ten — then the entries as a scrapbook of days, newest first: songs and albums as
+ * stickers, screenshots and photos as prints. A click opens a piece in place (its accounts, or the picture's songs and
+ * its search); hover shows Archive; on the unlimited Inbox the archive is listed below, with a search and Back to Inbox.
  */
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun InboxPane(app: YoinApp) {
     val store by app.store.data.collectAsState()
     var query by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<YoinTextSongList?>(null) }
+    var openedId by remember { mutableStateOf<String?>(null) }
+    var dragging by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val lib = app.library.value
     val pasted = remember(query, store.accounts) { if (InboxPaste.looksPasted(query)) app.inboxClassify(query) else null }
@@ -265,95 +299,294 @@ fun InboxPane(app: YoinApp) {
             InboxPasteResult.Done -> query = ""
         }
     }
+    // Anything dragged onto the Inbox goes in (the drop area's 「什么都可以丢进来」): files, a picture, a link.
+    val dropTarget = remember(app) {
+        object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+            override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { dragging = true }
+            override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { dragging = false }
+            override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { dragging = false }
+            override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                dragging = false
+                val t = (event.nativeEvent as? java.awt.dnd.DropTargetDropEvent)?.transferable ?: return false
+                scope.launch { onPasted(app.inboxDrop(t)) }
+                return true
+            }
+        }
+    }
     val fileTitle = stringResource(Res.string.inbox_add_file)
-    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.width(460.dp).height(44.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(YoinSymbols.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.padding(start = 10.dp).weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(Res.string.inbox_field_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicTextField(
-                        query, { query = it }, singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { if (pasted != null) scope.launch { onPasted(app.inboxPaste(query)) } }),
-                        modifier = Modifier.fillMaxWidth().testTag(InboxTags.FIELD).onFocusChanged { app.typing = it.isFocused },
+    val pickTitle = stringResource(Res.string.inbox_drop_pick)
+    val archived = remember(store.inbox, unlimited) { if (unlimited) InboxEntries.archived(store.inbox) else emptyList() }
+    var archiveQuery by remember { mutableStateOf("") }
+    val archivedShown = remember(archived, archiveQuery) {
+        if (archiveQuery.isBlank()) archived else InboxEntries.searchArchived(store.inbox, archiveQuery)
+    }
+    val days = remember(entries, app.zone) { inboxDays(entries, app.zone) }
+    if (openedId != null && entries.none { it.id == openedId }) openedId = null
+    val listState = rememberLazyListState()
+    // An opened piece spans the day below the lanes, which can drop it under the fold: bring it up (Android YOI-97).
+    LaunchedEffect(openedId) {
+        val id = openedId ?: return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == id }
+        val fold = info.viewportEndOffset - (info.viewportEndOffset - info.viewportStartOffset) / 3
+        if (item == null || item.offset > fold) {
+            val index = scrapItemIndex(days, openedId) ?: return@LaunchedEffect
+            listState.animateScrollToItem(index)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().dragAndDropTarget({ true }, dropTarget)) {
+        val width = maxWidth - 64.dp
+        val lanes = scrapLaneCount(width)
+        val laneWidth = (width - ScrapLaneGap * (lanes - 1)) / lanes
+        LazyColumn(Modifier.fillMaxSize().testTag(InboxTags.LIST), state = listState, contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp)) {
+            item(key = "drop") {
+                Column {
+                    InboxDropArea(
+                        dragging = dragging,
+                        field = {
+                            Row(
+                                Modifier.width(380.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(YoinSymbols.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Box(Modifier.padding(start = 10.dp).weight(1f)) {
+                                    if (query.isEmpty()) Text(stringResource(Res.string.inbox_field_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BasicTextField(
+                                        query, { query = it }, singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(onDone = { if (pasted != null) scope.launch { onPasted(app.inboxPaste(query)) } }),
+                                        modifier = Modifier.fillMaxWidth().testTag(InboxTags.FIELD).onFocusChanged { app.typing = it.isFocused },
+                                    )
+                                }
+                                if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { query = "" }, size = 32.dp, iconSize = 16.dp)
+                            }
+                        },
+                        keys = {
+                            TonalPill(stringResource(Res.string.inbox_drop_paste), YoinSymbols.Copy, Modifier.testTag(InboxTags.PASTE), container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary) {
+                                scope.launch { onPasted(app.inboxPasteClipboard()) }
+                            }
+                            TonalPill(pickTitle, YoinSymbols.Image, Modifier.testTag(InboxTags.PICK)) {
+                                val files = pickFiles(pickTitle, InboxImageFiles::isImageName)
+                                if (files.isNotEmpty()) scope.launch { app.inboxAddFiles(files, InboxEntries.ORIGIN_PICKED) }
+                            }
+                            TonalPill(fileTitle, YoinSymbols.Folder, Modifier.testTag(InboxTags.FILE)) {
+                                val files = pickFiles(fileTitle) { com.gpo.yoin.desktop.data.InboxAudioFiles.formatOf(it) != null }
+                                if (files.isNotEmpty()) scope.launch { files.forEach { app.inboxAddFile(it) } }
+                            }
+                        },
+                        count = {
+                            if (unlimited) {
+                                Text(stringResource(Res.string.inbox_footnote_count_unlimited, entries.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp))
+                            } else {
+                                val countCd = stringResource(Res.string.inbox_footnote_count_cd, entries.size, InboxEntries.FREE_LIMIT)
+                                Text(
+                                    stringResource(Res.string.inbox_footnote_count, entries.size, InboxEntries.FREE_LIMIT),
+                                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 16.dp).semantics { contentDescription = countCd },
+                                )
+                            }
+                        },
                     )
-                }
-                if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { query = "" }, size = 28.dp, iconSize = 16.dp)
-            }
-            RoundKey(YoinSymbols.Link, stringResource(Res.string.inbox_paste), { scope.launch { onPasted(app.inboxPasteClipboard()) } }, Modifier.padding(start = 8.dp).testTag(InboxTags.PASTE), size = 40.dp, iconSize = 20.dp)
-            RoundKey(YoinSymbols.Folder, fileTitle, {
-                val files = pickAudioFiles(fileTitle)
-                if (files.isNotEmpty()) scope.launch { files.forEach { app.inboxAddFile(it) } }
-            }, Modifier.testTag(InboxTags.FILE), size = 40.dp, iconSize = 20.dp)
-            Spacer(Modifier.weight(1f))
-            if (unlimited) {
-                Text(stringResource(Res.string.inbox_footnote_count_unlimited, entries.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp))
-            } else {
-                val countCd = stringResource(Res.string.inbox_footnote_count_cd, entries.size, InboxEntries.FREE_LIMIT)
-                Text(
-                    stringResource(Res.string.inbox_footnote_count, entries.size, InboxEntries.FREE_LIMIT),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp).semantics { contentDescription = countCd },
-                )
-            }
-        }
-        AnimatedVisibility(draft == null && query.trim().length >= 2, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            if (pasted != null) {
-                PasteOffer(app, pasted) { scope.launch { onPasted(app.inboxPaste(query)) } }
-            } else {
-                InboxResults(app, hits)
-            }
-        }
-        AnimatedVisibility(draft != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            draft?.let { list ->
-                TextListCard(list, onCancel = { draft = null }) { name, songs ->
-                    scope.launch {
-                        app.inboxKeepTextList(name, songs)
-                        draft = null
-                        query = ""
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        val archived = remember(store.inbox, unlimited) { if (unlimited) InboxEntries.archived(store.inbox) else emptyList() }
-        if (entries.isEmpty() && archived.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(Res.string.inbox_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            return@Column
-        }
-        var archiveQuery by remember { mutableStateOf("") }
-        val archivedShown = remember(archived, archiveQuery) {
-            if (archiveQuery.isBlank()) archived else InboxEntries.searchArchived(store.inbox, archiveQuery)
-        }
-        val pageGrid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-        Box(Modifier.weight(1f, fill = false)) {
-            LazyVerticalGrid(GridCells.Adaptive(340.dp), Modifier.testTag(InboxTags.LIST), state = pageGrid, contentPadding = PaddingValues(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(entries, key = { it.id }) { e -> InboxRow(app, e, itemPlacement()) }
-                if (archived.isNotEmpty()) {
-                    item(key = "archived.header", span = { GridItemSpan(maxLineSpan) }) {
-                        ArchivedHeader(archiveQuery) { archiveQuery = it }
-                    }
-                    if (archivedShown.isEmpty()) {
-                        item(key = "archived.empty", span = { GridItemSpan(maxLineSpan) }) {
-                            Text(stringResource(Res.string.inbox_archived_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                    AnimatedVisibility(draft == null && query.trim().length >= 2, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        if (pasted != null) {
+                            PasteOffer(app, pasted) { scope.launch { onPasted(app.inboxPaste(query)) } }
+                        } else {
+                            InboxResults(app, hits)
                         }
                     }
-                    items(archivedShown, key = { "archived." + it.id }) { e -> ArchivedRow(app, e, itemPlacement()) }
+                    AnimatedVisibility(draft != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        draft?.let { list ->
+                            TextListCard(list, onCancel = { draft = null }) { name, songs ->
+                                scope.launch {
+                                    app.inboxKeepTextList(name, songs)
+                                    draft = null
+                                    query = ""
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            FittedScrollbar(pageGrid)
+            if (entries.isEmpty() && archived.isEmpty()) {
+                item(key = "empty") {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
+                        Text(stringResource(Res.string.inbox_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            days.forEach { day ->
+                item(key = "day-${day.key}") {
+                    InboxDayHeader(inboxDayLabel(day.key, app.clock(), app.zone), day.entries.size, Modifier.testTag(InboxTags.day(day.key)))
+                }
+                scrapSegments(day.entries, openedId).forEachIndexed { i, segment ->
+                    when (segment) {
+                        is ScrapSegment.Lanes -> item(key = "lanes-${day.key}-$i") {
+                            ScrapLanesRow(app, segment.entries, lanes, laneWidth) { id -> openedId = id }
+                        }
+                        is ScrapSegment.Opened -> item(key = segment.entry.id) {
+                            val image = segment.entry.image
+                            if (image != null) {
+                                InboxPicturePanel(app, segment.entry, image) { openedId = null }
+                            } else {
+                                InboxOpenedRow(app, segment.entry) { openedId = null }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!unlimited && entries.size >= InboxEntries.FREE_LIMIT) {
+                item(key = "full") {
+                    Text(stringResource(Res.string.inbox_full_body, InboxEntries.FREE_LIMIT), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
+                }
+            }
+            if (archived.isNotEmpty()) {
+                item(key = "archived.header") { ArchivedHeader(archiveQuery) { archiveQuery = it } }
+                if (archivedShown.isEmpty()) {
+                    item(key = "archived.empty") {
+                        Text(stringResource(Res.string.inbox_archived_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                    }
+                }
+                items(archivedShown, key = { "archived." + it.id }) { e -> ArchivedRow(app, e, Modifier.widthIn(max = 560.dp)) }
+            }
         }
-        if (!unlimited && entries.size >= InboxEntries.FREE_LIMIT) {
-            Text(stringResource(Res.string.inbox_full_body, InboxEntries.FREE_LIMIT), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 16.dp))
+        FittedScrollbar(listState)
+    }
+}
+
+/** Where the opened piece [id] is in the list (after the drop area and, per day, its header and segments). */
+internal fun scrapItemIndex(days: List<InboxDay>, id: String?): Int? {
+    var index = 1
+    for (day in days) {
+        index += 1
+        for (segment in scrapSegments(day.entries, id)) {
+            if (segment is ScrapSegment.Opened) return index
+            index += 1
         }
+    }
+    return null
+}
+
+/** One stretch of a day in lanes: each piece in the shortest lane so far (a staggered grid's rule). */
+@Composable
+private fun ScrapLanesRow(app: YoinApp, entries: List<InboxEntryRecord>, lanes: Int, laneWidth: androidx.compose.ui.unit.Dp, onOpen: (String) -> Unit) {
+    val placed = remember(entries, lanes, laneWidth) { scrapLanes(entries.map { scrapHeight(it, laneWidth.value) }, lanes) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScrapLaneGap), verticalAlignment = Alignment.Top) {
+        placed.forEach { lane ->
+            Column(Modifier.weight(1f)) {
+                lane.forEachIndexed { at, i ->
+                    val e = entries[i]
+                    // Pieces tuck under the one above, never the first of a lane (it sits under the day's header).
+                    val lean = scrapLean(e.id, first = at == 0)
+                    val image = e.image
+                    val menu = inboxMenu(app, e) { onOpen(e.id) }
+                    if (image != null) {
+                        InboxImagePiece(app, e, image, lean, { onOpen(e.id) }, menu)
+                    } else {
+                        InboxSongSticker(app, e, lean, { onOpen(e.id) }, menu)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A piece's right-click menu: Open, Go to its page, Play, Add to Library, Open link; Archive. */
+@Composable
+private fun inboxMenu(app: YoinApp, e: InboxEntryRecord, onOpen: () -> Unit): (androidx.compose.ui.geometry.Offset) -> MenuSpec? {
+    val cover = inboxCover(app, e)
+    val title = e.image?.let { imageName(it) } ?: displayTitle(e)
+    val labels = InboxMenuLabels(
+        open = stringResource(if (e.image != null) Res.string.inbox_image_open else Res.string.inbox_matches_header),
+        play = stringResource(Res.string.inbox_play),
+        add = stringResource(Res.string.inbox_add_to_library),
+        link = stringResource(Res.string.inbox_open_link),
+        archive = stringResource(Res.string.inbox_archive),
+        goAlbum = stringResource(Res.string.menu_go_album),
+        goArtist = stringResource(Res.string.menu_go_artist),
+        openFile = stringResource(Res.string.inbox_image_open_file),
+    )
+    val match = app.inboxMatch(e)
+    val found = match?.mediaId != null
+    val canAdd = found && app.inboxCanAddToLibrary(e) && match?.inLibrary != true
+    return { at ->
+        MenuSpec(
+            at, MenuHeader(if (e.image != null) e.image.fileUrl else cover, title, e.artist.takeIf(String::isNotBlank)),
+            listOf(
+                listOfNotNull(
+                    MenuAction(YoinSymbols.OpenInFull, labels.open, onClick = onOpen).takeIf { e.image != null || e.matchable && app.store.data.value.accounts.size > 1 },
+                    MenuAction(YoinSymbols.Launch, if (e.isArtist) labels.goArtist else labels.goAlbum) { app.inboxOpen(e) }.takeIf { found && (e.isAlbum || e.isArtist) },
+                    MenuAction(YoinSymbols.PlayArrow, labels.play) { app.inboxOpen(e) }.takeIf { inboxPlays(app, e) },
+                    MenuAction(YoinSymbols.LibraryAdd, labels.add) { app.inboxAddToLibrary(e) }.takeIf { canAdd },
+                    e.linkUrl?.takeIf { it.startsWith("https://") }?.let { url -> MenuAction(YoinSymbols.Launch, labels.link) { app.openWebPage(url) } },
+                    MenuAction(YoinSymbols.Launch, labels.openFile) { app.inboxOpenImageFile(e) }.takeIf { e.image != null },
+                ),
+                listOf(MenuAction(YoinSymbols.Check, labels.archive) { app.inboxArchive(e.id) }),
+            ).filter { it.isNotEmpty() },
+        )
+    }
+}
+
+private data class InboxMenuLabels(
+    val open: String, val play: String, val add: String, val link: String, val archive: String,
+    val goAlbum: String, val goArtist: String, val openFile: String,
+)
+
+/** Whether Play plays the entry: its own audio, a song list's songs, or a song found in the account in use. */
+private fun inboxPlays(app: YoinApp, e: InboxEntryRecord): Boolean =
+    e.playsOwnAudio || (e.isPlaylist && e.songs.isNotEmpty()) || (e.isSong && app.inboxMatch(e)?.mediaId != null)
+
+/** A piece's quiet line: where it came from, when, and how its search went (Searching…, Not found, In Library…). */
+@Composable
+internal fun InboxMarkLine(app: YoinApp, e: InboxEntryRecord) {
+    val c = MaterialTheme.colorScheme
+    val store by app.store.data.collectAsState()
+    val match = app.inboxMatch(e)
+    val found = match?.mediaId != null
+    val searching = e.id in app.inboxSearchingIds
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val (icon, _) = inboxOrigin(e)
+        Icon(icon, null, Modifier.size(12.dp), tint = c.onSurfaceVariant)
+        val songsFound = if (e.isPlaylist) inboxSongsFound(e, store.activeAccount?.id) else null
+        Text(
+            "  " + inboxAge(e.listedAt, app.clock()) + when {
+                searching -> " · " + stringResource(Res.string.inbox_match_searching)
+                e.title.isBlank() -> " · " + stringResource(Res.string.inbox_link_unread)
+                songsFound != null -> " · " + stringResource(Res.string.inbox_playlist_found_count, songsFound.first, songsFound.second)
+                match != null && !found -> " · " + stringResource(Res.string.inbox_match_not_found)
+                match?.inLibrary == true -> " · " + stringResource(Res.string.inbox_match_in_library)
+                else -> ""
+            },
+            style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * An entry's one key (Android `InboxRowAction`): Searching…, ▶ for audio of its own or a song list, Add to Library, the
+ * In Library mark, search again when not found, or Open link.
+ */
+@Composable
+internal fun InboxPrimaryAction(app: YoinApp, e: InboxEntryRecord, size: androidx.compose.ui.unit.Dp = 40.dp) {
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val match = app.inboxMatch(e)
+    val found = match?.mediaId != null
+    val canAdd = found && app.inboxCanAddToLibrary(e) && match?.inLibrary != true
+    val icon = size / 2
+    when {
+        e.id in app.inboxSearchingIds -> CircularProgressIndicator(Modifier.padding(horizontal = 8.dp).size(icon), strokeWidth = 2.dp)
+        e.playsOwnAudio || (e.isPlaylist && e.songs.isNotEmpty()) -> Box(Modifier.clip(CircleShape).background(c.secondaryContainer)) {
+            RoundKey(YoinSymbols.PlayArrow, stringResource(Res.string.inbox_play), { app.inboxOpen(e) }, Modifier.testTag(InboxTags.play(e.id)), size = size, iconSize = icon, tint = c.onSecondaryContainer)
+        }
+        canAdd -> Box(Modifier.clip(CircleShape).background(c.secondaryContainer)) {
+            RoundKey(YoinSymbols.LibraryAdd, stringResource(Res.string.inbox_add_to_library), { app.inboxAddToLibrary(e) }, Modifier.testTag(InboxTags.library(e.id)), size = size, iconSize = icon, tint = c.onSecondaryContainer)
+        }
+        match?.inLibrary == true -> Icon(YoinSymbols.LibraryAdded, stringResource(Res.string.inbox_match_in_library), Modifier.padding(horizontal = 10.dp).size(icon), tint = c.primary)
+        match != null && !found && e.matchable -> RoundKey(YoinSymbols.Refresh, stringResource(Res.string.inbox_match_not_found), { scope.launch { app.inboxFind(e) } }, size = size, iconSize = icon)
+        !found && e.linkUrl != null -> RoundKey(YoinSymbols.Launch, stringResource(Res.string.inbox_open_link), { app.openWebPage(e.linkUrl) }, size = size, iconSize = icon)
     }
 }
 
@@ -491,7 +724,7 @@ private fun ResultRow(app: YoinApp, e: InboxEntryRecord, cover: String?, title: 
 
 /** An entry's cover: its account's (when the account in use is that one), else the public one it came with. */
 @Composable
-private fun inboxCover(app: YoinApp, e: InboxEntryRecord): String? {
+internal fun inboxCover(app: YoinApp, e: InboxEntryRecord): String? {
     val lib = app.library.value
     return when {
         e.coverRef != null && e.coverAccountId == app.store.data.value.activeAccount?.id && lib != null -> lib.coverUrl(e.coverRef, 160)
@@ -502,7 +735,7 @@ private fun inboxCover(app: YoinApp, e: InboxEntryRecord): String? {
 
 /** The byline: a song's artist and album, else its kind and artist. */
 @Composable
-private fun inboxByline(e: InboxEntryRecord): Pair<String, String?> = when {
+internal fun inboxByline(e: InboxEntryRecord): Pair<String, String?> = when {
     e.isAlbum -> stringResource(Res.string.inbox_kind_album) to e.artist
     e.isPlaylist -> stringResource(Res.string.inbox_kind_playlist) to e.artist
     e.isArtist -> stringResource(Res.string.inbox_kind_artist) to null
@@ -511,7 +744,7 @@ private fun inboxByline(e: InboxEntryRecord): Pair<String, String?> = when {
 
 /** Where it came from, as the row says it ("Spotify link", "Shared from Navidrome", "From text"…), and its glyph. */
 @Composable
-private fun inboxOrigin(e: InboxEntryRecord): Pair<androidx.compose.ui.graphics.vector.ImageVector, String> = when (e.origin) {
+internal fun inboxOrigin(e: InboxEntryRecord): Pair<androidx.compose.ui.graphics.vector.ImageVector, String> = when (e.origin) {
     InboxEntries.ORIGIN_LINK -> YoinSymbols.Link to stringResource(Res.string.inbox_source_link, e.originService.orEmpty())
     InboxEntries.ORIGIN_SHARED -> YoinSymbols.Share to stringResource(Res.string.inbox_source_shared, e.originService.orEmpty())
     InboxEntries.ORIGIN_TEXT -> YoinSymbols.Playlist to stringResource(Res.string.inbox_source_text)
@@ -521,55 +754,33 @@ private fun inboxOrigin(e: InboxEntryRecord): Pair<androidx.compose.ui.graphics.
 }
 
 /** A link entry's title before its page was read: the link's host. */
-private fun displayTitle(e: InboxEntryRecord): String =
+internal fun displayTitle(e: InboxEntryRecord): String =
     e.title.ifBlank { e.linkUrl?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: e.linkUrl.orEmpty() }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * An opened song, album, playlist or link (Android's opened row, spanning the day): the cover (an album's or artist's opens
+ * its page, #620), the title, the byline, where and when, then Archive, the one key, Play or Go to album, and Fold; under
+ * it, where it is in each account ("In your accounts") when there is more than one.
+ */
 @Composable
-private fun InboxRow(app: YoinApp, e: InboxEntryRecord, modifier: Modifier) {
+private fun InboxOpenedRow(app: YoinApp, e: InboxEntryRecord, onFold: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    var expanded by remember(e.id) { mutableStateOf(false) }
     val store by app.store.data.collectAsState()
     val match = app.inboxMatch(e)
     val found = match?.mediaId != null
-    val searching = e.id in app.inboxSearchingIds
     val cover = inboxCover(app, e)
-    val canAdd = found && app.inboxCanAddToLibrary(e) && match?.inLibrary != true
-    val opens = found || e.playsOwnAudio || (e.isPlaylist && e.songs.isNotEmpty()) || e.linkUrl != null
     val showsMatches = e.matchable && store.accounts.size > 1
-    val addLabel = stringResource(Res.string.inbox_add_to_library)
-    val archiveLabel = stringResource(Res.string.inbox_archive)
-    val openLinkLabel = stringResource(Res.string.inbox_open_link)
-    val playLabel = stringResource(Res.string.inbox_play)
     val title = displayTitle(e)
+    val goesToPage = found && (e.isAlbum || e.isArtist)
     Column(
-        modifier.fillMaxWidth().testTag(InboxTags.row(e.id)).clip(RoundedCornerShape(18.dp)).hoverable(source)
-            .background(if (hovered || expanded) c.onSurface.copy(alpha = 0.05f) else androidx.compose.ui.graphics.Color.Transparent),
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp).testTag(InboxTags.row(e.id))
+            .clip(YoinContainerShapes.Card).background(c.surfaceContainerLow)
+            .contextMenu({ app.openMenu(it) }, inboxMenu(app, e, onFold)),
     ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .contextMenu({ app.openMenu(it) }) { at ->
-                    MenuSpec(
-                        at, MenuHeader(cover, title, e.artist),
-                        listOf(
-                            listOfNotNull(
-                                MenuAction(YoinSymbols.PlayArrow, playLabel) { app.inboxOpen(e) }.takeIf { e.playsOwnAudio },
-                                MenuAction(YoinSymbols.LibraryAdd, addLabel) { app.inboxAddToLibrary(e) }.takeIf { canAdd },
-                                e.linkUrl?.takeIf { it.startsWith("https://") }?.let { url -> MenuAction(YoinSymbols.Launch, openLinkLabel) { app.openWebPage(url) } },
-                            ),
-                            listOf(MenuAction(YoinSymbols.Check, archiveLabel) { app.inboxArchive(e.id) }),
-                        ).filter { it.isNotEmpty() },
-                    )
-                }
-                // YOI-61: one action, on the press (the click and the double-click did the same thing).
-                .then(if (opens) Modifier.desktopClickable(indication = null) { app.inboxOpen(e) } else Modifier)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BackdropArtwork(cover, kindOf(e), size = 64.dp)
+        Row(Modifier.fillMaxWidth().desktopClickable(indication = null, onClick = onFold).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(if (goesToPage) Modifier.desktopClickable(indication = null, onClickLabel = title) { app.inboxOpen(e) } else Modifier) {
+                BackdropArtwork(cover, kindOf(e), size = 72.dp)
+            }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row {
@@ -578,47 +789,23 @@ private fun InboxRow(app: YoinApp, e: InboxEntryRecord, modifier: Modifier) {
                     second?.takeIf(String::isNotBlank)?.let { Text(" · $it", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val (icon, origin) = inboxOrigin(e)
-                    Icon(icon, null, Modifier.size(13.dp), tint = c.onSurfaceVariant)
-                    val songsFound = if (e.isPlaylist) inboxSongsFound(e, store.activeAccount?.id) else null
-                    Text(
-                        "  " + origin + " · " + inboxAge(e.listedAt, app.clock()) + when {
-                            searching -> " · " + stringResource(Res.string.inbox_match_searching)
-                            e.title.isBlank() -> " · " + stringResource(Res.string.inbox_link_unread)
-                            songsFound != null -> " · " + stringResource(Res.string.inbox_playlist_found_count, songsFound.first, songsFound.second)
-                            match != null && !found -> " · " + stringResource(Res.string.inbox_match_not_found)
-                            match?.inLibrary == true -> " · " + stringResource(Res.string.inbox_match_in_library)
-                            else -> ""
-                        },
-                        style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    val (_, origin) = inboxOrigin(e)
+                    Text(origin + " · ", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, maxLines = 1)
+                    InboxMarkLine(app, e)
                 }
             }
-            AnimatedVisibility(hovered, enter = fadeIn(), exit = fadeOut()) {
-                RoundKey(YoinSymbols.Check, archiveLabel, { app.inboxArchive(e.id) }, Modifier.testTag(InboxTags.archive(e.id)), size = 36.dp, iconSize = 18.dp)
-            }
+            RoundKey(YoinSymbols.Check, stringResource(Res.string.inbox_archive), { app.inboxArchive(e.id) }, Modifier.testTag(InboxTags.archive(e.id)), size = 36.dp, iconSize = 18.dp)
+            InboxPrimaryAction(app, e)
             when {
-                searching -> androidx.compose.material3.CircularProgressIndicator(Modifier.padding(horizontal = 8.dp).size(20.dp), strokeWidth = 2.dp)
-                e.playsOwnAudio || (e.isPlaylist && e.songs.isNotEmpty()) -> Box(Modifier.clip(CircleShape).background(c.secondaryContainer)) {
-                    RoundKey(YoinSymbols.PlayArrow, playLabel, { app.inboxOpen(e) }, Modifier.testTag(InboxTags.play(e.id)), size = 40.dp, iconSize = 20.dp, tint = c.onSecondaryContainer)
-                }
-                canAdd -> Box(Modifier.clip(CircleShape).background(c.secondaryContainer)) {
-                    RoundKey(YoinSymbols.LibraryAdd, addLabel, { app.inboxAddToLibrary(e) }, Modifier.testTag(InboxTags.library(e.id)), size = 40.dp, iconSize = 20.dp, tint = c.onSecondaryContainer)
-                }
-                match?.inLibrary == true -> Icon(YoinSymbols.LibraryAdded, stringResource(Res.string.inbox_match_in_library), Modifier.padding(horizontal = 10.dp).size(20.dp), tint = c.primary)
-                match != null && !found && e.matchable -> RoundKey(YoinSymbols.Refresh, stringResource(Res.string.inbox_match_not_found), { scope.launchFind(app, e) }, size = 40.dp, iconSize = 20.dp)
-                !found && e.linkUrl != null -> RoundKey(YoinSymbols.Launch, openLinkLabel, { app.openWebPage(e.linkUrl) }, size = 40.dp, iconSize = 20.dp)
-            }
-            if (showsMatches) {
-                RoundKey(
-                    if (expanded) YoinSymbols.ChevronUp else YoinSymbols.ChevronDown, stringResource(Res.string.inbox_matches_header),
-                    { expanded = !expanded }, Modifier.testTag(InboxTags.expand(e.id)), selected = expanded, size = 36.dp, iconSize = 18.dp,
+                goesToPage -> RoundKey(
+                    YoinSymbols.Launch, stringResource(if (e.isArtist) Res.string.menu_go_artist else Res.string.menu_go_album),
+                    { app.inboxOpen(e) }, Modifier.testTag(InboxTags.go(e.id)), size = 40.dp, iconSize = 20.dp,
                 )
+                e.isSong && found && !e.playsOwnAudio -> RoundKey(YoinSymbols.PlayArrow, stringResource(Res.string.inbox_play), { app.inboxOpen(e) }, Modifier.testTag(InboxTags.go(e.id)), size = 40.dp, iconSize = 20.dp)
             }
+            RoundKey(YoinSymbols.ChevronUp, stringResource(Res.string.inbox_piece_fold), onFold, Modifier.testTag(InboxTags.expand(e.id)), selected = true, size = 36.dp, iconSize = 18.dp)
         }
-        AnimatedVisibility(expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            MatchesPanel(app, e)
-        }
+        if (showsMatches) MatchesPanel(app, e)
     }
 }
 
@@ -634,7 +821,7 @@ private fun MatchesPanel(app: YoinApp, e: InboxEntryRecord) {
     val store by app.store.data.collectAsState()
     val entry = store.inbox.firstOrNull { it.id == e.id } ?: e
     LaunchedEffect(e.id) { app.inboxFindAll(entry) }
-    Column(Modifier.fillMaxWidth().testTag(InboxTags.matches(e.id)).padding(start = 86.dp, end = 12.dp, bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().testTag(InboxTags.matches(e.id)).padding(start = 98.dp, end = 12.dp, bottom = 12.dp)) {
         Text(stringResource(Res.string.inbox_matches_header), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         store.accounts.forEach { account ->
             val m = entry.matches[account.id]
@@ -704,6 +891,3 @@ private fun ArchivedRow(app: YoinApp, e: InboxEntryRecord, modifier: Modifier) {
     }
 }
 
-private fun kotlinx.coroutines.CoroutineScope.launchFind(app: YoinApp, e: InboxEntryRecord) {
-    launch { app.inboxFind(e) }
-}

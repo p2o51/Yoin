@@ -198,6 +198,8 @@ class YoinApp(
     private val copyText: (String) -> Unit = ::copyToClipboard,
     /** Reads the clipboard's text (the Inbox's Paste); tests hand it text. */
     val readClipboard: () -> String? = ::readClipboardText,
+    /** Reads the clipboard's files or picture (the Inbox's Paste, YOI-97), before its text; tests hand one. */
+    val readClipboardThing: () -> ClipboardThing? = ::readSystemClipboardThing,
     /** Now, for what depends on the day (Home's 回响, Rediscover's 90 days); tests fix it. */
     val clock: () -> Long = System::currentTimeMillis,
     /** The time zone days are counted in (回响's "this day in years past"); tests fix it. */
@@ -206,9 +208,14 @@ class YoinApp(
     val inboxHttp: com.gpo.yoin.desktop.data.InboxHttp = com.gpo.yoin.desktop.data.JdkInboxHttp(),
     /** Where audio files put in the Inbox are kept (null: none kept, as in tests that don't need it). */
     inboxAudioDir: java.nio.file.Path? = null,
+    /** Where pictures put in the Inbox are kept (YOI-97; null: none kept). */
+    inboxImageDir: java.nio.file.Path? = null,
 ) {
     /** Audio files from this computer kept in the Inbox (Inbox phase 2). */
     val inboxAudio = com.gpo.yoin.desktop.data.InboxAudioFiles(inboxAudioDir)
+
+    /** Screenshots and photos kept in the Inbox (YOI-97). */
+    val inboxImages = com.gpo.yoin.desktop.data.InboxImageFiles(inboxImageDir)
 
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile

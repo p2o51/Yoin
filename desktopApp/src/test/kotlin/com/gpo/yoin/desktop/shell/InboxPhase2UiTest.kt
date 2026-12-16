@@ -138,7 +138,7 @@ class InboxPhase2UiTest {
         store.settings { it.copy(volume = 0f, playMode = PlayMode.REPEAT_ALL.name, albumTipShown = true, libraryTipShown = true, inboxArchiveNoteSeen = true) }
         return YoinApp(
             store, secrets, NoTokens, MacDesktopPlayer(FakeMacPlayerNative()), clock = { NOW }, zone = ZoneOffset.UTC,
-            inboxHttp = Pages, readClipboard = { "Listen to this $track?si=abc" },
+            inboxHttp = Pages, readClipboard = { "Listen to this $track?si=abc" }, readClipboardThing = { null },
         )
     }
 
