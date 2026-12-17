@@ -341,9 +341,11 @@ class DlnaDesktopPlayer(
 
     private suspend fun observe() {
         val selected = device ?: return
+        // The position first: a song that ends between the two reads then shows its last position and STOPPED (its
+        // end), not PLAYING at the 0 many renderers report once stopped, which would read as a Stop mid-song.
+        val position = transport.position(selected)
         val info = transport.transportInfo(selected)
         if (info.status == "ERROR_OCCURRED") throw IOException("Renderer cannot play this stream")
-        val position = transport.position(selected)
         val expected = pq.current?.track?.streamUrl
         if (!position.trackUri.isNullOrBlank() && expected != null && position.trackUri != expected) {
             // Someone else started something on the renderer: Yoin stops following it.
