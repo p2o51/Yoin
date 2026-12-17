@@ -89,7 +89,7 @@ class InboxScrapbookRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    enum class Screen { Scrapbook, Opened, Words, WordsOpen, WordsNone, Downloading, Lens, Search, AddAll, Picker }
+    enum class Screen { Scrapbook, Opened, Words, WordsOpen, WordsNone, Downloading, Unreached, Lens, Search, AddAll, Picker }
 
     private sealed interface Phase {
         data object Blank : Phase
@@ -184,6 +184,7 @@ class InboxScrapbookRenders {
                 onCopy = {},
             )
             Screen.Downloading -> InboxImageScreen(downloadingState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.Unreached -> InboxImageScreen(unreachedState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.Lens -> InboxImageScreen(photoState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.Search -> Library(searchState(cover), searching = true)
             Screen.AddAll -> InboxImageScreen(addAllState(cover), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
@@ -449,6 +450,26 @@ class InboxScrapbookRenders {
             screenshot = true,
             appName = "微博",
             reading = InboxImageReading.Downloading,
+        )
+    }
+
+    /** Nano named the two songs, but the account in use needs signing in again: the names, and Reconnect. */
+    private fun unreachedState(): InboxImageScreenState {
+        val p = pictures.getValue("weibo")
+        fun unlooked(title: String, artist: String) =
+            ImageSongUi(title, ImageSongState.Unlooked, "$title $artist", title, artist, null, null, null, saved = false, fixed = false, lines = emptyList())
+        return InboxImageScreenState(
+            loaded = true,
+            filePath = p.path,
+            mimeType = "image/png",
+            width = p.width,
+            height = p.height,
+            screenshot = true,
+            appName = "微博",
+            reading = InboxImageReading.Unreached,
+            songs = listOf(unlooked("さよーならまたいつか！", "米津玄師"), unlooked("アイドル", "YOASOBI")),
+            namesBy = NamesBy.Device,
+            lookupTrouble = ImageLookupTrouble.Reconnect,
         )
     }
 
