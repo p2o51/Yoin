@@ -51,14 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -68,6 +64,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -289,9 +288,9 @@ internal fun InboxDayHeader(label: String, count: Int, modifier: Modifier = Modi
 }
 
 /**
- * 什么都可以丢进来 (Android `InboxDropArea`): the drop area on top of the Inbox, a dashed panel the whole pane drops into.
+ * 什么都可以丢进来 (Android `InboxDropArea`): the drop area on top of the Inbox; the whole pane takes drops.
  * [field] is the search / link field (the phone's 更多方式 sheet, inline here), then Paste, Pick pictures, Add an audio
- * file; [count] the free Inbox's "7/10". While something is dragged over the Inbox the outline goes solid.
+ * file; [count] the free Inbox's "7/10". No box at rest; while something is dragged over the Inbox it is tinted and outlined.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -303,28 +302,23 @@ internal fun InboxDropArea(
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
-    val ink = if (dragging) c.primary else c.outline.copy(alpha = 0.7f)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(YoinContainerShapes.Panel)
-            .background(if (dragging) c.primaryContainer.copy(alpha = 0.45f) else Color.Transparent)
+            // No box at rest: the whole pane takes drops, and the area lines up with the page. Only while a file is over
+            // it does it light up — drawn 16 dp outside its text so nothing moves.
             .drawBehind {
-                val stroke = 1.5.dp.toPx()
-                val radius = YoinPanelRadius.toPx()
-                drawRoundRect(
-                    ink,
-                    topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(radius),
-                    style = Stroke(
-                        stroke,
-                        pathEffect = if (dragging) null else PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
-                    ),
-                )
+                if (dragging) {
+                    val out = 16.dp.toPx()
+                    val radius = CornerRadius(YoinPanelRadius.toPx())
+                    val topLeft = androidx.compose.ui.geometry.Offset(-out, 0f)
+                    val area = androidx.compose.ui.geometry.Size(size.width + out * 2, size.height)
+                    drawRoundRect(c.primaryContainer.copy(alpha = 0.45f), topLeft, area, radius)
+                    drawRoundRect(c.primary, topLeft, area, radius, style = Stroke(1.5.dp.toPx()))
+                }
             }
             .testTag(InboxTags.DROP)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
