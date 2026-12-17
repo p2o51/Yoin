@@ -35,13 +35,14 @@ import 'inbox_strings.dart';
 import 'inbox_text_list_page.dart';
 import 'share_receipt.dart';
 
-Future<void> showInboxAddSheet(BuildContext context) => showModalBottomSheet<void>(
+/// The "+" sheet; [text] (the drop area's 粘贴, YOI-97) starts in its field, read as typed.
+Future<void> showInboxAddSheet(BuildContext context, {String text = ''}) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
   useSafeArea: true,
   backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
-  builder: (_) => const ChromeBarSuppression(child: InboxAddSheet()),
+  builder: (_) => ChromeBarSuppression(child: InboxAddSheet(text: text)),
 );
 
 /// What the field's text reads as.
@@ -107,7 +108,10 @@ final class _BarcodeNone extends _Barcode {
 }
 
 class InboxAddSheet extends ConsumerStatefulWidget {
-  const InboxAddSheet({super.key});
+  const InboxAddSheet({super.key, this.text = ''});
+
+  /// What the field starts with (pasted text), read at once.
+  final String text;
 
   @override
   ConsumerState<InboxAddSheet> createState() => _InboxAddSheetState();
@@ -124,6 +128,19 @@ class _InboxAddSheetState extends ConsumerState<InboxAddSheet> {
   SearchResults? _results;
   bool _searchFailed = false;
   final _added = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.text.trim().isNotEmpty) {
+      _field.text = widget.text.trim();
+      _read = InboxFieldText.of(_field.text);
+      final read = _read;
+      if (read is InboxFieldSearch) {
+        _debounce = Timer(Duration.zero, () => unawaited(_search(read.query)));
+      }
+    }
+  }
 
   @override
   void dispose() {

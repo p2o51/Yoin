@@ -129,6 +129,33 @@ export class InboxImageIntake {
     return result;
   }
 
+  /** A picture pasted as pixels (YOI-97's 粘贴): written out as a PNG in the cache, then taken in as a file is. */
+  static async intakePixelMap(context: common.Context, pixels: image.PixelMap): Promise<Map<string, Any>> {
+    const temp = `${context.cacheDir}/inbox-paste-${util.generateRandomUUID(false)}.png`;
+    try {
+      const packer = image.createImagePacker();
+      const bytes: ArrayBuffer = await packer.packToData(pixels, { format: 'image/png', quality: 100 });
+      await packer.release();
+      const out = fs.openSync(temp, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(out.fd, bytes);
+      } finally {
+        fs.closeSync(out);
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'pasted picture not written: %{public}s', JSON.stringify(e));
+      InboxImageIntake.remove(temp);
+      const failed: Map<string, Any> = new Map();
+      failed.set('status', 'failed');
+      failed.set('name', '');
+      return failed;
+    }
+    const kept: Map<string, Any> = await InboxImageIntake.intake(context, temp);
+    kept.set('name', '');
+    InboxImageIntake.remove(temp);
+    return kept;
+  }
+
   /** Writes [fd]'s bytes to [path] while hashing them; null when empty or larger than [MAX_INPUT_BYTES]. */
   private static copyHashing(fd: number, path: string): string | null {
     const md = cryptoFramework.createMd('SHA256');

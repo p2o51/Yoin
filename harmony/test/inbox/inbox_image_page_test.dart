@@ -94,7 +94,8 @@ Future<(InboxRepository, String)> _fill(Directory dir) async {
   var clock = DateTime.now().millisecondsSinceEpoch - 2 * 3600 * 1000;
   final repository = InboxRepository(
     MemoryInboxBookStorage(),
-    newId: () => 'e${seq++}',
+    // Ids that lean both ways as far as Android's do (±1.1°, ±1.65°): what the scrapbook looks like.
+    newId: () => 'piece-${seq++}',
     clock: () => clock += 60 * 1000,
     debug: false,
   );
@@ -267,6 +268,11 @@ void main() {
         RepaintBoundary(key: boundary, child: _app(repository, home(repository, found), brightness: b, lang: lang)),
       );
       await settle(tester, 30);
+      // Pictures decode off the test clock: give them real time.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       if (before != null) {
         await before(tester);
         await settle(tester, 15);

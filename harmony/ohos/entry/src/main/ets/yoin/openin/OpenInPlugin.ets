@@ -35,6 +35,14 @@ export const PASTE_HEIGHT = 'yoinPasteHeight';
 export const PASTE_BACKGROUND = 'yoinPasteBackground';
 export const PASTE_FOREGROUND = 'yoinPasteForeground';
 
+/** The Inbox drop area's 粘贴 (YOI-97): a second PasteButton the Index page draws, over the drop area's slot. */
+export const INBOX_PASTE_ACTIVE = 'yoinInboxPasteActive';
+export const INBOX_PASTE_X = 'yoinInboxPasteX';
+export const INBOX_PASTE_Y = 'yoinInboxPasteY';
+export const INBOX_PASTE_HEIGHT = 'yoinInboxPasteHeight';
+export const INBOX_PASTE_BACKGROUND = 'yoinInboxPasteBackground';
+export const INBOX_PASTE_FOREGROUND = 'yoinInboxPasteForeground';
+
 /**
  * Open in Yoin on HarmonyOS (docs/open-in-yoin.md, harmony/docs/open-in-yoin.md):
  *
@@ -68,6 +76,7 @@ export class OpenInHost {
     OpenInHost.channel = null;
     OpenInHost.ready = false;
     OpenInHost.hidePaste();
+    OpenInHost.hideInboxPaste();
   }
 
   static markReady(): void {
@@ -200,6 +209,73 @@ export class OpenInHost {
     });
   }
 
+  /** The Inbox drop area's PasteButton over Flutter at ([x], [y]) vp, [height] tall, in the pill's colours (ARGB). */
+  static showInboxPaste(x: number, y: number, height: number, background: number, foreground: number): void {
+    AppStorage.setOrCreate(INBOX_PASTE_X, x);
+    AppStorage.setOrCreate(INBOX_PASTE_Y, y);
+    AppStorage.setOrCreate(INBOX_PASTE_HEIGHT, height);
+    AppStorage.setOrCreate(INBOX_PASTE_BACKGROUND, background);
+    AppStorage.setOrCreate(INBOX_PASTE_FOREGROUND, foreground);
+    AppStorage.setOrCreate(INBOX_PASTE_ACTIVE, true);
+  }
+
+  static hideInboxPaste(): void {
+    AppStorage.setOrCreate(INBOX_PASTE_ACTIVE, false);
+  }
+
+  /**
+   * The drop area's PasteButton was tapped (YOI-97): on SUCCESS this one read is allowed. Pictures on the pasteboard
+   * (a PixelMap, or a file URI that is a picture; ten at most) are copied in as the share's are and go to Dart as
+   * `inboxPasted` {images: [intake maps]}; else its text as {text}; not granted as {denied: true}.
+   */
+  static onInboxPasteClick(result: PasteButtonOnClickResult): void {
+    const answer: Map<string, Any> = new Map();
+    if (result !== PasteButtonOnClickResult.SUCCESS) {
+      hilog.warn(DOMAIN, TAG, 'inbox paste not granted');
+      answer.set('denied', true);
+      OpenInHost.channel?.invokeMethod('inboxPasted', answer);
+      return;
+    }
+    pasteboard.getSystemPasteboard().getData().then(async (data: pasteboard.PasteData) => {
+      const context = OpenInHost.context;
+      const images: Array<Map<string, Any>> = [];
+      let text = '';
+      const count = data.getRecordCount();
+      for (let i = 0; i < count && images.length < MAX_IMAGES_PER_SHARE; i++) {
+        const record: pasteboard.PasteDataRecord = data.getRecord(i);
+        try {
+          if (context !== null && record.mimeType === pasteboard.MIMETYPE_PIXELMAP && record.pixelMap !== undefined) {
+            const kept: Map<string, Any> = await InboxImageIntake.intakePixelMap(context, record.pixelMap);
+            kept.set('kind', 'image');
+            images.push(kept);
+          } else if (context !== null && record.uri !== undefined && record.uri.length > 0 &&
+            InboxImageIntake.isImageRecord(record.mimeType ?? '', record.uri)) {
+            const kept: Map<string, Any> = await InboxImageIntake.intake(context, record.uri);
+            kept.set('kind', 'image');
+            images.push(kept);
+          } else if (text.length === 0) {
+            text = record.plainText ?? '';
+            if (text.length === 0) {
+              text = record.toPlainText();
+            }
+          }
+        } catch (e) {
+          hilog.warn(DOMAIN, TAG, 'inbox paste record unread: %{public}s', JSON.stringify(e));
+        }
+      }
+      if (images.length > 0) {
+        answer.set('images', images);
+      } else {
+        answer.set('text', text);
+      }
+      OpenInHost.channel?.invokeMethod('inboxPasted', answer);
+    }).catch((e: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'inbox paste read failed: %{public}d', e.code);
+      answer.set('text', '');
+      OpenInHost.channel?.invokeMethod('inboxPasted', answer);
+    });
+  }
+
   private static send(method: string, text: string): void {
     OpenInHost.channel?.invokeMethod(method, text);
   }
@@ -207,8 +283,9 @@ export class OpenInHost {
 
 /**
  * Serves `yoin/open_in` for Dart's `ChannelOpenInHost` (lib/platform/openin/open_in_host.dart): `ready`, `probe`,
- * `showPaste` {x, y, height, background, foreground}, `hidePaste`; it calls Dart's `shared` (text shared to Yoin)
- * and `pasted` (the PasteButton's text, empty when there was none).
+ * `showPaste` {x, y, height, background, foreground}, `hidePaste`, `showInboxPaste` / `hideInboxPaste` (the Inbox
+ * drop area's own PasteButton); it calls Dart's `shared` (text shared to Yoin), `pasted` (the PasteButton's text,
+ * empty when there was none) and `inboxPasted` (the drop area's: {images} or {text} or {denied}).
  */
 export default class YoinOpenInPlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | null = null;
@@ -256,6 +333,26 @@ export default class YoinOpenInPlugin implements FlutterPlugin, MethodCallHandle
       }
       case 'hidePaste':
         OpenInHost.hidePaste();
+        result.success(null);
+        return;
+      case 'showInboxPaste': {
+        const x: Any = call.argument('x');
+        const y: Any = call.argument('y');
+        const height: Any = call.argument('height');
+        const background: Any = call.argument('background');
+        const foreground: Any = call.argument('foreground');
+        if (typeof x !== 'number' || typeof y !== 'number' || typeof height !== 'number') {
+          result.error('bad_args', 'showInboxPaste needs x, y and height', null);
+          return;
+        }
+        OpenInHost.showInboxPaste(x as number, y as number, height as number,
+          typeof background === 'number' ? background as number : 0xFF000000,
+          typeof foreground === 'number' ? foreground as number : 0xFFFFFFFF);
+        result.success(null);
+        return;
+      }
+      case 'hideInboxPaste':
+        OpenInHost.hideInboxPaste();
         result.success(null);
         return;
       default:

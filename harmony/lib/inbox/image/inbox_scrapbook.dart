@@ -11,17 +11,20 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../data/inbox/image/inbox_image_models.dart';
 import '../../data/inbox/inbox_models.dart';
 import '../../data/source/music_source.dart';
+import '../../platform/openin/open_in_host.dart' show InboxPaste;
 import '../../settings/sync/cloud_sync_texts.dart' show fixedSyncDate;
 import '../../ui/component/media_artwork.dart';
 import '../inbox_strings.dart';
 import '../inbox_texts.dart';
 import 'inbox_image_page.dart';
 import 'inbox_image_strings.dart';
+import 'inbox_paste_slot.dart';
 
 /// A day's entries under its header: [day] the local date, newest day first, the list's order kept within.
 @immutable
@@ -50,29 +53,158 @@ String inboxDayLabel(InboxImageStrings s, DateTime day, DateTime now) {
   return fixedSyncDate(day, sameYear: day.year == now.year, chinese: s.zh);
 }
 
-/// How a piece leans and whether it is taped: the same piece always the same way (by its id), within ±1.65°.
+/// How a piece leans and sits (Android `scrapLean`): a small tilt either way (±1.65°), how far it tucks under the
+/// piece above (0, 5 or 10), and whether it is taped. The same piece always the same way, by its id's Java
+/// `hashCode`, so a piece leans as it does on Android.
 @immutable
 final class ScrapLean {
-  const ScrapLean(this.tiltDegrees, this.tape);
+  const ScrapLean(this.tiltDegrees, this.tuck, this.tape);
   final double tiltDegrees;
+  final double tuck;
   final bool tape;
 
-  factory ScrapLean.of(String id) {
-    // A stable hash (String.hashCode differs between runs on some platforms).
+  factory ScrapLean.of(String id, {bool first = false}) {
+    final hash = javaHash(id);
+    final tilt = ((hash.abs() % 7) - 3) * 0.55;
+    final tuck = first ? 0.0 : (((hash ~/ 7).abs() % 3) * 5).toDouble();
+    final tape = (hash ~/ 31).abs() % 3 != 0;
+    return ScrapLean(tilt, tuck, tape);
+  }
+
+  /// Java's / Kotlin's `String.hashCode` (UTF-16 units, 32-bit signed): stable across runs, as Dart's isn't.
+  static int javaHash(String s) {
     var h = 0;
-    for (final c in id.codeUnits) {
-      h = (h * 31 + c) & 0x7fffffff;
+    for (final c in s.codeUnits) {
+      h = (31 * h + c).toSigned(32);
     }
-    return ScrapLean(((h % 7) - 3) * 0.55, (h ~/ 31) % 3 != 0);
+    return h;
   }
 }
 
-/// 什么都可以丢进来: the drop area on top of the Inbox, in place of the "+". 粘贴 the sheet's paste,
+/// The scrapbook's lanes (Android's LazyVerticalStaggeredGrid): two on a phone, else as many as fit at least
+/// [laneMin] wide; each piece goes into the lane that ends highest (the first such), so the lanes stay even.
+class ScrapLanes extends StatelessWidget {
+  const ScrapLanes({super.key, required this.children});
+
+  final List<Widget> children;
+
+  /// Android ScrapLaneMin.
+  static const laneMin = 210.0;
+  static const spacing = 4.0;
+
+  /// Two lanes below 600 (a phone, Android's Compact), else Adaptive([laneMin]).
+  static int lanesFor(double width) =>
+      width < 600 ? 2 : math.max(2, ((width + spacing) / (laneMin + spacing)).floor());
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) => _Masonry(
+      lanes: lanesFor(c.maxWidth),
+      spacing: spacing,
+      rtl: Directionality.of(context) == TextDirection.rtl,
+      children: children,
+    ),
+  );
+}
+
+class _Masonry extends MultiChildRenderObjectWidget {
+  const _Masonry({required this.lanes, required this.spacing, required this.rtl, required super.children});
+
+  final int lanes;
+  final double spacing;
+  final bool rtl;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMasonry(lanes, spacing, rtl);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMasonry renderObject) {
+    renderObject
+      ..lanes = lanes
+      ..spacing = spacing
+      ..rtl = rtl;
+  }
+}
+
+class _MasonryData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderMasonry extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _MasonryData>, RenderBoxContainerDefaultsMixin<RenderBox, _MasonryData> {
+  _RenderMasonry(this._lanes, this._spacing, this._rtl);
+
+  bool _rtl;
+  set rtl(bool value) {
+    if (value == _rtl) return;
+    _rtl = value;
+    markNeedsLayout();
+  }
+
+  int _lanes;
+  set lanes(int value) {
+    if (value == _lanes) return;
+    _lanes = value;
+    markNeedsLayout();
+  }
+
+  double _spacing;
+  set spacing(double value) {
+    if (value == _spacing) return;
+    _spacing = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _MasonryData) child.parentData = _MasonryData();
+  }
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final laneWidth = math.max(0.0, (width - _spacing * (_lanes - 1)) / _lanes);
+    final ends = List<double>.filled(_lanes, 0);
+    var child = firstChild;
+    while (child != null) {
+      var lane = 0;
+      for (var i = 1; i < _lanes; i++) {
+        if (ends[i] < ends[lane]) lane = i;
+      }
+      child.layout(BoxConstraints.tightFor(width: laneWidth), parentUsesSize: true);
+      final data = child.parentData! as _MasonryData;
+      final x = lane * (laneWidth + _spacing);
+      data.offset = Offset(_rtl ? width - x - laneWidth : x, ends[lane]);
+      ends[lane] += child.size.height;
+      child = data.nextSibling;
+    }
+    size = constraints.constrain(Size(width, ends.fold(0.0, math.max)));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
+}
+
+/// 什么都可以丢进来: the drop area on top of the Inbox, in place of the "+". 粘贴 the system Paste button where there
+/// is one (a picture kept, else the text into the sheet), else the sheet's paste;
 /// 选图片 the photo picker, 更多方式 the whole sheet (scan, search, a link typed in).
 class InboxDropArea extends StatelessWidget {
-  const InboxDropArea({super.key, required this.onPaste, required this.onPick, required this.onMore, this.onListen});
+  const InboxDropArea({
+    super.key,
+    required this.onPaste,
+    required this.onPick,
+    required this.onMore,
+    this.onListen,
+    this.onPasted,
+  });
 
+  /// 粘贴 tapped in Flutter (no system Paste button over it): the add sheet.
   final VoidCallback onPaste;
+
+  /// What the system Paste button over 粘贴 read (HarmonyOS; [InboxPasteSlot]).
+  final ValueChanged<InboxPaste>? onPasted;
   final VoidCallback? onPick;
   final VoidCallback? onListen;
   final VoidCallback onMore;
@@ -97,7 +229,13 @@ class InboxDropArea extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _DropPill(icon: YoinSymbols.copy, label: s.dropPaste, primary: true, onTap: onPaste),
+                if (onPasted case final onPasted?)
+                  InboxPasteSlot(
+                    onPasted: onPasted,
+                    child: _DropPill(icon: YoinSymbols.copy, label: s.dropPaste, primary: true, onTap: onPaste),
+                  )
+                else
+                  _DropPill(icon: YoinSymbols.copy, label: s.dropPaste, primary: true, onTap: onPaste),
                 if (onPick != null) _DropPill(icon: YoinSymbols.image, label: s.dropPick, onTap: onPick!),
                 if (onListen != null) _DropPill(icon: YoinSymbols.mic, label: s.dropListen, onTap: onListen!),
                 _DropPill(
@@ -207,10 +345,14 @@ class InboxImagePiece extends StatelessWidget {
     required this.source,
     required this.onOpen,
     required this.onArchive,
+    this.first = false,
   });
 
   final InboxEntry entry;
   final InboxImage image;
+
+  /// One of its day's first two pieces: it sits under the header, tucked under nothing.
+  final bool first;
   final int nowMs;
   final String? activeProfileId;
   final MusicSource? source;
@@ -223,7 +365,7 @@ class InboxImagePiece extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = InboxImageStrings.of(context);
     final colors = Theme.of(context).colorScheme;
-    final lean = ScrapLean.of(entry.id);
+    final lean = ScrapLean.of(entry.id, first: first);
     final reading = readingOf(image);
     final songs = [for (final x in image.songList) if (!x.dismissed) x];
     final stickers = [
@@ -308,7 +450,7 @@ class InboxImagePiece extends StatelessWidget {
           ? DismissDirection.endToStart
           : DismissDirection.startToEnd,
       onDismissed: (_) => onArchive(),
-      child: piece,
+      child: Transform.translate(offset: Offset(0, -lean.tuck), child: piece),
     );
   }
 
@@ -448,23 +590,3 @@ class _Stickers extends StatelessWidget {
     );
   }
 }
-
-/// Two pieces side by side (the scrapbook's two lanes on a phone); one alone takes its lane, the other left empty.
-class InboxPiecePair extends StatelessWidget {
-  const InboxPiecePair({super.key, required this.pieces, this.lanes = 2});
-
-  final List<Widget> pieces;
-  final int lanes;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < lanes; i++) Expanded(child: i < pieces.length ? pieces[i] : const SizedBox.shrink()),
-      ],
-    ),
-  );
-}
-
