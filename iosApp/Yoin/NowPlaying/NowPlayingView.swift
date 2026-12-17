@@ -1474,40 +1474,55 @@ struct NowPlayingView: View, Equatable {
             // The lyrics run on under the glass transport; the current line
             // always sits in the clear band above it.
             ZStack(alignment: .top) {
-                // (The poster's window ends on the pills: nothing runs under it.)
-                lyricArea(p, page: page, stage: stage, preview: pose.preview, clear: lyricClear,
-                          under: posterRest == nil ? transportH : 0,
-                          anchor: oneLine
-                              // OneLineLyricRow: the 32 pt line centered in its slot.
-                              ? Self.oneLineAnchor(clear)
-                              : lyricClear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
-                // At rest, the one-line lyric sits midway between the cover's bottom edge and the PLAY row
-                // (owner 2026-11-30, Android a56df33e3): its slot starts the cover gap below the cover and ends
-                // on the transport, so it rises by half that gap. The stage spring carries it into Expanded
-                // (the window moves as one, so nothing of the line is clipped); focus keeps its slot centring.
-                .offset(y: oneLine && stage == .compact
-                        ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
-                .glowAnchor(.lyrics, glow)
-                // Focus v15: the list hands over to the ink lines (leaving over e .12–.50, crossing them).
-                .animation(inkMotion(.list)) { $0.opacity(inkFocus && focusInk.ownsLyrics ? 0 : 1) }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.lyricsTop = $0 }
-                // The small About window takes its own taps (its Settings /
-                // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
-                // The one-line row is always the lyrics (its tabs come with the expanded page, in the top bar).
-                let windowPage: NowPlayingDetailPage = stage == .focus || oneLine ? .lyrics : page
-                if !expanded && !unsyncedLyricsShown(windowPage, stage: stage) && !(windowPage == .about && stage == .compact)
-                    && !(inkFocus && focusInk.ownsLyrics) {
-                    // The small window (and the focused line) open the page.
-                    Color.clear
-                        .frame(height: lyricClear)
-                        .contentShape(.rect)
-                        .onTapGesture { openPage(windowPage) }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel(windowPage.title)
+                ZStack(alignment: .top) {
+                    // (The poster's window ends on the pills: nothing runs under it.)
+                    lyricArea(p, page: page, stage: stage, preview: pose.preview, clear: lyricClear,
+                              under: posterRest == nil ? transportH : 0,
+                              anchor: oneLine
+                                  // OneLineLyricRow: the 32 pt line centered in its slot.
+                                  ? Self.oneLineAnchor(clear)
+                                  : lyricClear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
+                    // At rest, the one-line lyric sits midway between the cover's bottom edge and the PLAY row
+                    // (owner 2026-11-30, Android a56df33e3): its slot starts the cover gap below the cover and ends
+                    // on the transport, so it rises by half that gap. The stage spring carries it into Expanded
+                    // (the window moves as one, so nothing of the line is clipped); focus keeps its slot centring.
+                    .offset(y: oneLine && stage == .compact
+                            ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
+                    .glowAnchor(.lyrics, glow)
+                    // Focus v15: the list hands over to the ink lines (leaving over e .12–.50, crossing them).
+                    .animation(inkMotion(.list)) { $0.opacity(inkFocus && focusInk.ownsLyrics ? 0 : 1) }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.lyricsTop = $0 }
+                    // The small About window takes its own taps (its Settings /
+                    // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
+                    // The one-line row is always the lyrics (its tabs come with the expanded page, in the top bar).
+                    let windowPage: NowPlayingDetailPage = stage == .focus || oneLine ? .lyrics : page
+                    if !expanded && !unsyncedLyricsShown(windowPage, stage: stage) && !(windowPage == .about && stage == .compact)
+                        && !(inkFocus && focusInk.ownsLyrics) {
+                        // The small window (and the focused line) open the page.
+                        Color.clear
+                            .frame(height: lyricClear)
+                            .contentShape(.rect)
+                            .onTapGesture { openPage(windowPage) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityLabel(windowPage.title)
+                    }
                 }
+                .frame(height: posterRest != nil ? lyricClear : clear + transportH, alignment: .top)
+                // The whole window takes the swipe, empty parts included — scoped to the visible lyric window
+                // on the poster so the shifted outer ZStack never steals horizontal swipes beside the pills.
+                .contentShape(.rect)
+                // Not in focus, nor on the one-line row (Android: swipe once the
+                // lyric page has room), nor while selecting, writing or asking.
+                .gesture(pagerPan(enabled: stage != .focus && !(oneLine && stage == .compact)
+                                      && !lyricsSelecting && !composing && !asking
+                                      // (Not on the demo phone: a sideways drag there turns the tips.)
+                                      && demo == nil))
                 // The single column: the time labels under the wave (no width threshold).
+                let posterControlsShift = (posterRest?.windowShift ?? 0) + (posterRest?.transportShift ?? 0)
                 transport(p, control: controlSize, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: false))
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.controlsTop = $0 }
+                    // Focus v15 reads the transport's unshifted column y (not the poster's shift under the title):
+                    // leaving Focus sets `posterRest` on frame 0 while the ink stage still plays its exit.
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY - posterControlsShift } action: { focusInk.controlsTop = $0 }
                     // Focus: taps here (and round them) are the controls', never the lyrics' (YOI-47)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { focusInk.controlsRect = $0 }
                     // Focus v15 at ease: the controls step away and the ink lyrics run on through their slot
@@ -1521,14 +1536,6 @@ struct NowPlayingView: View, Equatable {
                     .allowsHitTesting(!expanded)
             }
             .frame(height: clear + transportH, alignment: .top)
-            // The whole window takes the swipe, empty parts included.
-            .contentShape(.rect)
-            // Not in focus, nor on the one-line row (Android: swipe once the
-            // lyric page has room), nor while selecting, writing or asking.
-            .gesture(pagerPan(enabled: stage != .focus && !(oneLine && stage == .compact)
-                                  && !lyricsSelecting && !composing && !asking
-                                  // (Not on the demo phone: a sideways drag there turns the tips.)
-                                  && demo == nil))
             .npFade(open, contentFade)
             .offset(y: posterRest?.windowShift ?? 0)
             Spacer().frame(height: slack)
@@ -1538,11 +1545,13 @@ struct NowPlayingView: View, Equatable {
                         ? Self.inkColumnLeft(width: size.width) - (size.width - min(stageWidth, size.width)) / 2
                             - Tokens.np.COLUMN_PADDING.cg
                         : 0)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.titleTop = $0 }
                 // StageHeightSlot: content at the top, air below.
                 .frame(height: pose.hero, alignment: .top)
                 // The poster: right under the cover.
                 .offset(y: posterRest?.heroShift ?? 0)
+                // Focus v15 reads the title's unshifted foot slot (not the poster's shift under the cover),
+                // so leaving Focus doesn't shrink the ink cover or jump the ink lyrics on frame 0.
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.titleTop = $0 }
             accessorySlot(page: page, expanded: expanded,
                           rowWidth: min(stageWidth, size.width) - Tokens.np.COLUMN_PADDING.cg * 2)
                 // The expanded page's bar rides the swipe (Android's
@@ -1592,8 +1601,11 @@ struct NowPlayingView: View, Equatable {
         .frame(width: min(stageWidth, size.width))
         // Its pager's neighbours wait beside the column, where the phone's
         // wait off screen: the column's sides cut them (top and foot stay open).
-        // (not under Focus v15: the title moves out to the ink lines' left edge, past the column's side)
-        .modifier(SideClip(on: enlargedColumn != nil && !inkFocus, reach: size.height))
+        // Under Focus v15, the title moves out to the ink lines' left edge past the leading side,
+        // while the trailing side stays clipped so the fading About neighbour never peeks on the right.
+        .modifier(SideClip(leading: enlargedColumn != nil && !inkFocus,
+                           trailing: enlargedColumn != nil,
+                           reach: max(size.width, size.height)))
         .frame(maxWidth: .infinity)
     }
 
@@ -5485,16 +5497,19 @@ nonisolated private struct FocusDissolve: ViewModifier, Animatable {
 }
 
 /// Cuts a column at its sides only (its top and foot stay open for shadows
-/// and the cover's flight). Off: the view as it is.
+/// and the cover's flight). Off: widens the mask past the window rather than
+/// branching, so toggling `leading` / `trailing` preserves the column's structural identity.
 private struct SideClip: ViewModifier {
-    var on: Bool
+    var leading: Bool
+    var trailing: Bool
     var reach: CGFloat
 
     func body(content: Content) -> some View {
-        if on {
-            content.mask { Rectangle().padding(.vertical, -reach) }
-        } else {
-            content
+        content.mask {
+            Rectangle()
+                .padding(.vertical, -reach)
+                .padding(.leading, leading ? 0 : -reach)
+                .padding(.trailing, trailing ? 0 : -reach)
         }
     }
 }
