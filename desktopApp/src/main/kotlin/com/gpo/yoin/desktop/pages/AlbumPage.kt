@@ -10,6 +10,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +106,8 @@ import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import com.gpo.yoin.desktop.res.bar_unlike
@@ -111,6 +116,8 @@ import com.gpo.yoin.desktop.res.bar_library_added
 import com.gpo.yoin.desktop.shell.menuTargetRing
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.desktop.shell.itemMenu
+import com.gpo.yoin.desktop.res.album_hint
+import com.gpo.yoin.desktop.res.album_hint_win
 import com.gpo.yoin.desktop.res.album_last_played
 import com.gpo.yoin.desktop.res.album_play
 import com.gpo.yoin.desktop.res.album_shuffle
@@ -211,9 +218,13 @@ private fun rowIndexIn(c: TrackCollection, hidden: Set<Int>, shownIndex: Int): I
 object PageTags {
     const val TITLE = "page.title"
     const val MORE = "page.more"
+    const val HINT = "page.hint"
     fun row(i: Int) = "page.row.$i"
     fun rowPlay(i: Int) = "page.row.$i.play"
 }
+
+/** How long the one-time album hint stays (Android `AlbumDesktopHintMs`, owner: 「3 秒钟后消失」). */
+internal const val AlbumHintMs = 3_000L
 
 /** The album's score: the mean of its rated songs (Memories' album rule), null when none is rated. */
 fun albumScore(tracks: List<TrackItem>, ratings: Map<String, Float>): Float? =
@@ -264,33 +275,78 @@ private fun CollectionPage(
     val mainW = LocalMainWidth.current
     val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
     val labels = menuLabels()
-    Column(Modifier.fillMaxSize()) {
-        Header(app, c, score, own, ratedCount, average, lastPlay, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            val listVisible = !(scrapOpen && !side)
-            if (waiting != null) {
-                // The songs are being read: nothing for a moment, then a quiet ring; a failure says so in place.
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    if (waiting is Load.Failed) FailedState(waiting.error, onRetry) else LoadingState()
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Header(app, c, score, own, ratedCount, average, lastPlay, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                val listVisible = !(scrapOpen && !side)
+                if (waiting != null) {
+                    // The songs are being read: nothing for a moment, then a quiet ring; a failure says so in place.
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        if (waiting is Load.Failed) FailedState(waiting.error, onRetry) else LoadingState()
+                    }
+                } else if (listVisible) {
+                    TrackList(
+                        app, c, store, playingId, selected,
+                        onSelect = { t -> selected = t.key; if (isAlbum) scrapOpen = true },
+                        labels = labels,
+                        onViewScrapbook = { t -> selected = t.key; scrapOpen = true },
+                        rowIndex = rowIndex,
+                        modifier = Modifier.weight(if (scrapOpen && side) 0.44f else 1f),
+                    )
                 }
-            } else if (listVisible) {
-                TrackList(
-                    app, c, store, playingId, selected,
-                    onSelect = { t -> selected = t.key; if (isAlbum) scrapOpen = true },
-                    labels = labels,
-                    onViewScrapbook = { t -> selected = t.key; scrapOpen = true },
-                    rowIndex = rowIndex,
-                    modifier = Modifier.weight(if (scrapOpen && side) 0.44f else 1f),
-                )
+                AnimatedVisibility(
+                    scrapOpen && !pending,
+                    modifier = Modifier.weight(if (side) 0.56f else 1f),
+                    enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
+                    exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
+                ) {
+                    Scrapbook(app, c, store, playingId, selected, score, own, onRate = rate) { scrapOpen = false }
+                }
             }
-            AnimatedVisibility(
-                scrapOpen && !pending,
-                modifier = Modifier.weight(if (side) 0.56f else 1f),
-                enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
-                exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
-            ) {
-                Scrapbook(app, c, store, playingId, selected, score, own, onRate = rate) { scrapOpen = false }
-            }
+        }
+        // How the list works, once (D8, owner 2026-12-16): the first album page shows a pill for 3 s, then never repeats.
+        if (isAlbum) {
+            AlbumHint(
+                app = app,
+                ready = !pending && c.tracks.isNotEmpty(),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            )
+        }
+    }
+}
+
+/** The one-time album hint (Android `AlbumDesktopHint`): a pill on the inverse surface that rises in, stays [AlbumHintMs] and sinks away. */
+@Composable
+private fun AlbumHint(app: YoinApp, ready: Boolean, modifier: Modifier = Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(app, ready) {
+        if (!ready || app.store.data.value.settings.albumTipShown) return@LaunchedEffect
+        app.store.settings { it.copy(albumTipShown = true) }
+        visible = true
+        kotlinx.coroutines.delay(AlbumHintMs)
+        visible = false
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = slideInVertically(YoinMotion.spatialSpring()) { if (YoinMotion.reduced) 0 else it / 2 } + fadeIn(YoinMotion.defaultEffectsSpec()),
+        exit = slideOutVertically(YoinMotion.spatialSpring()) { if (YoinMotion.reduced) 0 else it / 2 } + fadeOut(YoinMotion.surfaceExitSpec()),
+    ) {
+        Surface(
+            shape = YoinShapeTokens.ExtraLarge,
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .testTag(PageTags.HINT)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(
+                text = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.album_hint, Res.string.album_hint_win)),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
         }
     }
 }

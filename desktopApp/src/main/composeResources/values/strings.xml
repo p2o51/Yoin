@@ -18,6 +18,8 @@
     <string name="about_source">Source</string>
     <string name="about_track">Track</string>
     <string name="about_year">Year</string>
+    <string name="album_hint">Click to open the scrapbook, double-click to play, secondary-click for more</string>
+    <string name="album_hint_win">Click to open the scrapbook, double-click to play, right-click for more</string>
     <string name="album_last_played">Last played %1$s</string>
     <string name="album_play">Play</string>
     <string name="album_shuffle">Shuffle</string>

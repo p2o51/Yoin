@@ -18,6 +18,8 @@
     <string name="about_source">来源</string>
     <string name="about_track">曲目</string>
     <string name="about_year">年份</string>
+    <string name="album_hint">轻点以查看剪贴簿，双击以播放，辅助点按以查看更多</string>
+    <string name="album_hint_win">轻点以查看剪贴簿，双击以播放，右键点按以查看更多</string>
     <string name="album_last_played">上次播放 %1$s</string>
     <string name="album_play">播放</string>
     <string name="album_shuffle">随机播放</string>
