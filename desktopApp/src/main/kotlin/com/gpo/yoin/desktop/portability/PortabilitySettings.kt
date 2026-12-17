@@ -1,27 +1,17 @@
 package com.gpo.yoin.desktop.portability
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.YoinApp
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.port_export_title
 import com.gpo.yoin.desktop.res.port_export_title_local
@@ -34,8 +24,8 @@ import com.gpo.yoin.desktop.res.port_xfer_clean_failed
 import com.gpo.yoin.desktop.res.port_xfer_cleaned
 import com.gpo.yoin.desktop.res.port_xfer_finished
 import com.gpo.yoin.desktop.res.port_xfer_title
-import com.gpo.yoin.desktop.shell.SectionTitle
-import com.gpo.yoin.desktop.shell.handCursor
+import com.gpo.yoin.desktop.shell.SettingsGroup
+import com.gpo.yoin.desktop.shell.SettingsRow
 import com.gpo.yoin.symbols.YoinSymbols
 import java.awt.FileDialog
 import java.awt.Frame
@@ -131,45 +121,25 @@ fun YoinApp.startTransfer(cloudScope: String? = null) {
 /**
  * Settings › Backup and migration (Android Cloud sync's 备份与迁移 group): Download all (cloud) data, Import from backup,
  * Transfer Memories. Shown whether or not Cloud sync is on, as on Android; with sync off the export is this computer's data.
- * Its one-time tip (Android's CloudExportTransfer Home tip) rings the section the first time Settings shows it.
+
  */
 @Composable
 fun BackupSettingsSection(app: YoinApp) {
     val scope = rememberCoroutineScope()
     val syncOn = app.cloudSync?.let { sync -> sync.state.collectAsState().value.enabled } == true
-    SectionTitle(stringResource(Res.string.port_section))
-    Column(
-        Modifier.fillMaxWidth().testTag(PortabilityTags.SETTINGS_SECTION),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-    ) {
-        EntryRow(
-            YoinSymbols.Download,
-            stringResource(if (syncOn) Res.string.port_export_title else Res.string.port_export_title_local),
-            PortabilityTags.EXPORT_ROW,
-        ) { scope.launch { app.startExport() } }
-        EntryRow(YoinSymbols.Folder, stringResource(Res.string.port_import_title), PortabilityTags.IMPORT_ROW) {
-            scope.launch { app.startImport() }
-        }
-        EntryRow(YoinSymbols.Forward, stringResource(Res.string.port_xfer_title), PortabilityTags.TRANSFER_ROW) {
-            app.startTransfer()
-        }
+    val export = stringResource(if (syncOn) Res.string.port_export_title else Res.string.port_export_title_local)
+    val import = stringResource(Res.string.port_import_title)
+    val transfer = stringResource(Res.string.port_xfer_title)
+    SettingsGroup(stringResource(Res.string.port_section), Modifier.testTag(PortabilityTags.SETTINGS_SECTION)) {
+        item { EntryRow(YoinSymbols.Download, export, PortabilityTags.EXPORT_ROW) { scope.launch { app.startExport() } } }
+        item { EntryRow(YoinSymbols.Folder, import, PortabilityTags.IMPORT_ROW) { scope.launch { app.startImport() } } }
+        item { EntryRow(YoinSymbols.Forward, transfer, PortabilityTags.TRANSFER_ROW) { app.startTransfer() } }
     }
 }
 
 @Composable
 private fun EntryRow(icon: ImageVector, title: String, tag: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(YoinContainerShapes.Card).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .handCursor().clickable(onClick = onClick).testTag(tag).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Text(
-            title,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f).padding(start = 14.dp),
-        )
+    SettingsRow(title, Modifier.testTag(tag), icon = icon, onClick = onClick) {
         Icon(YoinSymbols.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
