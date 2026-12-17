@@ -8,12 +8,17 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.platform.app.InstrumentationRegistry
+import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.ui.samplePlaylist
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerContent
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Rule
 import org.junit.Test
 
+/** A long press on a song row opens the playlist picker (YOI-49's sheet, which replaced AddToPlaylistSheet). */
 class AddToPlaylistSheetGestureTest {
 
     @get:Rule
@@ -34,25 +39,21 @@ class AddToPlaylistSheetGestureTest {
                     onLongClick = { showSheet = true },
                 )
                 if (showSheet) {
-                    AddToPlaylistSheet(
-                        writablePlaylists = listOf(
-                            AddToPlaylistRow(
-                                id = MediaId.spotify("playlist-1"),
-                                name = samplePlaylist("playlist-1").name,
-                                songCount = 2,
-                                coverArtUrl = null,
-                            ),
+                    PlaylistPickerContent(
+                        state = PlaylistPickerUiState(
+                            targets = listOf(MediaId.spotify("gesture-song")),
+                            songTitle = "Gesture Song",
+                            songArtist = "Gesture Artist",
                         ),
-                        onDismiss = { showSheet = false },
-                        onAddToExisting = {},
-                        onCreateAndAdd = {},
+                        actions = PlaylistPickerActions({}, {}, {}, {}, {}, {}, {}),
                     )
                 }
             }
         }
 
         rule.onNodeWithText("Gesture Song").performSemanticsAction(SemanticsActions.OnLongClick)
-        rule.onNodeWithText("Add to playlist").assertIsDisplayed()
-        rule.onNodeWithText("Create new playlist…").assertIsDisplayed()
+        // One song: the picker's title is "Saved in".
+        val title = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.cmp_playlist_saved_in)
+        rule.onNodeWithText(title).assertIsDisplayed()
     }
 }

@@ -577,6 +577,8 @@ private fun ScrapbookPaper(
                     .seamDissolveViewport(
                         background = expressivePageSeamBackground(),
                         remainingPx = { scrollState.seamRemainingPx() },
+                        // Torn: one album, one tear.
+                        tornSeed = content.albumId.hashCode(),
                     ) { scrollState.value.toFloat() }
                     .verticalScroll(scrollState)
                     .heightIn(min = maxHeight)

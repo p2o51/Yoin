@@ -63,7 +63,7 @@ internal fun ScrollEdgeScene(
     val haptics = rememberYoinHaptics()
     LandingSceneColumn {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SeamTopStyle.entries.forEach { style ->
+            SeamTopStyle.Landing.forEach { style ->
                 EdgeOption(
                     style = style,
                     selected = style == selected,
@@ -85,7 +85,7 @@ internal fun ScrollEdgeScene(
         ) {
             // All three lines are laid out in one cell; only the chosen one is visible.
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                SeamTopStyle.entries.forEach { style ->
+                SeamTopStyle.Landing.forEach { style ->
                     val alpha by animateFloatAsState(if (style == selected) 1f else 0f, YoinMotion.defaultEffectsSpec(), label = "edgeLine")
                     val name = stringResource(style.nameRes)
                     val line = stringResource(style.shortRes)

@@ -100,6 +100,7 @@
     <string name="settings_motion_tide_line">潮线</string>
     <string name="settings_motion_dots">网点</string>
     <string name="settings_motion_cookie_wave">曲奇浪口</string>
+    <string name="settings_motion_torn">撕纸</string>
     <string name="settings_storage_cache">播放缓存</string>
     <string name="settings_storage_clear">清除</string>
     <string name="settings_cache_empty">空</string>

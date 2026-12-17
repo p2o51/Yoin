@@ -56,6 +56,7 @@ internal val SeamTopStyle.nameRes: Int
         SeamTopStyle.Tide -> R.string.settings_motion_tide_line
         SeamTopStyle.Dots -> R.string.settings_motion_dots
         SeamTopStyle.Cookie -> R.string.settings_motion_cookie_wave
+        SeamTopStyle.Torn -> R.string.settings_motion_torn
     }
 
 /** One line on what the style does (the landing's picker). */
@@ -65,6 +66,7 @@ internal val SeamTopStyle.shortRes: Int
         SeamTopStyle.Tide -> R.string.landing_edge_tide_short
         SeamTopStyle.Dots -> R.string.landing_edge_dots_short
         SeamTopStyle.Cookie -> R.string.landing_edge_cookie_short
+        SeamTopStyle.Torn -> R.string.landing_edge_torn_short
     }
 
 /** The longer description (Settings › Scroll edge). */
@@ -74,6 +76,7 @@ internal val SeamTopStyle.descriptionRes: Int
         SeamTopStyle.Tide -> R.string.settings_scroll_edge_tide_desc
         SeamTopStyle.Dots -> R.string.settings_scroll_edge_dots_desc
         SeamTopStyle.Cookie -> R.string.settings_scroll_edge_cookie_desc
+        SeamTopStyle.Torn -> R.string.settings_scroll_edge_torn_desc
     }
 
 /**

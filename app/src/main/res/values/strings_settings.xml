@@ -113,6 +113,7 @@
     <string name="settings_motion_tide_line">Tide line</string>
     <string name="settings_motion_dots">Dots</string>
     <string name="settings_motion_cookie_wave">Cookie wave</string>
+    <string name="settings_motion_torn">Torn paper</string>
     <string name="settings_storage_cache">Playback cache</string>
     <string name="settings_storage_clear">Clear</string>
     <string name="settings_cache_empty">Empty</string>

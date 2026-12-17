@@ -62,6 +62,7 @@
     <string name="landing_edge_tide_short">内容沉入两道柔和的波浪之下。</string>
     <string name="landing_edge_dots_short">封面散成细密的网点。</string>
     <string name="landing_edge_cookie_short">封面离开时，上缘化作曲奇花边。</string>
+    <string name="landing_edge_torn_short">内容滑入一道撕开的卡纸边下方。</string>
 
     <string name="landing_ready_accounts">账号</string>
     <string name="landing_ready_in_use">使用中</string>

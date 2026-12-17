@@ -28,13 +28,25 @@ internal enum class SeamTopStyle(
 
     /** 曲奇浪口 (SeamCookie.kt): a wave lip that morphs Cookie → sine → SoftBurst over the exit. */
     Cookie("cookie", "Cookie wave"),
+
+    /**
+     * 撕纸 (SeamTorn.kt, prototype): the chrome is a sheet of cardstock with a torn bottom edge and a
+     * thin white core; content is cut under it, text included (no fade).
+     */
+    Torn("torn", "Torn paper"),
     ;
 
     /** Text inside a print is lifted out of it near this seam: only where the print itself breaks up. */
-    val liftsText: Boolean get() = this != Tide
+    val liftsText: Boolean get() = this == Dots || this == Cookie
+
+    /** Text fades into this seam (all but Torn, where the paper simply covers it). */
+    val fadesText: Boolean get() = this != Torn
 
     companion object {
         val Default = Tide
+
+        /** The first-run picker's choices: the settled styles, not the prototype. */
+        val Landing: List<SeamTopStyle> = listOf(Tide, Dots, Cookie)
 
         /** Unknown or missing keys fall back to [Default]. */
         fun fromKey(key: String?): SeamTopStyle = entries.firstOrNull { it.key == key } ?: Default
