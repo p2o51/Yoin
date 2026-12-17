@@ -45,4 +45,20 @@ class MemoryCardScoreTest {
         // a few songs scored and nothing else: singles, which keep their own song score
         assertTrue(december.any { it.isSingle && it.scoreKind == GrooveKind.Album && it.score == 8.2f })
     }
+
+    @Test fun aTitleOfOnlyDashesFallsBackToTheAlbumName() {
+        assertTrue(isRealTitle("一一"))
+        assertTrue(!isRealTitle("——"))
+        assertTrue(!isRealTitle(" - "))
+        val memory = CardsProtoSamples.memories().first().copy(title = "——", titleSource = CardTitleSource.Listener)
+        assertEquals(memory.album.name, memory.headline)
+    }
+
+    @Test fun aDeckNameWrapsOnlyAfterItsDash() {
+        val label = breakAtDashOnly("2024 年 7 月–2025 年 12 月")
+        // the only break opportunity is the zero-width space after the dash
+        assertEquals(1, label.count { it == '\u200B' })
+        assertEquals("2024 年 7 月–", label.substringBefore('\u200B').filterNot { it == '\u2060' }.replace('\u00A0', ' '))
+        assertTrue(' ' !in label)
+    }
 }

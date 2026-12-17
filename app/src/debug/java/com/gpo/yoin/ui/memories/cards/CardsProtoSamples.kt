@@ -56,7 +56,11 @@ internal data class CardMemory(
 ) {
     val key: String get() = song?.let { "${album.key}|$it" } ?: album.key
     val isSingle: Boolean get() = song != null
-    val headline: String get() = song ?: title ?: album.name
+    /**
+     * The card's title: the song (a single), else the listener's title, else Yoin's, else the album name. A
+     * candidate that is blank or only dashes and dots is skipped, so a card never shows a placeholder.
+     */
+    val headline: String get() = listOfNotNull(song, title, album.name).firstOrNull(::isRealTitle) ?: album.name
 }
 
 /**
@@ -71,6 +75,9 @@ internal fun cardScore(albumScore: Float?, songScores: List<Float>, trackCount: 
         songScores.average().toFloat() to GrooveKind.Average
     else -> null to GrooveKind.Unrated
 }
+
+/** Has at least one letter or digit (any script): not blank, not a dash or dot placeholder. */
+internal fun isRealTitle(text: String): Boolean = text.any(Char::isLetterOrDigit)
 
 internal fun coverage(rated: Int, trackCount: Int): Float = if (trackCount <= 0) 0f else rated.toFloat() / trackCount
 
@@ -129,7 +136,7 @@ internal object CardsProtoSamples {
     private val bjork = Sample("bjork", "Post", "Björk", 11)
     private val radiohead = Sample("radiohead", "Amnesiac", "Radiohead", 11)
     private val katebush = Sample("katebush", "Hounds Of Love", "Kate Bush", 12)
-    private val tianyi = Sample("tianyi", "一一", "洛天依", 9)
+    private val tianyi = Sample("tianyi", "残月", "洛天依", 9)
     private val yeule = Sample("yeule", "softscars", "yeule", 12)
     private val wachi = Sample("wachi", "wachi 2020-2021", "蛙池", 10)
     private val oklou = Sample("oklou", "choke enough", "Oklou", 13)

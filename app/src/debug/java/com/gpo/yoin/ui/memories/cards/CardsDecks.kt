@@ -184,6 +184,15 @@ internal fun months(deck: CardsDeck, l: DeckLayout): List<Month> {
     }
 }
 
+/**
+ * A deck's name that may only wrap after its dash: 「2024 年 7 月–」 / 「2025 年 12 月」, never inside 「7 月」.
+ * Word joiners hold each side together (spaces become no-break spaces); a zero-width space after the dash is the
+ * one place a line may end.
+ */
+internal fun breakAtDashOnly(label: String): String = label.split('–').joinToString("–\u200B") { part ->
+    part.replace(' ', '\u00A0').toList().joinToString("\u2060")
+}
+
 /** The foot of the list's last row. */
 internal fun listBottom(all: List<Month>, l: DeckLayout): Dp = all.maxOf { it.y + l.deckHeight(it.cards.size) }
 
@@ -327,7 +336,7 @@ private fun MonthSection(m: Month, deck: CardsDeck, l: DeckLayout, dark: Boolean
         val long = m.label.length > 7
         Column {
             Text(
-                text = m.label,
+                text = breakAtDashOnly(m.label),
                 style = style(
                     deck.serif,
                     FontWeight.SemiBold,

@@ -56,6 +56,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.detail.DetailBackButtonFace
@@ -290,12 +299,14 @@ internal fun MemoryLandscapeCard(
             .then(if (memory.isSingle) Modifier.border(1.5.dp, colors.rule, shape) else Modifier),
     ) {
         CardCover(memory, deck, art.cover, spec, colors, Modifier.size(height))
+        // the words as one block, centred on the cover's height; a long quote fills it from the top and fades
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .padding(horizontal = spec.text + 12.dp)
-                .padding(top = spec.textTop, bottom = spec.textTop - 4.dp),
+                .padding(vertical = spec.textTop),
+            verticalArrangement = Arrangement.Center,
         ) {
             CardWords(memory, deck, colors, spec, foot = true, Modifier)
         }
@@ -340,7 +351,7 @@ private fun ColumnScope.CardWords(
     Spacer(Modifier.height(if (foot) 6.dp else 3.dp))
     TitleRow(memory, deck, colors, spec)
     Spacer(Modifier.height(if (foot) 6.dp else 3.dp))
-    AlbumLine(memory, colors, spec.album, maxLines = 1)
+    AlbumLine(memory, colors, spec.album, maxLines = 1, dropArtist = !foot)
     if (memory.isSingle) {
         Text(
             text = memory.album.name,
@@ -428,33 +439,51 @@ private fun CardTitle(memory: CardMemory, deck: CardsDeck, colors: CardColors, s
     val written = memory.titleSource != CardTitleSource.None
     Text(
         text = memory.headline,
+        // balanced lines (no lone last character: 小城女孩的 / 笨拙勇气, not 小城女孩的笨拙勇 / 气)
         style = if (written) {
             style(deck.serif, FontWeight.SemiBold, size, 1.28f)
         } else {
             style(GoogleSansFlex, FontWeight.SemiBold, size, 1.22f, -0.2f)
-        },
+        }.copy(lineBreak = LineBreak.Heading),
         color = colors.text,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
-/** The album name, strong, then the artist; the name drops out when it already is the headline. */
+/**
+ * The album name, strong, then the artist; the name drops out when it already is the headline. With
+ * [dropArtist] (the deck's small faces), when both don't fit on the line the artist drops out rather than being
+ * cut to a few letters.
+ */
 @Composable
-private fun AlbumLine(memory: CardMemory, colors: CardColors, size: Float, maxLines: Int) {
-    val text = buildAnnotatedString {
+private fun AlbumLine(memory: CardMemory, colors: CardColors, size: Float, maxLines: Int, dropArtist: Boolean = false) {
+    fun line(withArtist: Boolean) = buildAnnotatedString {
         if (memory.title != null) {
             withStyle(SpanStyle(color = colors.text, fontWeight = FontWeight.SemiBold)) { append(memory.album.name) }
-            append("   ")
+            if (withArtist) append("   ")
         }
-        withStyle(SpanStyle(color = colors.muted, fontWeight = FontWeight.Medium)) { append(memory.album.artist) }
+        if (withArtist || memory.title == null) {
+            withStyle(SpanStyle(color = colors.muted, fontWeight = FontWeight.Medium)) { append(memory.album.artist) }
+        }
     }
-    Text(
-        text = text,
-        style = style(GoogleSansFlex, FontWeight.Medium, size, 1.32f),
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val textStyle = style(GoogleSansFlex, FontWeight.Medium, size, 1.32f)
+    if (!dropArtist || memory.title == null) {
+        Text(text = line(true), style = textStyle, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        val full = line(true)
+        val fits = !measurer.measure(full, textStyle, maxLines = maxLines, constraints = constraints.copy(minWidth = 0))
+            .hasVisualOverflow
+        Text(
+            text = if (fits) full else line(false),
+            style = textStyle,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
@@ -489,13 +518,18 @@ private fun Excerpt(
     Column(modifier) {
         Box(Modifier.width(22.dp).height(2.dp).background(colors.ink, CircleShape))
         Spacer(Modifier.height(10.dp))
+        // cut short, the quote fades out over its last line instead of ending on an ellipsis
+        var cut by remember(excerpt.text) { mutableStateOf(false) }
         Text(
             text = excerpt.text,
             style = style(deck.serif, FontWeight.Normal, body, 1.62f),
             color = colors.body,
             maxLines = lines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            overflow = TextOverflow.Clip,
+            onTextLayout = { cut = it.hasVisualOverflow },
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .then(if (cut) Modifier.fadeFoot((body * 1.62f * 1.4f).dp) else Modifier),
         )
         // a review is the album's: nothing to say under it. A song note says which song, and where in it.
         val track = excerpt.track?.takeIf { !excerpt.review }
@@ -515,6 +549,22 @@ private fun Excerpt(
         }
     }
 }
+
+/** Fades the foot of what it draws to nothing over [length]. */
+private fun Modifier.fadeFoot(length: Dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val h = length.toPx().coerceAtMost(size.height)
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.Black,
+                1f to Color.Transparent,
+                startY = size.height - h,
+                endY = size.height,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 /** The songs scored, as the album's receipt has them: a dashed rule over each line. */
 @Composable
