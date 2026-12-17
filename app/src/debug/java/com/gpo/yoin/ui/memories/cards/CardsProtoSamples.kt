@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.gpo.yoin.data.memory.REDISCOVER_COVERAGE_GATE
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
@@ -41,7 +42,7 @@ internal data class CardMemory(
     val song: String? = null,
     val title: String?,
     val titleSource: CardTitleSource,
-    /** The album's own score, else the average of the songs scored. */
+    /** The listener's album score, else the songs' average once enough of the album is scored ([cardScore]). */
     val score: Float?,
     val scoreKind: GrooveKind,
     /** One per track, album order: the groove emblem's rings. */
@@ -57,6 +58,21 @@ internal data class CardMemory(
     val isSingle: Boolean get() = song != null
     val headline: String get() = song ?: title ?: album.name
 }
+
+/**
+ * What an album card scores: the listener's own album score ([GrooveKind.Album]); else, once at least
+ * [REDISCOVER_COVERAGE_GATE] (60%) of its tracks are scored, their average ([GrooveKind.Average], marked 平均 / Avg on
+ * the card); else nothing ([GrooveKind.Unrated]: the card lists the songs scored instead). The same gate as the
+ * Memory pool and Rediscover use.
+ */
+internal fun cardScore(albumScore: Float?, songScores: List<Float>, trackCount: Int): Pair<Float?, GrooveKind> = when {
+    albumScore != null -> albumScore to GrooveKind.Album
+    songScores.isNotEmpty() && trackCount > 0 && coverage(songScores.size, trackCount) >= REDISCOVER_COVERAGE_GATE ->
+        songScores.average().toFloat() to GrooveKind.Average
+    else -> null to GrooveKind.Unrated
+}
+
+internal fun coverage(rated: Int, trackCount: Int): Float = if (trackCount <= 0) 0f else rated.toFloat() / trackCount
 
 /** A cover as it is drawn and the palette every Memories colour is lerped from. */
 internal class CardArt(val cover: ImageBitmap?, val palette: MemoryPalette)
@@ -116,10 +132,11 @@ internal object CardsProtoSamples {
     private val tianyi = Sample("tianyi", "一一", "洛天依", 9)
     private val yeule = Sample("yeule", "softscars", "yeule", 12)
     private val wachi = Sample("wachi", "wachi 2020-2021", "蛙池", 10)
+    private val oklou = Sample("oklou", "choke enough", "Oklou", 13)
 
     private val samples = listOf(
         illit, tuno, hakushi, aoba, charli, weyes, ringo, deserts, hyukoh, nujabes, cocteau, joni, soda,
-        newjeans, clairo, anri, bjork, radiohead, katebush, tianyi, yeule, wachi,
+        newjeans, clairo, anri, bjork, radiohead, katebush, tianyi, yeule, wachi, oklou,
     )
 
     /** Yoin's own titles (memory_copy_cache), shown when the listener never named the memory. */
@@ -136,6 +153,8 @@ internal object CardsProtoSamples {
     /** Which tracks each album's scored songs are (1-based), for the groove's cut rings. */
     private val ratedTracks: Map<String, Set<Int>> = mapOf(
         illit.album.key to setOf(2),
+        newjeans.album.key to setOf(2, 3, 4, 5),
+        tuno.album.key to setOf(1),
         aoba.album.key to setOf(1, 4, 7),
         hyukoh.album.key to setOf(3),
         cocteau.album.key to setOf(1, 2, 5, 9),
@@ -179,8 +198,16 @@ internal object CardsProtoSamples {
             track = "GRWM (Get Ready With Me)", positionMs = 132_000,
         ),
         entry(MemoryLedgerKind.TrackRating, at(12, 12, 20), illit, track = "GRWM (Get Ready With Me)", score = 7.3f),
+        // a song scored on an album with nothing else on it: a single
+        entry(MemoryLedgerKind.TrackRating, at(12, 11), oklou, track = "family and friends", score = 8.2f),
+        // four of six songs scored and no album score: the card shows their average, marked as one
         entry(MemoryLedgerKind.TrackRating, at(12, 10), newjeans, track = "ETA", score = 8.6f),
+        entry(MemoryLedgerKind.TrackRating, at(12, 10, 20), newjeans, track = "Super Shy", score = 8.9f),
+        entry(MemoryLedgerKind.TrackRating, at(12, 10, 19), newjeans, track = "Cool With You", score = 8.2f),
+        entry(MemoryLedgerKind.TrackRating, at(12, 10, 18), newjeans, track = "Get Up", score = 7.4f),
+        // one of ten scored (under the gate) and a note: no score on the card, the song scored listed
         entry(MemoryLedgerKind.SongNote, at(12, 9), tuno, text = "适合下雨天，开着窗听。", track = "南北寻光", positionMs = 64_000),
+        entry(MemoryLedgerKind.TrackRating, at(12, 9, 20), tuno, track = "南北寻光", score = 8.0f),
         entry(
             MemoryLedgerKind.Review, at(12, 6), hakushi,
             text = "每一首都像在拆一台八音盒，零件掉了一地，旋律还在转。第三首副歌进来的时候我在地铁上笑出了声。",
@@ -263,9 +290,13 @@ internal object CardsProtoSamples {
     fun memories(): List<CardMemory> {
         val tracks = samples.associate { it.album.key to it.tracks }
         val grouped = entries.filter { it.album != null }.groupBy { it.album!!.key }
-        // an album with nothing on it but song scores has no memory: each song scored is a single of its own
+        // an album with nothing on it but a few song scores has no memory: each song scored is a single of its own
+        // (scored past the gate, the album is a memory of its own, as in the Memory pool)
+        fun scoresOnly(group: List<MemoryLedgerEntry>) = group.all { it.kind == MemoryLedgerKind.TrackRating } &&
+            coverage(group.distinctBy { it.trackTitle }.size, tracks[group.first().album!!.key] ?: 10) <
+            REDISCOVER_COVERAGE_GATE
         val singles = grouped.values
-            .filter { group -> group.all { it.kind == MemoryLedgerKind.TrackRating } }
+            .filter(::scoresOnly)
             .flatMap { group ->
                 group.filter { it.score != null }.distinctBy { it.trackTitle }.map { song ->
                     CardMemory(
@@ -283,7 +314,7 @@ internal object CardsProtoSamples {
                     )
                 }
             }
-        return grouped.filterValues { group -> group.any { it.kind != MemoryLedgerKind.TrackRating } }
+        return grouped.filterValues { group -> !scoresOnly(group) }
             .map { (key, group) ->
                 val sorted = group.sortedByDescending { it.at }
                 fun newest(kind: MemoryLedgerKind) = sorted.firstOrNull { it.kind == kind }
@@ -298,6 +329,7 @@ internal object CardsProtoSamples {
                 val note = newest(MemoryLedgerKind.SongNote)
                 val count = tracks[key] ?: 10
                 val rated = ratedTracks[key].orEmpty()
+                val (score, kind) = cardScore(albumScore, songs.map { it.score }, count)
                 CardMemory(
                     album = sorted.first().album!!,
                     title = listener ?: yoin,
@@ -306,12 +338,8 @@ internal object CardsProtoSamples {
                         yoin != null -> CardTitleSource.Yoin
                         else -> CardTitleSource.None
                     },
-                    score = albumScore ?: songs.takeIf { it.isNotEmpty() }?.map { it.score }?.average()?.toFloat(),
-                    scoreKind = when {
-                        albumScore != null -> GrooveKind.Album
-                        songs.isNotEmpty() -> GrooveKind.Average
-                        else -> GrooveKind.Unrated
-                    },
+                    score = score,
+                    scoreKind = kind,
                     trackRated = List(count) { (it + 1) in rated },
                     excerpt = when {
                         review != null -> CardExcerpt(review.text.orEmpty(), null, null, review = true)
