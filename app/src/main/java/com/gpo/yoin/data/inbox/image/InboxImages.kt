@@ -257,7 +257,7 @@ class InboxImages(
 
     /** Picks the names out of [row]'s text and looks for them; left for later when no account answered. */
     private suspend fun check(row: InboxImageRow) {
-        val text = OcrText(OcrText.decode(row.linesJson))
+        val text = OcrText(OcrText.decode(row.linesJson)).dashesNormalized()
         val read = names.read(text)
         repository.setImageNamesBy(row.entryId, read.by.code)
         val candidates = read.candidates

@@ -182,7 +182,9 @@ class ImageNameReader(
 ) {
     data class Read(val candidates: List<SongCandidate>, val by: NamesBy)
 
-    suspend fun read(text: OcrText): Read {
+    suspend fun read(read: OcrText): Read {
+        // "海阔天空 一 Beyond": the misread dash is a dash again before anyone looks for names.
+        val text = read.dashesNormalized()
         if (text.isEmpty) return Read(rules.extract(text), NamesBy.Rules)
         val nano = runSuspendCatching { device() }.getOrNull()
         val (model, by, timeout) = when {

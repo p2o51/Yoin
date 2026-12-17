@@ -45,6 +45,12 @@ data class OcrText(val lines: List<OcrLine>) {
 
     val isEmpty: Boolean get() = lines.none { it.text.isNotBlank() }
 
+    /** Each line with its misread dashes put right ([OcrDashes]); the same lines, in the same places. */
+    fun dashesNormalized(): OcrText {
+        val fixed = lines.map { line -> OcrDashes.normalize(line.text).let { if (it == line.text) line else line.copy(text = it) } }
+        return if (fixed.indices.all { fixed[it] === lines[it] }) this else OcrText(fixed)
+    }
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         private val serializer = ListSerializer(OcrLine.serializer())
@@ -158,4 +164,93 @@ object OcrMerge {
     fun hasKana(text: String): Boolean = text.any { it in '぀'..'ヿ' && it != '・' && it != 'ー' }
 
     fun hasHangul(text: String): Boolean = text.any { it in '가'..'힣' || it in 'ᄀ'..'ᇿ' || it in 'ㄱ'..'ㆎ' }
+}
+
+/**
+ * The dash between a title and its artist as the recognizers misread it (YOI-97, the Fold): "海阔天空 一 Beyond" (一, the
+ * Chinese "one"), "東京 ー 米津玄師" (ー, the katakana long mark), "JayーZ". Put right before the names are picked out,
+ * by the rules and by a model alike:
+ *
+ * - spaced on both sides, between two words: " - " ("海阔天空 一 Beyond" → "海阔天空 - Beyond");
+ * - any but 一 spaced on one side: " - " ("晴天 ー周杰伦");
+ * - any but 一 between two scripts (Latin and Chinese or Japanese, Hangul and the rest): " - " ("Lemonー米津玄師");
+ * - between Latin letters with no spaces: a hyphen, as in the name it was ("JayーZ" → "Jay-Z": one name, not split);
+ * - a long mark after Han, unspaced: a hyphen ("夜曲黄昏ー周杰伦" → "夜曲黄昏-周杰伦", which the rules split between Han).
+ *
+ * Words stay whole: ー after kana is the long vowel (ラーメン, さよーなら); 一 not spaced on both sides is "one" (一首,
+ * 第一, 一つ, "Beyond一首歌"). Han and kana count as one script here, as Japanese writes them together.
+ */
+object OcrDashes {
+    /** 一 (U+4E00), ー (U+30FC), － (U+FF0D), — (U+2014), – (U+2013), ― (U+2015). */
+    private const val DASHES = "\u4E00\u30FC\uFF0D\u2014\u2013\u2015"
+
+    private enum class Script { Latin, HanKana, Hangul, Other }
+
+    fun normalize(text: String): String {
+        if (text.none { it in DASHES }) return text
+        val out = StringBuilder(text.length + 4)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c !in DASHES) {
+                out.append(c)
+                i++
+                continue
+            }
+            val l = lastNonSpace(text, i - 1)
+            val r = firstNonSpace(text, i + 1)
+            // A dash at either end of the line separates nothing.
+            if (l < 0 || r < 0 || text[l] in DASHES || text[r] in DASHES) {
+                out.append(c)
+                i++
+                continue
+            }
+            val spacedLeft = l < i - 1
+            val spacedRight = r > i + 1
+            val left = scriptOf(text[l])
+            val right = scriptOf(text[r])
+            val separator = when {
+                spacedLeft && spacedRight -> " - "
+                // Unspaced or spaced on one side, 一 is "one" ("一首", "推荐 一首歌", "Beyond一首歌").
+                c == '\u4E00' -> null
+                spacedLeft || spacedRight -> " - "
+                c == '\u30FC' && isKana(text[l]) -> null
+                left != right && left != Script.Other && right != Script.Other -> " - "
+                left == Script.Latin && right == Script.Latin -> "-"
+                c == '\u30FC' && left == Script.HanKana -> "-"
+                else -> null
+            }
+            if (separator == null) {
+                out.append(c)
+                i++
+                continue
+            }
+            // The spaces around the dash go with it.
+            while (out.isNotEmpty() && out.last().isWhitespace()) out.setLength(out.length - 1)
+            out.append(separator)
+            i = r
+        }
+        return out.toString()
+    }
+
+    private fun lastNonSpace(text: String, from: Int): Int {
+        var j = from
+        while (j >= 0 && text[j].isWhitespace()) j--
+        return j
+    }
+
+    private fun firstNonSpace(text: String, from: Int): Int {
+        var j = from
+        while (j < text.length && text[j].isWhitespace()) j++
+        return if (j < text.length) j else -1
+    }
+
+    private fun isKana(c: Char): Boolean = c in '\u3041'..'\u309F' || c in '\u30A1'..'\u30FF' || c in '\uFF66'..'\uFF9F'
+
+    private fun scriptOf(c: Char): Script = when {
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c.code in 0x00C0..0x024F -> Script.Latin
+        isKana(c) || c in '\u4E00'..'\u9FFF' || c in '\u3400'..'\u4DBF' || c in '\uF900'..'\uFAFF' -> Script.HanKana
+        c in '\uAC00'..'\uD7AF' || c in '\u1100'..'\u11FF' || c in '\u3130'..'\u318F' -> Script.Hangul
+        else -> Script.Other
+    }
 }
