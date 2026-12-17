@@ -251,11 +251,11 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.testTag(LibraryPanelTags.INBOX)) { Chip(stringResource(Res.string.inbox_tab), false, app::showInbox) }
+            Box(Modifier.testTag(LibraryPanelTags.INBOX)) { TabChip(stringResource(Res.string.inbox_tab), false, app::showInbox) }
             listOf(
                 PanelFilter.ALL to Res.string.filter_all, PanelFilter.PLAYLISTS to Res.string.filter_playlists,
                 PanelFilter.ALBUMS to Res.string.filter_albums, PanelFilter.ARTISTS to Res.string.filter_artists,
-            ).forEach { (f, r) -> Box(Modifier.testTag(LibraryPanelTags.chip(f))) { Chip(stringResource(r), filter == f) { filter = f } } }
+            ).forEach { (f, r) -> Box(Modifier.testTag(LibraryPanelTags.chip(f))) { TabChip(stringResource(r), filter == f) { filter = f } } }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (items.isEmpty() && (query.isNotBlank() || c != null)) {
@@ -331,6 +331,27 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
             androidx.compose.material3.Icon(YoinSymbols.Check, null, Modifier.padding(end = 6.dp).size(18.dp), tint = ink)
         }
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+/**
+ * A view tab (Library's and Search's filters, the Library panel's), Android's `LibraryTabChip`: a filled pill with no
+ * edge and no check — surfaceContainerHigh, the one in use primary. [Chip] stays for choices inside a setting.
+ */
+@Composable
+fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (selected) scheme.primary else scheme.surfaceContainerHigh, YoinMotion.fastEffectsSpec())
+    val ink by animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, YoinMotion.fastEffectsSpec())
+    Box(
+        Modifier.height(32.dp).clip(YoinShapeTokens.Full).background(bg)
+            // YOI-61: a choice takes effect on the press.
+            .desktopClickable(role = androidx.compose.ui.semantics.Role.Tab, focusShape = YoinShapeTokens.Full, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
     }
 }
 
