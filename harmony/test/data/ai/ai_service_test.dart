@@ -80,6 +80,36 @@ void main() {
       expect(fake.prompts.single, startsWith('Translate these lyric lines into English.'));
     });
 
+    test('should_askAgainForSkippedLines_when_firstAnswerMissesSome', () async {
+      final fake = FakeAiClient(replies: ['[L0]Hello[/L0]', '[L0]Bag[/L0]\n[L1]Palm[/L1]']);
+      final lines = await AiService(fake).translateLyricLines(
+        const AiSettings(),
+        title: 't',
+        artist: 'a',
+        lines: ['今すぐ', '', 'カバン', 'そう手のひら'],
+        targetLanguage: 'English',
+      );
+      expect(lines, {0: 'Hello', 2: 'Bag', 3: 'Palm'});
+      expect(fake.prompts, hasLength(2));
+      expect(fake.prompts.last, isNot(contains('今すぐ')));
+    });
+
+    test('should_keepFirstAnswer_when_retryFails', () async {
+      final fake = FakeAiClient(replies: ['[L0]Hello[/L0]', 'sorry']);
+      final lines = await AiService(fake).translateLyricLines(
+        const AiSettings(),
+        title: 't',
+        artist: 'a',
+        lines: ['你好', '世界', '再见'],
+        targetLanguage: 'English',
+      );
+      expect(lines, {0: 'Hello'});
+    });
+
+    test('should_listOnlyWordedLinesWithoutTranslation_when_findingMissingLyricLines', () {
+      expect(missingLyricLines(['今すぐ会いたいけど', '', 'そう手のひら私色', 'カバン'], {0: '真想马上见面', 2: ' '}), [2, 3]);
+    });
+
     test('should_fail_when_answerHasNoUsableLines', () async {
       expect(
         AiService(FakeAiClient(reply: 'sorry')).translateLyricLines(
