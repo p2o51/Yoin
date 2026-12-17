@@ -75,6 +75,44 @@ class ImageNameReaderTest {
         assertNull("\"null\" is no artist", names[1].artist)
     }
 
+    // ---- The question ----
+
+    /** A two-line playlist: each song's title over its artist, the rows a little apart (the Fold's 東京). */
+    private val playlist = OcrText(
+        listOf(
+            OcrLine("東京", 160, 300, 400, 340),
+            OcrLine("米津玄師", 160, 348, 420, 378),
+            OcrLine("3:52", 900, 310, 980, 340),
+            OcrLine("晴天", 160, 440, 400, 480),
+            OcrLine("周杰伦", 160, 488, 420, 518),
+            OcrLine("4:29", 900, 450, 980, 480),
+        ).let(com.gpo.yoin.shared.inbox.image.OcrMerge::readingOrder),
+    )
+
+    @Test
+    fun should_keepTheRowsApart_when_layingOutAPlaylist() {
+        val laid = SongNamePrompt.layout(playlist)
+        assertEquals("東京 | 3:52\n米津玄師\n\n晴天 | 4:29\n周杰伦", laid)
+        val user = SongNamePrompt.userPrompt(laid)
+        assertTrue(user.startsWith("Text:\n東京 | 3:52\n米津玄師\n\n晴天"))
+    }
+
+    @Test
+    fun should_tellTheModelATitleAndItsArtistShareARow() {
+        val system = SongNamePrompt.systemInstruction()
+        assertTrue(system.contains("artist on the line directly under it"))
+        assertTrue(system.contains("same row or block"))
+        assertTrue(system.contains("blank line"))
+        assertTrue(SongNamePrompt.prompt(SongNamePrompt.layout(playlist)).endsWith("晴天 | 4:29\n周杰伦"))
+    }
+
+    @Test
+    fun should_askTheModelWithTheLaidOutText() = runTest {
+        val nano = FakeModel { emptyList() }
+        ImageNameReader(device = { nano }, cloud = { null }).read(playlist)
+        assertEquals("東京 | 3:52\n米津玄師\n\n晴天 | 4:29\n周杰伦", nano.asked)
+    }
+
     // ---- Who is asked ----
 
     @Test
@@ -84,7 +122,7 @@ class ImageNameReaderTest {
         val read = ImageNameReader(device = { nano }, cloud = { cloud }).read(weibo)
         assertEquals(NamesBy.Device, read.by)
         assertEquals(0, cloud.calls)
-        assertEquals(weibo.text, nano.asked)
+        assertEquals(SongNamePrompt.layout(weibo), nano.asked)
         val top = read.candidates.first()
         assertEquals("さよーならまたいつか！" to "米津玄師", top.title to top.artist)
         assertEquals(CandidateRule.Model, top.rule)

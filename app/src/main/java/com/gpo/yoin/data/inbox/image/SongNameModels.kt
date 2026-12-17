@@ -8,6 +8,7 @@ import com.gpo.yoin.data.highlight.NanoTypedAnswer
 import com.gpo.yoin.shared.inbox.image.CandidateRule
 import com.gpo.yoin.shared.inbox.image.CombinedExtractor
 import com.gpo.yoin.shared.inbox.image.ImageNoise
+import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
 import com.gpo.yoin.shared.inbox.image.SongCandidate
@@ -49,7 +50,7 @@ data class AiSongName(val title: String, val artist: String?, val album: String?
 
 /** A language model asked which songs a picture's text names: the text only, never the picture. */
 fun interface SongNameModel {
-    /** The songs named (empty when it names none); null when it couldn't answer now. */
+    /** The songs [text] names ([SongNamePrompt.layout]: the picture's text) (empty: none); null: no answer now. */
     suspend fun names(text: String): List<AiSongName>?
 }
 
@@ -84,12 +85,46 @@ object SongNamePrompt {
     fun systemInstruction(): String =
         "You find song names in text that was read off a phone screenshot (a social post, a music player, a playlist, " +
             "a chat). The text may be Chinese, Japanese, Korean or English and may contain reading mistakes, buttons, " +
-            "counts and usernames. List only songs the text actually names; copy titles and artists exactly as " +
-            "written, without quotes or brackets; leave artist or album empty when the text doesn't say. Never " +
-            "invent a song. At most $MAX_SONGS, most likely first. Answer with JSON only: " +
+            "counts and usernames. It keeps the screenshot's layout: one line per line on screen, top to bottom; " +
+            "pieces side by side on one row are joined by \" | \"; a blank line is a gap between blocks. In lists " +
+            "and playlists each song is one row or block: the title, and its artist on the line directly under it " +
+            "(or beside it). A title and its artist always come from the same row or block; never pair a title " +
+            "with an artist from the row above or below. List only songs the text actually names; copy titles and " +
+            "artists exactly as written, without quotes or brackets; leave artist or album empty when the text " +
+            "doesn't say. Never invent a song. At most $MAX_SONGS, most likely first. Answer with JSON only: " +
             "{\"songs\":[{\"title\":\"…\",\"artist\":\"…\",\"album\":\"…\"}]}"
 
+    /** [text] is the picture's text as [layout] lays it out. */
     fun userPrompt(text: String): String = "Text:\n" + text.take(MAX_TEXT_CHARS)
+
+    /**
+     * The picture's lines as the model reads them (YOI-97: Nano paired 東京 with the next row's artist): one line per
+     * row on screen, top to bottom; lines side by side on one row joined by " | "; a blank line where the picture
+     * leaves a gap taller than [BLOCK_GAP] of a line, so a playlist's rows read as blocks of title over artist.
+     */
+    fun layout(text: OcrText): String {
+        val lines = text.lines.filter { it.text.isNotBlank() }
+        if (lines.isEmpty()) return ""
+        val line = lines.map { it.height }.sorted()[lines.size / 2]
+        val rows = ArrayList<MutableList<OcrLine>>()
+        for (l in lines) {
+            val row = rows.lastOrNull()
+            val sameRow = row != null && row.any { kotlin.math.abs(it.centerY - l.centerY) <= minOf(it.height, l.height) / 2f }
+            if (sameRow) row!!.add(l) else rows += mutableListOf(l)
+        }
+        return buildString {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) {
+                    val gap = row.minOf { it.top } - rows[i - 1].maxOf { it.bottom }
+                    append(if (gap > line * BLOCK_GAP) "\n\n" else "\n")
+                }
+                append(row.sortedBy { it.left }.joinToString(" | ") { it.text.trim() })
+            }
+        }
+    }
+
+    /** A gap this many lines tall (the median line's height) or more ends a block. */
+    private const val BLOCK_GAP = 0.8f
 
     /** One prompt for models with no system instruction. */
     fun prompt(text: String): String = systemInstruction() + "\n\n" + userPrompt(text)
@@ -192,7 +227,7 @@ class ImageNameReader(
             else -> runSuspendCatching { cloud() }.getOrNull()?.let { Triple(it, NamesBy.Cloud, cloudTimeoutMs) }
                 ?: return Read(rules.extract(text), NamesBy.Rules)
         }
-        val names = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(text.text) }.getOrNull() }
+        val names = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(SongNamePrompt.layout(text)) }.getOrNull() }
             ?: return Read(rules.extract(text), NamesBy.Rules)
         val byModel = names.map { name ->
             SongCandidate(
