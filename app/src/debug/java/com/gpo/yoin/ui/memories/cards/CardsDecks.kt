@@ -1,6 +1,10 @@
 package com.gpo.yoin.ui.memories.cards
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -229,7 +233,7 @@ private fun clamp01(x: Float) = x.coerceIn(0f, 1f)
  */
 
 /** The spatial spring's step response over x 0…1 (settled by 1). */
-private fun spring(x: Float): Float {
+private fun springStep(x: Float): Float {
     if (x <= 0f) return 0f
     if (x >= 1f) return 1f
     val zeta = 0.8
@@ -257,6 +261,37 @@ private fun emphasized(x: Float): Float {
 
 private fun phase(t: Float, start: Float, length: Float) = clamp01((t - start) / length)
 
+/*
+ * The fold's clock, u 0 → 1 (t falling 1 → 0). Each card gathers on the spatial spring, the one in focus first and
+ * the rest [FoldStagger] apart (about 36 ms each); the fill shrinks into the deck's own shape and finishes as the
+ * last card lands; the list comes back underneath only then; and the deck settles with a small bounce.
+ */
+private const val FoldStart = 0.03f
+private const val FoldStagger = 0.03f
+
+/** One card's spring window; the spring has all but arrived (97 %) [SpringLands] of the way through it. */
+private const val FoldCard = 0.9f
+private const val SpringLands = 0.42f
+
+/** When the last card of a fold lands: [n] cards, folded from stream position [position]. */
+private fun foldLandsAt(n: Int, position: Float): Float {
+    val far = max(position, (n - 1) - position).coerceIn(0f, 4f)
+    return FoldStart + FoldStagger * far + FoldCard * SpringLands
+}
+
+/** The landing: a squash and a smaller rebound that dies out (0 before it lands and by the end). */
+private fun landBounce(x: Float): Float =
+    if (x <= 0f || x >= 1f) 0f else (kotlin.math.exp(-4.5f * x) * kotlin.math.sin(2.4f * Math.PI.toFloat() * x))
+
+/** A resting deck's cards are not quite square to each other: the k-th from the top turns this many degrees. */
+internal fun deckTilt(k: Int): Float = when (k) {
+    1 -> -1.4f
+    2 -> 1.1f
+    3 -> -0.8f
+    4 -> 0.6f
+    else -> 0f
+}
+
 /**
  * The page. [open] is the month being opened (index into the months, newest first); null draws the list alone.
  * [listScroll] is how far the list is scrolled, px (read in the draw layer, so scrolling never recomposes it).
@@ -279,8 +314,22 @@ internal fun MonthDecksProto(
         val t = if (opened == null) 0f else motion.t
         val first = opened?.let { cardColors(deck.art(it.cards.first()).palette, dark) }
 
-        // the list stays as it is (no blur, no dim); the open deck's own cards are drawn in flight
-        Box(Modifier.fillMaxSize()) {
+        // opening, the list fades under the growing fill; folding, it comes back (a fade and a short rise) only as
+        // the deck lands. The open deck's own cards are drawn in flight.
+        val shown = when {
+            opened == null || t <= 0f -> 1f
+            motion.closing -> {
+                val lands = foldLandsAt(opened.cards.size, motion.position)
+                emphasized(phase(1f - t, lands - 0.1f, 0.3f))
+            }
+            else -> 1f - emphasized(phase(t, 0.05f, 0.3f))
+        }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = shown
+                translationY = (1f - shown) * 18.dp.toPx()
+            },
+        ) {
             Box(Modifier.fillMaxSize().graphicsLayer { translationY = -listScroll() }) {
                 all.forEachIndexed { i, m ->
                     MonthSection(m, deck, l, dark, cardsHidden = m === opened && t > 0f, pressed = pressed == i)
@@ -446,6 +495,7 @@ private fun DeckCard(memory: CardMemory, deck: CardsDeck, l: DeckLayout, dark: B
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                rotationZ = deckTilt(k)
                 transformOrigin = TransformOrigin(0.5f, 0f)
             },
     ) {
@@ -491,13 +541,17 @@ private fun OpenDeck(
     // folding runs on its own clock, u 0 → 1 as t falls 1 → 0
     val u = 1f - t
     // the tap: the deck rises a little on the spring, and settles back into the fan (no lift on the way back)
-    val lift = if (closing) 0f else spring(phase(t, 0f, 0.22f)) * (1f - emphasized(phase(t, 0.3f, 0.3f)))
+    val lift = if (closing) 0f else springStep(phase(t, 0f, 0.22f)) * (1f - emphasized(phase(t, 0.3f, 0.3f)))
     val n = m.cards.size
     Box(Modifier.fillMaxSize()) {
         // the deck's colour grows out of the deck's own bounds until it is the whole page: a flat fill
-        val grow = if (closing) 1f - emphasized(phase(u, 0.3f, 0.62f)) else emphasized(phase(t, 0.1f, 0.5f))
+        val lands = foldLandsAt(n, p)
+        // the fill shrinks into the deck's own bounds and corners, done as the last card lands
+        val grow = if (closing) 1f - emphasized(phase(u, 0.08f, lands - 0.08f)) else emphasized(phase(t, 0.1f, 0.5f))
+        // the deck, landed, squashes a touch and settles
+        val bounce = if (closing) 1f - 0.035f * landBounce(phase(u, lands - 0.04f, 0.4f)) else 1f
         if (grow > 0f) {
-            val pad = 10.dp
+            val pad = 10.dp * grow
             Box(
                 Modifier
                     .offset(x = lerp(m.x - pad, 0.dp, grow), y = lerp(m.y - pad, 0.dp, grow))
@@ -508,7 +562,7 @@ private fun OpenDeck(
                     .zIndex(-100f)
                     // it comes in (and goes) as a fade at the deck's size, never a pop
                     .graphicsLayer { alpha = clamp01(grow * 6f) }
-                    .clip(ContinuousRoundedCornerShape(lerp(l.compact.corner + pad, 0.dp, grow)))
+                    .clip(ContinuousRoundedCornerShape(lerp(l.compact.corner, 0.dp, grow)))
                     .background(tint.page),
             )
         }
@@ -517,11 +571,11 @@ private fun OpenDeck(
             val colors = cardColors(deck.art(memory).palette, dark)
             // the deck
             val depth = min(k.toFloat(), 3.4f)
-            val ds = (1f - DeckShrink * depth) * (1f + 0.05f * lift)
+            val ds = (1f - DeckShrink * depth) * (1f + 0.05f * lift) * bounce
             val dw = l.cw * ds
             val dh = l.ch * ds
             val dx = m.x + (l.cw - dw) / 2
-            val dy = m.y + l.step * depth - 14.dp * lift
+            val dy = m.y + l.step * depth * bounce - 14.dp * lift
             // the stream
             val d = k - p
             val ahead = max(d, 0f)
@@ -539,9 +593,9 @@ private fun OpenDeck(
             // fan: each card a beat after the one above; folding, the one in focus goes first and the rest a beat
             // apart by how far they are from it
             val f = if (closing) {
-                1f - spring(phase(u, 0.035f * min(kotlin.math.abs(d), 4f), 0.75f))
+                1f - springStep(phase(u, FoldStart + FoldStagger * min(kotlin.math.abs(d), 4f), FoldCard))
             } else {
-                spring(phase(t, 0.24f + 0.065f * min(k, 6), 0.6f))
+                springStep(phase(t, 0.24f + 0.065f * min(k, 6), 0.6f))
             }
             // settled in the stream and well off screen: not drawn
             val culled = f >= 0.999f && (d < -1.5f || d > 2.5f)
@@ -572,6 +626,9 @@ private fun OpenDeck(
                             this.alpha = alpha
                             clip = true
                             shape = ContinuousRoundedCornerShape(corner)
+                            // it takes on its turn in the deck as it gathers (about its top centre, as the deck's)
+                            rotationZ = deckTilt(k) * (1f - clamp01(f))
+                            transformOrigin = TransformOrigin(0.5f, 0f)
                         },
                 ) {
                     // the full face stays solid underneath; the small face fades off on top of it (never see-through)
@@ -668,11 +725,19 @@ private fun OpenBar(m: Month, deck: CardsDeck, l: DeckLayout, tint: CardColors, 
  */
 @Composable
 private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MonthDeckMotion, alpha: Float, width: Dp) {
-    val armed by animateFloatAsState(
-        if (motion.pull >= CollapseAt) 1f else 0f,
-        YoinMotion.fastEffectsSpec(),
-        label = "fold hint",
-    )
+    val isArmed = motion.pull >= CollapseAt
+    val armed by animateFloatAsState(if (isArmed) 1f else 0f, YoinMotion.fastEffectsSpec(), label = "fold hint")
+    // it grows with the pull (1 → 1.12 by the arm point, a rubber band past it), smoothed on the fast spatial spring;
+    // let go short of the arm point, the pull springs back and so does it
+    val grown by animateFloatAsState(hintScale(motion.pull), YoinMotion.fastSpatialSpec(), label = "fold hint size")
+    // arming, a pop: a kick on a loose spatial spring (damping .6) that overshoots and settles
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(isArmed) {
+        if (isArmed && !motion.closing) {
+            pop.snapTo(0f)
+            pop.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), initialVelocity = 1.4f)
+        }
+    }
     val last = m.cards.lastIndex
     val at = clamp01(1f - (last - motion.position))
     if (at <= 0f) return
@@ -688,8 +753,7 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MonthDeck
         Row(
             Modifier
                 .graphicsLayer {
-                    // armed, it firms up a touch
-                    val s = 1f + 0.04f * armed
+                    val s = grown * (1f + pop.value)
                     scaleX = s
                     scaleY = s
                 }
@@ -723,3 +787,13 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MonthDeck
 }
 
 internal val CollapseAt = 56.dp
+
+/** The hint's size for a pull: 1 at rest, 1.12 at [CollapseAt] (eased in), then a rubber band toward 1.18. */
+internal fun hintScale(pull: Dp): Float {
+    val x = pull / CollapseAt
+    return if (x <= 1f) {
+        1f + 0.12f * (1f - (1f - x.coerceAtLeast(0f)) * (1f - x.coerceAtLeast(0f)))
+    } else {
+        1.12f + 0.06f * (1f - kotlin.math.exp(-(x - 1f) * 1.2f))
+    }
+}

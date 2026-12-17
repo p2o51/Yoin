@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -36,14 +37,21 @@ import kotlinx.coroutines.launch
  * frames' own: the spatial spring for place and size, emphasized decelerate for colour and fades); the stream
  * snaps one card at a time on the spatial spring; pulled up past the last card the hint arms at [CollapseAt]
  * and letting go folds the cards back into the deck at its place in the list. Back, or the bar's back button,
- * folds too. A deck sinks under the finger while it is pressed.
+ * folds too, carrying the finger's speed (back uses a default). A deck sinks under the finger while it is pressed;
+ * the arm point gives the app's threshold haptic.
  */
 
 /** The open: long enough to read the lift, the fill and the fan one beat apart. */
 private const val OpenMillis = 1150
 
-/** The fold: the cards gather (about half of it), then the fill shrinks into the deck. */
-private const val FoldMillis = 1050
+/**
+ * The fold: the cards gather one after another (36 ms apart; the last lands at about half way), the fill
+ * shrinking into the deck with them, then the list comes back and the deck settles with a bounce.
+ */
+private const val FoldMillis = 1100
+
+/** A fold with no finger behind it (back, the bar's back button) still leaves moving up, at this speed (dp/s). */
+private const val FoldDefaultVelocity = 700f
 
 /** M3 expressive default spatial spring (YoinMotion's spatial spec). */
 private const val SpatialDamping = 0.8f
@@ -88,7 +96,8 @@ internal fun MonthDecksLive(deck: CardsDeck) {
             }
         }
 
-        fun fold() {
+        /** Folds; [upward] is the finger's speed up the screen as it let go, dp/s (the cards carry it). */
+        fun fold(upward: Float = FoldDefaultVelocity) {
             if (open == null || closing) return
             settle?.cancel()
             closing = true
@@ -101,9 +110,12 @@ internal fun MonthDecksLive(deck: CardsDeck) {
                         val clock = tween<Float>((FoldMillis * from).roundToInt(), easing = LinearEasing)
                         animate(from, 0f, animationSpec = clock) { v, _ -> t = v }
                     }
-                    // the stretch past the end lets go on the spatial spring as the cards leave
+                    // the stretch past the end keeps the finger's momentum: the cards go on up a little on the
+                    // spatial spring before it brings them back as they gather (no dead stop)
                     launch {
-                        animate(pulled, 0f, animationSpec = spatial()) { v, _ -> pull = v }
+                        animate(pulled, 0f, initialVelocity = upward.coerceIn(0f, 4000f), animationSpec = spatial()) { v, _ ->
+                            pull = v
+                        }
                     }
                 }
                 open = null
@@ -116,8 +128,10 @@ internal fun MonthDecksLive(deck: CardsDeck) {
         BackHandler(enabled = open != null) { fold() }
 
         val n = open?.let { all[it].cards.size } ?: 0
+        val haptics = rememberYoinHaptics()
         val streamDrag = rememberDraggableState { delta ->
             if (busy) return@rememberDraggableState
+            val wasArmed = pull >= CollapseAt.value
             // finger up (delta < 0) moves the stream forward
             val forward = -delta
             if (pull > 0f || (position >= n - 1 && forward > 0f)) {
@@ -130,6 +144,10 @@ internal fun MonthDecksLive(deck: CardsDeck) {
                 if (next < 0f) next = position + forward / step * 0.35f // the top gives a little
                 position = next.coerceIn(-0.18f, (n - 1).toFloat())
             }
+            // the arm point, felt: the app's threshold haptic on the way past it, a light tick taking it back
+            val armed = pull >= CollapseAt.value
+            if (armed && !wasArmed) haptics.performThreshold()
+            if (!armed && wasArmed) haptics.performLightTick()
         }
         val streamModifier = Modifier
             .draggable(
@@ -143,7 +161,7 @@ internal fun MonthDecksLive(deck: CardsDeck) {
                 onDragStopped = { velocity ->
                     if (busy) return@draggable
                     if (pull >= CollapseAt.value) {
-                        fold()
+                        fold(upward = -velocity / pxPerDp)
                         return@draggable
                     }
                     // one card at a time, like a pager: a flick moves one on, a slow drag goes to the nearest

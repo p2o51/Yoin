@@ -174,6 +174,59 @@ class MemoryDecksProtoRenders {
     @Config(qualifiers = TabletLight)
     @Test fun r5Fold() = render("r5-tablet-portrait-light-fold") { MonthDecksProto(deck, December, open(0.6f, 4f, 30, closing = true)) }
 
+    // ── round 5, the fold: released at the end with the finger still moving up (the pull carries on, then the
+    // cards gather one after another into the stack, the fill shrinking with them, the list back, the bounce) ──
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse1() = render("r5-collapse-1") { MonthDecksProto(deck, December, open(0.96f, 4f, 104, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse2() = render("r5-collapse-2") { MonthDecksProto(deck, December, open(0.9f, 4f, 118, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse3() = render("r5-collapse-3") { MonthDecksProto(deck, December, open(0.82f, 4f, 100, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse4() = render("r5-collapse-4") { MonthDecksProto(deck, December, open(0.73f, 4f, 60, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse5() = render("r5-collapse-5") { MonthDecksProto(deck, December, open(0.64f, 4f, 25, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse6() = render("r5-collapse-6") { MonthDecksProto(deck, December, open(0.55f, 4f, 8, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse7() = render("r5-collapse-7") { MonthDecksProto(deck, December, open(0.45f, 4f, 2, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Collapse8() = render("r5-collapse-8") { MonthDecksProto(deck, December, open(0.3f, 4f, 0, closing = true)) }
+
+    @Config(qualifiers = PhoneDark)
+    @Test fun r5CollapseDark() = render("r5-collapse-dark-4") { MonthDecksProto(deck, December, open(0.73f, 4f, 60, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5CollapseTablet1() = render("r5-collapse-tablet-1") { MonthDecksProto(deck, December, open(0.9f, 4f, 118, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5CollapseTablet2() = render("r5-collapse-tablet-2") { MonthDecksProto(deck, December, open(0.73f, 4f, 60, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5CollapseTablet3() = render("r5-collapse-tablet-3") { MonthDecksProto(deck, December, open(0.55f, 4f, 8, closing = true)) }
+
+    // ── round 5, the hint under the last card as the pull grows: 20, 40, 56 (armed) and 90 dp ──
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Hint20() = render("r5-hint-20") { MonthDecksProto(deck, December, open(1f, 4f, pull = 20)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Hint40() = render("r5-hint-40") { MonthDecksProto(deck, December, open(1f, 4f, pull = 40)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Hint56() = render("r5-hint-56") { MonthDecksProto(deck, December, open(1f, 4f, pull = 56)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5Hint90() = render("r5-hint-90") { MonthDecksProto(deck, December, open(1f, 4f, pull = 90)) }
+
     // ── tablet landscape (1280 × 800) ──
 
     @Config(qualifiers = LandLight)
