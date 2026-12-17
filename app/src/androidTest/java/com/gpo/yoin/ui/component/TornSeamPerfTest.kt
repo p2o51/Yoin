@@ -11,13 +11,16 @@ import android.view.MotionEvent
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gpo.yoin.data.album.AlbumScrapbookAlbumNote
@@ -30,6 +33,7 @@ import com.gpo.yoin.ui.detail.AlbumScrapbookPage
 import com.gpo.yoin.ui.detail.AlbumScrapbookUiState
 import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.detail.AlbumTopHeader
+import com.gpo.yoin.ui.detail.albumTornCardColor
 import com.gpo.yoin.ui.detail.buildAlbumScrapbook
 import com.gpo.yoin.ui.detail.rememberScrapbookColors
 import java.io.File
@@ -70,7 +74,7 @@ class TornSeamPerfTest {
             for (style in styles) {
                 SeamTopPreference.preview(style)
                 scenario.onActivity { activity ->
-                    activity.setContent { SeamQaWindow(dark = dark, reduced = false) { Scene() } }
+                    activity.setContent { SeamQaWindow(dark = dark, reduced = false) { Scene(torn = style == SeamTopStyle.Torn) } }
                 }
                 instrumentation.waitForIdleSync()
                 SystemClock.sleep(SettleMs)
@@ -138,14 +142,17 @@ class TornSeamPerfTest {
         send(MotionEvent.ACTION_UP, SystemClock.uptimeMillis(), toY)
     }
 
+    /** The scrapbook side of the album page; under [torn] the header is its card, as the album page does it. */
     @androidx.compose.runtime.Composable
-    private fun Scene() {
+    private fun Scene(torn: Boolean) {
         val content = remember { album() }
         val book = remember { buildAlbumScrapbook(content, data(), Now) }
         val scheme = MaterialTheme.colorScheme
+        val card = if (torn) albumTornCardColor(scheme) else Color.Unspecified
         ExpressivePageBackground(accentColor = scheme.primary) {
             Column(Modifier.fillMaxSize()) {
                 AlbumTopHeader(
+                    modifier = if (torn) Modifier.background(card) else Modifier,
                     albumName = content.albumName,
                     albumVersion = null,
                     albumExplicit = false,
@@ -161,18 +168,20 @@ class TornSeamPerfTest {
                     onBackClick = {},
                 )
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    AlbumScrapbookPage(
-                        state = AlbumScrapbookUiState.Ready(book),
-                        content = content,
-                        colors = rememberScrapbookColors(scheme),
-                        currentTrackId = null,
-                        pageOffset = { 0f },
-                        onSongClick = {},
-                        onNoteMomentClick = { _, _ -> },
-                        onEditReview = {},
-                        backlinks = emptyList(),
-                        shareable = false,
-                    )
+                    CompositionLocalProvider(LocalSeamTornCard provides card) {
+                        AlbumScrapbookPage(
+                            state = AlbumScrapbookUiState.Ready(book),
+                            content = content,
+                            colors = rememberScrapbookColors(scheme),
+                            currentTrackId = null,
+                            pageOffset = { 0f },
+                            onSongClick = {},
+                            onNoteMomentClick = { _, _ -> },
+                            onEditReview = {},
+                            backlinks = emptyList(),
+                            shareable = false,
+                        )
+                    }
                 }
             }
         }
