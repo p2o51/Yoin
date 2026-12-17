@@ -121,6 +121,45 @@ final class PadRound2UITests: XCTestCase {
         XCTAssertTrue(pause.isHittable)
     }
 
+    /// Now Playing's labels in VoiceOver's order (the accessibility tree, depth first), from its cover on (the page
+    /// under it, Home, carries some of the same words).
+    @MainActor private func readOrder() throws -> [String] {
+        var all: [String] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            if !s.label.isEmpty { all.append(s.label) }
+            s.children.forEach(walk)
+        }
+        walk(try app.snapshot())
+        let start = try XCTUnwrap(all.lastIndex(of: "Focus artwork"), "no cover in \(all)")
+        return Array(all[start...])
+    }
+
+    @MainActor private func assertReadOrder(_ labels: [String], file: StaticString = #filePath, line: UInt = #line) throws {
+        let order = try readOrder()
+        let at = try labels.map { l in try XCTUnwrap(order.firstIndex(of: l), "\(l) not in \(order)", file: file, line: line) }
+        XCTAssertEqual(at, at.sorted(), "VoiceOver reads \(labels) as \(order)", file: file, line: line)
+    }
+
+    /// YOI-21: VoiceOver reads the portrait poster as it is drawn — cover, title, transport, tabs, lyrics, pills.
+    @MainActor func test_should_readThePosterAsDrawn_when_voiceOverInPortrait() throws {
+        launch("np", .portrait)
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 20))
+        sleep(2)
+        try XCTSkipIf(window.width > window.height, "the simulator didn't turn")
+        // (the title, not the artist: the About page in the pager names the artist too)
+        try assertReadOrder(["Focus artwork", "余韻", "Pause", "Previous", "Lyrics",
+                             "The echo stays after the song is gone", "Queue", "Write"])
+    }
+
+    /// A compact-width window keeps the phone column, and its order: lyrics, transport, then the title.
+    @MainActor func test_should_keepThePhoneReadOrder_when_compactWidthWindow() throws {
+        launch("np", .portrait, extra: ["-padWindowWidth", "375", "-padWindowClass", "compact"])
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 20))
+        sleep(2)
+        try assertReadOrder(["Focus artwork", "Lyrics", "The echo stays after the song is gone", "Pause",
+                             "余韻", "Queue"])
+    }
+
     // MARK: Popovers
 
     func test_should_popTheQueueOverFromItsButton_when_regularWidth() {
