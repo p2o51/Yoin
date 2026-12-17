@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -406,10 +405,10 @@ private fun DeviceRow(
     val c = MaterialTheme.colorScheme
     val fg = if (current) c.onSecondaryContainer else c.onSurface
     PlainRow(modifier, bg = if (current) c.secondaryContainer else Color.Transparent, onClick = if (current || !enabled || busy) null else onClick) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (current) c.primary else c.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(20.dp), tint = if (current) c.onPrimary else c.onSurfaceVariant) }
+        // The device's line glyph on its own (no disc behind it); the current one in primary, its row tinted.
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = if (current) c.primary else c.onSurfaceVariant)
+        }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
