@@ -18,7 +18,8 @@ import org.junit.Assume.assumeTrue
 /**
  * Windows Sing's decoder (YOI-139), on the Windows CI runner (skipped elsewhere): Media Foundation decodes a 1.5 s
  * stereo chirp (44.1 kHz, 16-bit; non-periodic, so a misplaced buffer can't match by accident) as WAV (written here),
- * FLAC, MP3 and AAC (desktopApp/src/test/resources/audio/sing-chirp.*, made from the same samples with ffmpeg).
+ * FLAC, MP3 and AAC (desktopApp/src/test/resources/audio/sing-chirp.*, made from the same samples with ffmpeg;
+ * sing-chirp-seektable.flac is the same FLAC with a SEEKTABLE block, one point per frame, as `flac` writes).
  *
  * - Lossless: every sample, at the frame it's placed at, equals the source (to 1 LSB), from the start and after a
  *   seek: what [SingFileDecoder] relies on to decode from the listener's place.
@@ -76,7 +77,7 @@ class MediaFoundationDecoderTest {
     fun losslessFilesDecodeSampleExactFromAnywhere() {
         assumeWindows()
         val wav = File(dir, "sing-chirp.wav").apply { writeBytes(wav()) }
-        for (file in listOf(wav, fixture("sing-chirp.flac"))) {
+        for (file in listOf(wav, fixture("sing-chirp.flac"), fixture("sing-chirp-seektable.flac"))) {
             val d = MediaFoundationDecoder.open(file.toURI().toASCIIString(), 0)
             val estimated = d.estimatedFrames
             d.close()
@@ -91,9 +92,10 @@ class MediaFoundationDecoderTest {
                 val (at, sl, sr) = decode(file, startMs)
                 val target = startMs * RATE / 1000
                 // At or before the wanted frame (a frame after it when the ms falls between two: 1234 ms is 54 419.4).
-                // MF's FLAC source can't seek in a file without a SEEKTABLE (the fixture has none): it starts from 0,
-                // still placed exactly, so the decoder only does more work.
-                val earliest = if (file.extension == "flac") 0L else target - RATE / 2
+                // MF's FLAC source can't seek in a file without a SEEKTABLE (sing-chirp.flac has none, as ffmpeg
+                // writes it): it starts from 0, still placed exactly, so the decoder only does more work.
+                val earliest = if (file.name == "sing-chirp.flac") 0L else target - RATE / 2
+                println("[MediaFoundationDecoderTest] ${file.name} from $startMs ms: first frame $at for $target")
                 assertTrue(at in earliest..(target + 1), "${file.name} from $startMs ms: first frame $at for $target")
                 assertEquals(FRAMES - at.toInt(), sl.size, "${file.name} from $startMs ms: on to the end")
                 assertMatches("${file.name} from $startMs ms", at, sl, sr)
