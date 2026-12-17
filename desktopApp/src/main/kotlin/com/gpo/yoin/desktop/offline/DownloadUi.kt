@@ -165,9 +165,18 @@ fun downloadAction(app: YoinApp, l: DownloadLabels, item: TrackItem): MenuAction
  * The album / playlist page's download key, by Play: the arrow; a ring filling round it while the songs come down (a
  * click cancels); the filled tick once all are here (a click removes them); Retry when some failed. Not there for a
  * service that can't download. [tracks]: the page's songs ([pending]: not read yet, so they're read on the click).
+ * [onlyWithStatus] (the album page since D8): nothing until a download has started — Download itself is in ⋯ — so the
+ * key shows only the ring, the tick or Retry; [trailingGap] follows it when it shows.
  */
 @Composable
-fun DownloadKey(app: YoinApp, head: LibraryItem, tracks: List<TrackItem>, pending: Boolean) {
+fun DownloadKey(
+    app: YoinApp,
+    head: LibraryItem,
+    tracks: List<TrackItem>,
+    pending: Boolean,
+    onlyWithStatus: Boolean = false,
+    trailingGap: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val collection = remember(head.kind, head.id, head.title) { offlineCollectionOf(head) } ?: return
     val lib by app.library.collectAsState()
     if (lib == null || !app.canDownload(head.source)) return
@@ -175,6 +184,7 @@ fun DownloadKey(app: YoinApp, head: LibraryItem, tracks: List<TrackItem>, pendin
     val progress by app.downloads.progress.collectAsState()
     val account = app.downloadAccount()
     val status = remember(idx, progress, account, collection.key) { app.downloads.libraryOf(account, idx, progress).statusOf(collection.key) }
+    if (onlyWithStatus && status == OfflineStatus.None) return
     val label = when (status) {
         OfflineStatus.None -> stringResource(Res.string.offline_download)
         is OfflineStatus.Downloading -> stringResource(Res.string.offline_key_downloading, status.done, status.total)
@@ -210,6 +220,7 @@ fun DownloadKey(app: YoinApp, head: LibraryItem, tracks: List<TrackItem>, pendin
             },
         )
     }
+    if (trailingGap > 0.dp) androidx.compose.foundation.layout.Spacer(Modifier.width(trailingGap))
 }
 
 /** A song row's small tick when the song is on this computer (Spotify's green arrow). */

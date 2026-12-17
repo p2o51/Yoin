@@ -140,6 +140,7 @@ import com.gpo.yoin.desktop.res.kc_space
 import com.gpo.yoin.desktop.res.kc_click
 import com.gpo.yoin.desktop.res.kc_double_click
 import com.gpo.yoin.desktop.res.kc_right_click
+import com.gpo.yoin.desktop.res.kc_right_click_win
 import com.gpo.yoin.desktop.res.kc_hold_ring
 import com.gpo.yoin.desktop.res.kc_hold_heart
 import com.gpo.yoin.desktop.res.kc_hover
@@ -281,7 +282,7 @@ private fun ShortcutsSheet(app: YoinApp) {
             Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
         ),
         Res.string.sc_mouse to listOf(
-            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_cover, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(Res.string.kc_right_click)),
+            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_cover, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win))),
             Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(Res.string.kc_hold_heart)), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
             Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)), Shortcut(Res.string.sc_pick_lyrics, stringResource(Res.string.sc_pick_lyrics_keys)),
         ),

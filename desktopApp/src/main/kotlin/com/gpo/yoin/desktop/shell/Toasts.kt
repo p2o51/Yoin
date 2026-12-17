@@ -7,6 +7,9 @@ import androidx.compose.ui.draw.drawBehind
 import kotlinx.coroutines.flow.collectLatest
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_close
+import com.gpo.yoin.desktop.res.mem_cd_emblem_unrated
+import com.gpo.yoin.desktop.res.snack_rated_badge
+import com.gpo.yoin.desktop.ported.component.ratingLabel
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +75,7 @@ object ToastTags {
     const val HOST = "toasts"
     const val NEWEST = "snack"
     const val NEWEST_ACTION = "snack.action"
+    const val BADGE = "snack.badge"
     fun toast(i: Int) = "toast.$i"
     fun close(i: Int) = "toast.$i.close"
 }
@@ -152,7 +156,17 @@ private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
             .widthIn(max = 420.dp).heightIn(min = 48.dp),
     ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (t.coverUrl != null) {
+            if (t.badge != null) {
+                // The score cookie as the album page and the scrapbook draw it; read out as "Rated 8.6 out of 10".
+                val badgeLabel = t.badge.score?.let { stringResource(Res.string.snack_rated_badge, ratingLabel(it).orEmpty()) }
+                    ?: stringResource(Res.string.mem_cd_emblem_unrated)
+                com.gpo.yoin.desktop.ported.component.ScoreCookie(
+                    t.badge.score,
+                    Modifier.testTag(ToastTags.BADGE).semantics { contentDescription = badgeLabel },
+                    size = 32.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+            } else if (t.coverUrl != null) {
                 CoverImage(t.coverUrl, Modifier.size(32.dp), YoinArtworkShapes.Thumb, requestSize = 64.dp)
                 Spacer(Modifier.width(12.dp))
             } else {
