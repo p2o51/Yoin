@@ -21,10 +21,13 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.ClipboardThing
 import com.gpo.yoin.desktop.app.PictureTextReader
 import com.gpo.yoin.desktop.app.YoinApp
@@ -300,6 +303,15 @@ class InboxScrapbookUiTest {
                 until("starred on the server") { home.writes.any { it.endpoint == "star" && it.id == first.mediaId } }
                 until("saved") { app.picture().image!!.songs.first().saved }
                 cleanShot("inbox-picture-search-$mode", app)
+                // 全部收进歌单 (YOI-97): the songs found, in the Add to playlist popover under the key.
+                click(InboxTags.pictureAddAll(picture.id))
+                until("the playlist popover") { (app.popover as? Popover.AddToPlaylist)?.anchor == Anchors.INBOX_PICTURE_ADD_ALL }
+                val adding = (app.popover as Popover.AddToPlaylist).target
+                assertEquals(listOf(first.mediaId, second.mediaId), runBlocking { adding.load() }.map { it.track.id })
+                frames(600)
+                shot("inbox-picture-add-all-$mode", this)
+                app.popover = null
+                frames(400)
                 click(InboxTags.pictureTear(picture.id, second.key))
                 until("torn off") { app.picture().image!!.stuck.map { it.key } == listOf(first.key) }
                 // The Undo puts it back where it was.
@@ -366,6 +378,13 @@ class InboxScrapbookUiTest {
                 val found = image.songs.single { it.verdict == ImageVerdict.Found }
                 assertEquals("al-0000-2", found.mediaId)
                 cleanShot("inbox-scrapbook-read-$mode", app)
+
+                // The field finds the screenshot by the words read in it (YOI-97); the photo and the song step aside.
+                onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextInput("late bus")
+                until("found by its words") { !exists(InboxTags.row(photoEntry.id)) && exists(InboxTags.row(picture.id)) }
+                cleanShot("inbox-search-words-$mode", app)
+                onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextClearance()
+                until("everything back") { exists(InboxTags.row(photoEntry.id)) }
 
                 // Opened: the three sections; Paper Moon confirmed; Glass Harbor searched for.
                 click(InboxTags.expand(picture.id))

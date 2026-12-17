@@ -127,9 +127,11 @@ private suspend fun YoinApp.checkPicture(entryId: String) {
                 )
             }
         } ?: return // no account answered: left for later
-        val songs = candidates.zip(found) { candidate, best ->
+        val songs = candidates.zip(found).mapNotNull { (candidate, best) ->
             val judged = best?.second
             val hit = judged?.hit
+            // A name only a weak rule picked out (a lone word, a line's place) stays only if the search backs it.
+            if (!judge.keeps(candidate, judged?.verdict.takeIf { hit != null })) return@mapNotNull null
             if (best == null || judged == null || hit == null) {
                 InboxImageSongRecord(
                     state = ImageVerdict.NotFound.code, candidateTitle = candidate.title, candidateArtist = candidate.artist,

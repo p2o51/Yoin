@@ -1195,6 +1195,7 @@ object YoinDatabaseMigrations {
         MIGRATION_INBOX_PLAYLIST_MATCH,
         MIGRATION_INBOX_ORIGINAL,
         MIGRATION_BLEND,
+        MIGRATION_INBOX_IMAGE_WORDS,
     )
 
     private fun migratePrivateDataToProfileScope(db: SupportSQLiteDatabase) {

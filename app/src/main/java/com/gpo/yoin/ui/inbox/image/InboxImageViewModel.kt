@@ -15,6 +15,8 @@ import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.playlist.PlaylistPickerBackend
+import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrText
@@ -24,6 +26,11 @@ import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxPlayback
+import com.gpo.yoin.ui.nowplaying.NowPlayingPlaylistPickerController
+import com.gpo.yoin.ui.nowplaying.PlaylistNotice
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +62,11 @@ class InboxImageViewModel internal constructor(
     private val searchInYoin: (String) -> Unit,
     private val archiveEntry: suspend () -> Boolean,
     private val notices: AppNotices,
+    /** The account in use's playlists (全部收进歌单 opens the app's Add to playlist sheet); null: none here. */
+    pickerBackend: PlaylistPickerBackend? = null,
+    /** Where the sheet's writes and Undo run: outlives this page (the app's scope). */
+    playlistWriteScope: CoroutineScope? = null,
+    onPlaylistMutated: () -> Unit = {},
 ) : ViewModel(), InboxImageActions {
 
     internal constructor(container: AppContainer, entryId: String) : this(
@@ -69,6 +81,9 @@ class InboxImageViewModel internal constructor(
         searchInYoin = container.openInCoordinator::searchLibrary,
         archiveEntry = { container.inboxCoordinator.archive(entryId) != null },
         notices = container.appNotices,
+        pickerBackend = RepositoryPlaylistPickerBackend(container.repository),
+        playlistWriteScope = container.backgroundScope,
+        onPlaylistMutated = container::notifyPlaylistMutation,
     )
 
     private data class Local(
@@ -78,6 +93,7 @@ class InboxImageViewModel internal constructor(
         val fix: ImageFixUi? = null,
         val clipboardPrompt: String? = null,
         val savedHits: Set<String> = emptySet(),
+        val addingAll: Boolean = false,
     )
 
     private val local = MutableStateFlow(Local())
@@ -146,6 +162,8 @@ class InboxImageViewModel internal constructor(
             fix = l.fix?.let { it.copy(search = it.search.marked()) },
             clipboardPrompt = l.clipboardPrompt,
             namesBy = NamesBy.of(image.namesBy),
+            addingAll = l.addingAll,
+            canAddAll = pickerBackend != null,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 
@@ -225,6 +243,68 @@ class InboxImageViewModel internal constructor(
     override fun searchElsewhere(query: String) {
         searchInYoin(query)
         _leave.tryEmit(Unit)
+    }
+
+    // ---- 全部收进歌单 (YOI-97) ----
+
+    /** The app's Add to playlist sheet, as every song menu opens it, here for the picture's songs. */
+    private val playlists: NowPlayingPlaylistPickerController? = pickerBackend?.let { backend ->
+        NowPlayingPlaylistPickerController(
+            scope = viewModelScope,
+            writeScope = playlistWriteScope ?: viewModelScope,
+            currentSongId = MutableStateFlow(null),
+            currentTrack = { null },
+            backend = backend,
+            onPlaylistMutated = onPlaylistMutated,
+        )
+    }
+
+    val playlistPicker: StateFlow<PlaylistPickerUiState?> = playlists?.picker ?: MutableStateFlow(null)
+
+    /** Done's line (with Undo) and any playlist that couldn't be written. */
+    val playlistNotices: SharedFlow<PlaylistNotice> = playlists?.playlistNotices ?: MutableSharedFlow()
+
+    val playlistPickerActions: PlaylistPickerActions? = playlists?.let { c ->
+        PlaylistPickerActions(
+            onToggle = c::toggle,
+            onToggleLiked = c::toggleLiked,
+            onNewPlaylist = c::stageNewPlaylist,
+            onUnstageNew = c::unstageNewPlaylist,
+            onQuery = c::setQuery,
+            onSort = c::setSort,
+            onDismiss = c::commit,
+        )
+    }
+
+    /**
+     * 全部收进歌单: every song found on the picture, into a playlist of the account in use (picked, or made, in the
+     * Add to playlist sheet). A song found in another account is looked for in this one; those it hasn't are left
+     * out, and the page says how many.
+     */
+    override fun addAllToPlaylist() {
+        val picker = playlists ?: return
+        if (local.value.addingAll) return
+        val profileId = activeProfileId.value
+        if (profileId == null) {
+            notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
+            return
+        }
+        local.update { it.copy(addingAll = true) }
+        viewModelScope.launch {
+            try {
+                val found = images.foundIn(entryId, profileId)
+                if (found.ids.isEmpty()) {
+                    notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
+                    return@launch
+                }
+                picker.requestAddTracksToPlaylist(found.ids)
+                if (found.missing > 0) {
+                    notices.post(AppNotice(UiText.Plural(R.plurals.inbox_image_add_all_left_out, found.missing, listOf(found.missing))))
+                }
+            } finally {
+                local.update { it.copy(addingAll = false) }
+            }
+        }
     }
 
     // ---- 改 ----

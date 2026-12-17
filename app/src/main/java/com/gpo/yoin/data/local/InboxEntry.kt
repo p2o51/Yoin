@@ -7,7 +7,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
+import com.gpo.yoin.shared.inbox.InboxWords
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -105,6 +107,9 @@ data class InboxMatchRow(
         const val STATE_NOT_FOUND = "not_found"
     }
 }
+
+/** A picture the Inbox's search found by its words, and those words. */
+data class InboxImageText(val entryId: String, val text: String?)
 
 @Dao
 interface InboxDao {
@@ -284,16 +289,35 @@ interface InboxDao {
     suspend fun imageByHash(hash: String): InboxImageRow?
 
     @Upsert
-    suspend fun upsertImage(row: InboxImageRow)
+    suspend fun upsertImageRow(row: InboxImageRow)
+
+    /** A picture's row, its words in the search's index ([InboxImageWordsRow]) kept in step. */
+    @Transaction
+    suspend fun upsertImage(row: InboxImageRow) {
+        upsertImageRow(row)
+        indexImageWords(row.entryId, row.text)
+    }
 
     @Query("DELETE FROM inbox_images WHERE entryId = :entryId")
-    suspend fun deleteImage(entryId: String)
+    suspend fun deleteImageRow(entryId: String)
+
+    @Transaction
+    suspend fun deleteImage(entryId: String) {
+        deleteImageRow(entryId)
+        deleteImageWords(entryId)
+    }
 
     @Query(
         "UPDATE inbox_images SET textState = :state, text = :text, linesJson = :linesJson, readAt = :at, " +
             "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL WHERE entryId = :entryId",
     )
-    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long)
+    suspend fun setImageTextRow(entryId: String, state: String, text: String?, linesJson: String?, at: Long)
+
+    @Transaction
+    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long) {
+        setImageTextRow(entryId, state, text, linesJson, at)
+        indexImageWords(entryId, text)
+    }
 
     @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE entryId = :entryId")
     suspend fun setImageSongs(entryId: String, state: String, songsJson: String?, at: Long)
@@ -306,7 +330,38 @@ interface InboxDao {
         "UPDATE inbox_images SET textState = :state, text = NULL, linesJson = NULL, readAt = NULL, " +
             "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL WHERE entryId = :entryId",
     )
-    suspend fun clearImageReading(entryId: String, state: String)
+    suspend fun clearImageReadingRow(entryId: String, state: String)
+
+    @Transaction
+    suspend fun clearImageReading(entryId: String, state: String) {
+        clearImageReadingRow(entryId, state)
+        deleteImageWords(entryId)
+    }
+
+    // ── The words in the pictures, as the Inbox's search finds them (YOI-97) ─────────────────────────────
+
+    @Insert
+    suspend fun insertImageWords(row: InboxImageWordsRow)
+
+    @Query("DELETE FROM inbox_image_words WHERE entryId = :entryId")
+    suspend fun deleteImageWords(entryId: String)
+
+    /** [entryId]'s words in the index: the ones in [text], or none. */
+    suspend fun indexImageWords(entryId: String, text: String?) {
+        deleteImageWords(entryId)
+        val words = InboxWords.document(text)
+        if (words.isNotEmpty()) insertImageWords(InboxImageWordsRow(entryId, words))
+    }
+
+    /**
+     * The pictures whose words hold [match] (`InboxWords.ftsMatch`), with what was read off them; listed and
+     * archived ones (the search narrows the archive too).
+     */
+    @Query(
+        "SELECT i.entryId AS entryId, i.text AS text FROM inbox_image_words w " +
+            "JOIN inbox_images i ON i.entryId = w.entryId WHERE inbox_image_words MATCH :match",
+    )
+    suspend fun searchImageWords(match: String): List<InboxImageText>
 
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")

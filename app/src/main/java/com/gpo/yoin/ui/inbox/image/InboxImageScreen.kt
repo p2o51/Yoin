@@ -124,6 +124,7 @@ interface InboxImageActions {
     fun reread() {}
     fun lookAgain() {}
     fun archive() {}
+    fun addAllToPlaylist() {}
 }
 
 /**
@@ -365,7 +366,11 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
     val review = state.review
     val notFound = state.notFound
     if (found.isNotEmpty()) {
-        SectionTitle(stringResource(R.string.inbox_image_section_found))
+        // 全部收进歌单 (YOI-97): every song found here, into one playlist; only where something was found.
+        Row(verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.inbox_image_section_found)) }
+            if (state.canAddAll) AddAllButton(adding = state.addingAll, onClick = actions::addAllToPlaylist)
+        }
         found.forEach { song -> SongRow(song, actions) }
     }
     if (review.isNotEmpty()) {
@@ -624,6 +629,44 @@ private fun SaveButton(saved: Boolean, onSave: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** 全部收进歌单: a small tonal pill by the found songs' title; a spinner while their ids are got ready. */
+@Composable
+private fun AddAllButton(adding: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = rememberYoinHaptics()
+    Row(
+        Modifier
+            .padding(top = 8.dp)
+            .heightIn(min = 48.dp)
+            .squeezeClick(label = stringResource(R.string.inbox_image_add_all)) {
+                if (!adding) {
+                    haptics.performTick()
+                    onClick()
+                }
+            }
+            .padding(vertical = 4.dp)
+            .clip(CircleShape)
+            .background(scheme.secondaryContainer)
+            .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            if (adding) {
+                YoinLoadingIndicator(size = 18.dp)
+            } else {
+                Icon(YoinSymbols.Playlist, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            stringResource(R.string.inbox_image_add_all),
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSecondaryContainer,
+            maxLines = 1,
+        )
     }
 }
 

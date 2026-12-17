@@ -45,6 +45,7 @@ import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import kotlin.coroutines.cancellation.CancellationException
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -228,7 +230,21 @@ class InboxViewModel internal constructor(
 
     private data class Quintuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
-    val state: StateFlow<InboxUiState> = combine(
+    /** What is typed in the Inbox's search (YOI-97). */
+    private val searchQuery = MutableStateFlow("")
+
+    /** The query and the pictures whose words hold it (the full-text index's answer), a moment after typing stops. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val searchText: Flow<Pair<String, Map<String, String?>>> =
+        // Each picture read or cleared changes what the words find, so a change there asks again.
+        combine(searchQuery, coordinator.repository.images) { query, _ -> query }
+            .mapLatest { query ->
+                if (query.isBlank()) return@mapLatest query to emptyMap()
+                delay(SEARCH_SETTLE_MS)
+                query to (runSuspendCatching { coordinator.repository.searchImageWords(query) }.getOrNull() ?: emptyMap())
+            }
+
+    private val unsearched: Flow<InboxUiState> = combine(
         listed,
         coordinator.repository.archived,
         coordinator.repository.limits,
@@ -241,8 +257,17 @@ class InboxViewModel internal constructor(
             archived = archived.map { archivedRow(it, coverUrl(it, active, source)) },
             archiveNote = note,
         )
+    }
+
+    val state: StateFlow<InboxUiState> = combine(unsearched, searchText) { list, (query, text) ->
+        list.copy(search = inboxSearch(query, list.rows, list.archived, text))
     }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
+
+    /** The Inbox's search: [query] narrows the list and the archive (blank: everything again). */
+    fun search(query: String) {
+        searchQuery.value = query
+    }
 
     private val _sheet = MutableStateFlow(InboxSheetState())
     val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys, disabledLinkServices) { sheet, keys, off ->
@@ -862,6 +887,9 @@ class InboxViewModel internal constructor(
 
     internal companion object {
         const val COVER_PX = 256
+
+        /** How long typing rests before the pictures' words are asked. */
+        const val SEARCH_SETTLE_MS = 150L
 
         /** 听不太清: the level counts as near silence below this, for this long (and clears from the next). */
         const val QUIET_LEVEL = .05f

@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.compose.runtime.Immutable
+import com.gpo.yoin.shared.inbox.InboxWords
+import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.data.inbox.InboxCapacity
 import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxEntry
@@ -258,6 +260,8 @@ data class InboxUiState(
     val archived: List<InboxRowUi> = emptyList(),
     /** The free Inbox's one-time note after a first archive: archived items aren't kept. */
     val archiveNote: Boolean = false,
+    /** The Inbox's search while something is typed in it: the list and the archive narrow to what it found. */
+    val search: InboxSearchUi? = null,
 ) {
     /** Nothing listed and nothing archived: the empty doodle. */
     val isEmpty: Boolean get() = rows.isEmpty() && archived.isEmpty()
@@ -533,4 +537,46 @@ private fun playStateOf(item: InboxItem, activeProfileId: String?, nowPlaying: I
         nowPlaying.isPlaying -> InboxPlayState.Playing
         else -> InboxPlayState.Paused
     }
+}
+
+/**
+ * The Inbox's search (YOI-97): [query] as typed, the entries it found ([ids], listed and archived), and for a picture
+ * found by its words the line they were on ([snippets], the words lit).
+ */
+@Immutable
+data class InboxSearchUi(
+    val query: String,
+    val ids: Set<String> = emptySet(),
+    val snippets: Map<String, SearchFragment> = emptyMap(),
+)
+
+/**
+ * What [query] finds among [rows] and [archived]: an entry whose title, artist, album, source or picture's app (and
+ * the songs found on it) hold every word of it, or a picture whose words do ([textHits]: the full-text index's answer,
+ * entry → the words read). Null for a blank query: no search.
+ */
+internal fun inboxSearch(
+    query: String,
+    rows: List<InboxRowUi>,
+    archived: List<InboxRowUi>,
+    textHits: Map<String, String?>,
+): InboxSearchUi? {
+    if (query.isBlank()) return null
+    val ids = LinkedHashSet<String>()
+    val snippets = HashMap<String, SearchFragment>()
+    (rows + archived).forEach { row ->
+        val image = row.image
+        val fields = buildList {
+            add(row.title)
+            add(row.artist)
+            add(row.album)
+            add(row.originService)
+            image?.appName?.let(::add)
+            image?.stickers?.forEach { add(it.title); add(it.artist) }
+        }
+        val byText = row.id in textHits
+        if (byText || InboxWords.matchesAny(query, *fields.toTypedArray())) ids += row.id
+        if (byText) InboxWords.snippet(query, textHits[row.id])?.let { snippets[row.id] = it }
+    }
+    return InboxSearchUi(query, ids, snippets)
 }

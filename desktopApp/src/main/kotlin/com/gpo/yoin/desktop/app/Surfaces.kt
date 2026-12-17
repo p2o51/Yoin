@@ -37,6 +37,9 @@ object Anchors {
     /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
     const val INBOX_PICTURE_MORE = "inbox.picture.more"
 
+    /** An opened Inbox picture's Add all to a playlist key (the Add to playlist popover hangs under it). */
+    const val INBOX_PICTURE_ADD_ALL = "inbox.picture.addAll"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
 

@@ -69,4 +69,11 @@
     <string name="inbox_bigbang_field">要搜的字</string>
     <string name="inbox_bigbang_empty">这张图里没读出字。</string>
     <string name="inbox_bigbang_close">关闭选词</string>
+    <!-- YOI-97: the field finds what is in the Inbox too, pictures by the words in them; a picture's songs into a playlist. -->
+    <string name="inbox_search_none">收件箱里没有「%1$s」</string>
+    <string name="inbox_image_add_all">全部收进歌单</string>
+    <string name="inbox_image_add_all_none">这些歌不在当前账号里</string>
+    <plurals name="inbox_image_add_all_left_out">
+        <item quantity="other">有 %1$d 首不在当前账号里，没有收进去</item>
+    </plurals>
 </resources>

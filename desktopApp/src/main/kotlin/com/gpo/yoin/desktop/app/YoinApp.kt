@@ -238,6 +238,9 @@ class YoinApp(
     val inboxReadingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
     val inboxLookingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
 
+    /** Pictures whose songs are being gathered for 全部收进歌单 (YOI-97). */
+    val inboxAddingAllIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
     var bringToFront: () -> Unit = {}

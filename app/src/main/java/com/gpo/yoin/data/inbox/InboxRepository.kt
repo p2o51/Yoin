@@ -5,6 +5,7 @@ import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.shared.inbox.InboxWords
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import java.time.Instant
@@ -99,6 +100,15 @@ class InboxRepository(
             .filter { InboxDedupe.matches(query, it.title, it.artist, it.album) }
             .sortedByDescending { it.updatedAt }
             .map { it.toEntry() }
+    }
+
+    /**
+     * The pictures whose words hold [query] (the Inbox's search, YOI-97), by entry, with the words read off them;
+     * empty for a query with no words. Asked of the full-text index (`inbox_image_words`).
+     */
+    suspend fun searchImageWords(query: String): Map<String, String?> {
+        val match = InboxWords.ftsMatch(query) ?: return emptyMap()
+        return dao.searchImageWords(match).associate { it.entryId to it.text }
     }
 
     suspend fun entry(id: String): InboxEntry? = dao.byId(id)?.toEntry()

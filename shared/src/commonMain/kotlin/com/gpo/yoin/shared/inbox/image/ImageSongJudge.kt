@@ -142,6 +142,13 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         }
     }
 
+    /**
+     * Whether a candidate's answer is shown: a weak one ([SongCandidate.weak]: big letters alone, one Latin word) only
+     * when a search found it (found or to check); a not-found weak one ("qhe" off a keyboard) is left out quietly.
+     */
+    fun keeps(candidate: SongCandidate, verdict: ImageVerdict?): Boolean =
+        !candidate.weak || (verdict != null && verdict != ImageVerdict.NotFound)
+
     /** Whether one of [artist]'s names (a "A & B" line split) is written in [text], however it was cased. */
     fun artistNamedIn(text: String, artist: String?): Boolean {
         if (artist.isNullOrBlank()) return false

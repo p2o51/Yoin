@@ -124,6 +124,7 @@ import com.gpo.yoin.desktop.shell.MenuHeader
 import com.gpo.yoin.desktop.shell.MenuSpec
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.contextMenu
+import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -185,6 +186,7 @@ import com.gpo.yoin.desktop.res.inbox_text_list_swap
 import com.gpo.yoin.desktop.res.inbox_text_list_swap_all
 import com.gpo.yoin.desktop.res.inbox_text_list_title
 import com.gpo.yoin.desktop.res.inbox_unarchive
+import com.gpo.yoin.desktop.res.inbox_search_none
 import com.gpo.yoin.shared.openin.YoinTextSong
 import com.gpo.yoin.shared.openin.YoinTextSongList
 import com.gpo.yoin.shared.openin.swapped
@@ -203,6 +205,7 @@ object InboxTags {
     const val TEXT_LIST_SAVE = "inbox.textList.save"
     const val TEXT_LIST_SWAP_ALL = "inbox.textList.swapAll"
     const val ARCHIVED = "inbox.archived"
+    const val SEARCH_NONE = "inbox.search.none"
     const val ARCHIVED_SEARCH = "inbox.archived.search"
     const val DROP = "inbox.drop"
     const val PICK = "inbox.pick"
@@ -220,6 +223,7 @@ object InboxTags {
     fun pictureConfirm(id: String, key: String) = "inbox.picture.$id.confirm.$key"
     fun pictureFind(id: String, key: String) = "inbox.picture.$id.find.$key"
     fun pictureWords(id: String) = "inbox.picture.$id.words"
+    fun pictureAddAll(id: String) = "inbox.picture.$id.addAll"
     fun pictureStatus(id: String) = "inbox.picture.$id.status"
     fun tile(id: String, i: Int) = "inbox.picture.$id.tile.$i"
     fun tilesCharacters(id: String) = "inbox.picture.$id.tiles.characters"
@@ -331,8 +335,16 @@ fun InboxPane(app: YoinApp) {
     val archivedShown = remember(archived, archiveQuery) {
         if (archiveQuery.isBlank()) archived else InboxEntries.searchArchived(store.inbox, archiveQuery)
     }
-    val days = remember(entries, app.zone) { inboxDays(entries, app.zone) }
-    if (openedId != null && entries.none { it.id == openedId }) openedId = null
+    // The field finds what is in the Inbox too (YOI-97): the scrapbook narrows to the entries that hold what's typed,
+    // a picture by the words read in it, with the line that holds them under it.
+    val searched = query.trim().takeIf { it.isNotEmpty() && pasted == null && draft == null }
+    val found = remember(store.inbox, searched) { searched?.let { InboxEntries.search(store.inbox, it) } }
+    val snippets = remember(found, searched) {
+        if (searched == null) emptyMap() else found.orEmpty().mapNotNull { e -> InboxEntries.snippet(e, searched)?.let { e.id to it } }.toMap()
+    }
+    val shown = found ?: entries
+    val days = remember(shown, app.zone) { inboxDays(shown, app.zone) }
+    if (openedId != null && shown.none { it.id == openedId }) openedId = null
     val listState = rememberLazyListState()
     // An opened piece spans the day below the lanes, which can drop it under the fold: bring it up (Android YOI-97).
     LaunchedEffect(openedId) {
@@ -435,7 +447,7 @@ fun InboxPane(app: YoinApp) {
                 scrapSegments(day.entries, openedId).forEachIndexed { i, segment ->
                     when (segment) {
                         is ScrapSegment.Lanes -> item(key = "lanes-${day.key}-$i") {
-                            ScrapLanesRow(app, segment.entries, lanes, laneWidth) { id -> openedId = id }
+                            ScrapLanesRow(app, segment.entries, lanes, laneWidth, snippets) { id -> openedId = id }
                         }
                         is ScrapSegment.Opened -> item(key = segment.entry.id) {
                             val image = segment.entry.image
@@ -448,7 +460,15 @@ fun InboxPane(app: YoinApp) {
                     }
                 }
             }
-            if (!unlimited && entries.size >= InboxEntries.FREE_LIMIT) {
+            if (searched != null && found.isNullOrEmpty() && entries.isNotEmpty()) {
+                item(key = "search.none") {
+                    Text(
+                        stringResource(Res.string.inbox_search_none, searched), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp).testTag(InboxTags.SEARCH_NONE),
+                    )
+                }
+            }
+            if (searched == null && !unlimited && entries.size >= InboxEntries.FREE_LIMIT) {
                 item(key = "full") {
                     Text(stringResource(Res.string.inbox_full_body, InboxEntries.FREE_LIMIT), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp))
                 }
@@ -482,7 +502,14 @@ internal fun scrapItemIndex(days: List<InboxDay>, id: String?): Int? {
 
 /** One stretch of a day in lanes: each piece in the shortest lane so far (a staggered grid's rule). */
 @Composable
-private fun ScrapLanesRow(app: YoinApp, entries: List<InboxEntryRecord>, lanes: Int, laneWidth: androidx.compose.ui.unit.Dp, onOpen: (String) -> Unit) {
+private fun ScrapLanesRow(
+    app: YoinApp,
+    entries: List<InboxEntryRecord>,
+    lanes: Int,
+    laneWidth: androidx.compose.ui.unit.Dp,
+    snippets: Map<String, SearchFragment>,
+    onOpen: (String) -> Unit,
+) {
     val placed = remember(entries, lanes, laneWidth) { scrapLanes(entries.map { scrapHeight(it, laneWidth.value) }, lanes) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScrapLaneGap), verticalAlignment = Alignment.Top) {
         placed.forEach { lane ->
@@ -494,7 +521,7 @@ private fun ScrapLanesRow(app: YoinApp, entries: List<InboxEntryRecord>, lanes: 
                     val image = e.image
                     val menu = inboxMenu(app, e) { onOpen(e.id) }
                     if (image != null) {
-                        InboxImagePiece(app, e, image, lean, { onOpen(e.id) }, menu)
+                        InboxImagePiece(app, e, image, lean, { onOpen(e.id) }, menu, snippets[e.id])
                     } else {
                         InboxSongSticker(app, e, lean, { onOpen(e.id) }, menu)
                     }
