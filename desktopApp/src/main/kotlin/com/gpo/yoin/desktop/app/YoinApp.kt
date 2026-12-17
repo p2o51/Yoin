@@ -438,8 +438,15 @@ class YoinApp(
     /** The newest toast, if any. */
     val snack: Snack? get() = toasts.lastOrNull()
 
-    fun showSnack(text: String, action: String? = null, coverUrl: String? = null, holdMs: Long? = null, onAction: (() -> Unit)? = null) {
-        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs)
+    fun showSnack(
+        text: String,
+        action: String? = null,
+        coverUrl: String? = null,
+        holdMs: Long? = null,
+        badge: ScoreBadge? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs, badge = badge)
         while (toasts.size > MAX_TOASTS) toasts.removeAt(0)
     }
 

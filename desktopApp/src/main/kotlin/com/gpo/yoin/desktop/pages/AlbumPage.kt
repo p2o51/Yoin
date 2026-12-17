@@ -117,6 +117,7 @@ import com.gpo.yoin.desktop.res.tip_double_body
 import com.gpo.yoin.desktop.res.tip_eyebrow
 import com.gpo.yoin.desktop.res.tip_got_it
 import com.gpo.yoin.desktop.res.tip_right
+import com.gpo.yoin.desktop.res.tip_right_win
 import com.gpo.yoin.desktop.res.tip_right_body
 import com.gpo.yoin.desktop.shell.dismissTip
 import com.gpo.yoin.desktop.shell.menuTargetRing
@@ -286,7 +287,7 @@ private fun CollectionPage(
         rows = listOf(
             stringResource(Res.string.tip_click) to stringResource(Res.string.tip_click_body),
             stringResource(Res.string.tip_double) to stringResource(Res.string.tip_double_body),
-            stringResource(Res.string.tip_right) to stringResource(Res.string.tip_right_body),
+            stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.tip_right, Res.string.tip_right_win)) to stringResource(Res.string.tip_right_body),
         ),
         footer = stringResource(Res.string.tip_also_in),
         gotIt = stringResource(Res.string.tip_got_it),
@@ -370,7 +371,7 @@ private fun Header(
         // Android's album header (AlbumDetailScreen title cluster): the title, then one line of who and what
         // (artist · Album · year) in one size, then a quieter line of facts (YOI-43: one run of mixed sizes
         // and weights read as cramped).
-        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.Medium)
                 Text(
@@ -421,39 +422,21 @@ private fun Header(
             // Your review, one line (Android's page-1 comment); a click edits it in Rate and comment.
             if (own?.words != null) AlbumReviewLine(app, own) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_REVIEW) }
         }
+        // D8 (owner 2026-12-16: the bar was crammed with keys): the score, then only Play and Shuffle, then ⋯. The
+        // scrapbook toggle and Download live in ⋯ (a song's click opens the scrapbook too, and it has its own ✕); the
+        // download key comes back beside Play only while the album is downloading, downloaded or failed, so its
+        // ring and tick still show. The title column gets the room the keys gave up.
         if (head.kind == ItemKind.ALBUM) {
             // Your score, else the songs' average, else the empty mould: a click opens Rate and comment (Android's
             // emblem on page 1 opens the rate sheet).
             AlbumScoreKey(app, head, score, ratedCount, c.tracks.size, average)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
         } else if (score.shown != null && roomy) {
             ScoreCookie(score.shown, size = 44.dp, average = true)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
         }
-        if (head.kind == ItemKind.ALBUM) {
-            RoundKey(YoinSymbols.Note, stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open), onToggleScrap, selected = scrapOpen)
-            Spacer(Modifier.width(8.dp))
-        }
-        // Download (Navidrome / Subsonic): the songs kept on this computer, a ring while they come down.
-        com.gpo.yoin.desktop.offline.DownloadKey(app, head, c.tracks, pending)
-        Spacer(Modifier.width(8.dp))
-        // ⋯ (Android's detail ▾ / overflow): the album / playlist menu under the key — Copy link, Open in …, and a
-        // playlist of the user's own Rename… / Delete playlist….
-        run {
-            val labels = menuLabels()
-            val scope = androidx.compose.runtime.rememberCoroutineScope()
-            RoundKey(
-                YoinSymbols.MoreHorizontal, stringResource(Res.string.page_more),
-                {
-                    val anchorRect = app.anchors[com.gpo.yoin.desktop.app.Anchors.PAGE_MORE]
-                    val at = anchorRect?.bottomRight ?: androidx.compose.ui.geometry.Offset.Zero
-                    app.openMenu(itemMenu(app, labels, at, head, scope, anchor = com.gpo.yoin.desktop.app.Anchors.PAGE_MORE, onItsPage = true))
-                },
-                modifier = Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_MORE).testTag(PageTags.MORE),
-                selected = app.menu?.anchor == com.gpo.yoin.desktop.app.Anchors.PAGE_MORE,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
+        // Download (Navidrome / Subsonic), only once it has a state to show: a ring while the songs come down, the tick.
+        com.gpo.yoin.desktop.offline.DownloadKey(app, head, c.tracks, pending, onlyWithStatus = true, trailingGap = 8.dp)
         // Before the songs are read, Play and Shuffle read them first (the same read the page is waiting for).
         PlayButton(stringResource(Res.string.album_play)) {
             if (pending) playScope.launch { app.playItem(head) } else app.play(c.tracks, 0, c.playContext())
@@ -464,6 +447,31 @@ private fun Header(
                 YoinSymbols.Shuffle, stringResource(Res.string.album_shuffle),
                 { if (pending) playScope.launch { app.playItem(head, shuffle = true) } else app.play(c.tracks.shuffled()) },
                 size = 48.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        // ⋯ (Android's detail ▾ / overflow): the album / playlist menu under the key — the scrapbook (an album's), then
+        // Play next … Download, Copy link, Open in …, and a playlist of the user's own Rename… / Delete playlist….
+        run {
+            val labels = menuLabels()
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val scrapLabel = stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open)
+            RoundKey(
+                YoinSymbols.MoreHorizontal, stringResource(Res.string.page_more),
+                {
+                    val anchorRect = app.anchors[com.gpo.yoin.desktop.app.Anchors.PAGE_MORE]
+                    val at = anchorRect?.bottomRight ?: androidx.compose.ui.geometry.Offset.Zero
+                    val page = if (head.kind == ItemKind.ALBUM) {
+                        listOf(com.gpo.yoin.desktop.shell.MenuAction(YoinSymbols.Note, scrapLabel, onClick = onToggleScrap))
+                    } else {
+                        emptyList()
+                    }
+                    app.openMenu(
+                        itemMenu(app, labels, at, head, scope, anchor = com.gpo.yoin.desktop.app.Anchors.PAGE_MORE, onItsPage = true, pageActions = page, withPlay = false),
+                    )
+                },
+                modifier = Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_MORE).testTag(PageTags.MORE),
+                selected = app.menu?.anchor == com.gpo.yoin.desktop.app.Anchors.PAGE_MORE,
             )
         }
     }
