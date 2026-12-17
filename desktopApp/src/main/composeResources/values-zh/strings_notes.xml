@@ -7,7 +7,7 @@
     <string name="mention_type_to_search">输入名字，在「%1$s」里搜索</string>
     <string name="mention_none">「%1$s」里没有找到「%2$s」</string>
     <string name="mention_keys">↑ ↓ 选择&#12288;↵ 提及&#12288;Esc 关闭</string>
-    <string name="mention_no_album">没找到「%1$s」所在的专辑</string>
+    <string name="mention_no_album">未找到「%1$s」所在的专辑</string>
     <string name="mention_switch_body">「%1$s」在「%2$s」里。打开它要先切换到这个账号，当前播放将会停止。</string>
     <string name="mention_open">打开「%1$s」</string>
     <string name="mention_in_account">在「%1$s」里</string>

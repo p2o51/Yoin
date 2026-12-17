@@ -696,7 +696,7 @@ private fun Footer(state: PlaylistPopoverState, close: (Boolean) -> Unit) {
             if (n > 0) {
                 Text(pluralStringResource(Res.plurals.playlist_changes, n, n), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
-                Kbd("⌘ ↩")
+                Kbd("$CMD $RETURN_KEY")
             } else {
                 Text(stringResource(Res.string.playlist_toggle_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
