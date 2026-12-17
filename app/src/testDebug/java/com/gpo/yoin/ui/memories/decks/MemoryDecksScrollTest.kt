@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -20,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The list comes back to exactly where it started after a scroll down and back up (the r5 video showed ~2 dp). */
+/** The page's gestures: the list comes back to exactly where it started after a scroll down and back up; a deck stays open at its last card. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "zh-rCN-w411dp-h891dp-notnight-xhdpi")
@@ -50,6 +53,25 @@ class MemoryDecksScrollTest {
         rule.waitForIdle()
         val after = rule.onRoot().captureToImage().asAndroidBitmap()
         assertEquals(0, shift(before, after))
+    }
+
+    /** Snapping onto the last card (the spring overshoots it a hair) keeps the deck open, at that card. */
+    @Test
+    fun theLastCardStaysOpen() {
+        val deck = MemoryCardSamples.deck(null, null)
+        rule.setContent {
+            CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
+                YoinTheme { MemoryDecksPage(deck, onBack = {}, onOpenCard = {}) }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNode(hasContentDescription("12 月", substring = true)).performClick()
+        rule.waitForIdle()
+        repeat(4) {
+            rule.onRoot().performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.45f, durationMillis = 200) }
+            rule.waitForIdle()
+        }
+        rule.onNode(hasStateDescription("第 5 张，共 5 张")).assertExists()
     }
 
     /** The vertical offset (px) that best lines [after] up with [before] over the list's middle band. */

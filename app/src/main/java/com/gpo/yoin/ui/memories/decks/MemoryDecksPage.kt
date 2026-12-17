@@ -108,8 +108,9 @@ internal fun MemoryDecksPage(
         var dragFrom by remember { mutableFloatStateOf(0f) }
         var pressed by remember { mutableStateOf<Int?>(null) }
 
-        // the cards changed under an open deck (a write elsewhere, an account gone): back to the list
-        if (open != null && (open!! >= all.size || position > all[open!!].cards.lastIndex)) {
+        // the cards changed under an open deck (a write elsewhere, an account gone): back to the list. (The snap's
+        // spring overshoots the last card by a hair: that is not a card gone.)
+        if (open != null && (open!! >= all.size || position.roundToInt() > all[open!!].cards.lastIndex)) {
             open = null
             t = 0f
             position = 0f
