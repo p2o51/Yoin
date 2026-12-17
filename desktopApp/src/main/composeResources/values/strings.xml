@@ -639,7 +639,9 @@
     <string name="a11y_playing">Playing</string>
     <string name="a11y_position">Song position</string>
     <string name="a11y_position_value">%1$s of %2$s</string>
-    <string name="a11y_score">Score</string>
+    <string name="a11y_album_score">Album score</string>
+    <string name="a11y_not_rated">Not rated</string>
+    <string name="a11y_named_value">%1$s, %2$s</string>
     <string name="kc_space">Space</string>
     <string name="kc_click">Click</string>
     <string name="kc_double_click">Double-click</string>

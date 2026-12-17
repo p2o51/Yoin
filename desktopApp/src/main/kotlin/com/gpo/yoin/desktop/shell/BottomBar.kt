@@ -82,7 +82,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,14 +106,15 @@ import com.gpo.yoin.desktop.ported.component.RatingColumnBar
 import com.gpo.yoin.desktop.ported.component.WaveProgressBar
 import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.desktop.ported.component.ratingSemantics
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.a11y_not_rated
 import com.gpo.yoin.desktop.res.a11y_position
 import com.gpo.yoin.desktop.res.a11y_position_value
 import com.gpo.yoin.desktop.res.kc_space
-import com.gpo.yoin.desktop.res.a11y_score
 import com.gpo.yoin.desktop.res.menu_clear_score
 import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
@@ -765,7 +765,7 @@ private fun HoldRing(
     val c = MaterialTheme.colorScheme
     val track = c.onSurface.copy(alpha = 0.16f)
     val clearLabel = stringResource(Res.string.menu_clear_score)
-    val scoreLabel = stringResource(Res.string.a11y_score)
+    val notRatedLabel = stringResource(Res.string.a11y_not_rated)
     val setScore by rememberUpdatedState(onSetScore)
     val arc = c.primary
     val dashed = c.onSurfaceVariant
@@ -781,14 +781,14 @@ private fun HoldRing(
     Box(
         Modifier.testTag(BarTags.RING).size(RateGeometry.RING.dp)
             .semantics { contentDescription = label }
-            // VoiceOver (Mac 0.8 WP9): the hold can't be done there, so the ring is an adjustable score 0–10 in tenths,
-            // read as the score, with Clear score as an action.
+            // VoiceOver (Mac 0.8 WP9, YOI-140): the hold can't be done there, so the ring is an adjustable score 0–10 in
+            // tenths, read as the exact score ("8.5"; its name carries it too), stepped a tenth by increment / decrement,
+            // with Clear score as an action.
             .then(
                 if (onSetScore != null) {
-                    Modifier.sliderSemantics(label, score ?: 0f, 0f..10f, state = ratingLabel(score) ?: label, steps = 99) { v -> setScore?.invoke(v) }
+                    Modifier.ratingSemantics(label, score, ratingLabel(score) ?: notRatedLabel) { v -> setScore?.invoke(v) }
                         .semantics {
                             if (score != null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(clearLabel) { setScore?.invoke(null); true })
-                            stateDescription = ratingLabel(score)?.let { "$scoreLabel $it" } ?: label
                         }
                 } else {
                     Modifier

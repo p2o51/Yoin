@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import com.gpo.yoin.desktop.ScreenReader
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
@@ -51,18 +52,27 @@ import kotlin.test.assertTrue
 
 /**
  * Mac 0.8 WP9: what VoiceOver and the keyboard get from the bar. Every control you can click has a name; the score ring,
- * the volume and the song's position are adjustable (VoiceOver can rate without the hold), the volume and the position
+ * the volume and the song's position are adjustable (VoiceOver can rate without the hold; the score reads exactly and
+ * steps a tenth, YOI-140), the volume and the position
  * read in percent and seconds and step 5 % / 5 s; the heart's long press is an action; Tab moves focus onto the bar's keys.
  */
 @OptIn(ExperimentalTestApi::class)
 class AccessibilityUiTest {
     private var savedLocale: Locale = Locale.getDefault()
 
+    private val spoken = mutableListOf<String>()
+
     @BeforeTest
-    fun setUp() = Locale.setDefault(Locale.ENGLISH)
+    fun setUp() {
+        Locale.setDefault(Locale.ENGLISH)
+        ScreenReader.sink = { synchronized(spoken) { spoken += it } }
+    }
 
     @AfterTest
-    fun tearDown() = Locale.setDefault(savedLocale)
+    fun tearDown() {
+        ScreenReader.sink = null
+        Locale.setDefault(savedLocale)
+    }
 
     private object NoTokens : AppleMusicTokenSource {
         override suspend fun developerToken(): String? = null
@@ -121,9 +131,33 @@ class AccessibilityUiTest {
         setContent { Bar(app) }
         mainClock.advanceTimeBy(400)
         val ring = onNodeWithTag(BarTags.RING)
+        fun ring() = ring.fetchSemanticsNode().config
+        assertEquals("Not rated", ring().getOrNull(SemanticsProperties.StateDescription))
         ring.performSemanticsAction(SemanticsActions.SetProgress) { it(8.5f) }
         mainClock.advanceTimeBy(400)
         assertEquals(8.5f, app.ratingOf(item))
+        // YOI-140: read as the exact score, not a whole number; the name carries it for macOS, which gets no state.
+        assertEquals(ProgressBarRangeInfo(8.5f, 0f..10f, steps = 99), ring().getOrNull(SemanticsProperties.ProgressBarRangeInfo))
+        assertEquals("8.5", ring().getOrNull(SemanticsProperties.StateDescription))
+        assertTrue("8.5" in ring()[SemanticsProperties.ContentDescription].first(), "${ring()}")
+        // VoiceOver's increment / decrement (JBR's actions 0 / 1: click, long click) step the score a tenth.
+        runOnUiThread { ring().act(SemanticsActions.OnClick) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(8.6f, app.ratingOf(item))
+        assertEquals("8.6", ring().getOrNull(SemanticsProperties.StateDescription))
+        runOnUiThread { ring().act(SemanticsActions.OnLongClick) }
+        mainClock.advanceTimeBy(400)
+        runOnUiThread { ring().act(SemanticsActions.OnLongClick) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(8.4f, app.ratingOf(item))
+        // A set value lands on the tenths, inside 0..10.
+        ring.performSemanticsAction(SemanticsActions.SetProgress) { it(7.26f) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(7.3f, app.ratingOf(item))
+        ring.performSemanticsAction(SemanticsActions.SetProgress) { it(11f) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(10f, app.ratingOf(item))
+        assertEquals(listOf("8.5", "8.6", "8.5", "8.4", "7.3", "10"), synchronized(spoken) { spoken.toList() })
         // Rated: Clear score is an action; it clears.
         val actions = ring.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
         assertEquals(1, actions.size)
@@ -205,6 +239,7 @@ class AccessibilityUiTest {
         mainClock.advanceTimeBy(400)
         assertEquals("1:00，共 4:07", slider("播放位置").getOrNull(SemanticsProperties.StateDescription))
         assertEquals("60%", slider("音量").getOrNull(SemanticsProperties.StateDescription))
+        assertEquals("未评分", onNodeWithTag(BarTags.RING).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
     }
 
     @Test

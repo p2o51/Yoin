@@ -320,6 +320,8 @@ fun Modifier.focusRing(shape: Shape): Modifier {
  * stateDescription, which Compose desktop doesn't pass on to the Mac. JBR's slider performs increment / decrement as
  * the node's first and second actions, which Compose desktop lists as click then long click, so that's where [onStep]
  * goes; the value's own setter isn't wired on the desktop, so [onSet] serves setProgress (tests, other platforms).
+ * A value whose decimals matter (a score of 8.5 reads "8") uses `ratingSemantics` (ported/component/RatingBar.kt)
+ * instead: its name carries the exact value and each change is spoken through [com.gpo.yoin.desktop.ScreenReader].
  */
 fun Modifier.sliderSemantics(
     label: String,
