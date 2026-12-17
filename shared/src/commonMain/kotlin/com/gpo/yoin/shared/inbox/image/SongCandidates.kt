@@ -67,8 +67,11 @@ class CombinedExtractor(private val extractors: List<SongCandidateExtractor>, pr
         extractors.flatMap { it.extract(text) }.distinctBy { it.key }.take(limit)
 
     companion object {
-        /** No more than this many names from one picture go to search (Rebecca: 3–5). */
-        const val MAX_CANDIDATES = 5
+        /**
+         * No more than this many names from one picture go to search: a phone screenshot of a playlist shows about
+         * this many rows (five dropped the rest of a list without a word, YOI-97).
+         */
+        const val MAX_CANDIDATES = 12
     }
 }
 
@@ -76,7 +79,8 @@ class CombinedExtractor(private val extractors: List<SongCandidateExtractor>, pr
 object RuleSongExtractor : SongCandidateExtractor {
 
     override fun extract(text: OcrText): List<SongCandidate> {
-        val lines = text.lines
+        // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first.
+        val lines = text.dashesNormalized().lines
         val found = ArrayList<SongCandidate>()
         found += labeled(lines)
         // "Also try “Winter” by Iris Kade.": the quotes say which words are the title and "by" says who sang it, so

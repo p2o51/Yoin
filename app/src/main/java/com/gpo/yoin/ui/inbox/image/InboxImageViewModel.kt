@@ -26,6 +26,7 @@ import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxPlayback
+import com.gpo.yoin.ui.inbox.imageReadingOf
 import com.gpo.yoin.ui.nowplaying.NowPlayingPlaylistPickerController
 import com.gpo.yoin.ui.nowplaying.PlaylistNotice
 import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
@@ -64,6 +65,10 @@ class InboxImageViewModel internal constructor(
     private val searchInYoin: (String) -> Unit,
     private val archiveEntry: suspend () -> Boolean,
     private val notices: AppNotices,
+    /** The account in use needs signing in again (Home's Reconnect). */
+    needsReconnect: StateFlow<Boolean> = MutableStateFlow(false),
+    /** One more try at the account in use (Home's Reconnect); true when it works now. */
+    private val retryAccount: suspend () -> Boolean = { false },
     /** The account in use's playlists (全部收进歌单 opens the app's Add to playlist sheet); null: none here. */
     pickerBackend: PlaylistPickerBackend? = null,
     /** Where the sheet's writes and Undo run: outlives this page (the app's scope). */
@@ -83,6 +88,8 @@ class InboxImageViewModel internal constructor(
         searchInYoin = container.openInCoordinator::searchLibrary,
         archiveEntry = { container.inboxCoordinator.archive(entryId) != null },
         notices = container.appNotices,
+        needsReconnect = container.profileManager.activeNeedsReconnect,
+        retryAccount = container.profileManager::retryActiveSource,
         pickerBackend = RepositoryPlaylistPickerBackend(container.repository),
         playlistWriteScope = container.backgroundScope,
         onPlaylistMutated = container::notifyPlaylistMutation,
@@ -110,9 +117,9 @@ class InboxImageViewModel internal constructor(
         repository.observeImage(entryId),
         profiles,
         activeProfileId,
-        activeSource,
+        combine(activeSource, needsReconnect, ::Pair),
         local,
-    ) { image, accounts, active, source, l ->
+    ) { image, accounts, active, (source, reconnect), l ->
         row = image
         if (image == null) return@combine InboxImageScreenState(loaded = true, gone = true)
         val names = accounts.associate { it.id to it.displayName }
@@ -123,6 +130,7 @@ class InboxImageViewModel internal constructor(
                 state = when (song.state) {
                     ImageSong.FOUND -> ImageSongState.Found
                     ImageSong.REVIEW -> ImageSongState.Review
+                    ImageSong.UNLOOKED -> ImageSongState.Unlooked
                     else -> ImageSongState.NotFound
                 },
                 candidate = song.query,
@@ -136,13 +144,7 @@ class InboxImageViewModel internal constructor(
                 lines = song.lines,
             )
         }
-        val reading = when (image.textState) {
-            InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
-            InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
-            InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
-            InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
-            else -> if (image.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
-        }
+        val reading = imageReadingOf(image)
         InboxImageScreenState(
             loaded = true,
             filePath = image.filePath,
@@ -163,6 +165,7 @@ class InboxImageViewModel internal constructor(
             fix = l.fix,
             clipboardPrompt = l.clipboardPrompt,
             namesBy = NamesBy.of(image.namesBy),
+            lookupTrouble = if (reading == InboxImageReading.Unreached) lookupTrouble(accounts.isEmpty(), reconnect) else null,
             addingAll = l.addingAll,
             canAddAll = canAddAll(pickerBackend != null, source),
         )
@@ -480,6 +483,22 @@ class InboxImageViewModel internal constructor(
         viewModelScope.launch { images.recheck(entryId) }
     }
 
+    private val _openAccount = MutableSharedFlow<Profile>(extraBufferCapacity = 1)
+
+    /** Reconnect didn't fix the account in use: its own page opens (as Home's Reconnect does). */
+    val openAccount: SharedFlow<Profile> = _openAccount.asSharedFlow()
+
+    override fun reconnect() {
+        viewModelScope.launch {
+            if (retryAccount()) {
+                images.recheck(entryId)
+            } else {
+                val active = activeProfileId.value
+                profilesNow.firstOrNull { it.id == active }?.let(_openAccount::tryEmit)
+            }
+        }
+    }
+
     override fun archive() {
         viewModelScope.launch {
             if (archiveEntry()) {
@@ -504,6 +523,13 @@ class InboxImageViewModel internal constructor(
          * 全部收进歌单 shows only where the account in use writes playlists — the rule every Add to playlist uses
          * (DetailMenu, the song sheet, the player bar): Apple Music here reads playlists but can't add to them.
          */
+        /** Why the names couldn't be looked for: no account here, the one in use needs signing in again, or else. */
+        fun lookupTrouble(noAccount: Boolean, needsReconnect: Boolean): ImageLookupTrouble = when {
+            noAccount -> ImageLookupTrouble.NoAccount
+            needsReconnect -> ImageLookupTrouble.Reconnect
+            else -> ImageLookupTrouble.Unreachable
+        }
+
         fun canAddAll(hasPicker: Boolean, source: MusicSource?): Boolean =
             hasPicker && source != null && Capability.PLAYLISTS_WRITE in source.capabilities
 

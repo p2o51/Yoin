@@ -104,6 +104,8 @@ data class InboxImageUi(
     val reading: InboxImageReading,
     val stickers: List<InboxStickerUi> = emptyList(),
     val reviewCount: Int = 0,
+    /** [InboxImageReading.Unreached]: the names picked out, not looked for yet. */
+    val names: List<String> = emptyList(),
 ) {
     /** Height over width, kept within what a scrapbook piece shows (a long screenshot shows its top). */
     val aspect: Float get() = if (width <= 0 || height <= 0) 1f else (height.toFloat() / width).coerceIn(0.6f, 1.35f)
@@ -111,8 +113,11 @@ data class InboxImageUi(
 
 /** How far reading an image has got. */
 enum class InboxImageReading {
-    /** Its text is being read, or its names looked for. */
-    Working,
+    /** Its text is being read. */
+    Reading,
+
+    /** Its text is read; the names in it are being picked out and looked for. */
+    Looking,
 
     /** Waiting for the text reader: Play services is still downloading it (a fresh install); read once it is here. */
     Downloading,
@@ -120,11 +125,34 @@ enum class InboxImageReading {
     /** Read; songs found, likely, or none. */
     Done,
 
+    /** The names are picked out, but no account could be asked (offline, signed out, none): tried again later. */
+    Unreached,
+
     /** No text in it (a photo): Google Lens is the way in. */
     NoText,
 
     /** The read failed for now (the models still downloading), or was cleared. */
     NotRead,
+    ;
+
+    /** Reading or looking: the page's and the card's spinner. */
+    val working: Boolean get() = this == Reading || this == Looking
+}
+
+/**
+ * How far [row] has got: the one source the Inbox card and the opened picture's page both show (one said 识别文字
+ * while the other said 查找歌曲, YOI-97 on the Fold).
+ */
+internal fun imageReadingOf(row: InboxImageRow): InboxImageReading = when (row.textState) {
+    InboxImageRow.TEXT_PENDING -> InboxImageReading.Reading
+    InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
+    InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
+    InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
+    else -> when (row.songsState) {
+        InboxImageRow.SONGS_PENDING -> InboxImageReading.Looking
+        InboxImageRow.SONGS_UNREACHED -> InboxImageReading.Unreached
+        else -> InboxImageReading.Done
+    }
 }
 
 /** A song found in a picture, stuck on its corner. */
@@ -140,13 +168,7 @@ data class InboxStickerUi(
 /** An image's row as the scrapbook shows it; [cover] draws a found song's cover (null when it can't). */
 internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxImageUi {
     val songs = ImageSong.decode(row.songsJson).filterNot { it.dismissed }
-    val reading = when (row.textState) {
-        InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
-        InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
-        InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
-        InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
-        else -> if (row.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
-    }
+    val reading = imageReadingOf(row)
     return InboxImageUi(
         filePath = row.filePath,
         width = row.width,
@@ -164,6 +186,7 @@ internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxIm
             )
         },
         reviewCount = songs.count { it.state == ImageSong.REVIEW },
+        names = if (reading == InboxImageReading.Unreached) songs.map { it.candidateTitle } else emptyList(),
     )
 }
 

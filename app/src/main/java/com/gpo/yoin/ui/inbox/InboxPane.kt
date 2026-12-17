@@ -1676,9 +1676,11 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Pasted -> YoinSymbols.Copy
 }
 
+/** How long ago something was listed: "Just now" under a minute (never "1 min ago" for something just in). */
 @Composable
 internal fun ageLabel(minutes: Int): String = when {
-    minutes < 60 -> stringResource(R.string.inbox_time_minutes, minutes.coerceAtLeast(1))
+    minutes < 1 -> stringResource(R.string.inbox_time_now)
+    minutes < 60 -> stringResource(R.string.inbox_time_minutes, minutes)
     minutes < 60 * 24 -> stringResource(R.string.inbox_time_hours, minutes / 60)
     minutes < 60 * 48 -> stringResource(R.string.inbox_time_yesterday)
     minutes < 60 * 24 * 7 -> stringResource(R.string.inbox_time_days, minutes / (60 * 24))

@@ -1,0 +1,88 @@
+package com.gpo.yoin.ui.inbox.image
+
+import android.content.Context
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.image.NamesBy
+import com.gpo.yoin.ui.inbox.InboxDropArea
+import com.gpo.yoin.ui.inbox.InboxImageReading
+import com.gpo.yoin.ui.theme.YoinTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The Inbox says what's there and leaves the explaining out (YOI-97, the Fold's device test): the drop area is its
+ * title and its ways in; a picture's page has no "read on this device" line and no "Check these" explainer; the
+ * words picker has no how-to line once there are words. Only the text sent to the AI service is said.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-w412dp-h915dp")
+class InboxQuietCopyTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    private val removed = listOf(
+        "inbox_drop_body",
+        "inbox_image_privacy",
+        "inbox_image_section_review_body",
+        "inbox_bigbang_hint",
+        "share_inbox_image_body",
+    )
+
+    @Test
+    fun should_haveNoExplainerStringsLeft() {
+        removed.forEach { key ->
+            assertEquals(key, 0, context.resources.getIdentifier(key, "string", context.packageName))
+        }
+    }
+
+    @Test
+    fun should_showTheDropAreasTitleAndWaysIn_only() {
+        rule.setContent { YoinTheme { InboxDropArea(onPaste = {}, onPick = {}, onListen = null, onMore = {}) } }
+        rule.onNodeWithText(context.getString(R.string.inbox_drop_title)).assertExists()
+        rule.onNodeWithText(context.getString(R.string.inbox_drop_paste)).assertExists()
+        rule.onNodeWithText("Song names in a screenshot", substring = true).assertDoesNotExist()
+    }
+
+    private fun page(namesBy: NamesBy) = InboxImageScreenState(
+        loaded = true,
+        width = 1080,
+        height = 2400,
+        screenshot = true,
+        reading = InboxImageReading.Done,
+        text = "糸 中島みゆき",
+        songs = listOf(
+            ImageSongUi("ito", ImageSongState.Review, "糸 中島みゆき", "糸", "菅田将暉", null, null, null, saved = false, fixed = false, lines = listOf(0)),
+        ),
+        namesBy = namesBy,
+    )
+
+    private fun show(state: InboxImageScreenState) = rule.setContent {
+        YoinTheme { InboxImageScreen(state, object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {}) }
+    }
+
+    @Test
+    fun should_showTheSongsToCheck_withoutExplainingThem_orSayingTheWordsStayedHere() {
+        show(page(NamesBy.Device))
+        rule.onNodeWithText(context.getString(R.string.inbox_image_section_review)).assertExists()
+        rule.onNodeWithText("菅田将暉", substring = true).assertExists()
+        rule.onNodeWithText("another song by that name", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("never uploaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(context.getString(R.string.inbox_image_privacy_cloud)).assertDoesNotExist()
+    }
+
+    @Test
+    fun should_sayTheTextWentToTheAiService_when_itDid() {
+        show(page(NamesBy.Cloud))
+        rule.onNodeWithText(context.getString(R.string.inbox_image_privacy_cloud)).assertExists()
+    }
+}

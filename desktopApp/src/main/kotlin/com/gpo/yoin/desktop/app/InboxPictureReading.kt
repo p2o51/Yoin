@@ -109,7 +109,7 @@ private suspend fun YoinApp.readPicture(entryId: String) {
 /** Picks the names out of [entryId]'s words and looks for them (Android `InboxImages.check`, the rules alone). */
 private suspend fun YoinApp.checkPicture(entryId: String) {
     val image = entryOf(entryId)?.image ?: return
-    val text = OcrText(image.lines)
+    val text = OcrText(image.lines).dashesNormalized()
     val candidates = RuleSongExtractor.extract(text)
     if (candidates.isEmpty()) {
         updatePicture(entryId) { it.copy(songsChecked = true) }
