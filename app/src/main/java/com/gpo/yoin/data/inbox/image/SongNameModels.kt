@@ -143,6 +143,24 @@ object SongNamePrompt {
     /** A gap this many lines tall (the median line's height) or more ends a block. */
     private const val BLOCK_GAP = 0.8f
 
+    /**
+     * Whether [title] is written in [text], or nearly: the same letters and digits (case, width and spacing aside),
+     * or at least half of its letter pairs there (a model that mended a misread character or two). A title made up
+     * (the Fold's "EEG3I") isn't.
+     */
+    fun writtenIn(text: String, title: String): Boolean {
+        val t = lettersOf(title)
+        if (t.isEmpty()) return false
+        val h = lettersOf(text)
+        if (t in h) return true
+        if (t.length < 2) return false
+        val pairs = t.windowed(2)
+        val there = h.windowed(2).toHashSet()
+        return pairs.count { it in there } * 2 >= pairs.size
+    }
+
+    private fun lettersOf(text: String): String = ImageNoise.fold(text).filter(Char::isLetterOrDigit)
+
     /** One prompt for models with no system instruction. */
     fun prompt(text: String): String = systemInstruction() + "\n\n" + userPrompt(text)
 
@@ -282,7 +300,8 @@ class ImageNameReader(
             NamesAnswer.Later -> return null
             NamesAnswer.None, null -> return Read(rules.extract(text), NamesBy.Rules)
         }
-        val byModel = names.map { name ->
+        // A title nowhere in the text (not even nearly: a misread letter or two) was made up, not read.
+        val byModel = names.filter { SongNamePrompt.writtenIn(text.text, it.title) }.map { name ->
             SongCandidate(
                 title = name.title,
                 artist = name.artist,

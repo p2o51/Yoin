@@ -142,10 +142,10 @@ class ImageNameReaderTest {
     @Test
     fun should_useOnlyTheModelsAnswer_when_theModelAnswered() = runTest {
         // The rules would add 《さよーならまたいつか！》: what the model says stands on its own (the Fold's wrong names).
-        val nano = FakeModel { listOf(AiSongName("アイドル", "YOASOBI", "THE BOOK 3")) }
+        val nano = FakeModel { listOf(AiSongName("晚风吹过的耳机", "YOASOBI", "THE BOOK 3")) }
         val read = ImageNameReader(device = { nano }, cloud = { null }).readNow(weibo)
         assertEquals(NamesBy.Device, read.by)
-        assertEquals(listOf("アイドル"), read.candidates.map { it.title })
+        assertEquals(listOf("晚风吹过的耳机"), read.candidates.map { it.title })
         assertEquals("THE BOOK 3", read.candidates.first().album)
     }
 
@@ -311,5 +311,33 @@ class ImageNameReaderTest {
         val read = ImageNameReader(device = { null }, cloud = { null }).readNow(weibo)
         assertEquals(NamesBy.Rules, read.by)
         assertTrue(read.candidates.isNotEmpty())
+    }
+
+    // ---- Names made up (the Fold: "EEG3I") ----
+
+    @Test
+    fun should_dropATitleTheTextDoesNotHave_andKeepOnesNearlyThere() = runTest {
+        val nano = FakeModel {
+            listOf(
+                AiSongName("EEG3I", "Elena", null),
+                AiSongName("さよーならまたいつか!", "米津玄師", null),
+                AiSongName("さよならまたいつか", "米津玄師", null),
+            )
+        }
+        val read = ImageNameReader(device = { nano }, cloud = { null }).readNow(weibo)
+        assertEquals(NamesBy.Device, read.by)
+        assertEquals(listOf("さよーならまたいつか!", "さよならまたいつか"), read.candidates.map { it.title })
+    }
+
+    @Test
+    fun should_tellATitleWrittenInTheText_fromOneThatIsNot() {
+        val text = "Night Ferry - Kiri Ono\n周杰伦《晴天》\nJAY-Z\nラーメン"
+        assertTrue(SongNamePrompt.writtenIn(text, "night ferry"))
+        assertTrue(SongNamePrompt.writtenIn(text, "晴天"))
+        assertTrue(SongNamePrompt.writtenIn(text, "Jay Z"))
+        assertTrue("one letter misread", SongNamePrompt.writtenIn(text, "Night Ferrv"))
+        assertFalse(SongNamePrompt.writtenIn(text, "EEG3I"))
+        assertFalse(SongNamePrompt.writtenIn(text, "雨"))
+        assertFalse(SongNamePrompt.writtenIn(text, "Lemon"))
     }
 }

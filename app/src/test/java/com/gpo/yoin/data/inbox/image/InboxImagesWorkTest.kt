@@ -253,7 +253,7 @@ class InboxImagesWorkTest {
     fun should_lookForEverySongOfAPlaylist_upToTwelve() = runBlocking {
         val playlist = (1..12).map { AiSongName("Song $it", "Artist $it", null) }
         val nano = SongNameModel { NamesAnswer.Named(playlist) }
-        val id = keepRead(lemon)
+        val id = keepRead(playlist.mapIndexed { i, n -> OcrLine("${n.title} - ${n.artist}", 40, 100 + i * 60, 600, 140 + i * 60) })
         images(ImageNameReader(device = { nano }, cloud = { null }))
         waitFor("looked for") { state(id) == InboxImageRow.SONGS_CHECKED }
         val songs = ImageSong.decode(repository.image(id)!!.songsJson)
