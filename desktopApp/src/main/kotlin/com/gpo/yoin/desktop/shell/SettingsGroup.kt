@@ -78,7 +78,7 @@ fun SettingsGroupLabel(text: String, modifier: Modifier = Modifier) {
 
 /**
  * One row: a line icon (or [leading], e.g. an account's avatar), the title and an optional summary, then [trailing].
- * [onClick]: the whole row is the key (hover and press on the segment).
+ * [onClick]: the whole row is the key (hover and press on the segment). [titleModifier]: e.g. a test tag on the title.
  */
 @Composable
 fun SettingsRow(
@@ -89,6 +89,7 @@ fun SettingsRow(
     summaryContent: (@Composable () -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    titleModifier: Modifier = Modifier,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
@@ -105,7 +106,7 @@ fun SettingsRow(
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = titleModifier)
             summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             summaryContent?.invoke()
         }
