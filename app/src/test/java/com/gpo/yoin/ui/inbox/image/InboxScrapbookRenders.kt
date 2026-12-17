@@ -244,7 +244,7 @@ class InboxScrapbookRenders {
             }, origin = InboxOrigin.Picked),
             moved(base[1], 60 * 22),
             imageRow("img-reading", "weibo", 60 * 23, { p ->
-                InboxImageUi(p.path, p.width, p.height, screenshot = true, appName = "微博", reading = InboxImageReading.Working)
+                InboxImageUi(p.path, p.width, p.height, screenshot = true, appName = "微博", reading = InboxImageReading.Reading)
             }),
             moved(base[2], 60 * 26),
             moved(base[4], 60 * 24 * 3),

@@ -85,7 +85,7 @@ data class InboxImageScreenState(
     val height: Int = 0,
     val screenshot: Boolean = false,
     val appName: String? = null,
-    val reading: InboxImageReading = InboxImageReading.Working,
+    val reading: InboxImageReading = InboxImageReading.Reading,
     /** Read, nothing found or failed, cleared: the specific reason under the songs. */
     val cleared: Boolean = false,
     val failed: Boolean = false,

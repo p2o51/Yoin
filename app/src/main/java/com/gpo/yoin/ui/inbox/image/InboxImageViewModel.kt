@@ -27,6 +27,7 @@ import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxPlayback
+import com.gpo.yoin.ui.inbox.imageReadingOf
 import com.gpo.yoin.ui.nowplaying.NowPlayingPlaylistPickerController
 import com.gpo.yoin.ui.nowplaying.PlaylistNotice
 import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
@@ -135,13 +136,7 @@ class InboxImageViewModel internal constructor(
                 lines = song.lines,
             )
         }
-        val reading = when (image.textState) {
-            InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
-            InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
-            InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
-            InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
-            else -> if (image.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
-        }
+        val reading = imageReadingOf(image)
         fun ImageSearchUi.marked() = copy(hits = hits.map { it.copy(saved = it.key in l.savedHits) })
         InboxImageScreenState(
             loaded = true,

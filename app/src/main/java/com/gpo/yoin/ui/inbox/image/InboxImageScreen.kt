@@ -246,13 +246,13 @@ private fun TopRow(state: InboxImageScreenState, actions: InboxImageActions, onB
                     YoinDropdownMenuItem(
                         text = stringResource(R.string.inbox_image_reread),
                         leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
-                        enabled = state.reading != InboxImageReading.Working,
+                        enabled = !state.reading.working,
                         onClick = {
                             menu = false
                             actions.reread()
                         },
                     )
-                    if (!state.cleared && state.reading != InboxImageReading.Working && state.reading != InboxImageReading.Downloading) {
+                    if (!state.cleared && !state.reading.working && state.reading != InboxImageReading.Downloading) {
                         YoinDropdownMenuItem(
                             text = stringResource(R.string.inbox_image_clear),
                             leadingIcon = { Icon(YoinSymbols.DeleteSweep, contentDescription = null) },
@@ -486,12 +486,12 @@ private fun PrivacyLine(state: InboxImageScreenState) {
             color = scheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        if (state.reading == InboxImageReading.Working || state.reading == InboxImageReading.Downloading) {
+        if (state.reading.working || state.reading == InboxImageReading.Downloading) {
             Text(
                 stringResource(
-                    when {
-                        state.reading == InboxImageReading.Downloading -> R.string.inbox_image_downloading
-                        state.text == null -> R.string.inbox_image_reading
+                    when (state.reading) {
+                        InboxImageReading.Downloading -> R.string.inbox_image_downloading
+                        InboxImageReading.Reading -> R.string.inbox_image_reading
                         else -> R.string.inbox_image_looking
                     },
                 ),
