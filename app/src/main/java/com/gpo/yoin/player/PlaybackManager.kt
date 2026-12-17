@@ -5,6 +5,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.session.MediaController
 import com.gpo.yoin.R
+import com.gpo.yoin.data.blend.BlendDetail
+import com.gpo.yoin.data.blend.BlendQueueEntry
+import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.PlaybackHandle
 import com.gpo.yoin.data.model.Track
@@ -13,6 +16,7 @@ import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.player.applemusic.AppleMusicValidationService
+import com.gpo.yoin.player.blend.BlendPlaybackCoordinator
 import com.gpo.yoin.player.dlna.DlnaDevice
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.player.scrobble.ScrobbleReporter
@@ -49,6 +53,8 @@ class PlaybackManager(
     spotifyContextClock: () -> Long = SystemClock::elapsedRealtime,
     /** Subsonic scrobble reporter (null when play reporting is unused). */
     scrobbleReporter: ScrobbleReporter? = null,
+    /** Production cross-source Blend playback coordinator (null in isolated single-profile tests). */
+    private val blendCoordinator: BlendPlaybackCoordinator? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val queueReadsScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
@@ -77,6 +83,9 @@ class PlaybackManager(
         localPlayer = { media3Controller.controller },
         currentState = { _playbackState.value },
         updateState = { transform -> _playbackState.value = transform(_playbackState.value) },
+        blendPosition = {
+            blendCoordinator?.let { it.livePositionMs() to it.liveBufferedPositionMs() }
+        },
     )
 
     private val scrobbleTracker: PlayHistoryScrobbleTracker = PlayHistoryScrobbleTracker(
@@ -86,6 +95,7 @@ class PlaybackManager(
         activeBackend = { activeBackend },
         isSpotifyContextSettled = { spotifyBridge.isContextSettled },
         currentActivityContext = { _currentActivityContext.value },
+        currentTrackOwnerProfileId = { _playbackState.value.currentTrackProfileId },
     )
 
     private val media3Controller: Media3QueueController = Media3QueueController(
@@ -142,6 +152,32 @@ class PlaybackManager(
     )
 
     init {
+        blendCoordinator?.attachListener(
+            object : BlendPlaybackCoordinator.StateListener {
+                override fun onBlendStatePublished(state: PlaybackState) {
+                    if (activeBackend != PlaybackBackend.BLEND) return
+                    publishPlaybackState(state)
+                }
+
+                override fun onBlendActivityContext(context: ActivityContext) {
+                    if (activeBackend == PlaybackBackend.BLEND || context == ActivityContext.None) {
+                        _currentActivityContext.value = context
+                    }
+                }
+
+                override fun onBlendRepeatTransition() {
+                    if (activeBackend == PlaybackBackend.BLEND) scrobbleTracker.onRepeatTransition()
+                }
+
+                override fun onBlendIdleReset() {
+                    if (activeBackend == PlaybackBackend.BLEND) {
+                        activeBackend = PlaybackBackend.NONE
+                        positionTracker.stop()
+                        resetIdleState()
+                    }
+                }
+            },
+        )
         spotifyBridge.bindContentBrowser()
         castManager?.let { cm -> scope.launch { cm.castState.collect { updateCastOutputState() } } }
         dlnaManager?.let { dm -> scope.launch { dm.connectedDevice.collect { updateCastOutputState() } } }
@@ -206,6 +242,7 @@ class PlaybackManager(
         cancelLoadingStart()
         queueReadsScope.coroutineContext.cancelChildren()
         AppleMusicValidationService.stop(context)
+        blendCoordinator?.stop(resetIdle = false)
         spotifyBridge.onFullDisconnect()
         dlnaCoordinator.startBackgroundDisconnect()
         activeBackend = PlaybackBackend.NONE
@@ -213,6 +250,62 @@ class PlaybackManager(
         media3Controller.stopAndDisconnect()
         resetIdleState()
     }
+
+    /**
+     * Starts cross-source Blend playback for flattened [entries] under `ActivityContext.Blend`.
+     * Cleanly stops any active single-profile backend without mutating `activeProfileId`.
+     */
+    fun playBlend(
+        blendId: String,
+        blendName: String,
+        entries: List<BlendQueueEntry>,
+        startIndex: Int = 0,
+        shuffled: Boolean = false,
+        coverArtId: String? = null,
+        explicitStart: Boolean = true,
+        startPaused: Boolean = false,
+    ) {
+        val coordinator = blendCoordinator ?: return
+        if (entries.isEmpty()) return
+        playbackGeneration++
+        cancelLoadingStart()
+        AppleMusicValidationService.stop(context)
+        spotifyBridge.disconnectRemote()
+        dlnaCoordinator.startBackgroundDisconnect()
+        media3Controller.stopAndDisconnect()
+        activeBackend = PlaybackBackend.BLEND
+        scrobbleTracker.onQueueStart(entries.map { it.track })
+        val resolvedCover = coverArtId
+            ?: entries.firstNotNullOfOrNull { CoverRef.toStorageKey(it.track.coverArt) }
+        coordinator.startBlend(
+            blendId = blendId,
+            blendName = blendName,
+            coverArtId = resolvedCover,
+            entries = entries,
+            startIndex = startIndex,
+            shuffled = shuffled,
+            preferredPlayMode = preferredPlayMode,
+            explicitStart = explicitStart,
+            startPaused = startPaused,
+        )
+    }
+
+    /** Convenience overload that plays a resolved [BlendDetail] using its flattened playable entries. */
+    fun playBlend(
+        detail: BlendDetail,
+        entries: List<BlendQueueEntry>,
+        startIndex: Int = 0,
+        shuffled: Boolean = false,
+        explicitStart: Boolean = true,
+    ) = playBlend(
+        blendId = detail.id,
+        blendName = detail.title,
+        entries = entries,
+        startIndex = startIndex,
+        shuffled = shuffled,
+        coverArtId = detail.blocks.firstNotNullOfOrNull { CoverRef.toStorageKey(it.coverArt) },
+        explicitStart = explicitStart,
+    )
 
     /**
      * Starts [tracks] at [startIndex] on [source]. Drops unplayable Apple Music imports and
@@ -293,6 +386,7 @@ class PlaybackManager(
         PlayTrace.log("pause $activeBackend")
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.pause()
+            PlaybackBackend.BLEND -> blendCoordinator?.pause()
             else -> media3Controller.pause()
         }
     }
@@ -302,6 +396,7 @@ class PlaybackManager(
         PlayTrace.log("resume $activeBackend")
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.resume()
+            PlaybackBackend.BLEND -> blendCoordinator?.resume()
             else -> media3Controller.resume()
         }
     }
@@ -310,6 +405,7 @@ class PlaybackManager(
         PlayTrace.log("next $activeBackend")
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.skipNext()
+            PlaybackBackend.BLEND -> blendCoordinator?.skipNext()
             else -> media3Controller.skipNext()
         }
     }
@@ -318,6 +414,7 @@ class PlaybackManager(
         PlayTrace.log("previous $activeBackend")
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.skipPrevious()
+            PlaybackBackend.BLEND -> blendCoordinator?.skipPrevious()
             else -> media3Controller.skipPrevious()
         }
     }
@@ -326,6 +423,7 @@ class PlaybackManager(
         PlayTrace.log("seek $positionMs $activeBackend")
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.seekTo(positionMs)
+            PlaybackBackend.BLEND -> blendCoordinator?.seekTo(positionMs)
             else -> media3Controller.seekTo(positionMs)
         }
     }
@@ -333,6 +431,7 @@ class PlaybackManager(
     fun setRepeatMode(mode: Int) {
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.setRepeatMode(mode)
+            PlaybackBackend.BLEND -> blendCoordinator?.setRepeatMode(mode)
             else -> media3Controller.setRepeatMode(mode)
         }
     }
@@ -342,6 +441,7 @@ class PlaybackManager(
         preferredPlayMode = mode
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.setPlayMode(mode, _playbackState.value.playMode)
+            PlaybackBackend.BLEND -> blendCoordinator?.setPlayMode(mode)
             else -> media3Controller.switchPlayMode(mode)
         }
     }
@@ -357,19 +457,21 @@ class PlaybackManager(
 
     /** Moves queue entry [from] to [to] on local Media3 queues. */
     fun moveQueueItem(from: Int, to: Int) {
-        if (from == to || activeBackend == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (from == to || activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) {
+            return
+        }
         media3Controller.moveQueueItem(from, to)
     }
 
     /** Removes queue entry [index] (other than the currently playing item) on local Media3 queues. */
     fun removeQueueItem(index: Int) {
-        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) return
         media3Controller.removeQueueItem(index)
     }
 
     /** Clears all user-added queue entries other than the currently playing item. */
     fun clearUserQueue() {
-        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) return
         media3Controller.clearUserQueue()
     }
 
@@ -377,6 +479,7 @@ class PlaybackManager(
         cancelLoadingStart()
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.clearQueue()
+            PlaybackBackend.BLEND -> blendCoordinator?.clearQueue()
             else -> media3Controller.clearQueue()
         }
     }
@@ -386,6 +489,7 @@ class PlaybackManager(
         scrobbleTracker.resetRecordedTrack()
         when (activeBackend) {
             PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.skipToQueueItem(index, _playbackState.value.playMode)
+            PlaybackBackend.BLEND -> blendCoordinator?.skipToQueueItem(index)
             else -> media3Controller.skipToQueueItem(index)
         }
     }
@@ -469,6 +573,10 @@ class PlaybackManager(
         val profileId = repository.currentProfileId()
         fun isStale() = generation != playbackGeneration || profileId != repository.currentProfileId()
         AppleMusicValidationService.stop(context)
+        if (activeBackend == PlaybackBackend.BLEND) {
+            blendCoordinator?.stop(resetIdle = false)
+            activeBackend = PlaybackBackend.NONE
+        }
         scrobbleTracker.onQueueStart(tracks)
         _currentActivityContext.value = activityContext
         spotifyBridge.onYoinStart(activityContext, tracks[startIndex])

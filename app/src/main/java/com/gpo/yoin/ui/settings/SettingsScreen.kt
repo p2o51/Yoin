@@ -429,6 +429,13 @@ fun SettingsContent(
                                                 selected = openFeature in SmartAssistFeatures,
                                             )
                                         }
+                                        item(key = SettingsFeature.Labs, paintsOwnSegment = listDetail) {
+                                            LabsItem(
+                                                listDetail = listDetail,
+                                                selected = openFeature == SettingsFeature.Labs,
+                                                onOpenPage = { onOpenFeature(SettingsFeature.Labs) },
+                                            )
+                                        }
                                         item(key = SettingsFeature.Appearance, paintsOwnSegment = listDetail) {
                                             AppearanceItem(
                                                 listDetail = listDetail,
@@ -1325,6 +1332,23 @@ private fun SmartAssistItem(
     )
 }
 
+/** Settings › Features › Yoin Labs: standalone experimental features entry parallel to Smart assist. */
+@Composable
+private fun LabsItem(
+    listDetail: Boolean,
+    selected: Boolean,
+    onOpenPage: () -> Unit,
+) {
+    FeaturePageRow(
+        icon = YoinSymbols.Insights,
+        title = stringResource(R.string.settings_labs_title),
+        summary = stringResource(R.string.settings_labs_summary),
+        selected = selected,
+        onClick = onOpenPage,
+        listDetail = listDetail,
+    )
+}
+
 /** Every page under Settings › Smart assist: the root row is the open one while any of them is. */
 private val SmartAssistFeatures = setOf(
     SettingsFeature.SmartAssist,
@@ -1336,7 +1360,6 @@ private val SmartAssistFeatures = setOf(
     SettingsFeature.Gemini,
     SettingsFeature.AiTiers,
     SettingsFeature.AiTry,
-    SettingsFeature.Labs,
     SettingsFeature.NanoDiagnostics,
     SettingsFeature.TensorEasterEgg,
 )

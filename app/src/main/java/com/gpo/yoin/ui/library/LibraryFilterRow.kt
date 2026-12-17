@@ -82,6 +82,15 @@ class LibraryInboxChip(
 )
 
 /**
+ * The Blend chip in Library's row (YOI-137): present only when Labs Blend is enabled.
+ */
+@androidx.compose.runtime.Immutable
+class LibraryBlendChip(
+    val selected: Boolean,
+    val onSelectedChange: (Boolean) -> Unit,
+)
+
+/**
  * Library's tab row, after Spotify's Your Library: one chip per view, and none on is All, the resting view. With
  * a chip on, a ✕ unfolds in front of the row and turns it off again ([onClear] first, so the view's own sub-view
  * goes back to All too); so does tapping the chip that is on. The ✕ stays put while the chips scroll, so All is
@@ -111,12 +120,14 @@ internal fun LibraryFilterRow(
     horizontalPadding: Dp = 16.dp,
     parts: (LibraryTab) -> LibraryTabParts? = { null },
     onClear: () -> Unit = {},
-    inbox: LibraryInboxChip? = null
+    inbox: LibraryInboxChip? = null,
+    blend: LibraryBlendChip? = null,
 ) {
     val chips = remember(tabs) { tabs.filter { it != LibraryTab.All } }
-    // The Inbox chip on is a view of its own: the views' chips read off, the ✕ turns it off.
+    // The Inbox and Blend chips are views of their own: the regular view chips read off, the ✕ turns them off.
     val inboxOn = inbox?.selected == true
-    val filtered = selectedTab != LibraryTab.All || inboxOn
+    val blendOn = !inboxOn && blend?.selected == true
+    val filtered = selectedTab != LibraryTab.All || inboxOn || blendOn
     val haptics = rememberYoinHaptics()
     // The ✕ brings its own page margin; the chips' inset gives way to the gap
     // after it, so the first chip slides over by the ✕'s width and no more.
@@ -147,6 +158,7 @@ internal fun LibraryFilterRow(
                     haptics.performTick()
                     onClear()
                     if (inboxOn) inbox?.onSelectedChange?.invoke(false)
+                    if (blendOn) blend?.onSelectedChange?.invoke(false)
                     onTabSelected(LibraryTab.All)
                 },
                 modifier = Modifier.padding(start = horizontalPadding).demoTarget("libraryClearChip")
@@ -177,6 +189,7 @@ internal fun LibraryFilterRow(
                         onClick = {
                             haptics.performTick()
                             if (!inboxOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
+                            if (!inboxOn && blendOn) blend?.onSelectedChange?.invoke(false)
                             inbox.onSelectedChange(!inboxOn)
                         },
                         onFullClick = {
@@ -189,10 +202,33 @@ internal fun LibraryFilterRow(
                     )
                 }
             }
+            if (blend != null) {
+                key("blend") {
+                    val reveal = if (blendOn) {
+                        rememberRevealOnArrival(
+                            arriving = { !clearChipVisibility.isIdle },
+                            rowWidth = { rowWidth },
+                        )
+                    } else {
+                        Modifier
+                    }
+                    LibraryTabChip(
+                        label = stringResource(R.string.blend_tab),
+                        selected = blendOn,
+                        onClick = {
+                            haptics.performTick()
+                            if (!blendOn && selectedTab != LibraryTab.All) onTabSelected(LibraryTab.All)
+                            if (!blendOn && inboxOn) inbox?.onSelectedChange?.invoke(false)
+                            blend.onSelectedChange(!blendOn)
+                        },
+                        modifier = reveal.demoTarget("libraryChip-Blend"),
+                    )
+                }
+            }
             chips.forEach { tab ->
                 key(tab) {
-                    // All is no chip, so with All on none of them is selected; nor with the Inbox on.
-                    val selected = tab == selectedTab && !inboxOn
+                    // All is no chip, so with All on none of them is selected; nor with Inbox or Blend on.
+                    val selected = tab == selectedTab && !inboxOn && !blendOn
                     val tabParts = parts(tab)
                     val partsVisibility = remember { MutableTransitionState(selected && tabParts != null) }
                     // The chip on comes into view as it turns on (a fresh reveal each time), following the row
@@ -211,6 +247,7 @@ internal fun LibraryFilterRow(
                         onClick = {
                             haptics.performTick()
                             if (inboxOn) inbox?.onSelectedChange?.invoke(false)
+                            if (blendOn) blend?.onSelectedChange?.invoke(false)
                             onTabSelected(if (selected) LibraryTab.All else tab)
                         },
                         parts = tabParts,

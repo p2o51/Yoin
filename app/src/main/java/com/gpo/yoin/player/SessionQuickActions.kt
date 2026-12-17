@@ -128,21 +128,43 @@ internal class SessionQuickActions(
         val shuffle = manager.playbackState
             .map { it.playMode.shuffle }
             .distinctUntilChanged()
-        val track = manager.playbackState
-            .map { it.currentTrack }
-            .distinctUntilChanged { old, new -> old?.id == new?.id && old?.isStarred == new?.isStarred }
-        val save = combine(track, repository.capabilities, ::Pair).flatMapLatest { (track, capabilities) ->
-            when {
-                track == null || !track.isSavable() -> flowOf(null)
-                Capability.LIBRARY_ADD in capabilities ->
-                    repository.observeLibraryMembership(track.id).map(SaveState::Library)
-                Capability.FAVORITES in capabilities ->
-                    combine(favoriteWrites, repository.favoriteOverrides) { writes, overrides ->
-                        SaveState.Favorite(writes[track.id] ?: overrides[track.id] ?: track.isStarred)
-                    }
-                else -> flowOf(null)
+        val trackAndOwner = manager.playbackState
+            .map { it.currentTrack to it.currentTrackProfileId }
+            .distinctUntilChanged { (oldT, oldP), (newT, newP) ->
+                oldT?.id == newT?.id && oldT?.isStarred == newT?.isStarred && oldP == newP
             }
-        }
+        val save = combine(trackAndOwner, repository.capabilities, ::Pair)
+            .flatMapLatest { (pair, activeCaps) ->
+                val (track, ownerProfileId) = pair
+                val capabilities = if (track != null && ownerProfileId != null) {
+                    com.gpo.yoin.data.source.ServiceFeatureCatalog.forProvider(track.id.provider).capabilities
+                } else {
+                    activeCaps
+                }
+                when {
+                    track == null || !track.isSavable() -> flowOf(null)
+                    Capability.LIBRARY_ADD in capabilities ->
+                        if (ownerProfileId != null) {
+                            repository.observeLibraryMembershipForProfile(track.id, ownerProfileId).map(SaveState::Library)
+                        } else {
+                            repository.observeLibraryMembership(track.id).map(SaveState::Library)
+                        }
+                    Capability.FAVORITES in capabilities ->
+                        if (ownerProfileId != null) {
+                            combine(
+                                favoriteWrites,
+                                repository.observeFavoriteStateForProfile(track, ownerProfileId),
+                            ) { writes, state ->
+                                SaveState.Favorite(writes[track.id] ?: state.isStarred)
+                            }
+                        } else {
+                            combine(favoriteWrites, repository.favoriteOverrides) { writes, overrides ->
+                                SaveState.Favorite(writes[track.id] ?: overrides[track.id] ?: track.isStarred)
+                            }
+                        }
+                    else -> flowOf(null)
+                }
+            }
         return combine(shuffle, save) { shuffled, saveState ->
             listOfNotNull(shuffleButton(shuffled), saveState?.let(::saveButton))
         }.distinctUntilChanged()
@@ -198,14 +220,31 @@ internal class SessionQuickActions(
 
     private fun toggleFavorite() {
         val repository = repository()
-        val track = playbackManager().playbackState.value.currentTrack ?: return
-        if (!track.isSavable() || Capability.FAVORITES !in repository.currentCapabilities()) return
+        val state = playbackManager().playbackState.value
+        val track = state.currentTrack ?: return
+        val ownerProfileId = state.currentTrackProfileId
+        val capabilities = if (ownerProfileId != null) {
+            com.gpo.yoin.data.source.ServiceFeatureCatalog.forProvider(track.id.provider).capabilities
+        } else {
+            repository.currentCapabilities()
+        }
+        if (!track.isSavable() || Capability.FAVORITES !in capabilities) return
         if (track.id in favoriteWrites.value) return
-        val next = !(repository.favoriteOverrides.value[track.id] ?: track.isStarred)
-        favoriteWrites.update { it + (track.id to next) }
         scope.launch {
+            val current = if (ownerProfileId != null) {
+                repository.observeFavoriteStateForProfile(track, ownerProfileId).first().isStarred
+            } else {
+                repository.favoriteOverrides.value[track.id] ?: track.isStarred
+            }
+            val next = !current
+            favoriteWrites.update { it + (track.id to next) }
             try {
-                repository.setFavorite(track, next).onFailure {
+                val result = if (ownerProfileId != null) {
+                    repository.setFavoriteForProfile(track, next, ownerProfileId)
+                } else {
+                    repository.setFavorite(track, next)
+                }
+                result.onFailure {
                     toast(if (next) R.string.np_msg_couldnt_save_favorite else R.string.np_msg_couldnt_remove_favorite)
                 }
             } finally {
@@ -216,15 +255,31 @@ internal class SessionQuickActions(
 
     private fun addToLibrary() {
         val repository = repository()
-        val track = playbackManager().playbackState.value.currentTrack ?: return
-        if (!track.isSavable() || Capability.LIBRARY_ADD !in repository.currentCapabilities()) return
+        val state = playbackManager().playbackState.value
+        val track = state.currentTrack ?: return
+        val ownerProfileId = state.currentTrackProfileId
+        val capabilities = if (ownerProfileId != null) {
+            com.gpo.yoin.data.source.ServiceFeatureCatalog.forProvider(track.id.provider).capabilities
+        } else {
+            repository.currentCapabilities()
+        }
+        if (!track.isSavable() || Capability.LIBRARY_ADD !in capabilities) return
         if (track.id in libraryWrites.value) return
         libraryWrites.update { it + track.id }
         scope.launch {
             try {
-                val membership = repository.observeLibraryMembership(track.id).first()
+                val membership = if (ownerProfileId != null) {
+                    repository.observeLibraryMembershipForProfile(track.id, ownerProfileId).first()
+                } else {
+                    repository.observeLibraryMembership(track.id).first()
+                }
                 if (membership == LibraryMembership.Added || membership == LibraryMembership.Pending) return@launch
-                repository.addToLibrary(track).onFailure { toast(R.string.np_msg_couldnt_add_apple) }
+                val result = if (ownerProfileId != null) {
+                    repository.addToLibraryForProfile(track, ownerProfileId)
+                } else {
+                    repository.addToLibrary(track)
+                }
+                result.onFailure { toast(R.string.np_msg_couldnt_add_apple) }
             } finally {
                 libraryWrites.update { it - track.id }
             }

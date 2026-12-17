@@ -75,6 +75,11 @@ internal class NotesAndMemoriesRepository(
             }
         }
 
+    fun observeNotesForProfile(trackId: MediaId, targetProfileId: String?): Flow<List<SongNote>> {
+        if (targetProfileId.isNullOrBlank()) return observeNotes(trackId)
+        return songNoteDao.observeForTrack(trackId.rawId, trackId.provider, targetProfileId)
+    }
+
     fun observeCrossProviderNotes(
         trackId: MediaId,
         title: String,
@@ -144,12 +149,23 @@ internal class NotesAndMemoriesRepository(
     /** Appends a new note for [track]; blank content is ignored. */
     suspend fun addNote(track: Track, content: String, positionMs: Long? = null): SongNote? {
         val profileId = activeProfileId.value ?: return null
+        return addNoteForProfile(track, content, profileId, positionMs)
+    }
+
+    /** Appends a new note for [track] scoped to [targetProfileId] without switching `activeProfileId`. */
+    suspend fun addNoteForProfile(
+        track: Track,
+        content: String,
+        targetProfileId: String,
+        positionMs: Long? = null,
+    ): SongNote? {
+        if (targetProfileId.isBlank()) return null
         val trimmed = content.trim()
         if (trimmed.isEmpty()) return null
         val now = clock()
         val note = SongNote(
             id = UUID.randomUUID().toString(),
-            profileId = profileId,
+            profileId = targetProfileId,
             trackId = track.id.rawId,
             provider = track.id.provider,
             content = trimmed,

@@ -7,6 +7,8 @@ import com.gpo.yoin.data.album.LinkedSongRatings
 import com.gpo.yoin.data.album.TrackAlbumLinkEnricher
 import com.gpo.yoin.data.backup.PlaylistBackupService
 import com.gpo.yoin.data.backup.PlaylistBackupStore
+import com.gpo.yoin.data.blend.BlendLabsStore
+import com.gpo.yoin.data.blend.BlendRepository
 import com.gpo.yoin.data.echoes.EchoesRepository
 import com.gpo.yoin.data.echoes.EchoesSnapshotStore
 import com.gpo.yoin.data.echoes.LibraryAlbumDateBackfill
@@ -58,6 +60,7 @@ import com.gpo.yoin.player.AudioVisualizerManager
 import com.gpo.yoin.player.CastManager
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.SpatialAudioMonitor
+import com.gpo.yoin.player.blend.BlendPlaybackCoordinator
 import com.gpo.yoin.player.continueon.ContinueOn
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.player.scrobble.ScrobbleReporter
@@ -194,6 +197,7 @@ class AppContainer(private val context: Context) {
     val profileAvatarStore: ProfileAvatarStore get() = storageGraph.profileAvatarStore
     val appleMusicNameRegionStore: AppleMusicNameRegionStore get() = storageGraph.appleMusicNameRegionStore
     val playlistBackupStore: PlaylistBackupStore get() = storageGraph.playlistBackupStore
+    val blendLabsStore: BlendLabsStore get() = storageGraph.blendLabsStore
     val homeGreetingStore: HomeGreetingStore get() = storageGraph.homeGreetingStore
     val lyricHintStore: LyricHintStore get() = storageGraph.lyricHintStore
     val spotifyDeviceMemory: SpotifyDeviceMemory get() = storageGraph.spotifyDeviceMemory
@@ -227,6 +231,7 @@ class AppContainer(private val context: Context) {
     val spatialAudio: SpatialAudioMonitor get() = playbackGraph.spatialAudio
     val offlineDownloads: OfflineDownloads get() = playbackGraph.offlineDownloads
     val scrobbleReporter: ScrobbleReporter get() = playbackGraph.scrobbleReporter
+    val blendPlaybackCoordinator: BlendPlaybackCoordinator get() = playbackGraph.blendPlaybackCoordinator
     val playbackManager: PlaybackManager get() = playbackGraph.playbackManager
     val audioVisualizerManager: AudioVisualizerManager get() = playbackGraph.audioVisualizerManager
     val playbackThemeState: PlaybackThemeState get() = playbackGraph.playbackThemeState
@@ -258,6 +263,10 @@ class AppContainer(private val context: Context) {
         com.gpo.yoin.data.shareelsewhere.SharedPrefsFriendsAppsStore(context)
     }
     val playlistBackupService: PlaylistBackupService get() = featureGraph.playlistBackupService
+    val blendRepository: BlendRepository get() = featureGraph.blendRepository
+    val blendQuickAdd: com.gpo.yoin.ui.blend.BlendQuickAddHost by lazy {
+        com.gpo.yoin.ui.blend.BlendQuickAddHost()
+    }
     val memoriesPortability: MemoriesPortability get() = featureGraph.memoriesPortability
     val lyricHighlightProcessor: LyricHighlightProcessor get() = featureGraph.lyricHighlightProcessor
     val aboutFollowUpGenerator: AboutFollowUpGenerator get() = featureGraph.aboutFollowUpGenerator

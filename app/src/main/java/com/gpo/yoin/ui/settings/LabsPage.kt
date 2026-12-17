@@ -52,12 +52,14 @@ internal fun LabsPageContent(modifier: Modifier = Modifier) {
     val container = (context.applicationContext as YoinApplication).container
     val processor = container.lyricHighlightProcessor
     val singManager = container.singModelManager
+    val blendLabsStore = container.blendLabsStore
     val status by processor.status.collectAsState()
     val downloading by processor.downloading.collectAsState()
     val reason by processor.unavailableReason.collectAsState()
     val optedIn by processor.optedIn.collectAsState()
     val greetingsOn by processor.greetingsEnabled.collectAsState()
     val aboutFollowUpsOn by processor.aboutFollowUpsEnabled.collectAsState()
+    val blendOn by blendLabsStore.enabled.collectAsState()
     val singBackend by SingAcceleratorReport.get(context).last.collectAsState()
     val singModel by singManager.state.collectAsState()
     LaunchedEffect(processor, singManager) {
@@ -73,12 +75,14 @@ internal fun LabsPageContent(modifier: Modifier = Modifier) {
             lyricsOn = optedIn,
             greetingsOn = greetingsOn,
             aboutFollowUpsOn = aboutFollowUpsOn,
+            blendOn = blendOn,
             singBackend = singBackend,
             singModel = singModel,
         ),
         onDownload = processor::downloadNow,
         onCheckAgain = processor::checkNow,
         onLyricsChange = processor::setOptedIn,
+        onBlendChange = blendLabsStore::setEnabled,
         onGreetingsChange = processor::setGreetingsEnabled,
         onAboutFollowUpsChange = processor::setAboutFollowUpsEnabled,
         onDownloadSingModel = singManager::downloadNow,
@@ -100,6 +104,7 @@ internal data class LabsState(
     val lyricsOn: Boolean,
     val greetingsOn: Boolean = false,
     val aboutFollowUpsOn: Boolean = false,
+    val blendOn: Boolean = false,
     /** What on-device Sing's last session ran on; null until it has run a chunk. */
     val singBackend: SingBackendRun? = null,
     /** Full Lyra-Sing-Lite model distribution, download, and Tensor TPU easter egg state. */
@@ -115,6 +120,7 @@ internal fun LabsPageBody(
     onLyricsChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     switchModifier: Modifier = Modifier,
+    onBlendChange: ((Boolean) -> Unit)? = null,
     /** Opens Gemini Nano diagnostics; null leaves the row out. */
     onOpenDiagnostics: (() -> Unit)? = null,
     onGreetingsChange: ((Boolean) -> Unit)? = null,
@@ -123,6 +129,7 @@ internal fun LabsPageBody(
     onRemoveSingModel: (() -> Unit)? = null,
     onOpenTensorEasterEgg: (() -> Unit)? = null,
 ) {
+    val haptics = rememberYoinHaptics()
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Text(
             text = stringResource(R.string.labs_intro),
@@ -130,6 +137,30 @@ internal fun LabsPageBody(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp).seamFade(),
         )
+        if (onBlendChange != null) {
+            SettingsSegments {
+                item(key = "yoin-blend") {
+                    SettingsItem(
+                        icon = YoinSymbols.Waves,
+                        title = stringResource(R.string.labs_blend_title),
+                        summary = stringResource(R.string.labs_blend_summary),
+                        summaryDetail = stringResource(R.string.labs_blend_note),
+                        checked = state.blendOn,
+                        onClick = {
+                            haptics.performContextClick()
+                            onBlendChange(!state.blendOn)
+                        },
+                        trailing = {
+                            Switch(
+                                checked = state.blendOn,
+                                onCheckedChange = null,
+                                modifier = Modifier.handPointer(),
+                            )
+                        },
+                    )
+                }
+            }
+        }
         ExperimentalFeaturesGroup(
             state = state,
             onDownload = onDownload,

@@ -109,7 +109,7 @@ class AppleMusicMedia3Player(
     private val startPlay = MusicKitStartPlay()
     private var requestedStartPositionMs = 0L
     private var prepareIssuedEpoch: Long? = null
-    private var requestedRepeatMode: Int? = null
+    private var requestedRepeatMode: Int = Player.REPEAT_MODE_OFF
     private var observationSequence = 0L
     private var seekingSinceMs: Long? = null
 
@@ -139,13 +139,23 @@ class AppleMusicMedia3Player(
             }
             val identity = item.identity()
             onPlayerThread {
+                val permitted = completionPermitted()
                 endGate.onItemEnded(
                     item = identity,
                     endPositionMs = end,
                     nowMs = SystemClock.elapsedRealtime(),
-                    permitted = completionPermitted()
+                    permitted = permitted
                 )
                 publish()
+                if (BuildConfig.DEBUG) {
+                    Log.i(
+                        "YoinPlaylistProbe",
+                        "apple_end_check item=${identity?.catalogId} perm=$permitted " +
+                            "cand=${endGate.hasCandidate} ended=${endGate.ended} " +
+                            "cur=${controller.currentItem?.item?.subscriptionStoreId} " +
+                            "st=${controller.playbackState} buf=${controller.isBuffering}"
+                    )
+                }
             }
         }
         override fun onMetadataUpdated(c: MediaPlayerController, item: PlayerQueueItem) = publish()
@@ -708,9 +718,14 @@ class AppleMusicMedia3Player(
                 }
             }
             mediaItemIndex == order.currentIndex -> if (positionMs != C.TIME_UNSET && controller.canSeek()) {
-                startPosition.begin(endGate.queueEpoch, targetPosition, controller.currentItem?.identity())
-                seekingSinceMs = SystemClock.elapsedRealtime()
-                publish()
+                if (preparing || !startPosition.confirmed) {
+                    startPosition.begin(endGate.queueEpoch, targetPosition, controller.currentItem?.identity())
+                    seekingSinceMs = SystemClock.elapsedRealtime()
+                    publish()
+                } else {
+                    controller.seekToPosition(targetPosition)
+                    publish("seek")
+                }
             }
             // Another song: MusicKit goes to Apple for its stream and key.
             mediaItemIndex > order.currentIndex -> {
@@ -732,6 +747,7 @@ class AppleMusicMedia3Player(
     override fun handleStop(): ListenableFuture<*> {
         preparing = false
         desiredPlay = false
+        failure = null
         playRequest.clear()
         musicKitToken.dropWaiting()
         endGate.invalidate(nativeQueueIds())
@@ -744,6 +760,7 @@ class AppleMusicMedia3Player(
         handler.removeCallbacks(prepareTimeout)
         queuePrepared = false
         controller.stop()
+        publish("stop")
         return Futures.immediateVoidFuture()
     }
     override fun handleRelease(): ListenableFuture<*> {

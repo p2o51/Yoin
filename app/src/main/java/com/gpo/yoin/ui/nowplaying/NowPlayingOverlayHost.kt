@@ -76,6 +76,7 @@ import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.blend.AddToBlendSheet
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.ShowAppNotices
@@ -138,6 +139,7 @@ fun NowPlayingOverlayHost(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onBlendClick: ((String) -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     // Where the panel's live travel is published for the content beside it
     // (see NowPlayingPanelMotion / besideNowPlayingPanel).
@@ -925,6 +927,7 @@ fun NowPlayingOverlayHost(
                         onAlbumClick = onAlbumClick,
                         onArtistClick = onArtistClick,
                         onPlaylistClick = onPlaylistClick,
+                        onBlendClick = onBlendClick,
                         onDismiss = closeNowPlaying,
                         // YOI-65: in Focus the pull itself never fades the ink or hands its cover over (Rebecca,
                         // build 43: the two covers showed at once, then a hard cut to the app's focus card and
@@ -1241,6 +1244,16 @@ fun BoxScope.NowPlayingAccessories(
     val keepSheet by viewModel.keepSheet.collectAsState()
     keepSheet?.let { keep ->
         TemporaryKeepSheet(keep = keep, onKeep = viewModel::keep, onDismiss = viewModel::closeKeep)
+    }
+
+    val addToBlendTarget by container.blendQuickAdd.pendingTarget.collectAsState()
+    addToBlendTarget?.let { target ->
+        AddToBlendSheet(
+            target = target,
+            container = container,
+            onMessage = viewModel::postMessage,
+            onDismiss = container.blendQuickAdd::dismiss,
+        )
     }
 
     val picker by viewModel.playlistPicker.collectAsState()

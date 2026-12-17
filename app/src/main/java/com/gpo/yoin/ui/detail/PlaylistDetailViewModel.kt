@@ -424,6 +424,8 @@ class PlaylistDetailViewModel(
         )
     }
 
+    fun getPlaylist(): Playlist? = lastRead
+
     class Factory(
         private val playlistId: String,
         private val container: AppContainer,
