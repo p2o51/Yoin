@@ -74,6 +74,13 @@ final class ShareToInbox {
             let importer = audioFiles()
             Task {
                 for file in files {
+                    // A screenshot or photo (YOI-97): kept as a picture and read on the device.
+                    if file.url.lastPathComponent.hasPrefix(OpenInInbox.imagePrefix) {
+                        if case .kept = await InboxImages.shared.importFile(file.url, name: file.name, origin: .shared,
+                                                                            move: true) { continue }
+                        onRefused(.fileUnreadable)
+                        continue
+                    }
                     let imported = await importer.importFile(file.url, name: file.name, move: true)
                     if let why = ShareRefusal(imported) { onRefused(why) }
                 }

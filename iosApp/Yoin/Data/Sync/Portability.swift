@@ -201,6 +201,10 @@ struct CatalogTrack: Hashable, Sendable {
     var track: MatchTrack
     var albumProvider: String?
     var albumId: String?
+    /// A public cover URL (Apple Music, Spotify), when the search said one: the Inbox's pictures show it (YOI-97).
+    var artwork: String? = nil
+    /// A Subsonic cover id, drawn only through that server's own client.
+    var coverId: String? = nil
 
     /// `provider:rawId` → its parts.
     var provider: String { String(track.id.prefix { $0 != ":" }) }

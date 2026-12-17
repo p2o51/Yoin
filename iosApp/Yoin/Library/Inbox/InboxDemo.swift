@@ -111,6 +111,12 @@ enum InboxDemo {
     static func book(_ mode: String) -> InboxBook {
         guard mode != "empty" else { return InboxBook() }
         // `originals` (Inbox phase 2): a few rows, and the entries with audio of their own on top.
+        // `pictures` (YOI-97): the few rows, and screenshots and a photo already read (InboxImagesDemo).
+        if mode == "pictures" {
+            var book = book("few")
+            InboxImagesDemo.add(to: &book, accounts: accounts)
+            return book
+        }
         if mode == "originals" {
             var book = book("few")
             InboxOriginalsDemo.add(to: &book, accounts: accounts)
