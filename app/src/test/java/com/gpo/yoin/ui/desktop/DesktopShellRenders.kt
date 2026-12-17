@@ -6,36 +6,55 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
 import com.gpo.yoin.data.local.ActivityActionType
@@ -45,14 +64,16 @@ import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.ui.component.NoteDraftState
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.BarPlaySplitActions
+import com.gpo.yoin.ui.component.NoteDraftState
+import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
-import com.gpo.yoin.ui.detail.DetailHostMode
-import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.detail.AlbumDetailUiState
 import com.gpo.yoin.ui.detail.AlbumScrapbookUiState
 import com.gpo.yoin.ui.detail.AlbumSong
+import com.gpo.yoin.ui.detail.DetailHostMode
+import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.detail.buildAlbumScrapbook
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
@@ -75,6 +96,10 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -125,6 +150,142 @@ class DesktopShellRenders {
 
     @Config(qualifiers = "w1920dp-h800dp-night-hdpi")
     @Test fun barDark() = renderBars("dark")
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-hdpi")
+    @Test fun d8Light() = renderD8("light")
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-night-hdpi")
+    @Test fun d8Dark() = renderD8("dark")
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-hdpi")
+    @Test fun d8ShortcutLight() = renderD8Shortcut("light")
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-night-hdpi")
+    @Test fun d8ShortcutDark() = renderD8Shortcut("dark")
+
+    /**
+     * D8 (owner 2026-12-16), in Chinese, in the whole window: the album page's one-time hint (and the page 3 s later,
+     * without it); the bar's ring and heart tips on hover; the panel arrow's tip with its shortcut beside the name; the
+     * rating toast before (the line 「已评 8.6：灯塔」) and after (the badge and the title; the empty badge unrated).
+     * Files are `<YOIN_RENDER_OUT>/d8-<item>-<what>-<theme>.png`.
+     */
+    private fun renderD8(theme: String) {
+        val dir = out
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        dir!!.mkdirs()
+        val host = SnackbarHostState()
+        var scope: CoroutineScope? = null
+        var shownTip by mutableStateOf<ShownTip?>(null)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            scope = rememberCoroutineScope()
+            CompositionLocalProvider(
+                LocalMotionProfile provides MotionProfile.Full,
+                LocalHomeGreetingOverride provides "晚上好",
+            ) {
+                YoinTheme {
+                    ProvidePreviewWindow(widthDp = 1280, heightDp = 800) {
+                        Box(Modifier.fillMaxSize()) {
+                            Shell(Scene.Album)
+                            YoinSnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
+                            shownTip?.let { TipAt(it) }
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_200L)
+        save(dir, "d8-2-album-hint-$theme")
+        rule.mainClock.advanceTimeBy(3_000L)
+        save(dir, "d8-2-album-hint-gone-$theme")
+
+        // Each tip on a mouse's hover. The real tip is a popup window, which Robolectric can't capture: once the hover
+        // has opened it (a second root), the same words in the same style are drawn where it sits ([TipAt]).
+        fun hoverTip(anchor: SemanticsNodeInteraction, text: String, shortcut: String?, name: String) {
+            anchor.performMouseInput { moveTo(center) }
+            rule.mainClock.advanceTimeBy(1_500L)
+            assertEquals("the tip opens on hover", 2, rule.onAllNodes(isRoot()).fetchSemanticsNodes().size)
+            shownTip = ShownTip(text, shortcut, anchor.fetchSemanticsNode().boundsInRoot)
+            rule.mainClock.advanceTimeBy(100L)
+            save(dir, name)
+            shownTip = null
+        }
+        hoverTip(rule.onNodeWithTag(DesktopBarTags.RING), "你的评分 9.2\n长按评分或清除", null, "d8-3-tooltip-score-$theme")
+        hoverTip(rule.onNodeWithTag(DesktopBarTags.HEART), "取消喜欢\n长按添加到播放列表", null, "d8-3-tooltip-heart-$theme")
+        hoverTip(
+            rule.onAllNodesWithContentDescription("打开歌词、关于和笔记").onFirst(),
+            "打开歌词、关于和笔记",
+            "Ctrl ⇧ P",
+            "d8-4-tooltip-shortcut-in-bar-$theme",
+        )
+        rule.onAllNodesWithText("Morning Static").onFirst().performMouseInput { moveTo(center) }
+        rule.mainClock.advanceTimeBy(1_000L)
+
+        fun toast(name: String, show: suspend SnackbarHostState.() -> Unit) {
+            rule.runOnIdle { scope!!.launch { host.show() } }
+            rule.mainClock.advanceTimeBy(900L)
+            save(dir, "d8-1-rating-toast-$name-$theme")
+            rule.runOnIdle { host.currentSnackbarData?.dismiss() }
+            rule.mainClock.advanceTimeBy(900L)
+        }
+        toast("before") { showSnackbar("已评 8.6：灯塔") }
+        toast("after") { showDesktopRated(8.6f, "灯塔") }
+        toast("after-unrated") { showDesktopRated(null, "灯塔") }
+    }
+
+    /**
+     * D8 item 4: one key's tooltip as it was (the shortcut joined to the name with a dot: 「打开歌词、关于和笔记 · Ctrl ⇧ P」)
+     * and as it is (the name, then the shortcut on its own, dimmer). `d8-4-tooltip-shortcut-{before,after}-<theme>.png`.
+     */
+    private fun renderD8Shortcut(theme: String) {
+        val dir = out
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        dir!!.mkdirs()
+        var shownTip by mutableStateOf<ShownTip?>(null)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
+                YoinTheme {
+                    val room = desktopShellColors(MaterialTheme.colorScheme)
+                    shownTip?.let { tip -> Box(Modifier.fillMaxSize().zIndex(1f)) { TipAt(tip) } }
+                    Box(Modifier.fillMaxSize().background(room.window), contentAlignment = Alignment.Center) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(DesktopShellMetrics.RoomCorner))
+                                .background(room.room)
+                                .padding(horizontal = 160.dp, vertical = 72.dp),
+                            horizontalArrangement = Arrangement.spacedBy(360.dp),
+                        ) {
+                            Box(Modifier.testTag("before")) {
+                                // The tooltip as 0ae0ee1de found it: BarTooltip(text = "$label  ·  $shortcut").
+                                BarTool(icon = YoinSymbols.EditNote, label = "打开歌词、关于和笔记  ·  Ctrl ⇧ P", onClick = {})
+                            }
+                            Box(Modifier.testTag("after")) {
+                                BarTool(icon = YoinSymbols.EditNote, label = "打开歌词、关于和笔记", shortcut = "Ctrl ⇧ P", onClick = {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(500L)
+        for (which in listOf("before", "after")) {
+            val anchor = rule.onNodeWithTag(which)
+            anchor.performMouseInput { moveTo(center) }
+            rule.mainClock.advanceTimeBy(1_500L)
+            assertEquals("the tip opens on hover", 2, rule.onAllNodes(isRoot()).fetchSemanticsNodes().size)
+            shownTip = if (which == "before") {
+                ShownTip("打开歌词、关于和笔记  ·  Ctrl ⇧ P", null, anchor.fetchSemanticsNode().boundsInRoot)
+            } else {
+                ShownTip("打开歌词、关于和笔记", "Ctrl ⇧ P", anchor.fetchSemanticsNode().boundsInRoot)
+            }
+            rule.mainClock.advanceTimeBy(100L)
+            save(dir, "d8-4-tooltip-shortcut-$which-$theme")
+            shownTip = null
+            rule.onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(Offset(2f, 2f)) }
+            rule.mainClock.advanceTimeBy(1_000L)
+        }
+    }
 
     /**
      * The playback bar alone, on its room, at the bar widths of 960, 1280 and 1920 windows: playing
@@ -328,6 +489,7 @@ class DesktopShellRenders {
                             rating = 9.2f,
                             isStarred = true,
                             canLike = true,
+                            canAddToPlaylist = true,
                             isPlaying = true,
                             durationMs = pages.state.durationMs,
                         ),
@@ -389,6 +551,49 @@ class DesktopShellRenders {
             onRetry = {},
             scrapbook = AlbumScrapbookUiState.Ready(book),
         )
+    }
+
+    /** A tip to draw in the window, over [anchor] (root px): BarTooltip's [text] and [shortcut]. */
+    private data class ShownTip(val text: String, val shortcut: String?, val anchor: Rect)
+
+    /**
+     * M3's PlainTooltip as BarTooltip fills it, drawn in the window above [tip]'s anchor: the container's shape and
+     * colours, 8 × 4dp padding, 40–200dp wide, bodySmall, 4dp over the anchor and centred on it.
+     */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun TipAt(tip: ShownTip) {
+        Layout(
+            content = {
+                Surface(
+                    shape = TooltipDefaults.plainTooltipContainerShape,
+                    color = TooltipDefaults.plainTooltipContainerColor,
+                    contentColor = TooltipDefaults.plainTooltipContentColor,
+                ) {
+                    Box(Modifier.sizeIn(minWidth = 40.dp, maxWidth = 200.dp, minHeight = 24.dp).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodySmall) {
+                            if (tip.shortcut == null) {
+                                Text(tip.text)
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(tip.text)
+                                    Text(tip.shortcut, modifier = Modifier.alpha(0.72f))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) { measurables, constraints ->
+            val placeable = measurables.first().measure(Constraints())
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                val x = (tip.anchor.center.x - placeable.width / 2f).roundToInt()
+                    .coerceIn(0, (constraints.maxWidth - placeable.width).coerceAtLeast(0))
+                val y = (tip.anchor.top - 4.dp.toPx() - placeable.height).roundToInt()
+                placeable.place(x, y)
+            }
+        }
     }
 
     private fun save(dir: File, name: String) {

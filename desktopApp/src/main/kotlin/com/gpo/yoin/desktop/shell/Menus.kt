@@ -235,6 +235,10 @@ fun itemMenu(
     anchor: String? = null,
     /** Opened on the item's own page (Rename's popover then hangs under the page title). */
     onItsPage: Boolean = false,
+    /** The page's own actions, a first group (the album page's ⋯: Open / Close scrapbook). */
+    pageActions: List<MenuAction> = emptyList(),
+    /** Play / Shuffle / Open; the page's ⋯ leaves them out (Play and Shuffle sit beside it). */
+    withPlay: Boolean = true,
 ): MenuSpec {
     val item = app.shownPlaylist(item0)
     val kindLabel = when (item.kind) {
@@ -247,12 +251,17 @@ fun itemMenu(
     return MenuSpec(
         at,
         MenuHeader(item.coverUrl, item.title, listOfNotNull(kindLabel, item.subtitle).joinToString(" · "), round = item.kind == ItemKind.ARTIST),
-        listOf(
-            listOf(
-                MenuAction(YoinSymbols.PlayFilled, l.play, RETURN_KEY) { playAll(false) },
-                MenuAction(YoinSymbols.Shuffle, l.shuffle) { playAll(true) },
-                MenuAction(YoinSymbols.OpenInFull, l.open) { app.open(item) },
-            ),
+        listOfNotNull(
+            pageActions.takeIf { it.isNotEmpty() },
+            if (withPlay) {
+                listOf(
+                    MenuAction(YoinSymbols.PlayFilled, l.play, RETURN_KEY) { playAll(false) },
+                    MenuAction(YoinSymbols.Shuffle, l.shuffle) { playAll(true) },
+                    MenuAction(YoinSymbols.OpenInFull, l.open) { app.open(item) },
+                )
+            } else {
+                null
+            },
             listOfNotNull(
                 MenuAction(YoinSymbols.SkipNext, l.playNext) { scope.launch { app.queueItem(item, next = true) } },
                 MenuAction(YoinSymbols.Queue, l.addToQueue) { scope.launch { app.queueItem(item, next = false) } },

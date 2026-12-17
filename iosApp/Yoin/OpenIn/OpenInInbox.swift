@@ -89,6 +89,9 @@ enum OpenInInbox {
         var name: String
     }
 
+    /// A picture's copy is named with this (YOI-97): the app takes it in as a picture, not as audio.
+    static let imagePrefix = "image-"
+
     /// The audio formats the Inbox keeps and iOS plays, by extension (Android's set without Ogg and Opus).
     static let audioFormats: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "alac", "aif", "aiff", "caf"]
     /// Audio Android keeps that iOS can't play: refused with a word of why ("iOS 暂不支持这种格式").

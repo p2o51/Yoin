@@ -152,7 +152,6 @@ import com.gpo.yoin.desktop.res.nothing_playing
 import com.gpo.yoin.desktop.res.rate_drag_up
 import com.gpo.yoin.desktop.res.rate_release
 import com.gpo.yoin.desktop.res.rate_release_clear
-import com.gpo.yoin.desktop.res.snack_rated
 import com.gpo.yoin.desktop.res.snack_rating_cleared
 import com.gpo.yoin.desktop.res.snack_rating_restored
 import com.gpo.yoin.desktop.res.snack_undo
@@ -587,7 +586,6 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
     val currentItem by rememberUpdatedState(item)
     val currentScore by rememberUpdatedState(score)
     val texts = RateTexts(
-        rated = stringResource(Res.string.snack_rated, "\u0001", "\u0002"),
         cleared = stringResource(Res.string.snack_rating_cleared),
         restored = stringResource(Res.string.snack_rating_restored),
         undo = stringResource(Res.string.snack_undo),
@@ -599,7 +597,8 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
         when (o) {
             is RateOutcome.Rated -> {
                 app.rate(it, o.score)
-                app.showSnack(t.rated.replace("\u0001", ratingLabel(o.score).orEmpty()).replace("\u0002", it.track.title))
+                // D8: the score badge and the title (it said "Rated 8.6 · title").
+                app.showSnack(it.track.title, badge = com.gpo.yoin.desktop.app.ScoreBadge(o.score))
             }
             RateOutcome.Cleared -> {
                 val prev = currentScore
@@ -642,7 +641,7 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
     )
 }
 
-private data class RateTexts(val rated: String, val cleared: String, val restored: String, val undo: String)
+private data class RateTexts(val cleared: String, val restored: String, val undo: String)
 
 /**
  * The ring over the heart with the hold gesture and the rising bar, without the app (UI tests drive it

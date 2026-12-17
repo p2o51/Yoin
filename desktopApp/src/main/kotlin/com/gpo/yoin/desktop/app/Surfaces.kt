@@ -154,9 +154,14 @@ data class Snack(
     val id: Long = System.nanoTime(),
     /** How long it shows; null = the usual 4 s (6 s with an action). */
     val holdMs: Long? = null,
+    /** A score badge in the cover's place (D8: a rating's toast is the badge and the song's title). */
+    val badge: ScoreBadge? = null,
 ) {
     val showMs: Long get() = holdMs ?: if (action != null) 6_000L else 4_000L
 }
+
+/** A toast's score badge: the score cookie with [score]; null draws the empty (unrated) mould. */
+data class ScoreBadge(val score: Float?)
 
 /** A first-run rich tip, anchored to what it explains (a ring on it). */
 data class RichTipSpec(
