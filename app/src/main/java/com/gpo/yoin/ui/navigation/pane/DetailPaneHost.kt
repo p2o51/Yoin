@@ -274,6 +274,15 @@ fun DetailPaneHost(
                         onAddToPlaylist = onAddToPlaylist,
                     )
                 }
+                entry<DetailPaneRoute.Blend> { route ->
+                    BlendPaneEntry(
+                        route = route,
+                        app = app,
+                        playback = playback,
+                        onBack = onPopEntry,
+                        onMessage = onMessage,
+                    )
+                }
             },
         )
     }

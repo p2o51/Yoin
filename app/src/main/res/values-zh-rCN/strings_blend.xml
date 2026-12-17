@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="blend_tab">Blend</string>
+    <string name="blend_new_button">新建 Blend</string>
+    <string name="blend_empty_title">跨音源自由混编</string>
+    <string name="blend_empty_body">把 Apple Music 与 Navidrome 的歌单和单曲编排在同一个列表里播放，不会改动原歌单。</string>
+    <string name="blend_empty_cta">创建第一个 Blend</string>
+
+    <string name="blend_create_title">新建 Blend</string>
+    <string name="blend_rename_title">重命名 Blend</string>
+    <string name="blend_title_placeholder">Blend 名称</string>
+    <string name="blend_create_confirm">创建</string>
+    <string name="blend_rename_confirm">保存</string>
+    <string name="blend_cancel">取消</string>
+    <string name="blend_delete_title">删除此 Blend？</string>
+    <string name="blend_delete_body">这会从 Yoin 中移除「%1$s」，不会影响任何音源里的原歌单和歌曲。</string>
+    <string name="blend_delete_confirm">删除</string>
+
+    <string name="blend_menu_rename">重命名</string>
+    <string name="blend_menu_delete">删除</string>
+    <string name="blend_menu_refresh">刷新跟随歌单</string>
+    <string name="blend_menu_more">更多选项</string>
+    <string name="blend_menu_add">加入 Blend</string>
+
+    <plurals name="blend_track_count">
+        <item quantity="other">%1$d 首歌曲</item>
+    </plurals>
+    <plurals name="blend_block_count">
+        <item quantity="other">%1$d 个区块</item>
+    </plurals>
+    <plurals name="blend_source_count">
+        <item quantity="other">%1$d 个音源</item>
+    </plurals>
+    <plurals name="blend_skipped_count">
+        <item quantity="other">已跳过 %1$d 首</item>
+    </plurals>
+
+    <string name="blend_refreshed_just_now">刚刚同步</string>
+    <string name="blend_refreshed_minutes_ago">%1$d 分钟前同步</string>
+    <string name="blend_refreshed_hours_ago">%1$d 小时前同步</string>
+    <string name="blend_refreshed_days_ago">%1$d 天前同步</string>
+
+    <string name="blend_detail_not_found">此 Blend 已不存在。</string>
+    <string name="blend_detail_empty_title">这个 Blend 还是空的</string>
+    <string name="blend_detail_empty_body">从已连接的 Apple Music 或 Navidrome 账号里添加歌单或单曲。</string>
+    <string name="blend_detail_add_music">添加音乐</string>
+    <string name="blend_detail_play">播放</string>
+    <string name="blend_detail_shuffle">随机</string>
+    <string name="blend_detail_add">添加</string>
+    <string name="blend_detail_reorder">排序区块</string>
+    <string name="blend_detail_reorder_done">完成</string>
+    <string name="blend_detail_reorder_hint">拖动把手或使用上下箭头调整歌单与单曲顺序。</string>
+    <string name="blend_detail_move_up">上移</string>
+    <string name="blend_detail_move_down">下移</string>
+    <string name="blend_detail_drag_handle">拖动排序</string>
+
+    <string name="blend_block_unlink">拆为独立单曲（解除跟随）</string>
+    <string name="blend_block_remove_playlist">移除此歌单块</string>
+    <string name="blend_block_remove_track">从 Blend 移除</string>
+    <string name="blend_block_skip_track">在此 Blend 中跳过</string>
+    <string name="blend_block_restore_track">恢复</string>
+    <string name="blend_block_unavailable_profile">来源账号已从此设备移除</string>
+    <string name="blend_block_unavailable_provider">此音源暂不支持在 Blend 中播放</string>
+    <string name="blend_block_unavailable_snackbar">此歌曲的来源账号当前不可用，无法播放。</string>
+
+    <string name="blend_msg_created">已创建「%1$s」</string>
+    <string name="blend_msg_renamed">已重命名为「%1$s」</string>
+    <string name="blend_msg_deleted">已删除「%1$s」</string>
+    <string name="blend_msg_unlinked">已拆分为 %1$d 首独立单曲</string>
+    <string name="blend_msg_refreshed_updated">已同步 %1$d 个歌单</string>
+    <string name="blend_msg_refreshed_up_to_date">跟随歌单均已是最新</string>
+    <string name="blend_msg_refreshed_empty">没有需要刷新的跟随歌单</string>
+    <string name="blend_msg_added_track">已加入「%1$s」</string>
+    <string name="blend_msg_added_playlist">已加入歌单（共 %1$d 首）</string>
+    <string name="blend_msg_unsupported_provider">暂不支持将 Spotify 内容加入 Blend</string>
+    <string name="blend_msg_add_failed">加入 Blend 失败</string>
+    <string name="blend_msg_no_playable">当前 Blend 中没有可播放的歌曲</string>
+
+    <string name="blend_picker_title">添加到 Blend</string>
+    <string name="blend_picker_tab_playlists">歌单</string>
+    <string name="blend_picker_tab_songs">歌曲</string>
+    <string name="blend_picker_search_playlists">筛选歌单</string>
+    <string name="blend_picker_search_songs">在此账号中搜索歌曲</string>
+    <string name="blend_picker_spotify_unsupported">暂不支持 Spotify（受 Spotify 客户端播放限制）</string>
+    <string name="blend_picker_no_accounts">请先连接 Apple Music 或 Navidrome 账号后再添加音乐。</string>
+    <string name="blend_picker_empty_playlists">此账号下暂无歌单。</string>
+    <string name="blend_picker_empty_songs">暂无歌曲，试试按歌名或艺人搜索。</string>
+    <string name="blend_picker_load_error">无法从此账号加载内容。</string>
+    <string name="blend_picker_retry">重试</string>
+    <string name="blend_picker_add_cd">加入 Blend</string>
+    <string name="blend_picker_added_cd">已添加</string>
+
+    <string name="blend_chooser_title">加入 Blend</string>
+    <string name="blend_chooser_new">新建 Blend</string>
+    <string name="blend_chooser_empty">先创建一个 Blend 来保存内容。</string>
+
+    <string name="blend_provider_apple_music">Apple Music</string>
+    <string name="blend_provider_subsonic">Navidrome</string>
+    <string name="blend_provider_spotify">Spotify</string>
+    <string name="blend_unknown_artist">未知艺人</string>
+</resources>

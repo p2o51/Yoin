@@ -46,8 +46,11 @@ import androidx.room.RoomDatabase
         InboxPlaylistMatchRow::class,
         InboxOriginalRow::class,
         InboxImageRow::class,
+        BlendEntity::class,
+        BlendBlockEntity::class,
+        BlendBlockTrackEntity::class,
     ],
-    version = INBOX_IMAGE_FROM + 1,
+    version = BLEND_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {
@@ -116,6 +119,8 @@ abstract class YoinDatabase : RoomDatabase() {
     abstract fun echoesDao(): EchoesDao
 
     abstract fun inboxDao(): InboxDao
+
+    abstract fun blendDao(): BlendDao
 
     abstract fun syncDomainDao(): com.gpo.yoin.data.sync.domain.SyncDomainDao
 }
