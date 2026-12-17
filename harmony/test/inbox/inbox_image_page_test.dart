@@ -1,5 +1,7 @@
 // The Inbox's pictures (YOI-97): the scrapbook (drop area, day header, a picture taped down with its found song
 // stuck on it) and an opened picture (privacy line, 认出的歌 / 待确认 / 没找到, 选词 opening into the word tiles).
+// The picture has no search of its own: 「Yoin 搜索」 and the field at the bottom hand their words to Yoin's one
+// search (Library's), already searching, and the page goes.
 // The widget tests always run. Screenshots, off by default:
 //
 //   flutter test test/inbox/inbox_image_page_test.dart \
@@ -7,6 +9,7 @@
 //
 // write PNGs of each on a phone (412 × 915) and a wide window (1280 × 800), light and dark, English and Chinese.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -26,7 +29,11 @@ import 'package:yoin/data/inbox/inbox_repository.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/inbox/image/inbox_image_page.dart';
 import 'package:yoin/inbox/inbox_pane.dart';
+import 'package:yoin/library/library_search.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/shell/desktop_shortcuts.dart';
+import 'package:yoin/shell/shell_state.dart';
+import 'package:yoin/shell/yoin_section.dart';
 import 'package:yoin/theme/theme.dart';
 
 import '../support/fake_playback_engine.dart';
@@ -91,7 +98,12 @@ Future<(String, List<OcrLine>)> _screenshot(Directory dir, String name, List<Str
 /// The Inbox with a screenshot whose song was found, one with a likely one and one not found, and a song row.
 Future<(InboxRepository, String)> _fill(Directory dir) async {
   var seq = 0;
-  var clock = DateTime.now().millisecondsSinceEpoch - 2 * 3600 * 1000;
+  // Two hours ago, but never before today's midnight: the pieces sit under Today whatever the hour the test runs.
+  final now = DateTime.now();
+  var clock = math.max(
+    now.millisecondsSinceEpoch - 2 * 3600 * 1000,
+    DateTime(now.year, now.month, now.day).millisecondsSinceEpoch,
+  );
   final repository = InboxRepository(
     MemoryInboxBookStorage(),
     // Ids that lean both ways as far as Android's do (±1.1°, ±1.65°): what the scrapbook looks like.
@@ -254,6 +266,74 @@ void main() {
     expect(find.text('Check these'), findsNothing);
   });
 
+  group("Yoin's one search", () {
+    /// The picture opened over a stand-in for the shell, so the hand-off has a page to leave.
+    Future<(ProviderContainer, String)> open(WidgetTester tester) async {
+      final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+      tester.view.physicalSize = _phone * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(repository, const Scaffold(body: Text('shell'))));
+      final container = ProviderScope.containerOf(tester.element(find.text('shell')));
+      tester.state<NavigatorState>(find.byType(Navigator)).push(
+        MaterialPageRoute<void>(builder: (_) => InboxImagePage(entryId: found)),
+      );
+      await settle(tester);
+      expect(find.byType(InboxImagePage), findsOneWidget);
+      return (container, found);
+    }
+
+    void expectHandedOver(ProviderContainer container, String words, int requestsBefore) {
+      expect(find.byType(InboxImagePage), findsNothing, reason: 'the page goes');
+      final search = container.read(librarySearchProvider);
+      expect(search.query, words, reason: 'prefilled');
+      expect(search.searched, words, reason: 'and searching already');
+      expect(container.read(shellSectionProvider), YoinSection.library);
+      expect(container.read(librarySearchRequestsProvider), requestsBefore + 1, reason: "Library opens its search");
+    }
+
+    testWidgets('should_handThePickedWords_toYoinsOneSearch_when_yoinSearchTapped', (tester) async {
+      final (container, _) = await open(tester);
+      final before = container.read(librarySearchRequestsProvider);
+      final pick = find.byKey(const ValueKey('inbox-image-pick-words'));
+      await tester.scrollUntilVisible(pick, 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(pick);
+      await settle(tester, 5);
+      final tile = find.text('晴天').last;
+      await tester.ensureVisible(tile);
+      await settle(tester, 3);
+      await tester.tap(tile);
+      await settle(tester, 3);
+      final yoin = find.byKey(const ValueKey('inbox-image-yoin-search'));
+      await tester.ensureVisible(yoin);
+      await settle(tester, 3);
+      await tester.tap(yoin);
+      await settle(tester);
+      expectHandedOver(container, '晴天', before);
+      expect(find.text('No songs found'), findsNothing, reason: 'no results under the picker');
+    });
+
+    testWidgets('should_handTheDockWords_trimmed_toYoinsOneSearch_andIgnoreBlank', (tester) async {
+      final (container, _) = await open(tester);
+      final before = container.read(librarySearchRequestsProvider);
+      final dock = find.descendant(
+        of: find.byKey(const ValueKey('inbox-image-search-dock')),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(dock, '   ');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      expect(find.byType(InboxImagePage), findsOneWidget, reason: 'blank words do nothing');
+      expect(container.read(librarySearchProvider).query, isEmpty);
+      expect(container.read(librarySearchRequestsProvider), before);
+
+      await tester.enterText(dock, '  七里香 周杰伦 ');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settle(tester);
+      expectHandedOver(container, '七里香 周杰伦', before);
+    });
+  });
+
   group('screenshots', skip: _dir.isEmpty ? 'set YOIN_SCREENSHOT_DIR to write them' : null, () {
     setUpAll(_loadFonts);
 
@@ -310,8 +390,14 @@ void main() {
                 final pick = find.byKey(const ValueKey('inbox-image-pick-words'));
                 await tester.scrollUntilVisible(pick, 200, scrollable: find.byType(Scrollable).first);
                 await tester.tap(pick);
-                await tester.pump(const Duration(milliseconds: 500));
-                await tester.tap(find.text('晴天').last);
+                await settle(tester, 5);
+                // A word picked, and 「Yoin 搜索」 (it hands them to Yoin's one search) in view.
+                final tile = find.text('晴天').last;
+                await tester.ensureVisible(tile);
+                await settle(tester, 3);
+                await tester.tap(tile);
+                await settle(tester, 3);
+                await tester.ensureVisible(find.byKey(const ValueKey('inbox-image-yoin-search')));
               },
             );
           });
