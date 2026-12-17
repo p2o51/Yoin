@@ -235,6 +235,14 @@ internal val WideCard = CardSpec(
 )
 
 /**
+ * The same card in a tall Medium window (a tablet held upright): a 440 dp cover, the title a size up and allowed
+ * a third line, the words on a narrower column (tighter sides, a smaller emblem) so the title keeps its width.
+ */
+internal val WideTallCard = WideCard.copy(
+    text = 12.dp, title = 30f, label = 14.5f, emblem = 56.dp, titleLines = 3, excerptLines = 7, textTop = 30.dp,
+)
+
+/**
  * A tall portrait card. The cover to the card's edges on top, taking every dp the words leave; under it the
  * day, the title with the score beside it, the album and artist, and the quote (or the songs scored).
  */

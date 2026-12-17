@@ -118,6 +118,11 @@ internal class DeckLayout(
     val top: Dp,
     val gap: Dp,
     val full: CardSpec,
+    /**
+     * A tall Medium window: the cards before and after the one in focus both show at the page's edges (just under
+     * the bar, and at the foot), at the next card's size and veil, so the page reads as a stream.
+     */
+    val peekBoth: Boolean = false,
 ) {
     val step: Dp get() = ch * DeckShrink + peek
 
@@ -155,9 +160,28 @@ internal fun deckLayout(width: Dp, height: Dp): DeckLayout {
     val cw = (colW * 0.44f).coerceIn(168.dp, 232.dp)
     val roomy = cw >= 200.dp
     val textGap = if (roomy) 28.dp else 18.dp
+    val bar = 96.dp
+    if (height > width) {
+        // upright (800 x 1280): a bigger card on its side, 48 dp from each edge (at most 760 wide), its cover a
+        // 416 square (440 left the words a column three characters wide: 小城女 / 孩的笨 / 拙勇气; 416 keeps five);
+        // the card before peeks 56 dp under the bar, the card after 56 dp at the foot, the one in focus centred
+        // between them
+        val fw = min(760.dp, width - 96.dp)
+        val fh = min(416.dp, fw - 288.dp)
+        val peek = 56.dp
+        val top = (height - peek - fh + bar + peek) / 2
+        return DeckLayout(
+            wide = true, columns = 2, listTop = 120.dp, side = side, colW = colW, colGap = colGap,
+            cw = cw, ch = cw / (if (roomy) 0.64f else 0.59f), peek = if (roomy) 12.dp else 10.dp,
+            sectionGap = if (roomy) 52.dp else 44.dp,
+            textGap = textGap, textW = colW - cw - textGap, roomy = roomy, thumb = if (roomy) 40.dp else 30.dp,
+            compact = if (roomy) RoomyCompact else PhoneCompact,
+            fw = fw, fh = fh, fx = (width - fw) / 2, bar = bar, top = top,
+            gap = height - peek - top - fh, full = WideTallCard, peekBoth = true,
+        )
+    }
     // the stream: one card on its side to a screen, centred on the fill, the next a sliver at the foot
     val fw = min(840.dp, width - 64.dp)
-    val bar = 96.dp
     val fh = min(fw * 0.5f, height - bar - 120.dp)
     val top = max(bar + 16.dp, (height - fh) / 2)
     return DeckLayout(
@@ -502,7 +526,9 @@ private fun OpenDeck(
             val d = k - p
             val ahead = max(d, 0f)
             val gone = clamp01(-d)
-            val ss = 1f - 0.06f * min(ahead, 1f) - 0.1f * gone
+            // the stream shrinks the next card a little; a card leaving shrinks more and fades, unless the page shows
+            // both neighbours, where the one before waits like the one after
+            val ss = if (l.peekBoth) 1f - 0.06f * min(kotlin.math.abs(d), 1f) else 1f - 0.06f * min(ahead, 1f) - 0.1f * gone
             val sw = l.fw * ss
             val sh = l.fh * ss
             val sx = l.fx + (l.fw - sw) / 2
@@ -527,13 +553,15 @@ private fun OpenDeck(
             val small = 1f - emphasized(phase(f, 0.3f, 0.22f))
             // a card that has left the top fades only once it is nearly there (and is solid all the flight back)
             val alpha = when {
+                l.peekBoth -> 1f
                 // folding, a card that had left the top is solid again before it shows under the bar
                 closing -> 1f - 0.85f * gone * clamp01((f - 0.75f) / 0.25f)
                 f >= 0.999f -> 1f - 0.85f * gone
                 else -> 1f
             }
-            // veiled as deep as it sits in the deck, then only as much as the stream's next card
-            val veilDepth = lerp(depth, 0.3f * min(ahead, 1f), emphasized(f))
+            // veiled as deep as it sits in the deck, then only as much as the stream's neighbours
+            val near = if (l.peekBoth) min(kotlin.math.abs(d), 1f) else min(ahead, 1f)
+            val veilDepth = lerp(depth, 0.3f * near, emphasized(f))
             if (!culled) {
                 Box(
                     Modifier

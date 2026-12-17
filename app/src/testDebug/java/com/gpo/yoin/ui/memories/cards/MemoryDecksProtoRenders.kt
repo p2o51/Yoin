@@ -145,6 +145,35 @@ class MemoryDecksProtoRenders {
     @Config(qualifiers = TabletLight)
     @Test fun tabletExpand2() = render("r4-expand-tablet-2") { MonthDecksProto(deck, December, open(0.5f)) }
 
+    // ── round 5, tablet portrait: the bigger card, both neighbours peeking ──
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5OpenLight() = render("r5-tablet-portrait-light-open") { MonthDecksProto(deck, December, open(1f, 2f)) }
+
+    @Config(qualifiers = TabletDark)
+    @Test fun r5OpenDark() = render("r5-tablet-portrait-dark-open") { MonthDecksProto(deck, December, open(1f, 2f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5FirstLight() = render("r5-tablet-portrait-light-first") { MonthDecksProto(deck, December, open(1f, 0f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5MidLight() = render("r5-tablet-portrait-light-mid") { MonthDecksProto(deck, December, open(1f, 2.45f)) }
+
+    @Config(qualifiers = TabletDark)
+    @Test fun r5MidDark() = render("r5-tablet-portrait-dark-mid") { MonthDecksProto(deck, December, open(1f, 2.45f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5EndLight() = render("r5-tablet-portrait-light-end-armed") { MonthDecksProto(deck, December, open(1f, 4f, pull = 72)) }
+
+    @Config(qualifiers = TabletDark)
+    @Test fun r5EndDark() = render("r5-tablet-portrait-dark-end-armed") { MonthDecksProto(deck, December, open(1f, 4f, pull = 72)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5Expand() = render("r5-tablet-portrait-light-expand") { MonthDecksProto(deck, December, open(0.5f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5Fold() = render("r5-tablet-portrait-light-fold") { MonthDecksProto(deck, December, open(0.6f, 4f, 30, closing = true)) }
+
     // ── tablet landscape (1280 × 800) ──
 
     @Config(qualifiers = LandLight)
