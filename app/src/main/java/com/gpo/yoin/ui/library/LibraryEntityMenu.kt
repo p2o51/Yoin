@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -41,8 +43,10 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.source.WebLinkKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.blend.canAddToBlend
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
@@ -65,6 +69,8 @@ sealed interface LibraryEntityMenuTarget {
     data class AlbumTarget(val album: Album, override val coverUrl: String?) : LibraryEntityMenuTarget
 
     data class ArtistTarget(val artist: Artist, override val coverUrl: String?) : LibraryEntityMenuTarget
+
+    data class PlaylistTarget(val playlist: Playlist, override val coverUrl: String?) : LibraryEntityMenuTarget
 }
 
 /**
@@ -98,18 +104,40 @@ internal fun LibraryEntityMenuSheet(
             target.artist.name,
             stringResource(R.string.library_kind_artist),
         )
+        is LibraryEntityMenuTarget.PlaylistTarget -> Quad(
+            WebLinkKind.Playlist,
+            target.playlist.id,
+            target.playlist.name,
+            target.playlist.owner,
+        )
     }
     val link = rememberDetailWebLink(container, kind, id.toString())
     val share = rememberDetailShare(container, kind, id.toString(), link)
     val context = LocalContext.current
     val openIn = openInLabel(link, context.resources)
+    val blendEnabled by container.blendLabsStore.enabled.collectAsState()
     val rows = listOfNotNull(
-        EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {
-            when (target) {
-                is LibraryEntityMenuTarget.AlbumTarget -> container.inboxQuickAdd.album(target.album)
-                is LibraryEntityMenuTarget.ArtistTarget ->
-                    container.inboxQuickAdd.artist(target.artist.id, target.artist.name, target.artist.coverArt)
+        (target as? LibraryEntityMenuTarget.PlaylistTarget)
+            ?.takeIf { canAddToBlend(blendEnabled, it.playlist.id.provider) }
+            ?.let { playlistTarget ->
+                EntityRow(stringResource(R.string.blend_menu_add), YoinSymbols.Waves) {
+                    container.blendQuickAdd.requestPlaylist(
+                        playlist = playlistTarget.playlist,
+                        profileId = container.profileManager.activeProfileId.value,
+                    )
+                }
+            },
+        if (target !is LibraryEntityMenuTarget.PlaylistTarget) {
+            EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {
+                when (target) {
+                    is LibraryEntityMenuTarget.AlbumTarget -> container.inboxQuickAdd.album(target.album)
+                    is LibraryEntityMenuTarget.ArtistTarget ->
+                        container.inboxQuickAdd.artist(target.artist.id, target.artist.name, target.artist.coverArt)
+                    is LibraryEntityMenuTarget.PlaylistTarget -> Unit
+                }
             }
+        } else {
+            null
         },
         EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) { share(title) },
         if (openIn != null && link != null) {
@@ -167,7 +195,11 @@ internal fun LibraryEntityMenuBody(
                 contentDescription = null,
                 modifier = Modifier.size(56.dp),
                 shape = if (target is LibraryEntityMenuTarget.ArtistTarget) CircleShape else YoinArtworkShapes.Thumb,
-                fallbackIcon = if (target is LibraryEntityMenuTarget.ArtistTarget) YoinSymbols.Artist else YoinSymbols.Album,
+                fallbackIcon = when (target) {
+                    is LibraryEntityMenuTarget.ArtistTarget -> YoinSymbols.Artist
+                    is LibraryEntityMenuTarget.PlaylistTarget -> YoinSymbols.Playlist
+                    is LibraryEntityMenuTarget.AlbumTarget -> YoinSymbols.Album
+                },
                 tonalElevation = 0.dp,
             )
             Spacer(modifier = Modifier.width(16.dp))

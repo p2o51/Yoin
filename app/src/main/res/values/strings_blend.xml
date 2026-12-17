@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="blend_tab">Blend</string>
+    <string name="blend_new_button">New Blend</string>
+    <string name="blend_empty_title">Mix across your music libraries</string>
+    <string name="blend_empty_body">Combine playlists and tracks from Apple Music and Navidrome into one list without changing the source playlists.</string>
+    <string name="blend_empty_cta">Create first Blend</string>
+
+    <string name="blend_create_title">New Blend</string>
+    <string name="blend_rename_title">Rename Blend</string>
+    <string name="blend_title_placeholder">Blend name</string>
+    <string name="blend_create_confirm">Create</string>
+    <string name="blend_rename_confirm">Save</string>
+    <string name="blend_cancel">Cancel</string>
+    <string name="blend_delete_title">Delete Blend?</string>
+    <string name="blend_delete_body">This removes \"%1$s\" from Yoin. Your original playlists and songs stay untouched.</string>
+    <string name="blend_delete_confirm">Delete</string>
+
+    <string name="blend_menu_rename">Rename</string>
+    <string name="blend_menu_delete">Delete</string>
+    <string name="blend_menu_refresh">Refresh playlists</string>
+    <string name="blend_menu_more">More options</string>
+    <string name="blend_menu_add">Add to Blend</string>
+
+    <plurals name="blend_track_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="blend_block_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="blend_source_count">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+    <plurals name="blend_skipped_count">
+        <item quantity="one">%1$d skipped</item>
+        <item quantity="other">%1$d skipped</item>
+    </plurals>
+
+    <string name="blend_refreshed_just_now">Synced just now</string>
+    <string name="blend_refreshed_minutes_ago">Synced %1$dm ago</string>
+    <string name="blend_refreshed_hours_ago">Synced %1$dh ago</string>
+    <string name="blend_refreshed_days_ago">Synced %1$dd ago</string>
+
+    <string name="blend_detail_not_found">This Blend is no longer available.</string>
+    <string name="blend_detail_empty_title">Nothing in this Blend yet</string>
+    <string name="blend_detail_empty_body">Add playlists or individual songs from any connected Apple Music or Navidrome account.</string>
+    <string name="blend_detail_add_music">Add music</string>
+    <string name="blend_detail_play">Play</string>
+    <string name="blend_detail_shuffle">Shuffle</string>
+    <string name="blend_detail_add">Add</string>
+    <string name="blend_detail_reorder">Reorder blocks</string>
+    <string name="blend_detail_reorder_done">Done</string>
+    <string name="blend_detail_reorder_hint">Drag handles or use arrows to arrange playlists and songs.</string>
+    <string name="blend_detail_move_up">Move up</string>
+    <string name="blend_detail_move_down">Move down</string>
+    <string name="blend_detail_drag_handle">Drag to reorder</string>
+
+    <string name="blend_block_unlink">Split into standalone songs</string>
+    <string name="blend_block_remove_playlist">Remove this playlist block</string>
+    <string name="blend_block_remove_track">Remove from Blend</string>
+    <string name="blend_block_skip_track">Skip in this Blend</string>
+    <string name="blend_block_restore_track">Restore</string>
+    <string name="blend_block_unavailable_profile">Source account removed from this device</string>
+    <string name="blend_block_unavailable_provider">Playback isn\'t supported for this service</string>
+    <string name="blend_block_unavailable_snackbar">This song can\'t play because its source account is unavailable.</string>
+
+    <string name="blend_msg_created">Created \"%1$s\"</string>
+    <string name="blend_msg_renamed">Renamed to \"%1$s\"</string>
+    <string name="blend_msg_deleted">Deleted \"%1$s\"</string>
+    <string name="blend_msg_unlinked">Converted to %1$d standalone songs</string>
+    <string name="blend_msg_refreshed_updated">Synced %1$d playlists</string>
+    <string name="blend_msg_refreshed_up_to_date">All followed playlists are up to date</string>
+    <string name="blend_msg_refreshed_empty">No followed playlists to refresh</string>
+    <string name="blend_msg_added_track">Added to \"%1$s\"</string>
+    <string name="blend_msg_added_playlist">Added playlist (%1$d songs)</string>
+    <string name="blend_msg_unsupported_provider">Spotify isn\'t supported in Blend yet</string>
+    <string name="blend_msg_add_failed">Couldn\'t add to Blend</string>
+    <string name="blend_msg_no_playable">No playable songs in this Blend</string>
+
+    <string name="blend_picker_title">Add to Blend</string>
+    <string name="blend_picker_tab_playlists">Playlists</string>
+    <string name="blend_picker_tab_songs">Songs</string>
+    <string name="blend_picker_search_playlists">Filter playlists</string>
+    <string name="blend_picker_search_songs">Search songs in this account</string>
+    <string name="blend_picker_spotify_unsupported">Spotify isn\'t supported yet due to Spotify client playback limits</string>
+    <string name="blend_picker_no_accounts">Connect an Apple Music or Navidrome account first to add music to a Blend.</string>
+    <string name="blend_picker_empty_playlists">No playlists found in this account.</string>
+    <string name="blend_picker_empty_songs">No songs found. Try searching by title or artist.</string>
+    <string name="blend_picker_load_error">Couldn\'t load from this account.</string>
+    <string name="blend_picker_retry">Retry</string>
+    <string name="blend_picker_add_cd">Add to Blend</string>
+    <string name="blend_picker_added_cd">Added</string>
+
+    <string name="blend_chooser_title">Add to Blend</string>
+    <string name="blend_chooser_new">New Blend</string>
+    <string name="blend_chooser_empty">Create your first Blend to save this here.</string>
+
+    <string name="blend_provider_apple_music">Apple Music</string>
+    <string name="blend_provider_subsonic">Navidrome</string>
+    <string name="blend_provider_spotify">Spotify</string>
+    <string name="blend_unknown_artist">Unknown artist</string>
+</resources>

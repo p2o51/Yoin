@@ -6,6 +6,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.album.TrackAlbumLinkEnricher
 import com.gpo.yoin.data.backup.PlaylistBackupService
+import com.gpo.yoin.data.blend.BlendRepository
 import com.gpo.yoin.data.echoes.EchoesRepository
 import com.gpo.yoin.data.echoes.LibraryAlbumDateBackfill
 import com.gpo.yoin.data.highlight.AboutFollowUpGenerator
@@ -45,6 +46,7 @@ import com.gpo.yoin.data.openin.OpenInCoordinator
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
+import com.gpo.yoin.data.repository.ProfileSourceProvider
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
@@ -147,6 +149,20 @@ internal class FeatureGraph(
             lyricsProviderRegistry = lyricsProviderRegistry,
             detailCacheStore = storage.detailCacheStore,
             aiProviderStore = storage.aiProviderStore,
+            profileSourceProvider = object : ProfileSourceProvider {
+                override suspend fun <T> withSourceFor(
+                    profileId: String,
+                    block: suspend (MusicSource) -> T,
+                ): T? = profiles.withSourceFor(profileId, block)
+            },
+        )
+    }
+
+    val blendRepository: BlendRepository by lazy {
+        BlendRepository(
+            dao = storage.database.blendDao(),
+            profileManager = profileManager(),
+            accountKeyOf = { profile -> cloudSync().accountKeys.of(profile) },
         )
     }
 

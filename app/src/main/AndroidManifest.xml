@@ -69,6 +69,10 @@
             android:exported="false" android:foregroundServiceType="mediaPlayback">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
         </service>
+        <service android:name=".player.blend.BlendPlaybackService"
+            android:exported="false" android:foregroundServiceType="mediaPlayback">
+            <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
+        </service>
         <!-- Yoin on Wear OS (docs/wear.md): the watch's commands, sign-in requests and its rating / heart / note / play inbox. -->
         <service
             android:name=".wear.WearListenerService"

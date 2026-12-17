@@ -128,14 +128,14 @@ internal class Media3QueueController(
     }
 
     suspend fun connect() {
-        if (activeBackend() == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (isDelegatedBackend()) return
         if (controller != null) return
         connectInBackground()
         connectJob?.join()
     }
 
     fun connectInBackground() {
-        if (activeBackend() == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (isDelegatedBackend()) return
         if (controller != null || connectJob?.isActive == true) return
         updateState { state ->
             state.copy(
@@ -146,6 +146,10 @@ internal class Media3QueueController(
         connectJob = scope.launch {
             try {
                 val built = buildController()
+                if (isDelegatedBackend()) {
+                    built.release()
+                    return@launch
+                }
                 controller = built
                 built.addListener(playerListener)
                 castManager?.setLocalPlayerProvider {
@@ -311,7 +315,7 @@ internal class Media3QueueController(
     }
 
     fun syncState() {
-        if (activeBackend() == PlaybackBackend.SPOTIFY_REMOTE) return
+        if (isDelegatedBackend()) return
         val player = controller ?: return
         val local = localQueueOf(player)
         val queue = local.tracks
@@ -383,6 +387,9 @@ internal class Media3QueueController(
         pendingCommands.clear()
         commands.forEach { it(player) }
     }
+
+    private fun isDelegatedBackend(): Boolean =
+        activeBackend() == PlaybackBackend.SPOTIFY_REMOTE || activeBackend() == PlaybackBackend.BLEND
 
     private suspend fun buildController(): MediaController {
         val source = requestedMedia3Source

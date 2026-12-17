@@ -40,7 +40,16 @@ internal fun ColumnScope.PlaylistMenuRows(
     backingUp: Boolean,
     state: PlaylistPageMenuState,
     dismissMenu: () -> Unit,
+    onAddToBlend: (() -> Unit)? = null,
 ) {
+    onAddToBlend?.let { addToBlend ->
+        PlayMenuItem(
+            text = stringResource(R.string.blend_menu_add),
+            icon = YoinSymbols.Waves,
+            dismissMenu = dismissMenu,
+            onClick = addToBlend,
+        )
+    }
     offline?.let { PlayMenuItem(it.label, it.icon, dismissMenu, it.onClick) }
     onBackUp?.let { backUp ->
         PlayMenuItem(

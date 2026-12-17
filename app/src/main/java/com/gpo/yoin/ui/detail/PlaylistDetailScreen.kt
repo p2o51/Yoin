@@ -170,6 +170,7 @@ fun PlaylistDetailScreen(
     // the row; the row waits while [backingUp].
     onBackUp: (() -> Unit)? = null,
     backingUp: Boolean = false,
+    onAddToBlend: (() -> Unit)? = null,
     // Download / Remove download in the ▾ menu; null leaves it out (Spotify, Apple Music).
     offline: OfflineToggle? = null,
     // The ▾ menu's Rename / Delete dialogs. The shell's detail column hoists it:
@@ -647,6 +648,7 @@ fun PlaylistDetailScreen(
                             backingUp = backingUp,
                             state = menuState,
                             dismissMenu = dismissMenu,
+                            onAddToBlend = onAddToBlend,
                         )
                     }
                 },
