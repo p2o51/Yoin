@@ -59,6 +59,8 @@ class InboxImages(
     private val lookupsAgain: Flow<Any?> = emptyFlow(),
     /** How long the names of one picture are looked for before the look-up counts as not reached. */
     private val lookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
+    /** How long after a failed round the worker tries again, one after another ([RETRY_DELAYS]). */
+    private val retryDelays: List<Long> = RETRY_DELAYS,
 ) {
     /** A picture handed in: its display [name] and [mimeType] as the app gave them, and how to read it. */
     class SharedImage(
@@ -164,7 +166,8 @@ class InboxImages(
      * names weren't looked for yet is checked. One at a time, off the main thread. A read that finds no text
      * recognizer on the device yet waits ([InboxImageRow.TEXT_WAITING]) while [models] asks Play services for them
      * and reads it the moment one is here; one read while some were still missing is read again once all are. A read
-     * that fails otherwise is kept as failed and tried again after [RETRY_DELAYS], and when its page is opened.
+     * that fails otherwise is kept as failed and tried again after [retryDelays], and when its page is opened. The
+     * delays start over after a round where nothing failed, and when the network or the accounts change.
      */
     fun start(scope: CoroutineScope): Job = scope.launch {
         workScope = this
@@ -172,17 +175,23 @@ class InboxImages(
         // Back on screen: what was left for Gemini Nano while Yoin wasn't (Nano answers only the app in front).
         launch { onScreen.distinctUntilChanged().collect { if (it) poke() } }
         // The network back, an account reconnected or added: the names no account could be asked about, again.
-        launch { lookupsAgain.collect { if (repository.retryUnreachedImages()) poke() } }
+        launch {
+            lookupsAgain.collect {
+                retries = 0
+                if (repository.retryUnreachedImages()) poke()
+            }
+        }
         // What failed or waited last time is tried again.
         repository.retryFailedImages()
         repository.retryUnreachedImages()
         poke()
-        var retries = 0
         for (signal in work) {
             failedThisRound = false
             runCatching { workAll() }.onFailure { if (it is CancellationException) throw it }
-            if (failedThisRound && retries < RETRY_DELAYS.size) {
-                val wait = RETRY_DELAYS[retries++]
+            if (!failedThisRound) {
+                retries = 0
+            } else if (retries < retryDelays.size) {
+                val wait = retryDelays[retries++]
                 launch {
                     delay(wait)
                     repository.retryFailedImages()
@@ -195,6 +204,10 @@ class InboxImages(
 
     @Volatile
     private var failedThisRound = false
+
+    /** Timed retries since the last round where nothing failed (or the network or accounts last changed). */
+    @Volatile
+    private var retries = 0
 
     @Volatile
     private var workScope: CoroutineScope? = null
@@ -486,7 +499,10 @@ class InboxImages(
         /** How long one picture's names are looked for before the look-up counts as not reached. */
         const val LOOKUP_TIMEOUT_MS: Long = 90_000L
 
-        /** How long after a failed read or look-up the worker tries again: once after each, in one run of the app. */
+        /**
+         * How long after a failed read or look-up the worker tries again: once after each, until a round goes through
+         * or the network or the accounts change.
+         */
         val RETRY_DELAYS: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L)
 
         /** Most watches for the recognizers in one run of the app (one that came and went keeps it from looping). */

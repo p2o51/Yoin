@@ -88,10 +88,13 @@ class InboxImagesWorkTest {
     @Volatile
     private var reach = Reach.Yes
 
+    /** How many times an account was asked for. */
+    private val accountAsked = AtomicInteger()
+
     private val accounts = object : InboxAccounts {
         override suspend fun profiles(): List<Profile> = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC))
         override fun activeProfileId(): String = "nav"
-        override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = when (reach) {
+        override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = when (reach.also { accountAsked.incrementAndGet() }) {
             Reach.Yes -> block(nav)
             Reach.No -> null
             Reach.Hangs -> awaitCancellation()
@@ -129,7 +132,11 @@ class InboxImagesWorkTest {
         copyExists = { true },
     ).result.entryId
 
-    private fun images(names: ImageNameReader, onScreen: MutableStateFlow<Boolean> = MutableStateFlow(true)) =
+    private fun images(
+        names: ImageNameReader,
+        onScreen: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        retryDelays: List<Long> = InboxImages.RETRY_DELAYS,
+    ) =
         InboxImages(
             dir = tmp.newFolder(),
             repository = repository,
@@ -138,6 +145,7 @@ class InboxImagesWorkTest {
             names = names,
             onScreen = onScreen,
             lookupsAgain = lookupsAgain,
+            retryDelays = retryDelays,
         ).also { it.start(scope) }
 
     private suspend fun state(id: String) = repository.image(id)?.songsState
@@ -250,5 +258,52 @@ class InboxImagesWorkTest {
         waitFor("looked for") { state(id) == InboxImageRow.SONGS_CHECKED }
         val songs = ImageSong.decode(repository.image(id)!!.songsJson)
         assertEquals(playlist.map { it.title }, songs.map { it.candidateTitle })
+    }
+
+    // ---- Timed retries (the Fold: after five failed rounds in one run of the app, never again) ----
+
+    /** Waits until the account stops being asked (the timed retries ran out); how many times it was. */
+    private suspend fun askedOnceSettled(): Int {
+        var last: Int
+        do {
+            last = accountAsked.get()
+            delay(400)
+        } while (accountAsked.get() != last)
+        return last
+    }
+
+    @Test
+    fun should_startTheTimedRetriesOver_when_theNetworkOrAccountsChange() = runBlocking {
+        reach = Reach.No
+        val id = keepRead(lemon)
+        images(ImageNameReader(device = { lemonNano }, cloud = { null }), retryDelays = listOf(50L))
+        waitFor("not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        waitFor("tried again once") { accountAsked.get() >= 2 }
+        val settled = askedOnceSettled()
+
+        // The network back, still no answer: asked now, and again after the first delay.
+        lookupsAgain.emit(Unit)
+        waitFor("asked now and on a timer again") { accountAsked.get() >= settled + 2 }
+    }
+
+    @Test
+    fun should_startTheTimedRetriesOver_after_aRoundThatWentThrough() = runBlocking {
+        reach = Reach.No
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }), retryDelays = listOf(50L))
+        waitFor("not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        waitFor("tried again once") { accountAsked.get() >= 2 }
+        askedOnceSettled()
+
+        // The account answers: found.
+        reach = Reach.Yes
+        images.opened(id)
+        waitFor("found") { state(id) == InboxImageRow.SONGS_CHECKED }
+        val found = askedOnceSettled()
+
+        // Then it goes again: the look-up that fails now is tried again on a timer.
+        reach = Reach.No
+        images.recheck(id)
+        waitFor("asked now and on a timer again") { accountAsked.get() >= found + 2 }
     }
 }
