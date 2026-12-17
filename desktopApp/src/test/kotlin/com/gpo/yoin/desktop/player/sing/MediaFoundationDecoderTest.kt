@@ -90,7 +90,8 @@ class MediaFoundationDecoderTest {
             for (startMs in listOf(500L, 1000L, 1234L)) {
                 val (at, sl, sr) = decode(file, startMs)
                 val target = startMs * RATE / 1000
-                assertTrue(at in (target - RATE / 2)..target, "${file.name} from $startMs ms: first frame $at for $target")
+                // At or before the wanted frame (a frame after it when the ms falls between two: 1234 ms is 54 419.4).
+                assertTrue(at in (target - RATE / 2)..(target + 1), "${file.name} from $startMs ms: first frame $at for $target")
                 assertEquals(FRAMES - at.toInt(), sl.size, "${file.name} from $startMs ms: on to the end")
                 assertMatches("${file.name} from $startMs ms", at, sl, sr)
             }

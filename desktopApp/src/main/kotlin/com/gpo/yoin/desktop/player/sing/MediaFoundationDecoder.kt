@@ -13,13 +13,12 @@ import com.sun.jna.ptr.PointerByReference
 import java.io.File
 import java.io.IOException
 import java.net.URI
-import kotlin.math.abs
 
 /**
  * Sing's decoder on Windows (YOI-139, groundwork: nothing opens it yet): Media Foundation's source reader, the OS
  * decoder, as AVAssetReader is the Mac's (SingDecoder.swift). It reads a local file many times faster than real time
- * — libVLC can't, its callbacks come at the playing pace — as 32-bit float at the file's own rate, from any position,
- * and places every buffer at the frame its timestamp gives ([SingDecoderHandle.read]).
+ * — libVLC can't, its callbacks come at the playing pace — as 32-bit float at the file's own rate, from any position:
+ * the first buffer at the frame its timestamp gives, the rest following on ([SingDecoderHandle.read]).
  *
  * Formats are Windows': MP3, AAC / ALAC (MP4), FLAC and WAV everywhere; Ogg / Opus only with the Store's codec
  * extensions installed (otherwise [open] fails and the song can't be sung, as on the Mac).
@@ -52,7 +51,7 @@ class MediaFoundationDecoder private constructor(
     private var pendingCount = 0
     private var pendingStart = 0L
 
-    /** Where the last buffer handed out ended (−1: none yet): the next one continuing within [SNAP_FRAMES] lines up here. */
+    /** Where the last buffer handed out ended (−1: none yet): the next one follows on from here. */
     private var cursor = -1L
     private var ended = false
     private var closed = false
@@ -140,11 +139,14 @@ class MediaFoundationDecoder private constructor(
         }
     }
 
-    /** The song frame of a buffer at [hns] (100 ns units): the cursor when it continues the last one (rounding aside). */
-    private fun placeFrame(hns: Long): Long {
-        val frame = Math.round(hns.toDouble() * sampleRate / HNS_PER_SECOND)
-        return if (cursor >= 0 && abs(frame - cursor) <= SNAP_FRAMES) cursor else frame
-    }
+    /**
+     * The song frame of a buffer at [hns] (100 ns units). Only a run's first buffer is placed by its timestamp (where the
+     * seek landed: sample-exact for WAV and FLAC); the rest follow on from the last one. Media Foundation hands out
+     * every decoded sample in order, but its MP3 timestamps don't count the decoder delay it trims (a 528-frame jump
+     * part-way in on the Windows runner), so a timestamp there would open a gap that isn't in the audio.
+     */
+    private fun placeFrame(hns: Long): Long =
+        if (cursor >= 0) cursor else Math.round(hns.toDouble() * sampleRate / HNS_PER_SECOND)
 
     override fun close() {
         if (closed) return
@@ -170,9 +172,6 @@ class MediaFoundationDecoder private constructor(
 
     companion object {
         private const val HNS_PER_SECOND = 10_000_000.0
-
-        /** A buffer within this many frames of where the last one ended continues it (timestamps round to 100 ns). */
-        const val SNAP_FRAMES = 2L
 
         private const val MF_VERSION = 0x00020070
         private const val MFSTARTUP_LITE = 1
