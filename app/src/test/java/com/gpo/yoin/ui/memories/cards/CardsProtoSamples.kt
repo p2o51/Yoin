@@ -37,6 +37,8 @@ internal data class CardSong(val title: String, val score: Float)
 /** One album memory, everything the card shows. */
 internal data class CardMemory(
     val album: MemoryLedgerAlbum,
+    /** A single: a song scored on an album that has no memory of its own. Its card is the song's. */
+    val song: String? = null,
     val title: String?,
     val titleSource: CardTitleSource,
     /** The album's own score, else the average of the songs scored. */
@@ -51,8 +53,9 @@ internal data class CardMemory(
     /** Newest mark. */
     val at: Long,
 ) {
-    val key: String get() = album.key
-    val headline: String get() = title ?: album.name
+    val key: String get() = song?.let { "${album.key}|$it" } ?: album.key
+    val isSingle: Boolean get() = song != null
+    val headline: String get() = song ?: title ?: album.name
 }
 
 /** A cover as it is drawn and the palette every Memories colour is lerped from. */
@@ -66,7 +69,7 @@ internal class CardsDeck(
     /** The serif the device has for CJK titles (Noto Serif CJK); the JVM has none, so the test loads one. */
     val serif: FontFamily,
 ) {
-    fun art(memory: CardMemory): CardArt = art[memory.key] ?: CardArt(null, FallbackPalette)
+    fun art(memory: CardMemory): CardArt = art[memory.album.key] ?: CardArt(null, FallbackPalette)
 
     private companion object {
         val FallbackPalette = MemoryPalette.fromBackdrop(
@@ -104,8 +107,20 @@ internal object CardsProtoSamples {
     private val cocteau = Sample("cocteau", "Heaven or Las Vegas", "Cocteau Twins", 10)
     private val joni = Sample("joni", "Blue", "Joni Mitchell", 10)
     private val soda = Sample("soda", "夏 / 狂熱", "苏打绿", 12)
+    private val newjeans = Sample("newjeans", "NewJeans 2nd EP ‘Get Up’", "NewJeans", 6)
+    private val clairo = Sample("clairo", "Charm", "Clairo", 11)
+    private val anri = Sample("anri", "Timely!!", "杏里", 10)
+    private val bjork = Sample("bjork", "Post", "Björk", 11)
+    private val radiohead = Sample("radiohead", "Amnesiac", "Radiohead", 11)
+    private val katebush = Sample("katebush", "Hounds Of Love", "Kate Bush", 12)
+    private val tianyi = Sample("tianyi", "一一", "洛天依", 9)
+    private val yeule = Sample("yeule", "softscars", "yeule", 12)
+    private val wachi = Sample("wachi", "wachi 2020-2021", "蛙池", 10)
 
-    private val samples = listOf(illit, tuno, hakushi, aoba, charli, weyes, ringo, deserts, hyukoh, nujabes, cocteau, joni, soda)
+    private val samples = listOf(
+        illit, tuno, hakushi, aoba, charli, weyes, ringo, deserts, hyukoh, nujabes, cocteau, joni, soda,
+        newjeans, clairo, anri, bjork, radiohead, katebush, tianyi, yeule, wachi,
+    )
 
     /** Yoin's own titles (memory_copy_cache), shown when the listener never named the memory. */
     private val aiTitles: Map<String, String> = mapOf(
@@ -114,6 +129,8 @@ internal object CardsProtoSamples {
         hyukoh.album.key to "风筝在两座城市之间",
         nujabes.album.key to "羽毛落地前的四分钟",
         soda.album.key to "那年夏天的蝉",
+        radiohead.album.key to "金字塔下的雨",
+        wachi.album.key to "河流经过的两年",
     )
 
     /** Which tracks each album's scored songs are (1-based), for the groove's cut rings. */
@@ -162,6 +179,7 @@ internal object CardsProtoSamples {
             track = "GRWM (Get Ready With Me)", positionMs = 132_000,
         ),
         entry(MemoryLedgerKind.TrackRating, at(12, 12, 20), illit, track = "GRWM (Get Ready With Me)", score = 7.3f),
+        entry(MemoryLedgerKind.TrackRating, at(12, 10), newjeans, track = "ETA", score = 8.6f),
         entry(MemoryLedgerKind.SongNote, at(12, 9), tuno, text = "适合下雨天，开着窗听。", track = "南北寻光", positionMs = 64_000),
         entry(
             MemoryLedgerKind.Review, at(12, 6), hakushi,
@@ -170,7 +188,7 @@ internal object CardsProtoSamples {
         entry(MemoryLedgerKind.AlbumRating, at(12, 6, 20), hakushi, score = 8.4f),
         entry(MemoryLedgerKind.AlbumRating, at(12, 3), illit, score = 7.8f),
         entry(MemoryLedgerKind.Title, at(12, 2), illit, text = "小城女孩的笨拙勇气"),
-        // November
+        // November, October
         entry(
             MemoryLedgerKind.Review, at(11, 20), aoba,
             text = "第一次听是在去舟山的船上。整张专辑像一座虚构的岛，弦乐和合成器的水声把人包住。" +
@@ -182,16 +200,16 @@ internal object CardsProtoSamples {
         entry(MemoryLedgerKind.TrackRating, at(11, 19, 20), aoba, track = "Porcelain", score = 8.8f),
         entry(MemoryLedgerKind.TrackRating, at(11, 19, 19), aoba, track = "Sagu Palm's Song", score = 9.0f),
         entry(
-            MemoryLedgerKind.SongNote, at(11, 14), weyes,
+            MemoryLedgerKind.SongNote, at(10, 14), weyes,
             text = "Played this on the last train home from Kyoto. The slide guitar comes in right as the tunnel ends, " +
                 "and I keep waiting for that moment every time.",
             track = "Andromeda", positionMs = 107_000,
         ),
-        entry(MemoryLedgerKind.Review, at(11, 8), charli, text = "就是要吵。"),
-        entry(MemoryLedgerKind.AlbumRating, at(11, 8, 20), charli, score = 8.5f),
-        entry(MemoryLedgerKind.Title, at(11, 8, 19), charli, text = "Summer of lime green"),
+        entry(MemoryLedgerKind.Review, at(9, 28), charli, text = "就是要吵。"),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 28, 20), charli, score = 8.5f),
+        entry(MemoryLedgerKind.Title, at(9, 28, 19), charli, text = "Summer of lime green"),
         entry(
-            MemoryLedgerKind.SongNote, at(11, 3), ringo,
+            MemoryLedgerKind.SongNote, at(9, 26), ringo,
             text = "十七岁听不懂，现在听懂了一半。",
             track = "歌舞伎町の女王", positionMs = 58_000,
         ),
@@ -199,13 +217,26 @@ internal object CardsProtoSamples {
         entry(MemoryLedgerKind.Review, at(9, 22), deserts, text = "城市里的人都很累，这张专辑让我觉得累也没关系。"),
         entry(MemoryLedgerKind.AlbumRating, at(9, 22, 20), deserts, score = 8.0f),
         entry(MemoryLedgerKind.TrackRating, at(9, 10, 20), hyukoh, track = "Kite War", score = 8.2f),
-        // August
+        entry(MemoryLedgerKind.TrackRating, at(9, 12), clairo, track = "Sexy to Someone", score = 7.9f),
+        entry(MemoryLedgerKind.SongNote, at(9, 24), anri, text = "城市流行的夏天永远不会结束。", track = "CAT'S EYE", positionMs = 33_000),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 24, 20), anri, score = 8.1f),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 19), bjork, score = 9.2f),
+        entry(MemoryLedgerKind.TrackRating, at(9, 19, 20), bjork, track = "Hyperballad", score = 9.7f),
+        entry(MemoryLedgerKind.Review, at(9, 17), radiohead, text = "比 Kid A 更冷，也更像梦。Pyramid Song 的钢琴一直在下沉。"),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 17, 20), radiohead, score = 8.7f),
+        entry(MemoryLedgerKind.Title, at(9, 15), katebush, text = "跑上那座山"),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 15, 20), katebush, score = 9.3f),
+        entry(MemoryLedgerKind.SongNote, at(9, 13), tianyi, text = "残月那段合成器像是从很远的地方传过来。", track = "残月", positionMs = 95_000),
+        entry(MemoryLedgerKind.Review, at(9, 30), yeule, text = "Soft and scarred. 失真的吉他底下是很温柔的声音。"),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 30, 20), yeule, score = 8.3f),
+        entry(MemoryLedgerKind.SongNote, at(9, 6), wachi, text = "河流那首，在多摩川边上听完了一整遍。", track = "河流 The River", positionMs = 120_000),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 6, 20), wachi, score = 8.0f),
         entry(
-            MemoryLedgerKind.SongNote, at(8, 18), nujabes,
+            MemoryLedgerKind.SongNote, at(9, 3), nujabes,
             text = "那年夏天每天骑车上学都在听。",
             track = "Feather", positionMs = 151_000,
         ),
-        entry(MemoryLedgerKind.AlbumRating, at(8, 18, 20), nujabes, score = 9.0f),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 3, 20), nujabes, score = 9.0f),
         // 2025: a year ago today, and a June
         entry(
             MemoryLedgerKind.Review, on(2025, 12, 17, 23), cocteau,
@@ -231,8 +262,28 @@ internal object CardsProtoSamples {
     /** The entries as cards: one per album, newest first; notes and scores Yoin can't place on an album stay out. */
     fun memories(): List<CardMemory> {
         val tracks = samples.associate { it.album.key to it.tracks }
-        return entries.filter { it.album != null }
-            .groupBy { it.album!!.key }
+        val grouped = entries.filter { it.album != null }.groupBy { it.album!!.key }
+        // an album with nothing on it but song scores has no memory: each song scored is a single of its own
+        val singles = grouped.values
+            .filter { group -> group.all { it.kind == MemoryLedgerKind.TrackRating } }
+            .flatMap { group ->
+                group.filter { it.score != null }.distinctBy { it.trackTitle }.map { song ->
+                    CardMemory(
+                        album = song.album!!,
+                        song = song.trackTitle.orEmpty(),
+                        title = null,
+                        titleSource = CardTitleSource.None,
+                        score = song.score,
+                        scoreKind = GrooveKind.Album,
+                        trackRated = listOf(true),
+                        excerpt = null,
+                        songs = emptyList(),
+                        writings = 0,
+                        at = song.at,
+                    )
+                }
+            }
+        return grouped.filterValues { group -> group.any { it.kind != MemoryLedgerKind.TrackRating } }
             .map { (key, group) ->
                 val sorted = group.sortedByDescending { it.at }
                 fun newest(kind: MemoryLedgerKind) = sorted.firstOrNull { it.kind == kind }
@@ -272,6 +323,7 @@ internal object CardsProtoSamples {
                     at = sorted.first().at,
                 )
             }
+            .plus(singles)
             .sortedByDescending { it.at }
     }
 

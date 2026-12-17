@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -142,18 +143,18 @@ private fun lerpColors(a: CardColors, b: CardColors, t: Float) = CardColors(
 
 /** Prototype copy with no string resource yet: Chinese or English, by the configuration. */
 @Composable
-private fun copy(zh: String, en: String): String =
+internal fun copy(zh: String, en: String): String =
     if (LocalConfiguration.current.locales[0].language == "zh") zh else en
 
-private fun dateOf(at: Long, deck: CardsDeck): LocalDate = Instant.ofEpochMilli(at).atZone(deck.zone).toLocalDate()
+internal fun dateOf(at: Long, deck: CardsDeck): LocalDate = Instant.ofEpochMilli(at).atZone(deck.zone).toLocalDate()
 
-private fun dayLabel(date: LocalDate, today: LocalDate): String {
+internal fun dayLabel(date: LocalDate, today: LocalDate): String {
     val locale = Locale.getDefault()
     val skeleton = if (date.year == today.year) "MMMd" else "yMMMd"
     return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(date)
 }
 
-private fun monthLabel(month: YearMonth, today: LocalDate): String {
+internal fun monthLabel(month: YearMonth, today: LocalDate): String {
     val locale = Locale.getDefault()
     val skeleton = if (month.year == today.year) "MMMM" else "yMMMM"
     return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(month)
@@ -172,7 +173,7 @@ private fun anniversary(memory: CardMemory, deck: CardsDeck): String? {
 private fun position(ms: Long?): String? =
     ms?.takeIf { it > 0 }?.let { "${it / 60_000}:${"%02d".format((it / 1000) % 60)}" }
 
-private fun style(family: FontFamily, weight: FontWeight, size: Float, line: Float, tracking: Float = 0f) = TextStyle(
+internal fun style(family: FontFamily, weight: FontWeight, size: Float, line: Float, tracking: Float = 0f) = TextStyle(
     fontFamily = family,
     fontWeight = weight,
     fontSize = size.sp,
@@ -194,15 +195,16 @@ internal data class CardSpec(
     val emblem: Dp,
     val excerptLines: Int,
     val titleLines: Int = 2,
+    val textTop: Dp = 18.dp,
 ) {
     val coverCorner: Dp get() = corner - pad
 }
 
-private val PhoneCard = CardSpec(
+internal val PhoneCard = CardSpec(
     pad = 12.dp, corner = 30.dp, text = 10.dp,
     title = 26f, album = 15f, body = 15.5f, label = 13f, emblem = 76.dp, excerptLines = 3,
 )
-private val TabletCard = CardSpec(
+internal val TabletCard = CardSpec(
     pad = 16.dp, corner = 38.dp, text = 14.dp,
     title = 32f, album = 18f, body = 18f, label = 15f, emblem = 100.dp, excerptLines = 3,
 )
@@ -221,6 +223,8 @@ internal fun MemoryPortraitCard(
     width: Dp,
     height: Dp,
     modifier: Modifier = Modifier,
+    /** Off: the deck's small face, cover and title only. */
+    foot: Boolean = true,
 ) {
     val art = deck.art(memory)
     val shape = ContinuousRoundedCornerShape(spec.corner)
@@ -228,7 +232,9 @@ internal fun MemoryPortraitCard(
         modifier
             .size(width, height)
             .clip(shape)
-            .background(colors.card),
+            // a single is lighter than a memory: the page's own colour, drawn round with its ink
+            .background(if (memory.isSingle) colors.page else colors.card)
+            .then(if (memory.isSingle) Modifier.border(1.5.dp, colors.rule, shape) else Modifier),
     ) {
         Column(Modifier.fillMaxSize().padding(spec.pad)) {
             // the words take what they need; every spare dp goes to the cover (square or taller, cropped)
@@ -249,7 +255,7 @@ internal fun MemoryPortraitCard(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = spec.text)
-                    .padding(top = 18.dp, bottom = 8.dp),
+                    .padding(top = spec.textTop, bottom = 8.dp),
             ) {
                 Text(
                     text = dayLabel(dateOf(memory.at, deck), deck.today),
@@ -258,11 +264,21 @@ internal fun MemoryPortraitCard(
                     maxLines = 1,
                     modifier = Modifier.padding(end = spec.emblem),
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(if (foot) 8.dp else 4.dp))
                 CardTitle(memory, deck, colors, spec.title, spec.titleLines)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (foot) 6.dp else 3.dp))
                 AlbumLine(memory, colors, spec.album, maxLines = 1)
-                if (memory.excerpt != null || memory.songs.isNotEmpty()) {
+                if (memory.isSingle) {
+                    Text(
+                        text = memory.album.name,
+                        style = style(GoogleSansFlex, FontWeight.Medium, spec.label, 1.3f),
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (foot && (memory.excerpt != null || memory.songs.isNotEmpty())) {
                     Spacer(Modifier.height(16.dp))
                     CardFoot(memory, colors, deck, spec.body, spec.label, spec.excerptLines)
                 }
@@ -287,7 +303,7 @@ private fun CardCover(
         } else {
             Box(Modifier.fillMaxSize().background(colors.rule))
         }
-        anniversary(memory, deck)?.let { label ->
+        (anniversary(memory, deck) ?: if (memory.isSingle) copy("单曲", "Single") else null)?.let { label ->
             Text(
                 text = label,
                 style = style(GoogleSansFlex, FontWeight.SemiBold, spec.label, 1.2f, 0.2f),
