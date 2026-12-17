@@ -20,7 +20,8 @@ import java.net.URI
  * decoder, as AVAssetReader is the Mac's (SingDecoder.swift). It reads a local file many times faster than real time
  * — libVLC can't, its callbacks come at the playing pace — as 32-bit float at the file's own rate, from any position:
  * the first buffer at the frame its timestamp gives, the rest following on ([SingDecoderHandle.read]). A seek may land
- * early — in a FLAC file without a SEEKTABLE Media Foundation starts from the beginning — but never misplaced.
+ * early — in a FLAC file without a SEEKTABLE Media Foundation starts from the beginning, or can't seek at all — but
+ * never misplaced.
  *
  * Formats are Windows': MP3, AAC / ALAC (MP4), FLAC and WAV everywhere; Ogg / Opus only with the Store's codec
  * extensions installed (otherwise [open] fails and the song can't be sung, as on the Mac).
@@ -290,7 +291,9 @@ class MediaFoundationDecoder private constructor(
                         setShort(0, VT_I8)
                         setLong(8, startMs * 10_000)
                     }
-                    WinRt.check(reader.call(SLOT_SET_CURRENT_POSITION, Memory(16).apply { clear() }, position), "SetCurrentPosition")
+                    // A source that can't seek there (MF's FLAC source refuses past the length it wrongly states:
+                    // MF_E_OUT_OF_RANGE) decodes from the top instead; its buffers are still placed exactly.
+                    reader.call(SLOT_SET_CURRENT_POSITION, Memory(16).apply { clear() }, position)
                 }
                 return MediaFoundationDecoder(reader, rate, channels, bits / 8, isFloat, estimated)
             } catch (e: Exception) {
