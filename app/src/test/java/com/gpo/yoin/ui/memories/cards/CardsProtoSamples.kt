@@ -1,0 +1,312 @@
+package com.gpo.yoin.ui.memories.cards
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.memory.MemoryLedgerEntry
+import com.gpo.yoin.shared.memory.MemoryLedgerKind
+import com.gpo.yoin.ui.memories.emblem.GrooveKind
+import com.gpo.yoin.ui.memories.showcase.MemoryPalette
+import com.gpo.yoin.ui.memories.showcase.memoryCoverColors
+import com.gpo.yoin.ui.theme.CoverSeedExtractor
+import com.gpo.yoin.ui.theme.YoinSerifTitle
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+
+/*
+ * YOI-96 round 2 prototype data. The same listener as round 1 (LedgerProtoSamples on
+ * claude/yoi-96-memories-ledger): five months of 2026 in Chinese, Japanese and English, plus three older albums
+ * (one kept a year ago today) so the stream reaches back past this year. Each album becomes ONE card (one
+ * memory): its title, its score, the words worth showing, and when it was last touched.
+ */
+
+internal enum class CardTitleSource { Listener, Yoin, None }
+
+/** What a card quotes: the listener's review of the album, else their newest song note. */
+internal data class CardExcerpt(val text: String, val track: String?, val positionMs: Long?, val review: Boolean)
+
+internal data class CardSong(val title: String, val score: Float)
+
+/** One album memory, everything the card shows. */
+internal data class CardMemory(
+    val album: MemoryLedgerAlbum,
+    val title: String?,
+    val titleSource: CardTitleSource,
+    /** The album's own score, else the average of the songs scored. */
+    val score: Float?,
+    val scoreKind: GrooveKind,
+    /** One per track, album order: the groove emblem's rings. */
+    val trackRated: List<Boolean>,
+    val excerpt: CardExcerpt?,
+    /** Best first. */
+    val songs: List<CardSong>,
+    val writings: Int,
+    /** Newest mark. */
+    val at: Long,
+) {
+    val key: String get() = album.key
+    val headline: String get() = title ?: album.name
+}
+
+/** A cover as it is drawn and the palette every Memories colour is lerped from. */
+internal class CardArt(val cover: ImageBitmap?, val palette: MemoryPalette)
+
+internal class CardsDeck(
+    val memories: List<CardMemory>,
+    val art: Map<String, CardArt>,
+    val today: LocalDate,
+    val zone: ZoneId,
+    /** The serif the device has for CJK titles (Noto Serif CJK); the JVM has none, so the test loads one. */
+    val serif: FontFamily,
+) {
+    fun art(memory: CardMemory): CardArt = art[memory.key] ?: CardArt(null, FallbackPalette)
+
+    private companion object {
+        val FallbackPalette = MemoryPalette.fromBackdrop(
+            androidx.compose.ui.graphics.Color(0xFF5B4E9A),
+            androidx.compose.ui.graphics.Color(0xFFC9BEF2),
+        )
+    }
+}
+
+internal object CardsProtoSamples {
+    val zone: ZoneId = ZoneId.of("Asia/Tokyo")
+    val today: LocalDate = LocalDate.of(2026, 12, 17)
+
+    private class Sample(val cover: String, val name: String, val artist: String, val tracks: Int) {
+        val album = MemoryLedgerAlbum(
+            profileId = "me",
+            provider = MediaId.PROVIDER_SUBSONIC,
+            albumId = "al-$cover",
+            name = name,
+            artist = artist,
+            coverKey = null,
+        )
+    }
+
+    private val illit = Sample("illit", "MAMIHLAPINATAPAI", "ILLIT", 6)
+    private val tuno = Sample("tuno", "南北寻光", "Tuno桐音", 10)
+    private val hakushi = Sample("hakushi", "魔法学校", "長谷川白紙", 13)
+    private val aoba = Sample("aoba", "Windswept Adan", "青葉市子", 12)
+    private val charli = Sample("charli", "BRAT", "Charli xcx", 15)
+    private val weyes = Sample("weyes", "Titanic Rising", "Weyes Blood", 10)
+    private val ringo = Sample("ringo", "無罪モラトリアム", "椎名林檎", 11)
+    private val deserts = Sample("deserts", "城市", "張懸", 13)
+    private val hyukoh = Sample("hyukoh", "AAA", "HYUKOH & 落日飛車", 12)
+    private val nujabes = Sample("nujabes", "Modal Soul", "Nujabes", 14)
+    private val cocteau = Sample("cocteau", "Heaven or Las Vegas", "Cocteau Twins", 10)
+    private val joni = Sample("joni", "Blue", "Joni Mitchell", 10)
+    private val soda = Sample("soda", "夏 / 狂熱", "苏打绿", 12)
+
+    private val samples = listOf(illit, tuno, hakushi, aoba, charli, weyes, ringo, deserts, hyukoh, nujabes, cocteau, joni, soda)
+
+    /** Yoin's own titles (memory_copy_cache), shown when the listener never named the memory. */
+    private val aiTitles: Map<String, String> = mapOf(
+        illit.album.key to "在神户走去宜家的路上",
+        hakushi.album.key to "拆开的八音盒",
+        hyukoh.album.key to "风筝在两座城市之间",
+        nujabes.album.key to "羽毛落地前的四分钟",
+        soda.album.key to "那年夏天的蝉",
+    )
+
+    /** Which tracks each album's scored songs are (1-based), for the groove's cut rings. */
+    private val ratedTracks: Map<String, Set<Int>> = mapOf(
+        illit.album.key to setOf(2),
+        aoba.album.key to setOf(1, 4, 7),
+        hyukoh.album.key to setOf(3),
+        cocteau.album.key to setOf(1, 2, 5, 9),
+        joni.album.key to setOf(3, 4),
+    )
+
+    private var serial = 0
+
+    private fun on(year: Int, month: Int, day: Int, hour: Int = 21): Long =
+        LocalDate.of(year, month, day).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private fun at(month: Int, day: Int, hour: Int = 21): Long = on(2026, month, day, hour)
+
+    private fun entry(
+        kind: MemoryLedgerKind,
+        at: Long,
+        album: Sample?,
+        text: String? = null,
+        track: String? = null,
+        positionMs: Long? = null,
+        score: Float? = null,
+    ) = MemoryLedgerEntry(
+        id = "${kind.name}-${serial++}",
+        kind = kind,
+        at = at,
+        profileId = "me",
+        album = album?.album,
+        text = text,
+        trackTitle = track,
+        songId = track?.let { "song-$it" },
+        songProvider = track?.let { MediaId.PROVIDER_SUBSONIC },
+        positionMs = positionMs,
+        score = score,
+    )
+
+    val entries: List<MemoryLedgerEntry> = listOf(
+        // December
+        entry(
+            MemoryLedgerKind.SongNote, at(12, 12), illit,
+            text = "有时候想到和海海在神户走去宜家，有时候想到打工的时候包快递(っ'-')",
+            track = "GRWM (Get Ready With Me)", positionMs = 132_000,
+        ),
+        entry(MemoryLedgerKind.TrackRating, at(12, 12, 20), illit, track = "GRWM (Get Ready With Me)", score = 7.3f),
+        entry(MemoryLedgerKind.SongNote, at(12, 9), tuno, text = "适合下雨天，开着窗听。", track = "南北寻光", positionMs = 64_000),
+        entry(
+            MemoryLedgerKind.Review, at(12, 6), hakushi,
+            text = "每一首都像在拆一台八音盒，零件掉了一地，旋律还在转。第三首副歌进来的时候我在地铁上笑出了声。",
+        ),
+        entry(MemoryLedgerKind.AlbumRating, at(12, 6, 20), hakushi, score = 8.4f),
+        entry(MemoryLedgerKind.AlbumRating, at(12, 3), illit, score = 7.8f),
+        entry(MemoryLedgerKind.Title, at(12, 2), illit, text = "小城女孩的笨拙勇气"),
+        // November
+        entry(
+            MemoryLedgerKind.Review, at(11, 20), aoba,
+            text = "第一次听是在去舟山的船上。整张专辑像一座虚构的岛，弦乐和合成器的水声把人包住。" +
+                "青葉市子的声音很轻，但每个字都落得很稳。听完以后在甲板上站了很久，什么也没想。",
+        ),
+        entry(MemoryLedgerKind.Title, at(11, 20, 20), aoba, text = "風の島で眠る"),
+        entry(MemoryLedgerKind.AlbumRating, at(11, 20, 19), aoba, score = 9.4f),
+        entry(MemoryLedgerKind.TrackRating, at(11, 19), aoba, track = "Pilgrimage", score = 9.5f),
+        entry(MemoryLedgerKind.TrackRating, at(11, 19, 20), aoba, track = "Porcelain", score = 8.8f),
+        entry(MemoryLedgerKind.TrackRating, at(11, 19, 19), aoba, track = "Sagu Palm's Song", score = 9.0f),
+        entry(
+            MemoryLedgerKind.SongNote, at(11, 14), weyes,
+            text = "Played this on the last train home from Kyoto. The slide guitar comes in right as the tunnel ends, " +
+                "and I keep waiting for that moment every time.",
+            track = "Andromeda", positionMs = 107_000,
+        ),
+        entry(MemoryLedgerKind.Review, at(11, 8), charli, text = "就是要吵。"),
+        entry(MemoryLedgerKind.AlbumRating, at(11, 8, 20), charli, score = 8.5f),
+        entry(MemoryLedgerKind.Title, at(11, 8, 19), charli, text = "Summer of lime green"),
+        entry(
+            MemoryLedgerKind.SongNote, at(11, 3), ringo,
+            text = "十七岁听不懂，现在听懂了一半。",
+            track = "歌舞伎町の女王", positionMs = 58_000,
+        ),
+        // September
+        entry(MemoryLedgerKind.Review, at(9, 22), deserts, text = "城市里的人都很累，这张专辑让我觉得累也没关系。"),
+        entry(MemoryLedgerKind.AlbumRating, at(9, 22, 20), deserts, score = 8.0f),
+        entry(MemoryLedgerKind.TrackRating, at(9, 10, 20), hyukoh, track = "Kite War", score = 8.2f),
+        // August
+        entry(
+            MemoryLedgerKind.SongNote, at(8, 18), nujabes,
+            text = "那年夏天每天骑车上学都在听。",
+            track = "Feather", positionMs = 151_000,
+        ),
+        entry(MemoryLedgerKind.AlbumRating, at(8, 18, 20), nujabes, score = 9.0f),
+        // 2025: a year ago today, and a June
+        entry(
+            MemoryLedgerKind.Review, on(2025, 12, 17, 23), cocteau,
+            text = "下了今年第一场雪。听不清她在唱什么，但每一句都像在说「没关系」。",
+        ),
+        entry(MemoryLedgerKind.Title, on(2025, 12, 17, 22), cocteau, text = "雪落在拉斯维加斯"),
+        entry(MemoryLedgerKind.AlbumRating, on(2025, 12, 17, 21), cocteau, score = 9.6f),
+        entry(MemoryLedgerKind.TrackRating, on(2025, 12, 17, 20), cocteau, track = "Cherry-coloured Funk", score = 9.8f),
+        entry(MemoryLedgerKind.TrackRating, on(2025, 12, 17, 20), cocteau, track = "Heaven or Las Vegas", score = 9.5f),
+        entry(MemoryLedgerKind.TrackRating, on(2025, 12, 17, 20), cocteau, track = "Iceblink Luck", score = 9.1f),
+        entry(MemoryLedgerKind.TrackRating, on(2025, 12, 17, 20), cocteau, track = "Frou-frou Foxes in Midsummer Fires", score = 9.3f),
+        entry(MemoryLedgerKind.TrackRating, on(2025, 6, 2), joni, track = "Little Green", score = 9.0f),
+        entry(MemoryLedgerKind.TrackRating, on(2025, 6, 2, 20), joni, track = "Carey", score = 8.6f),
+        entry(MemoryLedgerKind.SongNote, on(2025, 6, 2, 22), joni, text = "I could drink a case of you and still be on my feet.", track = "A Case of You", positionMs = 70_000),
+        // 2024
+        entry(
+            MemoryLedgerKind.SongNote, on(2024, 7, 21), soda,
+            text = "毕业那天在操场边上循环到手机没电。",
+            track = "他夏了夏天", positionMs = 41_000,
+        ),
+    ).sortedByDescending { it.at }
+
+    /** The entries as cards: one per album, newest first; notes and scores Yoin can't place on an album stay out. */
+    fun memories(): List<CardMemory> {
+        val tracks = samples.associate { it.album.key to it.tracks }
+        return entries.filter { it.album != null }
+            .groupBy { it.album!!.key }
+            .map { (key, group) ->
+                val sorted = group.sortedByDescending { it.at }
+                fun newest(kind: MemoryLedgerKind) = sorted.firstOrNull { it.kind == kind }
+                val listener = newest(MemoryLedgerKind.Title)?.text?.takeIf(String::isNotBlank)
+                val yoin = aiTitles[key]
+                val songs = sorted.filter { it.kind == MemoryLedgerKind.TrackRating && it.score != null }
+                    .distinctBy { it.trackTitle }
+                    .map { CardSong(it.trackTitle.orEmpty(), it.score!!) }
+                    .sortedByDescending { it.score }
+                val albumScore = newest(MemoryLedgerKind.AlbumRating)?.score
+                val review = newest(MemoryLedgerKind.Review) ?: newest(MemoryLedgerKind.AlbumNote)
+                val note = newest(MemoryLedgerKind.SongNote)
+                val count = tracks[key] ?: 10
+                val rated = ratedTracks[key].orEmpty()
+                CardMemory(
+                    album = sorted.first().album!!,
+                    title = listener ?: yoin,
+                    titleSource = when {
+                        listener != null -> CardTitleSource.Listener
+                        yoin != null -> CardTitleSource.Yoin
+                        else -> CardTitleSource.None
+                    },
+                    score = albumScore ?: songs.takeIf { it.isNotEmpty() }?.map { it.score }?.average()?.toFloat(),
+                    scoreKind = when {
+                        albumScore != null -> GrooveKind.Album
+                        songs.isNotEmpty() -> GrooveKind.Average
+                        else -> GrooveKind.Unrated
+                    },
+                    trackRated = List(count) { (it + 1) in rated },
+                    excerpt = when {
+                        review != null -> CardExcerpt(review.text.orEmpty(), null, null, review = true)
+                        note != null -> CardExcerpt(note.text.orEmpty(), note.trackTitle, note.positionMs, review = false)
+                        else -> null
+                    },
+                    songs = songs,
+                    writings = sorted.count { it.kind.wrote && it.kind != MemoryLedgerKind.Title },
+                    at = sorted.first().at,
+                )
+            }
+            .sortedByDescending { it.at }
+    }
+
+    /**
+     * Covers read on the test thread straight into bitmaps (no image loader), and each cover's palette read
+     * the way the deck reads it ([memoryCoverColors] over the playback theme's 200px pass, then
+     * [MemoryPalette.fromBackdrop]).
+     */
+    fun deck(coversDir: File?, serifDir: File?): CardsDeck {
+        val art = samples.mapNotNull { sample ->
+            val file = coversDir?.let { File(it, "${sample.cover}-512.png") }?.takeIf { it.isFile } ?: return@mapNotNull null
+            val bitmap = BitmapFactory.decodeFile(file.path) ?: return@mapNotNull null
+            val small = Bitmap.createScaledBitmap(
+                bitmap,
+                CoverSeedExtractor.BitmapSizePx,
+                CoverSeedExtractor.BitmapSizePx,
+                true,
+            )
+            val colors = memoryCoverColors(CoverSeedExtractor.palette(small)) ?: return@mapNotNull null
+            sample.album.key to CardArt(bitmap.asImageBitmap(), MemoryPalette.fromBackdrop(colors.seed, colors.accent))
+        }.toMap()
+        return CardsDeck(memories(), art, today, zone, serif(serifDir))
+    }
+
+    /** Source Han Serif (the same glyphs as the device's Noto Serif CJK) when [dir] has it, else the app's serif. */
+    private fun serif(dir: File?): FontFamily {
+        val weights = listOf(
+            "Regular" to FontWeight.Normal,
+            "Medium" to FontWeight.Medium,
+            "SemiBold" to FontWeight.SemiBold,
+            "Bold" to FontWeight.Bold,
+        )
+        val fonts = weights.mapNotNull { (name, weight) ->
+            dir?.let { File(it, "SourceHanSerifCN-$name.otf") }?.takeIf { it.isFile }?.let { Font(it, weight) }
+        }
+        return if (fonts.isEmpty()) YoinSerifTitle else FontFamily(fonts)
+    }
+}
