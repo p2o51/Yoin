@@ -162,10 +162,12 @@ final class InboxImages {
 
     /// Picks the names out of [image]'s text and looks for them; left for later when no account answered.
     private func check(_ image: InboxImage) async {
-        let read = await names.read(image.lines)
+        let read = await names.read(image.lines) { [store, id = image.entryId] in
+            store.markImageTextSent(id)
+        }
         guard store.image(image.entryId)?.textState == .read else { return }
         if read.candidates.isEmpty {
-            store.setImageSongs(image.entryId, [], namesBy: read.by)
+            store.setImageSongs(image.entryId, [], namesBy: read.by, textSent: read.textSent)
             return
         }
         let text = image.text ?? image.lines.map(\.text).joined(separator: "\n")
@@ -174,11 +176,13 @@ final class InboxImages {
             let none = read.candidates.map {
                 ImageSong(key: $0.key, candidateTitle: $0.title, candidateArtist: $0.artist, state: .notFound, lines: $0.lines)
             }
-            store.setImageSongs(image.entryId, merged(none, before: store.image(image.entryId)?.songs ?? []), namesBy: read.by)
+            store.setImageSongs(image.entryId, merged(none, before: store.image(image.entryId)?.songs ?? []),
+                                namesBy: read.by, textSent: read.textSent)
             return
         }
         // Hand-made changes since (a song saved, torn off or picked) stand.
-        store.setImageSongs(image.entryId, merged(songs, before: store.image(image.entryId)?.songs ?? []), namesBy: read.by)
+        store.setImageSongs(image.entryId, merged(songs, before: store.image(image.entryId)?.songs ?? []),
+                            namesBy: read.by, textSent: read.textSent)
     }
 
     /// [songs], each one the listener worked on by hand kept as they left it, and hand-found ones not in [songs] kept.
@@ -226,9 +230,9 @@ final class InboxImages {
         var keep = Set<String>()
         var drop = Set<String>()
         for (image, entry) in store.imagesWithEntries {
-            let listed = entry?.state == .inbox
+            let kept = entry?.state == .inbox || (store.unlimited && entry?.state == .archived)
             let leftLately = entry.map { now - $0.updatedAt < graceMs } ?? false
-            if listed || leftLately {
+            if kept || leftLately {
                 keep.insert(image.fileName)
             } else {
                 store.deleteImage(image.entryId)

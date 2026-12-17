@@ -240,14 +240,14 @@
         }
       }
     },
-    "Song names in it are found on this device.": {
+    "Words in it are read on this device.": {
       "comment": "Share extension: the pictures' text is read on the device (Android share_inbox_image_body).",
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "图里的歌名会在本机找出来。"
+            "value": "图里的文字会在本机识别。"
           }
         }
       }

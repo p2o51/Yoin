@@ -89,7 +89,7 @@ struct ShareConfirmation: View {
                         Text("\(count) pictures kept", tableName: "Share",
                              comment: "Share extension: screenshots or photos kept for the Inbox (Android share_inbox_images_kept).")
                             .font(.title3.weight(.semibold))
-                        Text("Song names in it are found on this device.", tableName: "Share",
+                        Text("Words in it are read on this device.", tableName: "Share",
                              comment: "Share extension: the pictures' text is read on the device (Android share_inbox_image_body).")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)

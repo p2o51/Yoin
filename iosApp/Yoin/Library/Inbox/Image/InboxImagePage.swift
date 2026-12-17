@@ -122,7 +122,11 @@ struct InboxImagePage: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .topEdgeBlur(scheme.surface)
+        .background(alignment: .top) {
+            ProgressiveEdgeBlur(tint: scheme.surface, dense: true)
+                .padding(.bottom, -10)
+                .ignoresSafeArea(edges: .top)
+        }
     }
 
     private func menu(_ image: InboxImage) -> some View {
@@ -217,11 +221,13 @@ struct InboxImagePage: View {
         }
     }
 
-    /// 文字在本机识别，不上传; or, when the names were asked of the AI service in Settings, that the text went there.
+    /// 文字在本机识别，不上传; or, when the names were (or are being) asked of the AI service in Settings, that the
+    /// text goes there.
     private func privacyLine(_ image: InboxImage) -> some View {
-        HStack(spacing: 6) {
-            YoinIcon(image.textSent ? "send" : "lock", size: 14).foregroundStyle(scheme.onSurfaceVariant)
-            Text(image.textSent ? InboxImageCopy.privacyCloud : InboxImageCopy.privacy)
+        let cloud = image.textSent || (image.reading == .working && page.images.names.willUseCloud)
+        return HStack(spacing: 6) {
+            YoinIcon(cloud ? "send" : "lock", size: 14).foregroundStyle(scheme.onSurfaceVariant)
+            Text(cloud ? InboxImageCopy.privacyCloud : InboxImageCopy.privacy)
                 .yoinRole(Tokens.type.labelMedium)
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -255,7 +261,7 @@ struct InboxImagePage: View {
                     .clipShape(.circle)
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel(InboxOriginalCopy.play)
+            .accessibilityLabel("\(InboxOriginalCopy.play) \(song.title ?? song.candidateTitle)")
             VStack(alignment: .leading, spacing: 1) {
                 Text(song.title ?? song.candidateTitle)
                     .yoinRole(Tokens.type.titleMedium)
@@ -338,8 +344,7 @@ struct InboxImagePage: View {
         } else {
             HStack(alignment: .top, spacing: 10) {
                 InboxWordPicker(page: page, scheme: scheme, primary: !image.modelRead || image.foundSongs.isEmpty,
-                                onGoogle: { page.google($0) }, onCopy: { page.copy($0) },
-                                onElsewhere: { page.searchElsewhere($0, model: model) })
+                                onGoogle: { page.google($0) }, onCopy: { page.copy($0) })
                     .id("words")
                 if page.words == nil {
                     Button { lens(image) } label: {
@@ -405,24 +410,26 @@ struct InboxSaveButton: View {
     var action: () -> Void
 
     var body: some View {
-        if saved {
-            YoinIcon("library_added", size: 22)
-                .foregroundStyle(scheme.primary.opacity(0.6))
-                .frame(width: 48, height: 48)
-                .accessibilityLabel(InboxImageCopy.saved)
-        } else {
-            Button(action: action) {
-                YoinIcon("library_add", size: 20)
-                    .foregroundStyle(scheme.onSecondaryContainer)
-                    .frame(width: 40, height: 40)
-                    .background(scheme.secondaryContainer, in: .circle)
+        Group {
+            if saved {
+                YoinIcon("library_added", size: 22)
+                    .foregroundStyle(scheme.primary.opacity(0.6))
                     .frame(width: 48, height: 48)
-                    .contentShape(.circle)
+                    .accessibilityLabel(InboxImageCopy.saved)
+            } else {
+                Button(action: action) {
+                    YoinIcon("library_add", size: 20)
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .frame(width: 40, height: 40)
+                        .background(scheme.secondaryContainer, in: .circle)
+                        .frame(width: 48, height: 48)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel(InboxImageCopy.save)
             }
-            .buttonStyle(PressScale())
-            .sensoryFeedback(.success, trigger: saved)
-            .accessibilityLabel(InboxImageCopy.save)
         }
+        .sensoryFeedback(.success, trigger: saved) { _, now in now }
     }
 }
 
@@ -535,35 +542,41 @@ struct InboxImageResults: View {
         let palette = hit.hit.artworkUrl.flatMap(URL.init(string:)).map { AppleMusicMapping.palette($0, key: hit.id) }
             ?? (hit.hit.coverKey != nil && hit.hit.profileId == model.profiles.activeId && model.store.client != nil
                 ? model.store.placeholderPalette(coverId: hit.hit.coverKey) : AppleMusicMapping.palette(nil, key: hit.id))
+        let title = hit.hit.title ?? ""
+        let labels = hit.tags.compactMap(Self.tagLabel)
+        let info = VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text(title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
+                ForEach(labels, id: \.self) { label in
+                    Text(label)
+                        .yoinRole(Tokens.type.labelSmall)
+                        .foregroundStyle(scheme.onTertiaryContainer)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 4))
+                }
+            }
+            let line = [hit.hit.artist, hit.hit.album, hit.accountName.map(InboxImageCopy.inAccount)]
+                .compactMap { $0 }.filter { !$0.isEmpty }
+            Text(line.joined(separator: "  "))
+                .yoinRole(Tokens.type.bodySmall)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         return HStack(spacing: 12) {
             Button { page.playHit(hit) } label: {
                 CoverArt(palette: palette, cornerRadius: 0).frame(width: 44, height: 44).clipShape(.circle)
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel(InboxOriginalCopy.play)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(hit.hit.title ?? "").yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
-                    ForEach(hit.tags, id: \.self) { tag in
-                        Text(Self.tagLabel(tag))
-                            .yoinRole(Tokens.type.labelSmall)
-                            .foregroundStyle(scheme.onTertiaryContainer)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 4))
-                    }
+            .accessibilityLabel(title.isEmpty ? InboxOriginalCopy.play : "\(InboxOriginalCopy.play) \(title)")
+            if let onPick {
+                Button { onPick(hit) } label: {
+                    info.contentShape(.rect)
                 }
-                let line = [hit.hit.artist, hit.hit.album, hit.accountName.map(InboxImageCopy.inAccount)]
-                    .compactMap { $0 }.filter { !$0.isEmpty }
-                Text(line.joined(separator: "  "))
-                    .yoinRole(Tokens.type.bodySmall)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            .onTapGesture { onPick?(hit) }
-            if onPick == nil {
+                .buttonStyle(.plain)
+            } else {
+                info
                 InboxSaveButton(saved: hit.saved, scheme: scheme) { page.saveHit(hit) }
             }
         }
@@ -572,12 +585,12 @@ struct InboxImageResults: View {
         .accessibilityElement(children: .contain)
     }
 
-    static func tagLabel(_ tag: String) -> String {
+    static func tagLabel(_ tag: String) -> String? {
         switch tag {
         case "live": InboxImageCopy.tagLive
         case "cover": InboxImageCopy.tagCover
         case "remix": InboxImageCopy.tagRemix
-        default: tag
+        default: nil
         }
     }
 }

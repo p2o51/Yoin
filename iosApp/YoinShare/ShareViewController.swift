@@ -24,6 +24,30 @@ final class ShareViewController: UIViewController {
         handled = true
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         Task { @MainActor in
+            // Check shared text for a music link before pictures: Safari, Apple Music, Spotify, WeChat and Xiaohongshu
+            // often attach a cover thumbnail (`public.image`) alongside a music URL; the link wins.
+            let text = await Self.sharedText(items)
+            if let text {
+                // A Navidrome public share (Inbox phase 2): kept, unless it is on the listener's own server or a link
+                // into the web app that needs a login (Yoin reads the share itself, and says so if it is gone).
+                if let navidrome = OpenInInbox.navidromeGlance(text) {
+                    let own = OpenInInbox.ownHosts().contains(navidrome.host)
+                    if navidrome.login || own {
+                        showConfirmation(.refused(own ? .ownServer : .needsPublicShare))
+                    } else {
+                        OpenInInbox.enqueue(text)
+                        OpenInInbox.postShared()
+                        showConfirmation(.saved(OpenInInbox.Glance(service: "Navidrome", kind: nil)))
+                    }
+                    return
+                }
+                if let glance = OpenInInbox.glance(text) {
+                    OpenInInbox.enqueue(text)
+                    OpenInInbox.postShared()
+                    showConfirmation(.saved(glance))
+                    return
+                }
+            }
             // Screenshots and photos (YOI-97): copied for Yoin, which reads them on its next return.
             if let pictures = await Self.keepImages(items) {
                 showConfirmation(pictures)
@@ -34,30 +58,12 @@ final class ShareViewController: UIViewController {
                 showConfirmation(files)
                 return
             }
-            guard let text = await Self.sharedText(items) else {
+            guard text != nil else {
                 // Nothing Yoin can take (no link, no text): the share ends without a word.
                 extensionContext?.completeRequest(returningItems: nil)
                 return
             }
-            // A Navidrome public share (Inbox phase 2): kept, unless it is on the listener's own server or a link into
-            // the web app that needs a login (Yoin reads the share itself, and says so if it is gone).
-            if let navidrome = OpenInInbox.navidromeGlance(text) {
-                let own = OpenInInbox.ownHosts().contains(navidrome.host)
-                if navidrome.login || own {
-                    showConfirmation(.refused(own ? .ownServer : .needsPublicShare))
-                } else {
-                    OpenInInbox.enqueue(text)
-                    OpenInInbox.postShared()
-                    showConfirmation(.saved(OpenInInbox.Glance(service: "Navidrome", kind: nil)))
-                }
-                return
-            }
-            let glance = OpenInInbox.glance(text)
-            if glance != nil {
-                OpenInInbox.enqueue(text)
-                OpenInInbox.postShared()
-            }
-            showConfirmation(glance.map(ShareConfirmation.Outcome.saved) ?? .noLink)
+            showConfirmation(.noLink)
         }
     }
 

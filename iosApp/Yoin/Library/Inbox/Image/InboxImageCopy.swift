@@ -14,7 +14,6 @@ enum InboxImageCopy {
     static var dropListen: String { String(localized: "inbox.drop.listen", defaultValue: "Identify song") }
     static var dropMore: String { String(localized: "inbox.drop.more", defaultValue: "More ways") }
     static var dropKeptFailed: String { String(localized: "inbox.drop.kept_failed", defaultValue: "Couldn't keep that picture.") }
-    static var dropNothing: String { String(localized: "inbox.drop.nothing", defaultValue: "Nothing to paste. Copy a picture or a music link first.") }
     static var today: String { String(localized: "inbox.day.today", defaultValue: "Today") }
     static var yesterday: String { String(localized: "inbox.day.yesterday", defaultValue: "Yesterday") }
     static var reading: String { String(localized: "inbox.image.reading", defaultValue: "Reading the words") }
@@ -30,7 +29,7 @@ enum InboxImageCopy {
     static var googleSearch: String { String(localized: "inbox.image.google_search", defaultValue: "Search Google") }
     static var yoinSearch: String { String(localized: "inbox.image.yoin_search", defaultValue: "Search in Yoin") }
     static var pickClose: String { String(localized: "inbox.image.pick_close", defaultValue: "Close word picking") }
-    static var googleFailed: String { String(localized: "inbox.image.google_failed", defaultValue: "No app here can open a web search") }
+    static var googleFailed: String { String(localized: "inbox.image.google_failed", defaultValue: "No app here can open a web search.") }
     static var sectionFound: String { String(localized: "inbox.image.section_found", defaultValue: "Songs in it") }
     static var sectionReview: String { String(localized: "inbox.image.section_review", defaultValue: "Check these") }
     static var sectionReviewBody: String { String(localized: "inbox.image.section_review_body", defaultValue: "The name matches, but it may be another song by that name.") }
@@ -73,7 +72,6 @@ enum InboxImageCopy {
     static var pickCopy: String { String(localized: "inbox.bigbang.copy", defaultValue: "Copy") }
     static var pickField: String { String(localized: "inbox.bigbang.field", defaultValue: "Words to search") }
     static var pickEmpty: String { String(localized: "inbox.bigbang.empty", defaultValue: "No words read in this picture.") }
-    static var shareBody: String { String(localized: "share_inbox.image_body", defaultValue: "Song names in it are found on this device.") }
     static func screenshotFrom(_ app: String) -> String {
         String(format: NSLocalizedString("inbox.image.screenshot_from %@", value: "%@ screenshot", comment: ""), app)
     }
@@ -91,8 +89,5 @@ enum InboxImageCopy {
     }
     static func reviewCount(_ n: Int) -> String {
         String.localizedStringWithFormat(NSLocalizedString("inbox.image.review_count %lld", value: "%lld to check", comment: ""), n)
-    }
-    static func kept(_ n: Int) -> String {
-        String.localizedStringWithFormat(NSLocalizedString("share_inbox.images_kept %lld", value: "%lld pictures kept", comment: ""), n)
     }
 }

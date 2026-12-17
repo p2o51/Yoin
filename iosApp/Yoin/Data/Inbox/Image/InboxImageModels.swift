@@ -167,11 +167,15 @@ struct InboxImage: Codable, Hashable, Sendable {
     var songs: [ImageSong] = []
     var checkedAt: Int64?
     var namesBy: InboxNamesBy?
+    /// True once this picture's text was sent to a configured Cloud AI service (even if the call failed and fell back
+    /// to rules), so the privacy line never claims the text stayed on-device.
+    var textSentToCloud: Bool = false
 
     init(entryId: String, fileName: String, mimeType: String?, width: Int, height: Int, sizeBytes: Int64,
          contentHash: String, screenshot: Bool, appName: String?, textState: InboxImageTextState = .pending,
          text: String? = nil, lines: [InboxImageLine] = [], readAt: Int64? = nil, songsState: SongsState = .pending,
-         songs: [ImageSong] = [], checkedAt: Int64? = nil, namesBy: InboxNamesBy? = nil) {
+         songs: [ImageSong] = [], checkedAt: Int64? = nil, namesBy: InboxNamesBy? = nil,
+         textSentToCloud: Bool = false) {
         self.entryId = entryId
         self.fileName = fileName
         self.mimeType = mimeType
@@ -189,6 +193,7 @@ struct InboxImage: Codable, Hashable, Sendable {
         self.songs = songs
         self.checkedAt = checkedAt
         self.namesBy = namesBy
+        self.textSentToCloud = textSentToCloud
     }
 
     init(from decoder: any Decoder) throws {
@@ -210,6 +215,7 @@ struct InboxImage: Codable, Hashable, Sendable {
         songs = (try? c.decodeIfPresent([ImageSong].self, forKey: .songs)) ?? []
         checkedAt = try c.decodeIfPresent(Int64.self, forKey: .checkedAt)
         namesBy = try? c.decodeIfPresent(InboxNamesBy.self, forKey: .namesBy)
+        textSentToCloud = (try? c.decodeIfPresent(Bool.self, forKey: .textSentToCloud)) ?? false
     }
 
     /// Height over width, as the page lays it out (1 when not known).
@@ -230,8 +236,8 @@ struct InboxImage: Codable, Hashable, Sendable {
         }
     }
 
-    /// The text went to the AI service set up in Settings.
-    var textSent: Bool { namesBy == .cloud }
+    /// The text went to the AI service set up in Settings (including an in-flight or failed cloud call).
+    var textSent: Bool { namesBy == .cloud || textSentToCloud }
     /// A model named the songs: the songs lead the page; else picking words does.
     var modelRead: Bool { namesBy == .device || namesBy == .cloud }
 }

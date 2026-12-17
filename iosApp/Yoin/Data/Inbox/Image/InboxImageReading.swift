@@ -37,28 +37,27 @@ struct InboxTextReadings: Sendable, Hashable {
 
 struct InboxTextReadError: Error {}
 
-/// Vision's accurate recognizer, three passes as the Mac runs them: Chinese (simplified and traditional, with Latin),
-/// Japanese, Korean.
+/// Vision's accurate recognizer with automatic language detection across CJK and Latin in a single pass.
+/// Running forced per-script passes (e.g. `ko-KR` over Chinese) caused Apple Vision's quantized confidence
+/// (`0.3`/`0.5`/`1.0`) to tie in `OcrMerge` and overwrite Chinese Hanzi with hallucinated Hangul.
 struct VisionTextReader: InboxTextReading {
-    static let passes: [[String]] = [["zh-Hans", "zh-Hant", "en-US"], ["ja-JP", "en-US"], ["ko-KR", "en-US"]]
+    static let languages: [String] = ["zh-Hans", "zh-Hant", "ja-JP", "ko-KR", "en-US"]
 
     func read(_ url: URL, width: Int, height: Int) async throws -> InboxTextReadings {
         try await Task.detached(priority: .utility) {
             guard let image = Self.uprightImage(url, maxPixel: max(width, height, 1)) else { throw InboxTextReadError() }
             let w = width > 0 ? width : image.width
             let h = height > 0 ? height : image.height
-            var readings: [[InboxReadLine]] = []
-            for languages in Self.passes {
-                readings.append(try Self.recognize(image, languages: languages, width: w, height: h))
-            }
-            return InboxTextReadings(chinese: readings[0], japanese: readings[1], korean: readings[2])
+            let lines = try Self.recognize(image, languages: Self.languages, width: w, height: h)
+            return InboxTextReadings(chinese: lines)
         }.value
     }
 
     private static func recognize(_ image: CGImage, languages: [String], width: Int, height: Int) throws -> [InboxReadLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
+        request.usesLanguageCorrection = false
+        request.automaticallyDetectsLanguage = true
         request.recognitionLanguages = languages
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         return (request.results ?? []).compactMap { observation in
@@ -221,8 +220,9 @@ struct CloudSongNameModel: SongNameModel {
     }
 
     /// The service in Settings when it is set up; nil otherwise.
+    @MainActor
     static func configured() -> CloudSongNameModel? {
-        let ai = GeminiSettings.currentSharedAiSettings()
+        let ai = GeminiSettings.shared.effectiveAiSettings
         guard ai.isReady else { return nil }
         return CloudSongNameModel { prompt in
             try await GeminiClient().generateText(ai: ai, prompt: prompt, temperature: 0.1, useSearch: false,
@@ -237,10 +237,11 @@ enum YoinInboxPicturesConstants {
     static let maxOutputTokens = 320
 }
 
-/// What the names came to, and who named them.
+/// What the names came to, who named them, and whether the text was sent to a cloud AI service.
 struct InboxNamesRead: Sendable, Hashable {
     var candidates: [InboxImageCandidate]
     var by: InboxNamesBy
+    var textSent: Bool = false
 }
 
 /// The names in a picture's text (Android ImageNameReader): a model's first ([device], else [cloud]), then the
@@ -259,13 +260,16 @@ struct InboxNameReader {
         device: { AppleSongNameModel.available ? AppleSongNameModel() : nil },
         cloud: { CloudSongNameModel.configured() })
 
-    func read(_ lines: [InboxImageLine]) async -> InboxNamesRead {
+    /// Whether reading a picture's text right now will send it to a configured Cloud AI service.
+    var willUseCloud: Bool { device() == nil && cloud() != nil }
+
+    func read(_ lines: [InboxImageLine], onCloudSend: @MainActor () -> Void = {}) async -> InboxNamesRead {
         let pictures = YoinInboxPictures.shared
         let kotlinLines = InboxImageText.kotlin(lines)
         let byRules = pictures.rules(lines: kotlinLines).map(InboxImageCandidate.init)
         let text = lines.map(\.text).joined(separator: "\n")
         guard lines.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-            return InboxNamesRead(candidates: byRules, by: .rules)
+            return InboxNamesRead(candidates: byRules, by: .rules, textSent: false)
         }
         let model: SongNameModel
         let by: InboxNamesBy
@@ -275,8 +279,10 @@ struct InboxNameReader {
         } else if let service = cloud() {
             (model, by, limit) = (service, .cloud, cloudTimeout)
         } else {
-            return InboxNamesRead(candidates: byRules, by: .rules)
+            return InboxNamesRead(candidates: byRules, by: .rules, textSent: false)
         }
+        let sentToCloud = by == .cloud
+        if sentToCloud { onCloudSend() }
         let instructions = pictures.modelInstructions()
         let user = pictures.modelUserPrompt(text: text)
         let prompt = pictures.modelPrompt(text: text)
@@ -292,9 +298,9 @@ struct InboxNameReader {
         case nil:
             names = nil
         }
-        guard let names else { return InboxNamesRead(candidates: byRules, by: .rules) }
+        guard let names else { return InboxNamesRead(candidates: byRules, by: .rules, textSent: sentToCloud) }
         let candidates = pictures.candidates(lines: kotlinLines, names: names).map(InboxImageCandidate.init)
-        return InboxNamesRead(candidates: candidates, by: by)
+        return InboxNamesRead(candidates: candidates, by: by, textSent: sentToCloud)
     }
 }
 

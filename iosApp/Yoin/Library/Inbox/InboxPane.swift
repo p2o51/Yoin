@@ -279,11 +279,33 @@ struct InboxPane: View {
             if archiveOpen {
                 ForEach(archived) { entry in
                     HStack(spacing: 14) {
-                        InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
-                            .opacity(0.72)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
-                            Text(entry.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                        if entry.kind == .image {
+                            let image = store.image(entry.id)
+                            if let image {
+                                InboxPicture(url: InboxImages.shared.url(image), maxPixel: 200, scheme: scheme)
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                    .opacity(0.72)
+                            } else {
+                                InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
+                                    .opacity(0.72)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(image.map(InboxImageName.of) ?? InboxImageCopy.kind)
+                                    .yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
+                                if let image {
+                                    Text(InboxImageName.state(image))
+                                        .yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                                }
+                            }
+                        } else {
+                            InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
+                                .opacity(0.72)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
+                                Text(entry.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                         Button(InboxCopy.unarchive) { coordinator.unarchive(entry.id) }

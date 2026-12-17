@@ -23418,23 +23418,6 @@
         }
       }
     },
-    "inbox.drop.nothing": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing to paste. Copy a picture or a music link first."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪贴板里没有图片或音乐链接。"
-          }
-        }
-      }
-    },
     "inbox.day.today": {
       "extractionState": "manual",
       "localizations": {
@@ -23696,13 +23679,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No app here can open a web search"
+            "value": "No app here can open a web search."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有能打开网页搜索的应用"
+            "value": "无法打开网页搜索。"
           }
         }
       }
@@ -24042,7 +24025,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没读出来。可以在右上角 ⋯ 里重新识别。"
+            "value": "没读出来。可以在 ⋯ 菜单里重新识别。"
           }
         }
       }
@@ -24404,23 +24387,6 @@
         }
       }
     },
-    "share_inbox.image_body": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Song names in it are found on this device."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "图里的歌名会在本机找出来。"
-          }
-        }
-      }
-    },
     "inbox.image.screenshot_from %@": {
       "extractionState": "manual",
       "localizations": {
@@ -24433,7 +24399,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@截图"
+            "value": "%@ 截图"
           }
         }
       }
@@ -24555,35 +24521,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 首待确认"
-          }
-        }
-      }
-    },
-    "share_inbox.images_kept %lld": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Picture kept"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld pictures kept"
-                }
-              }
-            }
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收进了 %lld 张图片"
           }
         }
       }

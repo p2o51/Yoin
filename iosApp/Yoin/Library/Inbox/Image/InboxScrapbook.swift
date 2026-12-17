@@ -71,6 +71,7 @@ struct InboxDropArea: View {
     var onMore: () -> Void
 
     @State private var picking = false
+    @State private var tapCount = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -97,11 +98,15 @@ struct InboxDropArea: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .sensoryFeedback(.selection, trigger: tapCount)
         .inboxPhotoPicker(isPresented: $picking, onPicked: onPicked)
     }
 
     private func pill(_ icon: String, _ label: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            tapCount += 1
+            action()
+        } label: {
             HStack(spacing: 8) {
                 YoinIcon(icon, size: 18)
                 Text(label).yoinRole(Tokens.type.labelLarge).lineLimit(1)
@@ -114,7 +119,6 @@ struct InboxDropArea: View {
             .contentShape(.capsule)
         }
         .buttonStyle(PressScale())
-        .sensoryFeedback(.selection, trigger: picking)
     }
 }
 
@@ -275,6 +279,9 @@ struct InboxImagePiece: View {
     private var lean: ScrapLean { ScrapLean(row.id) }
 
     var body: some View {
+        let minutes = Int(max(0, now.timeIntervalSince1970 * 1000 - Double(row.entry.listedAt)) / 60_000)
+        let spoken = [InboxImageName.of(image), InboxCopy.age(minutes: minutes), InboxImageName.state(image)]
+            .joined(separator: ", ")
         let paper = inboxPaper(scheme, dark: colorScheme == .dark)
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 0) {
@@ -310,7 +317,8 @@ struct InboxImagePiece: View {
             Button(InboxCopy.archive, action: onArchive)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(InboxImageName.of(image))
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isButton)
         .accessibilityHint(InboxImageCopy.open)
         .accessibilityActions { Button(InboxCopy.archive, action: onArchive) }
     }
@@ -371,7 +379,7 @@ enum InboxImageName {
     /// How reading it went, as its piece says it.
     static func state(_ image: InboxImage) -> String {
         switch image.reading {
-        case .working: image.foundSongs.isEmpty && image.reviewSongs.isEmpty ? InboxImageCopy.reading : InboxImageCopy.looking
+        case .working: image.text == nil ? InboxImageCopy.reading : InboxImageCopy.looking
         case .noText: InboxImageCopy.noText
         case .notRead: InboxImageCopy.notRead
         case .done:

@@ -21,9 +21,9 @@ final class InboxImagesTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    private func makeStore() -> InboxStore {
+    private func makeStore(unlimited: Bool = false) -> InboxStore {
         let defaults = UserDefaults(suiteName: "inbox-images-\(UUID().uuidString)")!
-        let store = InboxStore(fileURL: nil, entitlement: InboxEntitlement(defaults: defaults, mode: .cap10))
+        let store = InboxStore(fileURL: nil, entitlement: InboxEntitlement(defaults: defaults, mode: unlimited ? .unlimited : .cap10))
         store.clock = { [unowned self] in clock }
         store.newId = { [unowned self] in ids += 1; return "e\(ids)" }
         return store
@@ -255,7 +255,28 @@ final class InboxImagesTests: XCTestCase {
         let cloud = FakeModel(reply: .text("{\"songs\":[{\"title\":\"晴天\",\"artist\":\"周杰伦\"}]}"))
         let read = await InboxNameReader(device: { nil }, cloud: { cloud }).read(Self.lines)
         XCTAssertEqual(read.by, .cloud)
+        XCTAssertTrue(read.textSent)
         XCTAssertEqual(read.candidates.first?.title, "晴天")
+    }
+
+    func test_should_markTextSent_evenWhenCloudFailsAndFallsBackToRules() async throws {
+        let store = makeStore()
+        let failingCloud = FakeModel(reply: nil)
+        let names = InboxNameReader(device: { nil }, cloud: { failingCloud })
+        XCTAssertTrue(names.willUseCloud)
+        let direct = await names.read(Self.lines)
+        XCTAssertEqual(direct.by, .rules)
+        XCTAssertTrue(direct.textSent, "text already left the device even though cloud failed")
+
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]), names: names)
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
+            return XCTFail("not kept")
+        }
+        await images.idle()
+        let image = try XCTUnwrap(store.image(id))
+        XCTAssertEqual(image.namesBy, .rules)
+        XCTAssertTrue(image.textSent, "failed cloud call must still show text-sent privacy notice")
+        XCTAssertFalse(image.modelRead)
     }
 
     func test_should_fallToTheRules_whenTheDeviceModelFailsOrIsSlow_neverToTheCloud() async {
@@ -295,6 +316,28 @@ final class InboxImagesTests: XCTestCase {
         // Boxes in the picture's own pixels, top-left origin: the first line is above the second.
         XCTAssertLessThan(try XCTUnwrap(merged.first).top, try XCTUnwrap(merged.last).top)
         XCTAssertTrue(merged.allSatisfy { $0.right <= 900 && $0.bottom <= 400 && $0.left >= 0 })
+    }
+
+    func test_should_readMultilingualCJKAndEnglishWithoutHangulCorruption_withVision() async throws {
+        let url = dir.appendingPathComponent("multilingual.png")
+        let expected = [
+            "1. 宇多田ヒカル - First Love",
+            "2. 方大同 - 爱爱爱",
+            "红豆 - 王菲",
+            "3. Radiohead - Weird Fishes/Arpeggi",
+            "4. 아이유 - 밤편지",
+            "5. 뉴진스 - Ditto",
+        ]
+        try Self.png(CGSize(width: 1100, height: 700), lines: expected, seed: 1).write(to: url)
+        let readings = try await VisionTextReader().read(url, width: 1100, height: 700)
+        let merged = InboxImageText.merge(readings)
+        let text = merged.map(\.text).joined(separator: "\n")
+        XCTAssertTrue(text.contains("宇多田ヒカル"), text)
+        XCTAssertTrue(text.contains("方大同") && text.contains("爱爱爱"), text)
+        XCTAssertTrue(text.contains("红豆") && text.contains("王菲"), text)
+        XCTAssertTrue(text.localizedCaseInsensitiveContains("Radiohead"), text)
+        XCTAssertTrue(text.contains("아이유") && text.contains("밤편지"), text)
+        XCTAssertTrue(text.contains("뉴진스") && text.localizedCaseInsensitiveContains("Ditto"), text)
     }
 
     // MARK: The book
@@ -339,6 +382,26 @@ final class InboxImagesTests: XCTestCase {
         images.sweep()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 0)
         XCTAssertNil(store.image(id))
+    }
+
+    func test_should_keepArchivedImageCopyInUnlimitedInbox_andUnarchiveIntact() async throws {
+        let store = makeStore(unlimited: true)
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]))
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .picked) else {
+            return XCTFail("not kept")
+        }
+        await images.idle()
+        let result = try XCTUnwrap(store.archive(id))
+        XCTAssertTrue(result.kept)
+        XCTAssertEqual(store.archived.map(\.id), [id])
+        clock += InboxImages.graceMs + 1
+        images.sweep()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 1, "archived image kept in unlimited Inbox")
+        XCTAssertNotNil(store.image(id))
+        store.unarchive(id)
+        XCTAssertEqual(store.entry(id)?.state, .inbox)
+        XCTAssertNotNil(store.image(id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: images.url(try XCTUnwrap(store.image(id))).path))
     }
 
     func test_should_groupTheScrapbookByDay() {
@@ -432,5 +495,44 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertTrue(fixed.fixed)
         XCTAssertEqual(fixed.profileId, "p2")
         XCTAssertNil(page.fix)
+    }
+
+    func test_should_filterVersionTags_showLookingAfterOcr_andClearPageState() async throws {
+        XCTAssertEqual(InboxImagePageModel.tagsOf(["Live", "acoustic", "radio edit"]), ["live"])
+        XCTAssertEqual(InboxImagePageModel.tagsOf(["现场版", "翻唱", "Club Mix"]), ["live", "cover", "remix"])
+        XCTAssertEqual(InboxImagePageModel.tagsOf(["ライブ", "カバー"]), ["live", "cover"])
+        XCTAssertEqual(InboxImagePageModel.tagsOf(["remastered", "deluxe"]), [])
+
+        let workingReading = InboxImage(entryId: "e", fileName: "a.png", mimeType: "image/png", width: 100, height: 100,
+                                        sizeBytes: 1, contentHash: "h", screenshot: true, appName: nil, textState: .pending)
+        XCTAssertEqual(InboxImageName.state(workingReading), InboxImageCopy.reading)
+        let workingLooking = InboxImage(entryId: "e", fileName: "a.png", mimeType: "image/png", width: 100, height: 100,
+                                        sizeBytes: 1, contentHash: "h", screenshot: true, appName: nil, textState: .read,
+                                        text: "晴天 - 周杰伦", songsState: .pending)
+        XCTAssertEqual(InboxImageName.state(workingLooking), InboxImageCopy.looking)
+
+        let store = makeStore()
+        let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]))
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
+            return XCTFail("not kept")
+        }
+        await images.idle()
+        let page = InboxImagePageModel(entryId: id)
+        page.images = images
+        page.openWords()
+        page.runSearch("晴天", fromWords: true)
+        XCTAssertTrue(page.searchFromWords)
+        page.closeWords()
+        XCTAssertNil(page.words)
+        XCTAssertFalse(page.searchFromWords)
+        XCTAssertEqual(page.search, ImageSearchUI())
+
+        page.openWords()
+        page.highlight = "k"
+        page.fix = ImageFixUI(key: "k", search: ImageSearchUI(query: "晴天"))
+        page.clearReading()
+        XCTAssertNil(page.words)
+        XCTAssertNil(page.fix)
+        XCTAssertNil(page.highlight)
     }
 }

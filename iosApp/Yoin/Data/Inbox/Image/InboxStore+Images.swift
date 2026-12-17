@@ -56,16 +56,26 @@ extension InboxBook {
         image.songs = []
         image.checkedAt = nil
         image.namesBy = nil
+        image.textSentToCloud = false
+        images[id] = image
+    }
+
+    /// Marks that [id]'s text is being sent (or was sent) to a configured Cloud AI service.
+    mutating func markImageTextSent(_ id: String) {
+        guard var image = images[id] else { return }
+        image.textSentToCloud = true
         images[id] = image
     }
 
     /// The songs [id]'s names came to, and who named them ([namesBy] nil: as it was).
-    mutating func setImageSongs(_ id: String, _ songs: [ImageSong], namesBy: InboxNamesBy?, now: Int64) {
+    mutating func setImageSongs(_ id: String, _ songs: [ImageSong], namesBy: InboxNamesBy?, textSent: Bool = false,
+                                now: Int64) {
         guard var image = images[id] else { return }
         image.songs = songs
         image.songsState = .checked
         image.checkedAt = now
         if let namesBy { image.namesBy = namesBy }
+        if textSent || namesBy == .cloud { image.textSentToCloud = true }
         images[id] = image
     }
 
@@ -87,6 +97,7 @@ extension InboxBook {
         image.songs = []
         image.checkedAt = nil
         image.namesBy = nil
+        image.textSentToCloud = false
         images[id] = image
     }
 
@@ -136,9 +147,11 @@ extension InboxStore {
         mutate { $0.setImageText(id, state: state, text: text, lines: lines, now: now) }
     }
 
-    func setImageSongs(_ id: String, _ songs: [ImageSong], namesBy: InboxNamesBy?) {
+    func markImageTextSent(_ id: String) { mutate { $0.markImageTextSent(id) } }
+
+    func setImageSongs(_ id: String, _ songs: [ImageSong], namesBy: InboxNamesBy?, textSent: Bool = false) {
         let now = clock()
-        mutate { $0.setImageSongs(id, songs, namesBy: namesBy, now: now) }
+        mutate { $0.setImageSongs(id, songs, namesBy: namesBy, textSent: textSent, now: now) }
     }
 
     func recheckImage(_ id: String) { mutate { $0.recheckImage(id) } }

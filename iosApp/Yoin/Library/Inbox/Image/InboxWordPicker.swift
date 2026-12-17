@@ -11,7 +11,6 @@ struct InboxWordPicker: View {
     var primary: Bool
     var onGoogle: (String) -> Void
     var onCopy: (String) -> Void
-    var onElsewhere: (String) -> Void
 
     static let pillHeight: CGFloat = 56
 
@@ -74,6 +73,7 @@ struct InboxWordPicker: View {
                 .buttonStyle(PressScale())
                 .accessibilityLabel(InboxImageCopy.pickClose)
             }
+            .padding(.trailing, -8)
             Text(words.tiles.isEmpty ? InboxImageCopy.pickEmpty : InboxImageCopy.pickHint)
                 .yoinRole(Tokens.type.labelMedium)
                 .foregroundStyle(scheme.onSurfaceVariant)
@@ -84,7 +84,7 @@ struct InboxWordPicker: View {
                 .fixedSize(horizontal: false, vertical: true)
             InboxLightField(text: Binding(get: { page.words?.query ?? "" }, set: { page.setWordsQuery($0) }),
                             placeholder: InboxImageCopy.pickField, scheme: scheme, focused: $fieldFocused, send: false) {
-                page.runSearch(page.words?.query)
+                page.runSearch(page.words?.query, fromWords: true)
             }
             .padding(.top, 10)
             // The picked words' own actions on one line, the two searches on the next, each half the width.
@@ -103,15 +103,16 @@ struct InboxWordPicker: View {
                 }
                 searchButton(InboxImageCopy.yoinSearch, primary: true, enabled: ready) {
                     fieldFocused = false
-                    page.runSearch(words.query)
+                    page.runSearch(words.query, fromWords: true)
                 }
             }
             .padding(.top, 8)
-            InboxImageResults(search: page.search, page: page, scheme: scheme, onPick: nil)
-                .padding(.top, 6)
+            if page.searchFromWords {
+                InboxImageResults(search: page.search, page: page, scheme: scheme, onPick: nil)
+                    .padding(.top, 6)
+            }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
+        .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 14)
     }
@@ -143,6 +144,9 @@ struct InboxTilePool: View {
 
     @State private var frames: [Int: CGRect] = [:]
     @State private var slide: (from: Int, adding: Bool, base: Set<Int>, last: Int)?
+    @State private var contentHeight: CGFloat = 0
+
+    private var overflows: Bool { contentHeight > 300 }
 
     var body: some View {
         ScrollView {
@@ -163,12 +167,26 @@ struct InboxTilePool: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("tiles")) } action: { frames[tile.index] = $0 }
                 }
             }
-            .padding(.vertical, 4)
-            .padding(.trailing, 8)
+            .padding(.top, 4)
+            .padding(.bottom, overflows ? 16 : 4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             .coordinateSpace(.named("tiles"))
             .gesture(InboxTileSlide(changed: slid, ended: { slide = nil }))
         }
+        .scrollIndicators(overflows ? .visible : .automatic)
         .scrollBounceBehavior(.basedOnSize)
+        .overlay(alignment: .bottom) {
+            if overflows {
+                LinearGradient(colors: [scheme.surfaceContainerLow.opacity(0), scheme.surfaceContainerLow],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 22)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: words.tiles) { _, _ in
+            frames = [:]
+            slide = nil
+        }
         .animation(Yoin.effects, value: words.picked)
     }
 
