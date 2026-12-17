@@ -1,0 +1,316 @@
+// The Inbox's pictures (YOI-97): the scrapbook (drop area, day header, a picture taped down with its found song
+// stuck on it) and an opened picture (privacy line, 认出的歌 / 待确认 / 没找到, 选词 opening into the word tiles).
+// The widget tests always run. Screenshots, off by default:
+//
+//   flutter test test/inbox/inbox_image_page_test.dart \
+//     --dart-define=YOIN_SCREENSHOT_DIR=/some/dir [--dart-define=YOIN_CJK_FONT_DIR=~/Library/Fonts]
+//
+// write PNGs of each on a phone (412 × 915) and a wide window (1280 × 800), light and dark, English and Chinese.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/app/providers.dart';
+import 'package:yoin/data/inbox/image/image_text.dart';
+import 'package:yoin/data/inbox/image/inbox_image_models.dart';
+import 'package:yoin/data/inbox/image/song_name_models.dart';
+import 'package:yoin/data/inbox/inbox_models.dart';
+import 'package:yoin/data/inbox/inbox_providers.dart';
+import 'package:yoin/data/inbox/inbox_repository.dart';
+import 'package:yoin/data/model/model.dart';
+import 'package:yoin/inbox/image/inbox_image_page.dart';
+import 'package:yoin/inbox/inbox_pane.dart';
+import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/theme/theme.dart';
+
+import '../support/fake_playback_engine.dart';
+import '../support/inbox_fakes.dart';
+import '../support/library_fake_source.dart';
+
+const _dir = String.fromEnvironment('YOIN_SCREENSHOT_DIR');
+const _cjkDir = String.fromEnvironment('YOIN_CJK_FONT_DIR');
+
+const _phone = Size(412, 915);
+const _wide = Size(1280, 800);
+
+Future<void> _loadFonts() async {
+  Future<void> load(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    for (final f in files) {
+      final file = File(f);
+      if (file.existsSync()) loader.addFont(Future.value(ByteData.sublistView(file.readAsBytesSync())));
+    }
+    await loader.load();
+  }
+
+  await load('GoogleSansFlex', ['assets/fonts/GoogleSansFlex-Variable.ttf']);
+  await load('packages/yoin_symbols/YoinSymbols', ['../../yoin-symbols/flutter/fonts/YoinSymbols.ttf']);
+  final cjk = _cjkDir.isNotEmpty ? _cjkDir : '${Platform.environment['HOME']}/Library/Fonts';
+  await load('HarmonyOS Sans SC', [
+    for (final w in ['Regular', 'Medium', 'Bold']) '$cjk/HarmonyOS_Sans_SC_$w.ttf',
+  ]);
+}
+
+/// A made-up screenshot: a share card with a song's name lines, as a music app draws one.
+Future<(String, List<OcrLine>)> _screenshot(Directory dir, String name, List<String> lines, {Color? accent}) async {
+  const w = 540.0;
+  const h = 960.0;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawRect(const Rect.fromLTWH(0, 0, w, h), Paint()..color = const Color(0xFFF4EFE6));
+  canvas.drawRRect(
+    RRect.fromRectAndRadius(const Rect.fromLTWH(60, 120, 420, 420), const Radius.circular(24)),
+    Paint()..color = accent ?? const Color(0xFF6B7FD7),
+  );
+  final ocr = <OcrLine>[];
+  var y = 600.0;
+  for (final (i, text) in lines.indexed) {
+    final builder =
+        ui.ParagraphBuilder(
+            ui.ParagraphStyle(fontFamily: 'HarmonyOS Sans SC', fontSize: i == 0 ? 40 : 28, fontWeight: FontWeight.w500),
+          )
+          ..pushStyle(ui.TextStyle(color: i == 0 ? const Color(0xFF1B1B1F) : const Color(0xFF5B5B66)))
+          ..addText(text);
+    final p = builder.build()..layout(const ui.ParagraphConstraints(width: 440));
+    canvas.drawParagraph(p, Offset(60, y));
+    ocr.add(OcrLine(text, 60, y.round(), (60 + p.maxIntrinsicWidth).round(), (y + p.height).round()));
+    y += p.height + 18;
+  }
+  final image = await recorder.endRecording().toImage(w.toInt(), h.toInt());
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  final file = File('${dir.path}/$name.png')..writeAsBytesSync(bytes!.buffer.asUint8List());
+  return (file.path, ocr);
+}
+
+/// The Inbox with a screenshot whose song was found, one with a likely one and one not found, and a song row.
+Future<(InboxRepository, String)> _fill(Directory dir) async {
+  var seq = 0;
+  var clock = DateTime.now().millisecondsSinceEpoch - 2 * 3600 * 1000;
+  final repository = InboxRepository(
+    MemoryInboxBookStorage(),
+    newId: () => 'e${seq++}',
+    clock: () => clock += 60 * 1000,
+    debug: false,
+  );
+  await repository.add(
+    InboxDraft(kind: InboxKind.song, title: '后来', artist: '刘若英', origin: InboxOrigin.searched),
+  );
+  Future<String> keep(String name, List<String> lines, {required String hash, String? app, Color? accent}) async {
+    final (path, ocr) = await _screenshot(dir, name, lines, accent: accent);
+    final kept = await repository.keepImage(
+      hash: hash,
+      origin: InboxOrigin.shared,
+      appName: app,
+      image: (id) => InboxImage(
+        entryId: id,
+        filePath: path,
+        mimeType: 'image/png',
+        width: 540,
+        height: 960,
+        sizeBytes: 1,
+        contentHash: hash,
+        screenshot: true,
+        appName: app,
+      ),
+      copyExists: (_) => true,
+    );
+    await repository.setImageText(kept.entryId, ImageTextState.read, lines.join('\n'), ocr);
+    return kept.entryId;
+  }
+
+  final quiet = await keep('quiet', ['正在播放', 'Hello Stranger', '未知歌手'], hash: 'h2', accent: const Color(0xFFD08770));
+  await repository.setImageNamesBy(quiet, NamesBy.rules.code);
+  await repository.setImageSongs(quiet, const [
+    ImageSong(key: 'hello stranger', candidateTitle: 'Hello Stranger', state: ImageSong.notFound, lines: [1]),
+  ]);
+  final found = await keep('found', ['晴天', '周杰伦 · 叶惠美', '分享自网易云音乐'], hash: 'h1', app: '网易云音乐');
+  await repository.setImageNamesBy(found, NamesBy.cloud.code);
+  await repository.setImageSongs(found, const [
+    ImageSong(
+      key: '晴天',
+      candidateTitle: '晴天',
+      candidateArtist: '周杰伦',
+      state: ImageSong.found,
+      lines: [0, 1],
+      profileId: 'p1',
+      provider: MediaId.providerSubsonic,
+      mediaId: 't1',
+      title: '晴天',
+      artist: '周杰伦',
+      album: '叶惠美',
+    ),
+    ImageSong(
+      key: '七里香',
+      candidateTitle: '七里香',
+      state: ImageSong.review,
+      lines: [0],
+      profileId: 'p1',
+      provider: MediaId.providerSubsonic,
+      mediaId: 't2',
+      title: '七里香',
+      artist: '周杰伦',
+    ),
+  ]);
+  return (repository, found);
+}
+
+List<Override> _overrides(InboxRepository repository) => [
+  activeSourceProvider.overrideWith((ref) async => LibraryFakeSource()),
+  keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+  secretStoreProvider.overrideWithValue(InMemoryStore()),
+  activityLogProvider.overrideWith((ref) async => null),
+  playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+  inboxRepositoryProvider.overrideWithValue(repository),
+  inboxAccountsProvider.overrideWithValue(FakeInboxAccounts({'p1': InboxFakeSource()})),
+];
+
+Widget _app(InboxRepository repository, Widget home, {Brightness brightness = Brightness.light, String lang = 'en'}) =>
+    ProviderScope(
+      overrides: _overrides(repository),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: yoinTheme(brightness).copyWith(splashFactory: NoSplash.splashFactory),
+        locale: Locale(lang),
+        supportedLocales: const [Locale('en'), Locale('zh')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: home,
+      ),
+    );
+
+void main() {
+  late Directory dir;
+
+  setUp(() => dir = Directory.systemTemp.createTempSync('inbox-image-page'));
+  tearDown(() {
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+
+  Future<void> settle(WidgetTester tester, [int frames = 20]) async {
+    for (var i = 0; i < frames; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('should_showTheDropArea_andThePicturesAsPieces_underTheirDay', (tester) async {
+    final (repository, _) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(repository, const Scaffold(body: InboxPane())));
+    await settle(tester);
+    expect(find.text('Drop anything in here'), findsOneWidget);
+    expect(find.text('More ways'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('3 things'), findsOneWidget);
+    expect(find.text('网易云音乐 screenshot'), findsOneWidget);
+    expect(find.text('1 song found'), findsOneWidget);
+    expect(find.text('No song found'), findsOneWidget);
+    expect(find.text('后来'), findsOneWidget);
+  });
+
+  testWidgets('should_groupTheSongs_andOpenThePickedWordsIntoTiles', (tester) async {
+    final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(repository, InboxImagePage(entryId: found), lang: 'zh'));
+    await settle(tester);
+    expect(find.text('网易云音乐截图'), findsOneWidget);
+    expect(find.text('识别出的文字会发给你设置的 AI 服务'), findsOneWidget);
+    expect(find.text('认出的歌'), findsOneWidget);
+    expect(find.text('待确认'), findsOneWidget);
+    expect(find.text('就是这首'), findsOneWidget);
+    // A model read the names: the songs lead, 选词 follows them.
+    await tester.scrollUntilVisible(find.text('选词'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('选词'));
+    await settle(tester, 10);
+    expect(find.text('逐字'), findsOneWidget);
+    expect(find.text('晴天'), findsWidgets);
+    final google = tester.widget<FilledButton>(find.byKey(const ValueKey('inbox-image-google')));
+    expect(google.onPressed, isNull, reason: 'nothing picked yet');
+  });
+
+  testWidgets('should_confirmALikelySong_onToTheWall', (tester) async {
+    final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(repository, InboxImagePage(entryId: found)));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text("That's it"), 200, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await settle(tester, 3);
+    await tester.tap(find.text("That's it"));
+    await settle(tester, 5);
+    expect(repository.image(found)!.songList.where((s) => s.state == ImageSong.found), hasLength(2));
+    expect(find.text('Check these'), findsNothing);
+  });
+
+  group('screenshots', skip: _dir.isEmpty ? 'set YOIN_SCREENSHOT_DIR to write them' : null, () {
+    setUpAll(_loadFonts);
+
+    Future<void> shoot(WidgetTester tester, String name, Widget Function(InboxRepository, String) home, Size size, Brightness b, String lang, {Future<void> Function(WidgetTester)? before}) async {
+      final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      tester.view.padding = const FakeViewPadding(top: 36 * 2, bottom: 16 * 2);
+      addTearDown(tester.view.reset);
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(key: boundary, child: _app(repository, home(repository, found), brightness: b, lang: lang)),
+      );
+      await settle(tester, 30);
+      if (before != null) {
+        await before(tester);
+        await settle(tester, 15);
+      }
+      final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await tester.runAsync(() async {
+        final image = await render.toImage(pixelRatio: 2);
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        Directory(_dir).createSync(recursive: true);
+        File('$_dir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+      });
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    for (final b in Brightness.values) {
+      for (final lang in ['en', 'zh']) {
+        final tag = '${b.name}-$lang';
+        for (final (label, size) in [('phone', _phone), ('wide', _wide)]) {
+          testWidgets('scrapbook $label $tag', (tester) async {
+            await shoot(tester, '$label-scrapbook-$tag', (_, _) => const Scaffold(body: InboxPane()), size, b, lang);
+          });
+          testWidgets('picture $label $tag', (tester) async {
+            await shoot(tester, '$label-picture-$tag', (_, id) => InboxImagePage(entryId: id), size, b, lang);
+          });
+          testWidgets('words $label $tag', (tester) async {
+            await shoot(
+              tester,
+              '$label-words-$tag',
+              (_, id) => InboxImagePage(entryId: id),
+              size,
+              b,
+              lang,
+              before: (tester) async {
+                final pick = find.byKey(const ValueKey('inbox-image-pick-words'));
+                await tester.scrollUntilVisible(pick, 200, scrollable: find.byType(Scrollable).first);
+                await tester.tap(pick);
+                await tester.pump(const Duration(milliseconds: 500));
+                await tester.tap(find.text('晴天').last);
+              },
+            );
+          });
+        }
+      }
+    }
+  });
+}

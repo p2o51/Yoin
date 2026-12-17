@@ -124,7 +124,7 @@ void main() {
     final c = await _pump(tester, _repository());
     c.read(libraryInboxOnProvider.notifier).set(true);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Add'));
+    await tester.tap(find.byKey(const ValueKey('inbox-drop-more')));
     await _settle(tester);
     expect(find.text('Add to Inbox'), findsOneWidget);
     expect(find.text('Scan album barcode'), findsOneWidget);
@@ -142,7 +142,7 @@ void main() {
     final c = await _pump(tester, _repository());
     c.read(libraryInboxOnProvider.notifier).set(true);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Add'));
+    await tester.tap(find.byKey(const ValueKey('inbox-drop-more')));
     await _settle(tester);
     await tester.tap(find.text('Scan album barcode'));
     await _settle(tester);

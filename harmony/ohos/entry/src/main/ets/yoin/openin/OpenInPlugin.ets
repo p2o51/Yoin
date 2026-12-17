@@ -12,6 +12,10 @@ import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { InboxAudioIntake } from '../inbox/InboxAudioIntake';
+import { InboxImageIntake } from '../inbox/InboxImageIntake';
+
+/** Most pictures taken in from one share (Android InboxImages.MAX_PER_SHARE: the free Inbox holds ten things). */
+const MAX_IMAGES_PER_SHARE = 10;
 
 const CHANNEL = 'yoin/open_in';
 const DOMAIN = 0x590a;
@@ -88,12 +92,20 @@ export class OpenInHost {
     const caller: Any = want.parameters?.[CALLER_BUNDLE];
     systemShare.getSharedData(want).then(async (data: systemShare.SharedData) => {
       let text: string | null = null;
-      // Audio files (Inbox phase 2): copied in at once, while the share's read grant holds.
+      // Audio files (Inbox phase 2) and pictures (YOI-97): copied in at once, while the share's read grant holds.
       const context = OpenInHost.context;
       const files: Array<Map<string, Any>> = [];
+      let images = 0;
       for (const record of data.getRecords()) {
         if (context !== null && InboxAudioIntake.isAudioRecord(record.utd, record.uri)) {
           files.push(await InboxAudioIntake.intake(context, record.uri as string, record.utd));
+        } else if (context !== null && InboxImageIntake.isImageRecord(record.utd, record.uri)) {
+          if (images++ >= MAX_IMAGES_PER_SHARE) {
+            continue;
+          }
+          const kept: Map<string, Any> = await InboxImageIntake.intake(context, record.uri as string);
+          kept.set('kind', 'image');
+          files.push(kept);
         }
       }
       if (files.length > 0) {

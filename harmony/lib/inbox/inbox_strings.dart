@@ -38,6 +38,8 @@ class InboxStrings {
   String sourceLink(String service) => zh ? '$service 链接' : '$service link';
   String get sourceAdded => zh ? '在 Yoin 中添加' : 'Added in Yoin';
   String get sourceText => zh ? '来自文本' : 'From text';
+  String get sourcePicked => zh ? '从相册选的' : 'From your photos'; // inbox_source_picked
+  String get sourcePasted => zh ? '粘贴的' : 'Pasted'; // inbox_source_pasted
 
   // The row's age (inbox_time_*); under a minute reads as a minute.
   String timeMinutes(int n) => zh ? '$n 分钟前' : '$n min ago';
@@ -80,6 +82,7 @@ class InboxStrings {
   String get kindAlbum => zh ? '专辑' : 'Album'; // inbox_kind_album
   String get kindPlaylist => zh ? '歌单' : 'Playlist'; // inbox_kind_playlist
   String get kindArtist => zh ? '艺人' : 'Artist'; // inbox_kind_artist
+  String get kindImage => zh ? '图片' : 'Picture'; // inbox_kind_image
 
   // Full, and the capacity page.
   String get fullBadge => zh ? '收件箱已满' : 'Inbox is full'; // inbox_full_badge_cd

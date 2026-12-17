@@ -228,6 +228,7 @@ class _ContentState extends ConsumerState<_Content> {
             InboxKind.album => s.tabAlbums,
             InboxKind.playlist => s.tabPlaylists,
             InboxKind.artist => s.tabArtists,
+            InboxKind.image => s.partImages,
           },
       ],
       selected: picked == null ? 0 : kinds.indexOf(picked) + 1,

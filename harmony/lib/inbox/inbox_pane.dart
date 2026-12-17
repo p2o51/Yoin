@@ -6,7 +6,9 @@
 /// 正在搜索…) and, for an entry with audio of its own, 播原件 / 改名 / 打开原链接.
 /// 加入资料库 by the row's button or a pull toward the start; 归档 by a pull
 /// toward the end (38 % or a fling) with Undo. The footnote `7/10` opens the
-/// capacity page; the "+" opens the add sheet.
+/// capacity page. YOI-97's scrapbook: the drop area on top (什么都可以丢进来)
+/// in place of the "+", the entries under day headers, and screenshots and
+/// photos as taped pieces two to a line, their found songs stuck on them.
 library;
 
 import 'dart:async';
@@ -28,9 +30,15 @@ import '../platform/browser/url_opener.dart';
 import '../settings/account_identity.dart';
 import '../library/library_views.dart';
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/navigation/yoin_push_route.dart';
+import '../data/inbox/image/inbox_image_models.dart';
+import '../data/source/music_source.dart';
+import '../platform/inbox/inbox_host.dart';
+import 'image/inbox_image_keep.dart';
+import 'image/inbox_image_page.dart';
+import 'image/inbox_image_strings.dart';
+import 'image/inbox_scrapbook.dart';
 import 'inbox_actions.dart';
 import 'inbox_add_sheet.dart';
 import 'inbox_capacity_page.dart';
@@ -170,14 +178,30 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     final text = Theme.of(context).textTheme;
     // Clear of the shell's bottom group, as the collection's own end and its New playlist button are.
     final bottom = libraryBottomPadding(context);
+    final images = repository.listedImages;
+    final source = ref.watch(activeSourceProvider).value;
+    final host = ref.watch(inboxHostProvider);
+    final imageStrings = InboxImageStrings.of(context);
+    final today = DateTime.fromMillisecondsSinceEpoch(now);
+    // 什么都可以丢进来 (YOI-97): the way in, on top, in place of the "+".
+    final drop = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: InboxDropArea(
+        onPaste: () => showInboxAddSheet(context),
+        onPick: host.canPickImages ? () => unawaited(pickInboxImages(ref, context)) : null,
+        onMore: () => showInboxAddSheet(context),
+      ),
+    );
     return Stack(
       children: [
         if (allItems.isEmpty && allArchived.isEmpty)
           ListView(
             // Pull to refresh still reaches it.
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(bottom: bottom + 24),
             children: [
-              const SizedBox(height: 120),
+              drop,
+              const SizedBox(height: 72),
               Icon(YoinSymbols.watchLater, size: 40, color: colors.onSurfaceVariant),
               const SizedBox(height: 16),
               Padding(
@@ -199,14 +223,17 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
             children: [
               // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive.
               if (archived.isNotEmpty) _ToolsRow(label: strings.archived, onTap: _showArchive),
-              for (final item in items)
-                InboxRow(
-                  key: ValueKey(item.entry.id),
-                  item: item,
-                  profiles: profiles.$1,
-                  activeProfileId: profiles.$2,
-                  nowMs: now,
+              drop,
+              // Each day a loose collage under its header (YOI-97's scrapbook): pictures as taped pieces, two to a
+              // line; songs, albums and the rest as their rows.
+              for (final day in inboxDays(items)) ...[
+                InboxDayHeader(
+                  key: ValueKey('inbox-day-${day.day.millisecondsSinceEpoch}'),
+                  label: inboxDayLabel(imageStrings, day.day, today),
+                  count: day.items.length,
                 ),
+                ..._dayLines(day.items, images, profiles, now, source),
+              ],
               if (limit != null) _Footnote(count: allItems.length, limit: limit),
               if (archived.isNotEmpty)
                 _ArchivedSection(
@@ -216,18 +243,59 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                 ),
             ],
           ),
-        PositionedDirectional(
-          end: PlaylistFabTokens.endMargin,
-          bottom: bottom,
-          child: FloatingActionButton(
-            heroTag: 'inbox-add',
-            tooltip: strings.addFab,
-            onPressed: () => showInboxAddSheet(context),
-            child: const Icon(YoinSymbols.add),
-          ),
-        ),
       ],
     );
+  }
+
+  /// A day's entries in order: pictures paired side by side, every other entry its own row between them.
+  List<Widget> _dayLines(
+    List<InboxItem> items,
+    Map<String, InboxImage> images,
+    (List<Profile>, String?) profiles,
+    int now,
+    MusicSource? source,
+  ) {
+    final lines = <Widget>[];
+    var pair = <Widget>[];
+    var pairKey = '';
+    void flush() {
+      if (pair.isEmpty) return;
+      lines.add(InboxPiecePair(key: ValueKey('inbox-pieces-$pairKey'), pieces: pair));
+      pair = [];
+    }
+
+    for (final item in items) {
+      final image = item.entry.kind == InboxKind.image ? images[item.entry.id] : null;
+      if (image == null) {
+        flush();
+        lines.add(
+          InboxRow(
+            key: ValueKey(item.entry.id),
+            item: item,
+            profiles: profiles.$1,
+            activeProfileId: profiles.$2,
+            nowMs: now,
+          ),
+        );
+        continue;
+      }
+      if (pair.isEmpty) pairKey = item.entry.id;
+      pair.add(
+        InboxImagePiece(
+          key: ValueKey(item.entry.id),
+          entry: item.entry,
+          image: image,
+          nowMs: now,
+          activeProfileId: profiles.$2,
+          source: source,
+          onOpen: () => openInboxImage(context, item.entry.id),
+          onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, item.entry.id)),
+        ),
+      );
+      if (pair.length == 2) flush();
+    }
+    flush();
+    return lines;
   }
 }
 
@@ -320,7 +388,11 @@ class _ArchivedSection extends ConsumerWidget {
                   children: [
                     for (final e in entries)
                       ListTile(
-                        title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          e.kind == InboxKind.image ? strings.kindImage : e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         subtitle: Text(e.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
                         trailing: TextButton(
                           onPressed: () => unawaited(ref.read(inboxCoordinatorProvider).unarchive(e.id)),
@@ -486,6 +558,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
       InboxKind.artist => strings.kindArtist,
       InboxKind.album => [strings.kindAlbum, if (entry.artist.isNotEmpty) entry.artist].join(' · '),
       InboxKind.song => entry.artist,
+      InboxKind.image => strings.kindImage,
     };
     final meta = [
       inboxOriginLabel(strings, openIn, entry),
@@ -501,6 +574,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
           InboxKind.album => YoinSymbols.album,
           InboxKind.playlist => YoinSymbols.playlist,
           InboxKind.artist => YoinSymbols.artist,
+          InboxKind.image => YoinSymbols.image,
         },
         circle: entry.kind == InboxKind.song || entry.kind == InboxKind.artist,
         radius: 12,

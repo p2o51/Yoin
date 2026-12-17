@@ -45,7 +45,7 @@ class InboxMatcher {
     InboxKind.song => _findSong(entry, source),
     InboxKind.album => _findAlbum(entry, source),
     // Never looked for per account: it opens from its link instead.
-    InboxKind.playlist || InboxKind.artist => Future.value(InboxFound(InboxMatch.notFound(source.provider))),
+    InboxKind.playlist || InboxKind.artist || InboxKind.image => Future.value(InboxFound(InboxMatch.notFound(source.provider))),
   };
 
   Future<InboxFound> _findSong(InboxEntry entry, MusicSource source) async {

@@ -30,6 +30,8 @@ String inboxOriginLabel(InboxStrings s, OpenInStrings openIn, InboxEntry entry) 
     InboxOrigin.added => s.sourceAdded,
     InboxOrigin.file => service.isEmpty ? s.originalFile : s.originalFileFrom(service),
     InboxOrigin.text => s.sourceText,
+    InboxOrigin.picked => s.sourcePicked,
+    InboxOrigin.pasted => s.sourcePasted,
   };
 }
 
@@ -50,6 +52,7 @@ String inboxKindLabel(InboxStrings s, InboxKind kind) => switch (kind) {
   InboxKind.album => s.kindAlbum,
   InboxKind.playlist => s.kindPlaylist,
   InboxKind.artist => s.kindArtist,
+  InboxKind.image => s.kindImage,
 };
 
 /// A friendly name for the app a file was shared from, by its bundle (null when unknown: "本地文件").

@@ -20,7 +20,12 @@ enum InboxKind {
   playlist('playlist'),
 
   /// An artist shared in, kept like a [playlist]: opened from the row, not matched per account.
-  artist('artist');
+  artist('artist'),
+
+  /// A screenshot or photo (YOI-97): the picture kept with the text read off
+  /// it on the device and the songs that text names found in the listener's
+  /// accounts ([InboxImage]). Not matched itself: its songs are.
+  image('image');
 
   const InboxKind(this.token);
   final String token;
@@ -56,7 +61,13 @@ enum InboxOrigin {
   file('file'),
 
   /// A song list pasted as plain text and split into songs on the device (Inbox phase 1).
-  text('text');
+  text('text'),
+
+  /// Picked from the device's photos in the Inbox itself (YOI-97).
+  picked('picked'),
+
+  /// Pasted from the clipboard in the Inbox itself (an image copied, YOI-97).
+  pasted('pasted');
 
   const InboxOrigin(this.token);
   final String token;

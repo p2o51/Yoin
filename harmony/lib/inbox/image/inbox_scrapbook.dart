@@ -1,0 +1,470 @@
+/// The Inbox as a scrapbook (YOI-97, owner's pick B; Android
+/// ui/inbox/InboxScrapbook.kt): each day a loose collage under its header
+/// (今天 · 3 样). A screenshot or photo is a piece of paper taped down,
+/// leaning a little, with the songs found in it stuck on its corner like
+/// stickers; a tap opens it. Songs, albums and the rest keep their rows (their
+/// pull to add or archive, their opened lines) between the pieces. The way in
+/// is the drop area on top: 什么都可以丢进来.
+library;
+
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
+
+import '../../data/inbox/image/inbox_image_models.dart';
+import '../../data/inbox/inbox_models.dart';
+import '../../data/source/music_source.dart';
+import '../../settings/sync/cloud_sync_texts.dart' show fixedSyncDate;
+import '../../ui/component/media_artwork.dart';
+import '../inbox_strings.dart';
+import '../inbox_texts.dart';
+import 'inbox_image_page.dart';
+import 'inbox_image_strings.dart';
+
+/// A day's entries under its header: [day] the local date, newest day first, the list's order kept within.
+@immutable
+final class InboxDay {
+  const InboxDay(this.day, this.items);
+  final DateTime day;
+  final List<InboxItem> items;
+}
+
+/// [items] (newest first) grouped by the local day they were listed.
+List<InboxDay> inboxDays(List<InboxItem> items) {
+  final days = <DateTime, List<InboxItem>>{};
+  for (final item in items) {
+    final at = DateTime.fromMillisecondsSinceEpoch(item.entry.listedAt);
+    (days[DateTime(at.year, at.month, at.day)] ??= []).add(item);
+  }
+  return [for (final MapEntry(:key, :value) in days.entries) InboxDay(key, value)];
+}
+
+/// 今天, 昨天, else the date short ("12月14日", "Dec 14"; with the year when it isn't this one).
+String inboxDayLabel(InboxImageStrings s, DateTime day, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  final days = today.difference(day).inHours / 24;
+  if (days.round() == 0) return s.today;
+  if (days.round() == 1) return s.yesterday;
+  return fixedSyncDate(day, sameYear: day.year == now.year, chinese: s.zh);
+}
+
+/// How a piece leans and whether it is taped: the same piece always the same way (by its id), within ±1.65°.
+@immutable
+final class ScrapLean {
+  const ScrapLean(this.tiltDegrees, this.tape);
+  final double tiltDegrees;
+  final bool tape;
+
+  factory ScrapLean.of(String id) {
+    // A stable hash (String.hashCode differs between runs on some platforms).
+    var h = 0;
+    for (final c in id.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    return ScrapLean(((h % 7) - 3) * 0.55, (h ~/ 31) % 3 != 0);
+  }
+}
+
+/// 什么都可以丢进来: the drop area on top of the Inbox, in place of the "+". 粘贴 the sheet's paste,
+/// 选图片 the photo picker, 更多方式 the whole sheet (scan, search, a link typed in).
+class InboxDropArea extends StatelessWidget {
+  const InboxDropArea({super.key, required this.onPaste, required this.onPick, required this.onMore, this.onListen});
+
+  final VoidCallback onPaste;
+  final VoidCallback? onPick;
+  final VoidCallback? onListen;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = InboxImageStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return CustomPaint(
+      painter: _DashedOutline(color: colors.outline.withValues(alpha: 0.7)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(s.dropTitle, style: text.titleMedium),
+            const SizedBox(height: 2),
+            Text(s.dropBody, style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _DropPill(icon: YoinSymbols.copy, label: s.dropPaste, primary: true, onTap: onPaste),
+                if (onPick != null) _DropPill(icon: YoinSymbols.image, label: s.dropPick, onTap: onPick!),
+                if (onListen != null) _DropPill(icon: YoinSymbols.mic, label: s.dropListen, onTap: onListen!),
+                _DropPill(
+                  key: const ValueKey('inbox-drop-more'),
+                  icon: YoinSymbols.add,
+                  label: s.dropMore,
+                  onTap: onMore,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DropPill extends StatelessWidget {
+  const _DropPill({super.key, required this.icon, required this.label, required this.onTap, this.primary = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = FilledButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 16));
+    final child = Text(label, maxLines: 1);
+    return primary
+        ? FilledButton.icon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: child)
+        : FilledButton.tonalIcon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: child);
+  }
+}
+
+class _DashedOutline extends CustomPainter {
+  _DashedOutline({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(24)));
+    for (final metric in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        canvas.drawPath(metric.extractPath(d, math.min(d + 8, metric.length)), paint);
+        d += 14;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedOutline old) => old.color != color;
+}
+
+/// A day's header: 今天 and how many things came in that day.
+class InboxDayHeader extends StatelessWidget {
+  const InboxDayHeader({super.key, required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = InboxImageStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 20, 16, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(label, style: text.headlineSmall),
+          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Text(s.dayCount(count), style: text.labelLarge?.copyWith(color: colors.onSurfaceVariant)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A found song's sticker on a piece.
+@immutable
+final class InboxSticker {
+  const InboxSticker(this.title, this.coverUrl);
+  final String title;
+  final String? coverUrl;
+}
+
+/// A screenshot or photo, taped down: the picture (a long screenshot shows its top), its found songs stuck on the
+/// corner (two, then "+n"), and a quiet caption (where it's from, and how reading it went). A tap opens it; a pull
+/// toward the end archives it, as a row's does.
+class InboxImagePiece extends StatelessWidget {
+  const InboxImagePiece({
+    super.key,
+    required this.entry,
+    required this.image,
+    required this.nowMs,
+    required this.activeProfileId,
+    required this.source,
+    required this.onOpen,
+    required this.onArchive,
+  });
+
+  final InboxEntry entry;
+  final InboxImage image;
+  final int nowMs;
+  final String? activeProfileId;
+  final MusicSource? source;
+  final VoidCallback onOpen;
+  final VoidCallback onArchive;
+
+  static const _maxStickers = 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = InboxImageStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final lean = ScrapLean.of(entry.id);
+    final reading = readingOf(image);
+    final songs = [for (final x in image.songList) if (!x.dismissed) x];
+    final stickers = [
+      for (final x in songs)
+        if (x.isFound)
+          InboxSticker(x.title ?? x.candidateTitle, inboxImageCoverUrl(x.coverKey, x.profileId, activeProfileId, source, size: 128)),
+    ];
+    final reviewCount = songs.where((x) => x.state == ImageSong.review).length;
+    final polaroid = reading == InboxImageReading.noText || !image.screenshot;
+    final aspect = image.width <= 0 || image.height <= 0 ? 1.0 : (image.height / image.width).clamp(0.6, 1.35);
+    final paper = colors.brightness == Brightness.dark ? colors.surfaceContainerHigh : colors.surfaceContainerLowest;
+    final name = inboxImageName(s, image);
+    final piece = Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(6, 12, 10, 8),
+      child: Transform.rotate(
+        angle: lean.tiltDegrees * math.pi / 180,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Semantics(
+              button: true,
+              label: '${s.open}: $name',
+              child: GestureDetector(
+                onTap: onOpen,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: paper,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.6), width: 0.5),
+                  ),
+                  padding: EdgeInsets.fromLTRB(7, 7, 7, polaroid ? 14 : 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AspectRatio(
+                        aspectRatio: 1 / aspect,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: ColoredBox(
+                            color: colors.surfaceContainerHigh,
+                            child: LayoutBuilder(
+                              builder: (context, c) => Image.file(
+                                File(image.filePath),
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter,
+                                cacheWidth: math.max(1, (c.maxWidth * MediaQuery.devicePixelRatioOf(context)).round()),
+                                errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: polaroid ? 10 : 7),
+                      _Caption(
+                        image: image,
+                        name: name,
+                        age: inboxAge(InboxStrings.of(context), entry.listedAt, nowMs),
+                        state: _stateLine(s, reading, image, stickers.length, reviewCount),
+                        found: reading == InboxImageReading.done && (stickers.isNotEmpty || reviewCount > 0),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (lean.tape)
+              PositionedDirectional(
+                top: -10,
+                start: 0,
+                end: 0,
+                child: Center(child: _Tape(seed: entry.id)),
+              ),
+            if (stickers.isNotEmpty)
+              PositionedDirectional(top: -8, end: -8, child: _Stickers(stickers: stickers, paper: paper)),
+          ],
+        ),
+      ),
+    );
+    return Dismissible(
+      key: ValueKey('inbox-piece-${entry.id}'),
+      direction: Directionality.of(context) == TextDirection.rtl
+          ? DismissDirection.endToStart
+          : DismissDirection.startToEnd,
+      onDismissed: (_) => onArchive(),
+      child: piece,
+    );
+  }
+
+  static String _stateLine(InboxImageStrings s, InboxImageReading reading, InboxImage image, int found, int review) =>
+      switch (reading) {
+        InboxImageReading.working => found == 0 && review == 0 && image.text == null ? s.reading : s.looking,
+        InboxImageReading.noText => s.noText,
+        InboxImageReading.notRead => s.notRead,
+        InboxImageReading.done when found > 0 => s.found(found),
+        InboxImageReading.done when review > 0 => s.reviewCount(review),
+        InboxImageReading.done => s.noSong,
+      };
+}
+
+class _Caption extends StatelessWidget {
+  const _Caption({required this.image, required this.name, required this.age, required this.state, required this.found});
+
+  final InboxImage image;
+  final String name;
+  final String age;
+  final String state;
+  final bool found;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final quiet = colors.onSurfaceVariant.withValues(alpha: 0.75);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(image.screenshot ? YoinSymbols.smartphone : YoinSymbols.image, size: 14, color: colors.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(age, maxLines: 1, style: text.labelSmall?.copyWith(color: quiet)),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              state,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.labelSmall?.copyWith(color: found ? colors.primary : quiet),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A strip of tape across a piece's top edge, in one of the scheme's soft containers.
+class _Tape extends StatelessWidget {
+  const _Tape({required this.seed});
+  final String seed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final tapes = [colors.tertiaryContainer, colors.primaryContainer, colors.secondaryContainer];
+    final h = seed.codeUnits.fold<int>(0, (a, c) => (a * 31 + c) & 0x7fffffff);
+    return Transform.rotate(
+      angle: (h.isEven ? -4 : 3) * math.pi / 180,
+      child: Container(
+        width: 56,
+        height: 18,
+        decoration: BoxDecoration(
+          color: tapes[h % tapes.length].withValues(alpha: 0.82),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+}
+
+/// The found songs' covers, stuck on the picture's corner: two at most, then "+n".
+class _Stickers extends StatelessWidget {
+  const _Stickers({required this.stickers, required this.paper});
+
+  final List<InboxSticker> stickers;
+  final Color paper;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = InboxImageStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final shown = stickers.take(InboxImagePiece._maxStickers).toList();
+    final more = stickers.length - shown.length;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < shown.length; i++)
+          Transform.translate(
+            offset: Offset(i == 0 ? 0 : -14.0 * i, 0),
+            child: Transform.rotate(
+              angle: (i.isEven ? 6 : -5) * math.pi / 180,
+              child: Tooltip(
+                message: shown[i].title,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: paper, width: 2)),
+                  child: MediaArtwork(url: shown[i].coverUrl, fallbackIcon: YoinSymbols.musicNote, radius: 20, circle: true),
+                ),
+              ),
+            ),
+          ),
+        if (more > 0)
+          Transform.translate(
+            offset: Offset(-14.0 * shown.length + 8, 0),
+            child: Container(
+              width: 28,
+              height: 28,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: colors.primary, shape: BoxShape.circle),
+              child: Text(
+                s.moreSongs(more),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: colors.onPrimary),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Two pieces side by side (the scrapbook's two lanes on a phone); one alone takes its lane, the other left empty.
+class InboxPiecePair extends StatelessWidget {
+  const InboxPiecePair({super.key, required this.pieces, this.lanes = 2});
+
+  final List<Widget> pieces;
+  final int lanes;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < lanes; i++) Expanded(child: i < pieces.length ? pieces[i] : const SizedBox.shrink()),
+      ],
+    ),
+  );
+}
+

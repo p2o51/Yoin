@@ -26,6 +26,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../platform/storage/app_files.dart';
 import '../openin/music_link.dart';
+import 'image/image_text.dart';
+import 'image/inbox_image_models.dart';
 import 'inbox_models.dart';
 
 /// Where the book is kept.
@@ -116,6 +118,7 @@ class InboxRepository {
   final _playlists = <String, InboxPlaylist>{};
   final _playlistMatches = <String, Map<String, InboxPlaylistMatch>>{};
   final _originals = <String, InboxOriginal>{};
+  final _images = <String, InboxImage>{};
   bool _archiveNoteSeen = false;
   bool? _debugUnlimited;
 
@@ -172,6 +175,11 @@ class InboxRepository {
         final original = InboxOriginal.fromJson(o);
         if (original != null) _originals[original.entryId] = original;
       }
+      // A book from before pictures (YOI-97) has no `images`: none kept.
+      for (final i in (root['images'] as List?) ?? const []) {
+        final image = InboxImage.fromJson(i);
+        if (image != null) _images[image.entryId] = image;
+      }
       _archiveNoteSeen = root['archiveNoteSeen'] == true;
       _debugUnlimited = root['debugUnlimited'] is bool ? root['debugUnlimited'] as bool : null;
     } catch (e) {
@@ -192,6 +200,7 @@ class InboxRepository {
         for (final m in byProfile.values) m.toJson(),
     ],
     'originals': [for (final o in _originals.values) o.toJson()],
+    if (_images.isNotEmpty) 'images': [for (final i in _images.values) i.toJson()],
     if (_archiveNoteSeen) 'archiveNoteSeen': true,
     'debugUnlimited': ?_debugUnlimited,
   });
@@ -374,6 +383,7 @@ class InboxRepository {
     _entries.remove(id);
     _matches.remove(id);
     _originals.remove(id);
+    _images.remove(id);
     _playlists.remove(id);
     _playlistMatches.remove(id);
   }
@@ -528,6 +538,8 @@ class InboxRepository {
     }
     final original = _originals.remove(pending.id);
     if (original != null && !_originals.containsKey(other.id)) _originals[other.id] = original.forEntry(other.id);
+    final image = _images.remove(pending.id);
+    if (image != null && !_images.containsKey(other.id)) _images[other.id] = image.forEntry(other.id);
     _entries.remove(pending.id);
     final listed = pending.listed;
     _entries[other.id] = InboxEntry(
@@ -574,6 +586,143 @@ class InboxRepository {
   }
 
   static String _pendingKey(String url) => 'link|$url';
+
+  // ── screenshots and photos (YOI-97) ───────────────────────────────────────
+
+  /// The listed entries' pictures, by entry id.
+  Map<String, InboxImage> get listedImages => {
+    for (final i in _images.values)
+      if (_entries[i.entryId]?.listed == true) i.entryId: i,
+  };
+
+  InboxImage? image(String entryId) => _images[entryId];
+
+  /// Keeps a picture whose bytes hash to [hash] as an image entry on top of
+  /// the list. The same picture again is the same entry brought to the top;
+  /// when its copy is still there (it was listed, or left only lately) that
+  /// copy and what was read off it stay and [image] isn't used
+  /// ([InboxImageKept.reusedCopy]). The cap applies as for any add.
+  Future<InboxImageKept> keepImage({
+    required String hash,
+    required InboxOrigin origin,
+    required String? appName,
+    required InboxImage Function(String entryId) image,
+    required bool Function(InboxImage kept) copyExists,
+  }) async {
+    await ready();
+    final now = _clock();
+    final key = '${InboxKind.image.token}|$hash';
+    final existing = _byDedupeKey(key);
+    final id = existing?.id ?? _newId();
+    _entries[id] = InboxEntry(
+      id: id,
+      kind: InboxKind.image,
+      title: '',
+      artist: '',
+      origin: origin,
+      originService: appName,
+      dedupeKey: key,
+      state: InboxState.inbox,
+      addedAt: existing?.addedAt ?? now,
+      listedAt: now,
+      updatedAt: now,
+    );
+    final before = _images[id];
+    final reused = before != null && copyExists(before);
+    if (!reused) _images[id] = image(id);
+    final kept = InboxImageKept(
+      result: InboxAddResult(entryId: id, created: existing == null, previous: existing, evicted: _evictOverflow(now)),
+      reusedCopy: reused,
+    );
+    _changed();
+    return kept;
+  }
+
+  /// Listed pictures whose text isn't read yet, or whose names haven't been looked for yet, oldest listed first.
+  List<InboxImage> get imagesToWork {
+    final work = [
+      for (final i in _images.values)
+        if (_entries[i.entryId]?.listed == true &&
+            (i.textState == ImageTextState.pending ||
+                (i.textState == ImageTextState.read && i.songsState == ImageSongsState.pending)))
+          i,
+    ];
+    return work..sort((a, b) => _entries[a.entryId]!.listedAt.compareTo(_entries[b.entryId]!.listedAt));
+  }
+
+  /// Reads that failed (or waited) are tried again.
+  Future<void> retryFailedImages() async {
+    await ready();
+    var changed = false;
+    for (final i in _images.values.toList()) {
+      if (i.textState == ImageTextState.failed || i.textState == ImageTextState.waiting) {
+        _images[i.entryId] = i.withTextState(ImageTextState.pending);
+        changed = true;
+      }
+    }
+    if (changed) _changed();
+  }
+
+  /// [entryId] read again if its last read failed or waited; true when it will be.
+  Future<bool> retryImage(String entryId) async {
+    await ready();
+    final i = _images[entryId];
+    if (i == null || (i.textState != ImageTextState.failed && i.textState != ImageTextState.waiting)) return false;
+    _images[entryId] = i.withTextState(ImageTextState.pending);
+    _changed();
+    return true;
+  }
+
+  /// What reading [entryId] came to; its songs are looked for again after.
+  Future<void> setImageText(String entryId, String state, String? text, List<OcrLine> lines) async {
+    await ready();
+    final i = _images[entryId];
+    if (i == null) return;
+    _images[entryId] = i.withText(state, text, lines, _clock());
+    _changed();
+  }
+
+  /// The songs [entryId]'s names came to (null: the check is pending again).
+  Future<void> setImageSongs(String entryId, List<ImageSong>? songs) async {
+    await ready();
+    final i = _images[entryId];
+    if (i == null) return;
+    _images[entryId] = songs == null ? i.songsPending() : i.withSongs(songs, _clock());
+    _changed();
+  }
+
+  /// Who picked the names out of the text ([NamesBy.code]).
+  Future<void> setImageNamesBy(String entryId, String? namesBy) async {
+    await ready();
+    final i = _images[entryId];
+    if (i == null || i.namesBy == namesBy) return;
+    _images[entryId] = i.withNamesBy(namesBy);
+    _changed();
+  }
+
+  /// 清除识别结果: what was read and found goes; it is read again only when asked ([rereadImage]).
+  Future<void> clearImageReading(String entryId) => _clearImage(entryId, ImageTextState.cleared);
+
+  /// Read again from the start (重新识别, or a read that failed).
+  Future<void> rereadImage(String entryId) => _clearImage(entryId, ImageTextState.pending);
+
+  Future<void> _clearImage(String entryId, String state) async {
+    await ready();
+    final i = _images[entryId];
+    if (i == null) return;
+    _images[entryId] = i.cleared(state);
+    _changed();
+  }
+
+  /// Every picture with its entry as it is now (null: the entry is gone), for the file sweep.
+  List<(InboxImage, InboxEntry?)> get imagesWithEntries => [
+    for (final i in _images.values) (i, _entries[i.entryId]),
+  ];
+
+  Future<void> deleteImage(String entryId) async {
+    await ready();
+    if (_images.remove(entryId) != null) _changed();
+  }
 
   // ── kept playlists ────────────────────────────────────────────────────────
 

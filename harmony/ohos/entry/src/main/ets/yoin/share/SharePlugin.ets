@@ -30,7 +30,8 @@ const PICK_PREFIX = 'yoin-picked-';
  * ACTION_SEND text), `ChannelFileShare` (Help and about's Export log) and `ChannelImageShare` (the lyrics card,
  * Android LyricsShareCard's FileProvider share and MediaStore save):
  * - `shareText` {text, title} opens the system share sheet on plain text (Share Kit);
- * - `shareFile` {path, kind, title} opens it on a file the app wrote in its cache or files folder (Share Kit);
+ * - `shareFile` {path, kind, title} opens it on a file the app wrote in its cache or files folder (Share Kit); kind
+ *   'image' shares an Inbox picture as one (YOI-97: the Lens button's hand-off, so a visual search app can look);
  * - `shareImage` {bytes, name, caption} writes the PNG to the cache and opens the system share sheet (Share Kit);
  * - `saveImage` {bytes, name} writes it to the cache and asks the system's save dialog to put it in the gallery
  *   (photoAccessHelper.showAssetsCreationDialog — the user confirms, no storage permission needed).
@@ -229,7 +230,7 @@ export default class YoinSharePlugin implements FlutterPlugin, MethodCallHandler
     try {
       const data = new systemShare.SharedData({
         utd: kind === 'text' ? uniformTypeDescriptor.UniformDataType.PLAIN_TEXT
-          : uniformTypeDescriptor.UniformDataType.FILE,
+          : kind === 'image' ? imageUtdOf(path) : uniformTypeDescriptor.UniformDataType.FILE,
         uri: fileUri.getUriFromPath(path),
         title: title.length > 0 ? title : undefined,
       });
@@ -332,6 +333,18 @@ export default class YoinSharePlugin implements FlutterPlugin, MethodCallHandler
  * Extracts only the view's slice from a [Uint8Array]. StandardMethodCodec often returns a subarray view over the
  * shared method-call envelope buffer, so writing `bytes.buffer` directly leaks surrounding envelope bytes into the PNG.
  */
+/** A picture's UTD by its extension (the Inbox's kept copies are JPEG, PNG or WebP). */
+function imageUtdOf(path: string): string {
+  const name = path.toLowerCase();
+  if (name.endsWith('.png')) {
+    return uniformTypeDescriptor.UniformDataType.PNG;
+  }
+  if (name.endsWith('.webp')) {
+    return uniformTypeDescriptor.UniformDataType.IMAGE;
+  }
+  return uniformTypeDescriptor.UniformDataType.JPEG;
+}
+
 export function sliceBytes(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
