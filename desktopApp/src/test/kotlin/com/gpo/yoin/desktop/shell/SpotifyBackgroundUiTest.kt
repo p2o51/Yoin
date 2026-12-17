@@ -173,7 +173,6 @@ class SpotifyBackgroundUiTest {
                 setContent { Harness(dark) { SettingsPage(r.app) } }
                 frames(900)
                 onNodeWithText("Play through Spotify in the background (hidden)").assertExists()
-                onNodeWithText("When nothing is playing, Yoin starts the Spotify app hidden and plays on this Mac. Spotify's Dock icon stays.").assertExists()
                 click(SettingsTags.SPOTIFY_BACKGROUND)
                 assertTrue(r.app.store.data.value.settings.spotifyBackground)
                 shoot("settings-spotify-background-on-${if (dark) "dark" else "light"}")

@@ -100,7 +100,6 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_add_to_library
 import com.gpo.yoin.desktop.res.inbox_archive
 import com.gpo.yoin.desktop.res.queue_clear
-import com.gpo.yoin.desktop.res.inbox_empty
 import com.gpo.yoin.desktop.res.inbox_footnote_count
 import com.gpo.yoin.desktop.res.inbox_footnote_count_cd
 import com.gpo.yoin.desktop.res.inbox_full_body
@@ -111,7 +110,6 @@ import com.gpo.yoin.desktop.res.inbox_match_searching
 import com.gpo.yoin.desktop.res.inbox_sheet_add
 import com.gpo.yoin.desktop.res.inbox_sheet_added
 import com.gpo.yoin.desktop.res.inbox_sheet_no_results
-import com.gpo.yoin.desktop.res.inbox_sheet_search_hint
 import com.gpo.yoin.desktop.res.inbox_source_searched
 import com.gpo.yoin.desktop.res.inbox_time_days
 import com.gpo.yoin.desktop.res.inbox_time_hours
@@ -164,7 +162,6 @@ import com.gpo.yoin.desktop.res.inbox_matches_header
 import com.gpo.yoin.desktop.res.inbox_needs_public_share
 import com.gpo.yoin.desktop.res.inbox_open_link
 import com.gpo.yoin.desktop.res.inbox_own_server
-import com.gpo.yoin.desktop.res.inbox_paste
 import com.gpo.yoin.desktop.res.inbox_paste_add_link
 import com.gpo.yoin.desktop.res.inbox_paste_add_share
 import com.gpo.yoin.desktop.res.inbox_paste_no_link
@@ -434,13 +431,6 @@ fun InboxPane(app: YoinApp) {
                                 }
                             }
                         }
-                    }
-                }
-            }
-            if (entries.isEmpty() && archived.isEmpty()) {
-                item(key = "empty") {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
-                        Text(stringResource(Res.string.inbox_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

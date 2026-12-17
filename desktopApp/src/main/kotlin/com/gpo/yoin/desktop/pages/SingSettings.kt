@@ -1,10 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +21,6 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.settings_sing_cache
 import com.gpo.yoin.desktop.res.settings_sing_cache_clear
 import com.gpo.yoin.desktop.res.settings_sing_cache_cleared
-import com.gpo.yoin.desktop.res.settings_sing_cache_note
 import com.gpo.yoin.desktop.shell.YoinOutlinedButton
 import com.gpo.yoin.desktop.shell.handCursor
 import kotlinx.coroutines.Dispatchers
@@ -50,27 +46,21 @@ fun SingCacheSetting(app: YoinApp) {
     LaunchedEffect(sing.enabled, sing.mode, cleared) {
         bytes = withContext(Dispatchers.IO) { sing.cacheBytes() }
     }
-    Column(Modifier.testTag(SingSettingsTags.CACHE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(Res.string.settings_sing_cache), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            if (bytes >= 0) {
-                Text(sizeLabel(bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            YoinOutlinedButton(
-                onClick = {
-                    app.launch {
-                        withContext(Dispatchers.IO) { sing.clearCache() }
-                        cleared++
-                        app.showSnack(getString(Res.string.settings_sing_cache_cleared))
-                    }
-                },
-                enabled = bytes > 0,
-                modifier = Modifier.handCursor().testTag(SingSettingsTags.CLEAR),
-            ) { Text(stringResource(Res.string.settings_sing_cache_clear)) }
+    Row(Modifier.testTag(SingSettingsTags.CACHE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(Res.string.settings_sing_cache), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        if (bytes >= 0) {
+            Text(sizeLabel(bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(
-            stringResource(Res.string.settings_sing_cache_note), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp).padding(bottom = 2.dp),
-        )
+        YoinOutlinedButton(
+            onClick = {
+                app.launch {
+                    withContext(Dispatchers.IO) { sing.clearCache() }
+                    cleared++
+                    app.showSnack(getString(Res.string.settings_sing_cache_cleared))
+                }
+            },
+            enabled = bytes > 0,
+            modifier = Modifier.handCursor().testTag(SingSettingsTags.CLEAR),
+        ) { Text(stringResource(Res.string.settings_sing_cache_clear)) }
     }
 }

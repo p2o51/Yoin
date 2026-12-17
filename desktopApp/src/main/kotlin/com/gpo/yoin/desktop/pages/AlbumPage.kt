@@ -108,18 +108,6 @@ import androidx.compose.ui.semantics.contentDescription
 import com.gpo.yoin.desktop.res.bar_unlike
 import com.gpo.yoin.desktop.res.bar_like
 import com.gpo.yoin.desktop.res.bar_library_added
-import com.gpo.yoin.desktop.res.tip_also_in
-import com.gpo.yoin.desktop.res.tip_album_title
-import com.gpo.yoin.desktop.res.tip_click
-import com.gpo.yoin.desktop.res.tip_click_body
-import com.gpo.yoin.desktop.res.tip_double
-import com.gpo.yoin.desktop.res.tip_double_body
-import com.gpo.yoin.desktop.res.tip_eyebrow
-import com.gpo.yoin.desktop.res.tip_got_it
-import com.gpo.yoin.desktop.res.tip_right
-import com.gpo.yoin.desktop.res.tip_right_win
-import com.gpo.yoin.desktop.res.tip_right_body
-import com.gpo.yoin.desktop.shell.dismissTip
 import com.gpo.yoin.desktop.shell.menuTargetRing
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.desktop.shell.itemMenu
@@ -137,8 +125,6 @@ import com.gpo.yoin.desktop.res.note_save
 import com.gpo.yoin.desktop.res.scrap_album_note
 import com.gpo.yoin.desktop.res.scrap_close
 import com.gpo.yoin.desktop.res.scrap_open
-import com.gpo.yoin.desktop.res.scrap_title
-import com.gpo.yoin.desktop.res.scrap_track_empty
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
@@ -278,29 +264,6 @@ private fun CollectionPage(
     val mainW = LocalMainWidth.current
     val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
     val labels = menuLabels()
-    // How the list works, once (YOI-43: it was a permanent line under the songs; then a one-time snackbar): a rich
-    // tip anchored under the first rows, a ring on them; Got it, Esc or using a gesture closes it. The ? sheet keeps it.
-    val tip = com.gpo.yoin.desktop.app.RichTipSpec(
-        anchor = com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS,
-        eyebrow = stringResource(Res.string.tip_eyebrow),
-        title = stringResource(Res.string.tip_album_title),
-        rows = listOf(
-            stringResource(Res.string.tip_click) to stringResource(Res.string.tip_click_body),
-            stringResource(Res.string.tip_double) to stringResource(Res.string.tip_double_body),
-            stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.tip_right, Res.string.tip_right_win)) to stringResource(Res.string.tip_right_body),
-        ),
-        footer = stringResource(Res.string.tip_also_in),
-        gotIt = stringResource(Res.string.tip_got_it),
-        ringRows = minOf(3, c.tracks.size),
-        onDismiss = { app.store.settings { it.copy(albumTipShown = true) } },
-    )
-    LaunchedEffect(c.tracks.isNotEmpty()) {
-        if (!app.store.data.value.settings.albumTipShown && c.tracks.isNotEmpty()) {
-            kotlinx.coroutines.delay(600)
-            if (app.tip == null) app.tip = tip
-        }
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) app.tip = null } }
     Column(Modifier.fillMaxSize()) {
         Header(app, c, score, own, ratedCount, average, lastPlay, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
         Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -532,7 +495,7 @@ private fun TrackList(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg).testTag(PageTags.row(i))
                     .menuTargetRing(app, t.key, RoundedCornerShape(12.dp))
                     .then(if (i == 0) Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS).latencyMark("page.tracks", "${c.head.key}#" + System.identityHashCode(probeId)) else Modifier)
-                    .contextMenu({ app.dismissTip(); app.openMenu(it) }) { at ->
+                    .contextMenu({ app.openMenu(it) }) { at ->
                         trackMenu(
                             app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null,
                             playlist = c.head.takeIf { !isAlbum }, playlistRow = rowIndex(i),
@@ -542,8 +505,8 @@ private fun TrackList(
                     // (macOS's click count) plays — the first is never held back to wait for it.
                     .desktopClickable(
                         interactionSource = source,
-                        onDoubleClick = { app.dismissTip(); app.play(c.tracks, i, c.playContext()) },
-                    ) { app.dismissTip(); onSelect(t) }
+                        onDoubleClick = { app.play(c.tracks, i, c.playContext()) },
+                    ) { onSelect(t) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -553,7 +516,7 @@ private fun TrackList(
                         // The hover's play glyph plays (Spotify's row), on release; its press never selects the row.
                         hovered -> Box(
                             Modifier.size(28.dp).clip(CircleShape).testTag(PageTags.rowPlay(i))
-                                .desktopClickable(fire = ClickFire.Release, onClickLabel = labels.play) { app.dismissTip(); app.play(c.tracks, i, c.playContext()) },
+                                .desktopClickable(fire = ClickFire.Release, onClickLabel = labels.play) { app.play(c.tracks, i, c.playContext()) },
                             contentAlignment = Alignment.Center,
                         ) { Icon(YoinSymbols.PlayFilled, labels.play, modifier = Modifier.size(16.dp)) }
                         else -> Text("${if (isAlbum) (t.number ?: i + 1) else i + 1}", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -661,7 +624,6 @@ private fun Scrapbook(
                         }
                     }
                     Column(Modifier.padding(start = 28.dp).weight(1f)) {
-                        Text(stringResource(Res.string.scrap_title), style = MaterialTheme.typography.labelLarge, color = colors.muted)
                         Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         // Android's credits line under the title (label · producer · mastering · recorded …), the date first.
                         com.gpo.yoin.desktop.ported.component.AlbumCreditsBlock(about.credits, c.releaseDate, colors, Modifier.padding(top = 6.dp))
@@ -796,11 +758,6 @@ private fun Scrapbook(
                             onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { editing.text }, atMs); app.editingNote = null },
                             onTyping = { app.typing = it },
                             modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
-                        )
-                    } else if (notes.isEmpty() && t.key == selected) {
-                        Text(
-                            com.gpo.yoin.desktop.shell.platformText(stringResource(Res.string.scrap_track_empty)), style = MaterialTheme.typography.bodySmall, color = colors.muted,
-                            modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),
                         )
                     }
                 }

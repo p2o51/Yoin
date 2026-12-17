@@ -95,24 +95,18 @@ import com.gpo.yoin.desktop.res.playlist_cancel
 import com.gpo.yoin.desktop.res.playlist_changes
 import com.gpo.yoin.desktop.res.playlist_find
 import com.gpo.yoin.desktop.res.playlist_found
-import com.gpo.yoin.desktop.res.playlist_liked_pinned
 import com.gpo.yoin.desktop.res.playlist_liked_songs
 import com.gpo.yoin.desktop.res.playlist_load_failed
 import com.gpo.yoin.desktop.res.playlist_loading
 import com.gpo.yoin.desktop.res.playlist_name_hint
 import com.gpo.yoin.desktop.res.playlist_new
 import com.gpo.yoin.desktop.res.playlist_new_named
-import com.gpo.yoin.desktop.res.playlist_new_named_hint
-import com.gpo.yoin.desktop.res.playlist_new_named_hint_many
-import com.gpo.yoin.desktop.res.playlist_new_pending
 import com.gpo.yoin.desktop.res.playlist_no_match
 import com.gpo.yoin.desktop.res.playlist_none
 import com.gpo.yoin.desktop.res.playlist_recent
-import com.gpo.yoin.desktop.res.playlist_saved_in
 import com.gpo.yoin.desktop.res.playlist_section
 import com.gpo.yoin.desktop.res.playlist_sheet_title
 import com.gpo.yoin.desktop.res.playlist_songs
-import com.gpo.yoin.desktop.res.playlist_toggle_hint
 import com.gpo.yoin.desktop.res.playlist_updated_days
 import com.gpo.yoin.desktop.res.playlist_updated_in
 import com.gpo.yoin.desktop.res.playlist_updated_last_week
@@ -420,7 +414,7 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
         SearchField(app, state)
         val rows = state.rows()
         val listState = rememberLazyListState()
-        LaunchedEffect(state.highlight) { if (state.highlight >= 0) runCatching { listState.animateScrollToItem(itemIndexOf(rows, state, state.highlight)) } }
+        LaunchedEffect(state.highlight) { if (state.highlight >= 0) runCatching { listState.animateScrollToItem(state.highlight) } }
         Box(Modifier.weight(1f, fill = false)) {
         LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = maxList).edgeFade(0.dp, 20.dp),
@@ -431,25 +425,18 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
             rows.forEachIndexed { i, row ->
                 when (row) {
                     PlaylistRow.New -> item(key = "new") {
-                        if (state.naming) NamingRow(app, state) else NewRow(state, q, i == state.highlight) { state.activate(row) }
+                        if (state.naming) NamingRow(app, state) else NewRow(q, i == state.highlight) { state.activate(row) }
                     }
                     PlaylistRow.Liked -> {
-                        item(key = "liked-label") {
+                        item(key = "liked") {
                             Column {
                                 Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.outlineVariant.copy(alpha = 0.7f)))
-                                SectionLabel(stringResource(Res.string.playlist_saved_in))
+                                ToggleRow(
+                                    Modifier.testTag(PlaylistTags.LIKED), highlighted = i == state.highlight, on = state.likedOn, pending = state.likedPending,
+                                    leading = { LikedTile() },
+                                    title = AnnotatedString(stringResource(Res.string.playlist_liked_songs)),
+                                ) { state.highlight = i; state.activate(row) }
                             }
-                        }
-                        item(key = "liked") {
-                            ToggleRow(
-                                Modifier.testTag(PlaylistTags.LIKED), highlighted = i == state.highlight, on = state.likedOn, pending = state.likedPending,
-                                leading = { LikedTile() },
-                                title = AnnotatedString(stringResource(Res.string.playlist_liked_songs)),
-                                subtitle = {
-                                    Icon(YoinSymbols.Pin, null, Modifier.size(12.dp), tint = c.tertiary)
-                                    Text(stringResource(Res.string.playlist_liked_pinned), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                                },
-                            ) { state.highlight = i; state.activate(row) }
                         }
                     }
                     is PlaylistRow.Created -> item(key = "created-${row.name}") {
@@ -458,7 +445,6 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
                             Modifier.testTag(PlaylistTags.created(row.name)), highlighted = i == state.highlight, on = true, pending = true,
                             leading = { NewTile(Modifier.size(44.dp)) },
                             title = highlightMatch(row.name, q),
-                            subtitle = { Text(stringResource(Res.string.playlist_new_pending), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) },
                         ) { state.highlight = i; state.activate(row) }
                     }
                     is PlaylistRow.Item -> item(key = row.playlist.key) {
@@ -493,10 +479,6 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
 }
 
 private fun firstListIndex(rows: List<PlaylistRow>) = rows.indexOfFirst { it is PlaylistRow.Item || it is PlaylistRow.Created }
-
-/** The lazy item for row [row] (the Liked row has its label item before it). */
-private fun itemIndexOf(rows: List<PlaylistRow>, state: PlaylistPopoverState, row: Int): Int =
-    row + if (rows.take(row + 1).any { it == PlaylistRow.Liked }) 1 else 0
 
 @Composable
 private fun SectionHeader(state: PlaylistPopoverState) {
@@ -573,22 +555,15 @@ private fun LikedTile() {
 }
 
 @Composable
-private fun NewRow(state: PlaylistPopoverState, q: String, highlighted: Boolean, onClick: () -> Unit) {
+private fun NewRow(q: String, highlighted: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     PopRow(Modifier.testTag(PlaylistTags.NEW), highlighted, onClick) {
         NewTile(Modifier.size(44.dp))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(
-                if (q.isEmpty()) stringResource(Res.string.playlist_new) else stringResource(Res.string.playlist_new_named, q),
-                style = MaterialTheme.typography.titleSmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (q.isNotEmpty()) {
-                Text(
-                    if (state.songCount > 1) stringResource(Res.string.playlist_new_named_hint_many, state.songCount) else stringResource(Res.string.playlist_new_named_hint),
-                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            if (q.isEmpty()) stringResource(Res.string.playlist_new) else stringResource(Res.string.playlist_new_named, q),
+            style = MaterialTheme.typography.titleSmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
     }
 }
 
@@ -642,7 +617,7 @@ private fun ToggleRow(
     pending: Boolean,
     leading: @Composable () -> Unit,
     title: AnnotatedString,
-    subtitle: @Composable () -> Unit,
+    subtitle: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -650,7 +625,9 @@ private fun ToggleRow(
         leading()
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { subtitle() }
+            if (subtitle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { subtitle() }
+            }
         }
         CookieToggle(on, pending)
     }
@@ -705,8 +682,6 @@ private fun Footer(state: PlaylistPopoverState, close: (Boolean) -> Unit) {
                 Text(pluralStringResource(Res.plurals.playlist_changes, n, n), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
                 Kbd("$CMD $RETURN_KEY")
-            } else {
-                Text(stringResource(Res.string.playlist_toggle_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         PopTextButton(stringResource(Res.string.playlist_cancel), Modifier.testTag(PlaylistTags.CANCEL)) { close(false) }

@@ -119,7 +119,6 @@ import com.gpo.yoin.desktop.res.mem_topbar_last_heard
 import com.gpo.yoin.desktop.res.memory_ledger_open
 import com.gpo.yoin.desktop.res.memory_ledger_scores_label
 import com.gpo.yoin.desktop.res.memory_ledger_writings_label
-import com.gpo.yoin.desktop.res.home_memories_empty
 import com.gpo.yoin.desktop.res.home_playlists
 import com.gpo.yoin.desktop.res.home_recently_added
 import com.gpo.yoin.desktop.res.home_recently_played
@@ -146,7 +145,6 @@ import com.gpo.yoin.desktop.res.kind_playlist
 import com.gpo.yoin.desktop.res.n_plays
 import com.gpo.yoin.desktop.res.n_minutes
 import com.gpo.yoin.desktop.res.n_songs
-import com.gpo.yoin.desktop.res.welcome_body
 import com.gpo.yoin.desktop.res.welcome_sign_in
 import com.gpo.yoin.desktop.res.welcome_title
 import com.gpo.yoin.desktop.shell.FailedState
@@ -288,10 +286,7 @@ internal fun rememberHomeData(app: YoinApp): Pair<Load<HomeData?>, () -> Unit> {
 private fun Welcome(app: YoinApp) {
     Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
-        Text(
-            stringResource(Res.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
-        )
+        Spacer(Modifier.height(20.dp))
         YoinButton(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.welcome_sign_in)) }
     }
 }
@@ -1059,7 +1054,7 @@ object HomeMemoriesTags {
 private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
     if (cards.isEmpty()) {
         Text(
-            stringResource(if (app.memories.pool == null) Res.string.home_memories_empty else Res.string.mem_empty_title),
+            stringResource(Res.string.mem_empty_title),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         return

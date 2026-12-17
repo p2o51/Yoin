@@ -43,8 +43,6 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
-import com.gpo.yoin.desktop.res.downloads_empty_body
-import com.gpo.yoin.desktop.res.downloads_empty_body_win
 import com.gpo.yoin.desktop.res.downloads_empty_title
 import com.gpo.yoin.desktop.res.downloads_kind_song
 import com.gpo.yoin.desktop.res.downloads_on_computer
@@ -65,11 +63,9 @@ import com.gpo.yoin.desktop.res.offline_retry
 import com.gpo.yoin.desktop.res.settings_cache
 import com.gpo.yoin.desktop.res.settings_cache_clear
 import com.gpo.yoin.desktop.res.settings_cache_cleared
-import com.gpo.yoin.desktop.res.settings_cache_note
 import com.gpo.yoin.desktop.res.settings_cache_size
 import com.gpo.yoin.desktop.res.settings_cache_used
 import com.gpo.yoin.desktop.res.settings_download_quality
-import com.gpo.yoin.desktop.res.settings_download_quality_note
 import com.gpo.yoin.desktop.res.settings_downloads
 import com.gpo.yoin.desktop.res.settings_downloads_none
 import com.gpo.yoin.desktop.res.settings_downloads_remove_all
@@ -272,12 +268,6 @@ fun DownloadsPane(app: YoinApp) {
                 Icon(YoinSymbols.Download, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(Res.string.downloads_empty_title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.downloads_empty_body, Res.string.downloads_empty_body_win)), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
             }
             return@Column
         }
@@ -409,10 +399,6 @@ fun StorageSettings(app: YoinApp) {
                     }
                 }
             }
-            Text(
-                stringResource(Res.string.settings_download_quality_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-            )
             Spacer(Modifier.height(4.dp))
             val downloading = idx.songs.count { it.state == DownloadState.QUEUED || it.state == DownloadState.DOWNLOADING }
             StorageRow(
@@ -471,10 +457,6 @@ fun StorageSettings(app: YoinApp) {
                     }
                 }
             }
-            Text(
-                stringResource(Res.string.settings_cache_note), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-            )
         }
     }
 }

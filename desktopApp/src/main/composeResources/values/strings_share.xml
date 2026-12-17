@@ -6,8 +6,6 @@
     <string name="share_copy_link">Copy link</string>
     <string name="share_copy_song_link">Copy song.link link</string>
     <string name="share_copy_album_link">Copy album.link link</string>
-    <string name="share_song_link_sub">Opens in each friend's own music app</string>
-    <string name="share_as_image">Share as image</string>
     <string name="share_tab_about">About</string>
     <string name="share_tab_note">Note</string>
     <string name="share_tab_review">Review</string>
@@ -23,7 +21,6 @@
     <string name="share_image_copied">Image copied</string>
     <string name="share_image_saved">Image saved</string>
     <string name="share_image_failed">Couldn't make the image</string>
-    <string name="share_no_image">Nothing to share as an image yet. Write a note, rate the album, or let your phone write About.</string>
     <!-- On the images -->
     <string name="share_card_brand">Yoin</string>
     <string name="share_card_about_eyebrow">About this album</string>
@@ -35,7 +32,6 @@
     <string name="share_about_creation_location">Creation Location</string>
     <string name="share_about_review">About</string>
     <!-- The phone's song About, under the song's About receipt -->
-    <string name="share_about_from_phone">From your phone</string>
     <!-- Album links (Android's album links, owner 2026-11-29) -->
     <string name="album_link_hint">You have %1$s on another version</string>
     <plurals name="album_link_notes">
@@ -61,7 +57,6 @@
     <string name="album_link_done">Linked</string>
     <string name="album_unlink_done">Unlinked</string>
     <string name="album_link_picker_title">Link to another version</string>
-    <string name="album_link_picker_body">Pick an album you left notes, ratings or plays on. Nothing is moved.</string>
     <string name="album_link_picker_search">Search albums or artists</string>
     <string name="album_link_picker_likely">Likely the same</string>
     <string name="album_link_picker_others">Other albums</string>

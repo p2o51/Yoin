@@ -57,8 +57,6 @@ import com.gpo.yoin.desktop.res.mem_switch_title
 import com.gpo.yoin.desktop.res.memory_ledger_from
 import com.gpo.yoin.desktop.res.memory_ledger_unknown_song
 import com.gpo.yoin.desktop.res.search_filter_memories
-import com.gpo.yoin.desktop.res.search_your_memory
-import com.gpo.yoin.desktop.res.search_your_note
 import com.gpo.yoin.desktop.shell.Chip
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
@@ -174,21 +172,24 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
             fallbackIcon = if (note != null) YoinSymbols.MusicNote else YoinSymbols.Album,
         )
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (note != null) {
-                    Text(stringResource(Res.string.search_your_note), style = MaterialTheme.typography.labelMedium, color = c.onPrimaryContainer.copy(alpha = 0.75f))
-                    note.positionMs?.takeIf { it > 0L }?.let {
-                        Spacer(Modifier.width(8.dp))
-                        Text(MemoryExcerpt.anchorTime(it), style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = figure)
-                    }
-                } else if (memory != null) {
-                    Text(
-                        memory.title ?: stringResource(Res.string.search_your_memory), style = MaterialTheme.typography.labelMedium,
-                        color = c.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                    ratingLabel(memory.albumScore ?: memory.mark?.score)?.let {
-                        Spacer(Modifier.width(8.dp))
-                        Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = figure)
+            if (note != null) {
+                note.positionMs?.takeIf { it > 0L }?.let {
+                    Text(MemoryExcerpt.anchorTime(it), style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = figure)
+                }
+            } else if (memory != null) {
+                val rating = ratingLabel(memory.albumScore ?: memory.mark?.score)
+                if (memory.title != null || rating != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        memory.title?.let { title ->
+                            Text(
+                                title, style = MaterialTheme.typography.labelMedium,
+                                color = c.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        rating?.let {
+                            if (memory.title != null) Spacer(Modifier.width(8.dp))
+                            Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = figure)
+                        }
                     }
                 }
             }

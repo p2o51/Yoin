@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Notes: the @ picker, mention capsules, the formatting bar and 被提及 (Mentioned in). Kept apart from strings.xml. -->
 <resources>
-    <string name="mention_title">Mention a song, album or artist</string>
     <string name="mention_recent">Recently played</string>
     <string name="mention_searching">Searching…</string>
-    <string name="mention_type_to_search">Type a name to search %1$s</string>
     <string name="mention_none">Nothing in %1$s matches “%2$s”</string>
-    <string name="mention_keys">↑ ↓ choose&#8195;↵ mention&#8195;Esc close</string>
     <string name="mention_no_album">Couldn't find the album for %1$s</string>
     <string name="mention_switch_body">%1$s is in %2$s. To open it, Yoin switches to that account first. What's playing now stops.</string>
-    <string name="mention_open">Open %1$s</string>
     <string name="mention_in_account">In %1$s</string>
     <string name="note_tool_mention">Mention</string>
     <string name="note_tool_bold">Bold</string>

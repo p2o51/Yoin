@@ -55,8 +55,6 @@ import com.gpo.yoin.desktop.res.sync_account_not_synced
 import com.gpo.yoin.desktop.res.sync_account_reconnect
 import com.gpo.yoin.desktop.res.sync_account_removed_from_cloud
 import com.gpo.yoin.desktop.res.sync_account_syncing
-import com.gpo.yoin.desktop.res.sync_benefit_notes
-import com.gpo.yoin.desktop.res.sync_benefit_offline
 import com.gpo.yoin.desktop.res.sync_cancel
 import com.gpo.yoin.desktop.res.sync_copy_removed_body
 import com.gpo.yoin.desktop.res.sync_device_last_synced
@@ -64,12 +62,10 @@ import com.gpo.yoin.desktop.res.sync_device_never
 import com.gpo.yoin.desktop.res.sync_fresh_body
 import com.gpo.yoin.desktop.res.sync_fresh_title
 import com.gpo.yoin.desktop.res.sync_from_device
-import com.gpo.yoin.desktop.res.sync_google_account
 import com.gpo.yoin.desktop.res.sync_keep_before
 import com.gpo.yoin.desktop.res.sync_know_drive
 import com.gpo.yoin.desktop.res.sync_know_history
 import com.gpo.yoin.desktop.res.sync_know_secrets
-import com.gpo.yoin.desktop.res.sync_lead
 import com.gpo.yoin.desktop.res.sync_link_to
 import com.gpo.yoin.desktop.res.sync_read_only
 import com.gpo.yoin.desktop.res.sync_reauth_body
@@ -89,7 +85,6 @@ import com.gpo.yoin.desktop.res.sync_section_accounts
 import com.gpo.yoin.desktop.res.sync_section_cloud_only
 import com.gpo.yoin.desktop.res.sync_section_devices
 import com.gpo.yoin.desktop.res.sync_section_good_to_know
-import com.gpo.yoin.desktop.res.sync_section_what_you_get
 import com.gpo.yoin.desktop.res.sync_sign_out
 import com.gpo.yoin.desktop.res.sync_start_fresh
 import com.gpo.yoin.desktop.res.sync_start_syncing
@@ -125,8 +120,6 @@ import com.gpo.yoin.desktop.res.sync_what_album_notes
 import com.gpo.yoin.desktop.res.sync_what_caches
 import com.gpo.yoin.desktop.res.sync_what_client_id
 import com.gpo.yoin.desktop.res.sync_what_history
-import com.gpo.yoin.desktop.res.sync_what_kept
-import com.gpo.yoin.desktop.res.sync_what_kept_body
 import com.gpo.yoin.desktop.res.sync_what_notes
 import com.gpo.yoin.desktop.res.sync_what_secrets
 import com.gpo.yoin.desktop.res.sync_what_stays
@@ -135,8 +128,6 @@ import com.gpo.yoin.desktop.res.sync_what_title
 import com.gpo.yoin.desktop.res.sync_what_ratings
 import com.gpo.yoin.desktop.res.sync_what_memory_titles
 import com.gpo.yoin.desktop.res.sync_what_home
-import com.gpo.yoin.desktop.res.sync_what_shown
-import com.gpo.yoin.desktop.res.sync_what_shown_body
 import com.gpo.yoin.desktop.res.sync_what_language
 import com.gpo.yoin.desktop.res.sync_remove_from_cloud
 import com.gpo.yoin.desktop.res.sync_remove_title
@@ -148,7 +139,6 @@ import com.gpo.yoin.desktop.res.sync_remove_device_title
 import com.gpo.yoin.desktop.res.sync_remove_device_body
 import com.gpo.yoin.desktop.res.sync_device_removed
 import com.gpo.yoin.desktop.res.sync_delete_title
-import com.gpo.yoin.desktop.res.sync_delete_summary
 import com.gpo.yoin.desktop.res.sync_delete_dialog_title
 import com.gpo.yoin.desktop.res.sync_delete_dialog_body
 import com.gpo.yoin.desktop.res.sync_delete_confirm
@@ -223,10 +213,12 @@ fun CloudSyncSheet(app: YoinApp, sync: MacCloudSync, maxHeight: Dp = 720.dp) {
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
                     Icon(YoinSymbols.Cloud, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(stringResource(Res.string.sync_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(Res.string.sync_lead), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(
+                    stringResource(Res.string.sync_title),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).padding(start = 14.dp),
+                )
                 RoundKey(YoinSymbols.Close, stringResource(Res.string.done), { sync.cancelSignIn(); app.overlay = null }, keys = "Esc")
             }
             // The body scrolls; Turn on and the last message stay in view under it.
@@ -253,10 +245,6 @@ private fun ColumnScope.OffContent(state: CloudSyncState) {
             reset.deviceName?.let { stringResource(Res.string.sync_reset_on_device, it) } ?: stringResource(Res.string.sync_reset_other_device),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
         )
-    }
-    Group(Res.string.sync_section_what_you_get) {
-        Line(YoinSymbols.Note, stringResource(Res.string.sync_benefit_notes))
-        Line(YoinSymbols.CloudOffline, stringResource(Res.string.sync_benefit_offline))
     }
     Group(Res.string.sync_section_good_to_know) {
         Line(YoinSymbols.Cloud, stringResource(Res.string.sync_know_drive))
@@ -342,10 +330,12 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(YoinSymbols.Person, null, tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(stringResource(Res.string.sync_google_account), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(state.account?.email ?: state.account?.displayName ?: "—", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag(CloudSyncTags.EMAIL))
-        }
+        Text(
+            state.account?.email ?: state.account?.displayName ?: "—",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(start = 12.dp).testTag(CloudSyncTags.EMAIL),
+        )
         TextButton(onClick = { scope.launch { sync.signOut() } }, enabled = !working, modifier = Modifier.handCursor(!working).testTag(CloudSyncTags.SIGN_OUT)) {
             Icon(YoinSymbols.Logout, null, Modifier.size(18.dp))
             Text(stringResource(Res.string.sync_sign_out), modifier = Modifier.padding(start = 6.dp))
@@ -387,7 +377,6 @@ private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: 
             }
         }
     }
-    WhatSyncs()
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -485,10 +474,6 @@ private fun WhatSyncs() {
         Line(YoinSymbols.Translate, stringResource(Res.string.sync_what_language))
         Line(YoinSymbols.Info, stringResource(Res.string.sync_what_client_id))
         Line(YoinSymbols.Person, stringResource(Res.string.sync_what_accounts))
-        Text(stringResource(Res.string.sync_what_shown), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
-        Line(YoinSymbols.Smartphone, stringResource(Res.string.sync_what_shown_body))
-        Text(stringResource(Res.string.sync_what_kept), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
-        Line(YoinSymbols.Cloud, stringResource(Res.string.sync_what_kept_body))
         Text(stringResource(Res.string.sync_what_stays), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
         Line(YoinSymbols.History, stringResource(Res.string.sync_what_history))
         Line(YoinSymbols.Lock, stringResource(Res.string.sync_what_secrets))
@@ -586,10 +571,7 @@ private fun DeleteCloudDataRow(app: YoinApp, sync: MacCloudSync, working: Boolea
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(Res.string.sync_delete_title), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-            Text(stringResource(Res.string.sync_delete_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(stringResource(Res.string.sync_delete_title), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
         YoinOutlinedButton(
             onClick = {
                 app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(

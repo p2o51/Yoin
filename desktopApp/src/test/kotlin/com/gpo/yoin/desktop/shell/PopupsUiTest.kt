@@ -326,7 +326,6 @@ class PopupsUiTest {
             assertTrue(checked(PlaylistTags.row("pl-has")), "a playlist that holds the song is checked")
             assertTrue(checked(PlaylistTags.LIKED), "Liked Songs follows the heart")
             assertTrue(!exists(PlaylistTags.DONE), "no Done before a change")
-            onNodeWithText("Click to toggle (multi-select)").assertExists()
             click(PlaylistTags.row("pl-rain"))
             click(PlaylistTags.row("pl-late"))
             click(PlaylistTags.row("pl-has"))

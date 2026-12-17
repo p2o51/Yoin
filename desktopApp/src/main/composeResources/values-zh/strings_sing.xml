@@ -15,5 +15,4 @@
     <string name="settings_sing_cache">唱歌缓存</string>
     <string name="settings_sing_cache_clear">清除</string>
     <string name="settings_sing_cache_cleared">已清除唱歌缓存</string>
-    <string name="settings_sing_cache_note">人声在这台 Mac 本地分离，音频不会离开本机。唱过的歌曲会缓存在此，下次开启即可直接使用。</string>
 </resources>

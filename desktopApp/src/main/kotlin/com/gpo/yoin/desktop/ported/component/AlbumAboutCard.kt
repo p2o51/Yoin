@@ -52,10 +52,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_about
-import com.gpo.yoin.desktop.res.album_about_asked
 import com.gpo.yoin.desktop.res.album_about_empty
-import com.gpo.yoin.desktop.res.album_about_from_phone
-import com.gpo.yoin.desktop.res.album_about_from_service
 import com.gpo.yoin.desktop.res.album_about_read_all
 import com.gpo.yoin.desktop.res.album_about_service_apple
 import com.gpo.yoin.desktop.res.album_about_show_less
@@ -193,21 +190,8 @@ private fun AboutCard(view: AlbumAboutView, tilt: Float, modifier: Modifier) {
             AskBlock(lead, open, ink, paragraph) { if (!open) overflowing = it }
         }
         if (open && more.isNotEmpty()) {
-            if (blurb != null) {
-                Text(stringResource(Res.string.album_about_asked), style = labelStyle, color = ink.copy(alpha = 0.8f), modifier = Modifier.padding(top = 14.dp))
-            }
-            more.forEach { AskBlock(it, open = true, ink, paragraph) {} }
-        }
-        if (open) {
-            val sources = buildList {
-                if (view.fromService) add(Res.string.album_about_from_service)
-                if (!view.fromService || more.isNotEmpty()) add(Res.string.album_about_from_phone)
-            }
-            sources.forEachIndexed { i, source ->
-                Text(
-                    stringResource(source), style = MaterialTheme.typography.bodySmall,
-                    color = ink.copy(alpha = 0.7f), modifier = Modifier.padding(top = if (i == 0) 12.dp else 2.dp),
-                )
+            more.forEachIndexed { i, ask ->
+                AskBlock(ask, open = true, ink, paragraph, topPadding = if (i == 0 && blurb != null) 12.dp else 8.dp) {}
             }
         }
         if (canOpen) {
@@ -226,9 +210,10 @@ private fun AskBlock(
     open: Boolean,
     ink: androidx.compose.ui.graphics.Color,
     paragraph: androidx.compose.ui.text.TextStyle,
+    topPadding: androidx.compose.ui.unit.Dp = 8.dp,
     onOverflow: (Boolean) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = topPadding)) {
         Text(
             ask.title ?: ask.question, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = ink,
             maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,

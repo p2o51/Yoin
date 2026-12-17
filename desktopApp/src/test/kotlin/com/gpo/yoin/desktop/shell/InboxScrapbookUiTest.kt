@@ -294,6 +294,7 @@ class InboxScrapbookUiTest {
                 until("the hits") { exists(InboxTags.pictureStick(picture.id, 1)) }
                 click(InboxTags.pictureStick(picture.id, 0))
                 until("one stuck") { app.picture().image!!.stuck.size == 1 }
+                frames(200) // Songs in it appears above the search hits first
                 click(InboxTags.pictureStick(picture.id, 1))
                 until("two stuck") { app.picture().image!!.stuck.size == 2 }
                 val (first, second) = app.picture().image!!.songs

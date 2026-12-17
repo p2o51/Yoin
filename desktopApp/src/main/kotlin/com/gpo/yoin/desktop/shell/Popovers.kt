@@ -58,19 +58,13 @@ import com.gpo.yoin.desktop.res.devices_this_mac_win
 import com.gpo.yoin.desktop.res.devices_airplay_section
 import com.gpo.yoin.desktop.res.devices_choose_macos
 import com.gpo.yoin.desktop.res.devices_choose_win
-import com.gpo.yoin.desktop.res.devices_note_win
 import com.gpo.yoin.desktop.res.devices_sound_section_win
-import com.gpo.yoin.desktop.res.devices_current
-import com.gpo.yoin.desktop.res.devices_follows_macos
 import com.gpo.yoin.desktop.res.devices_open_spotify_sub
 import com.gpo.yoin.desktop.res.devices_play_here
-import com.gpo.yoin.desktop.res.devices_play_here_sub
-import com.gpo.yoin.desktop.res.devices_playing_on
 import com.gpo.yoin.desktop.res.devices_refresh
 import com.gpo.yoin.desktop.res.devices_spotify_empty
 import com.gpo.yoin.desktop.res.devices_spotify_subtitle
 import com.gpo.yoin.desktop.res.devices_this_mac
-import com.gpo.yoin.desktop.res.devices_this_mac_sub
 import com.gpo.yoin.desktop.res.devices_title
 import com.gpo.yoin.desktop.res.devices_volume
 import com.gpo.yoin.desktop.res.devices_dlna_casting
@@ -79,7 +73,6 @@ import com.gpo.yoin.desktop.res.devices_dlna_section
 import com.gpo.yoin.desktop.res.devices_play_here_win
 import com.gpo.yoin.desktop.res.devices_switch_back
 import com.gpo.yoin.desktop.res.devices_switch_back_win
-import com.gpo.yoin.desktop.res.devices_this_mac_sub_win
 import com.gpo.yoin.desktop.res.dlna_error_discovery
 import com.gpo.yoin.desktop.res.dlna_error_group
 import com.gpo.yoin.desktop.res.dlna_error_playback
@@ -189,7 +182,7 @@ fun MacDevicesCard(app: YoinApp) {
     Column(Modifier.fillMaxWidth()) {
         PopoverHeader(
             stringResource(Res.string.devices_title),
-            stringResource(Res.string.devices_playing_on, s.playingOn ?: thisMac),
+            subtitle = null,
             trailing = cast?.let { c ->
                 {
                     Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
@@ -207,10 +200,7 @@ fun MacDevicesCard(app: YoinApp) {
         Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 6.dp).verticalScroll(rememberScrollState())) {
             DeviceRow(
                 YoinSymbols.Computer, thisMac,
-                stringResource(
-                    if (renderer != null) osRes(Res.string.devices_switch_back, Res.string.devices_switch_back_win)
-                    else osRes(Res.string.devices_this_mac_sub, Res.string.devices_this_mac_sub_win),
-                ),
+                if (renderer != null) stringResource(osRes(Res.string.devices_switch_back, Res.string.devices_switch_back_win)) else null,
                 current = renderer == null, playing = renderer == null && s.isPlaying, busy = busy == DlnaCast.LOCAL_ID,
                 modifier = Modifier.testTag(DevicesTags.THIS_MAC),
             ) { app.playOnThisComputer() }
@@ -254,7 +244,7 @@ private fun DlnaSection(app: YoinApp, cast: DlnaCast, playing: Boolean, volume: 
             val current = d.id == renderer?.id
             DeviceRow(
                 YoinSymbols.Speaker, d.name,
-                if (current) stringResource(Res.string.devices_dlna_casting) else DLNA_PROTOCOLS,
+                if (current) stringResource(Res.string.devices_dlna_casting) else null,
                 current = current, playing = current && playing, busy = busy == d.id,
                 modifier = Modifier.testTag(DevicesTags.renderer(d.id)),
             ) { app.castTo(d) }
@@ -271,9 +261,6 @@ private fun DlnaSection(app: YoinApp, cast: DlnaCast, playing: Boolean, volume: 
     }
 }
 
-/** The two protocols a renderer speaks, the same in every language, set apart by a space (Android's DlnaProtocolNames). */
-private const val DLNA_PROTOCOLS = "DLNA UPnP"
-
 /**
  * Spotify Connect (Android's devices sheet): `/me/player/devices`, the active one current (with its volume), the rest
  * below; a click moves playback there (`PUT /me/player`). With no Spotify app on this Mac, Open Spotify (only on that
@@ -286,11 +273,10 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
     LaunchedEffect(Unit) { player.refreshDevices() }
     val active = player.activeDeviceId
     val current = ui.devices.firstOrNull { it.isActive || (it.id != null && it.id == active) }
-    val thisMac = stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win))
     Column(Modifier.fillMaxWidth().testTag(SpotifyTags.DEVICES)) {
         PopoverHeader(
             stringResource(Res.string.devices_title),
-            current?.let { stringResource(Res.string.devices_playing_on, if (it.id == ui.thisMacId) thisMac else it.name) } ?: stringResource(Res.string.devices_spotify_subtitle),
+            subtitle = null,
         ) {
             RoundKey(YoinSymbols.Refresh, stringResource(Res.string.devices_refresh), { player.refreshDevices() }, modifier = Modifier.testTag(SpotifyTags.REFRESH), size = 32.dp, iconSize = 18.dp)
         }
@@ -334,7 +320,7 @@ fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
                 val hidden = remember(store.settings.spotifyBackground, background) { background?.ready() == true }
                 if (hidden) {
                     DeviceRow(
-                        YoinSymbols.Computer, stringResource(osRes(Res.string.devices_play_here, Res.string.devices_play_here_win)), stringResource(Res.string.devices_play_here_sub), current = false, playing = false,
+                        YoinSymbols.Computer, stringResource(osRes(Res.string.devices_play_here, Res.string.devices_play_here_win)), null, current = false, playing = false,
                         modifier = Modifier.testTag(SpotifyTags.PLAY_HERE),
                     ) { app.playOnThisMac() }
                 } else {
@@ -356,10 +342,11 @@ private fun HandOff(app: YoinApp) {
     val c = MaterialTheme.colorScheme
     PlainRow(Modifier.testTag(DevicesTags.HANDOFF), onClick = { app.soundSettings() }) {
         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(YoinSymbols.Headphones, null, Modifier.size(20.dp), tint = c.onSurfaceVariant) }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(stringResource(osRes(Res.string.devices_choose_macos, Res.string.devices_choose_win)), style = MaterialTheme.typography.titleSmall, color = c.onSurface)
-            Text(stringResource(osRes(Res.string.devices_follows_macos, Res.string.devices_note_win)), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        }
+        Text(
+            stringResource(osRes(Res.string.devices_choose_macos, Res.string.devices_choose_win)),
+            style = MaterialTheme.typography.titleSmall, color = c.onSurface,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
         Icon(YoinSymbols.Launch, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
     }
 }
@@ -437,10 +424,11 @@ private fun DeviceRow(
 
 @Composable
 private fun SpotifyDeviceRow(d: SpotifyDevice, isThisMac: Boolean, current: Boolean, playing: Boolean, onClick: () -> Unit) {
-    val detail = listOfNotNull(
-        if (isThisMac) stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win)) else null,
-        if (current) stringResource(Res.string.devices_current) else null,
-    ).joinToString(" · ").ifEmpty { d.type.lowercase().replaceFirstChar { it.uppercase() } }
+    val detail = if (isThisMac) {
+        stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.devices_this_mac, Res.string.devices_this_mac_win))
+    } else {
+        d.type.lowercase().replaceFirstChar { it.uppercase() }
+    }
     DeviceRow(
         deviceIcon(d.type), d.name, detail, current = current, playing = playing, enabled = !d.isRestricted,
         modifier = Modifier.testTag(SpotifyTags.device(d.id.orEmpty())), onClick = onClick,

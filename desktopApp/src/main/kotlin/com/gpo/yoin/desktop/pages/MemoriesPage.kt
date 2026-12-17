@@ -89,7 +89,6 @@ import com.gpo.yoin.desktop.data.memories.MacMemory
 import com.gpo.yoin.desktop.data.memories.MemoryDates
 import com.gpo.yoin.desktop.data.memories.MemoryExcerpt
 import com.gpo.yoin.desktop.data.memories.MemoryExcerptCandidate
-import com.gpo.yoin.desktop.data.memories.MemoryExcerptKind
 import com.gpo.yoin.desktop.data.memories.MemoryExcerptSize
 import com.gpo.yoin.desktop.data.memories.MemoryProseLanguage
 import com.gpo.yoin.desktop.data.memories.MemoryTitleKind
@@ -124,14 +123,12 @@ import com.gpo.yoin.desktop.res.mem_error_load
 import com.gpo.yoin.desktop.res.mem_footer_days_since
 import com.gpo.yoin.desktop.res.mem_footer_plays
 import com.gpo.yoin.desktop.res.mem_next_deck
-import com.gpo.yoin.desktop.res.mem_note_yours
 import com.gpo.yoin.desktop.res.mem_other_profile_from
 import com.gpo.yoin.desktop.res.mem_prev_deck
 import com.gpo.yoin.desktop.res.mem_retry
 import com.gpo.yoin.desktop.res.mem_cd_write_review
 import com.gpo.yoin.desktop.res.mem_review_placeholder
 import com.gpo.yoin.desktop.res.mem_review_today
-import com.gpo.yoin.desktop.res.mem_review_yours
 import com.gpo.yoin.desktop.res.mem_switch_body_album
 import com.gpo.yoin.desktop.res.mem_switch_confirm_album
 import com.gpo.yoin.desktop.res.mem_switch_title
@@ -579,9 +576,11 @@ private fun MemoryExcerptView(m: MacMemory, capped: Boolean, ink: Color) {
         Column {
             chosen.text?.let {
                 Text(quoteFmt.replace("%s", it), style = excerptStyle(chosen), color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(10.dp))
             }
-            Attribution(chosen, ink)
+            chosen.attribution.detail?.let { detail ->
+                if (chosen.text != null) Spacer(Modifier.height(10.dp))
+                Text(detail, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -590,19 +589,6 @@ private fun excerptStyle(c: MemoryExcerptCandidate): TextStyle = when (c.size) {
     MemoryExcerptSize.SHORT -> TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
     MemoryExcerptSize.MEDIUM -> TextStyle(fontSize = 17.sp, lineHeight = 25.sp)
     MemoryExcerptSize.LONG -> TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
-}
-
-@Composable
-private fun Attribution(c: MemoryExcerptCandidate, ink: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(if (c.attribution.kind == MemoryExcerptKind.REVIEW) Res.string.mem_review_yours else Res.string.mem_note_yours),
-            style = MaterialTheme.typography.labelLarge, color = inkOf(ink),
-        )
-        c.attribution.detail?.let {
-            Text("  $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
 }
 
 /**
@@ -743,7 +729,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
                 Spacer(Modifier.height(22.dp))
             }
         } else {
-            DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), stringResource(Res.string.mem_review_yours), colors.base)
+            DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), colors.base)
             val big = m.review.text.length <= 16
             Text(
                 com.gpo.yoin.shared.notes.NoteMarkup.plainText(m.review.text),
@@ -758,7 +744,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
         }
         m.diaryAlbumNotes.forEach { n ->
             Column(Modifier.padding(vertical = 8.dp)) {
-                DiaryEntryHead(memoryDayWithYear(n.writtenAt, app), stringResource(Res.string.mem_note_yours), colors.base)
+                DiaryEntryHead(memoryDayWithYear(n.writtenAt, app), colors.base)
                 Text(com.gpo.yoin.shared.notes.NoteMarkup.plainText(n.text), style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp), color = c.onSurface)
             }
         }
@@ -832,7 +818,7 @@ private fun DiaryReviewWriter(app: YoinApp, m: MacMemory, ink: Color) {
     DisposableEffect(Unit) { onDispose { if (writing) app.typing = false } }
     val serif = TextStyle(fontFamily = FontFamily.Serif, fontSize = 18.sp, lineHeight = 28.sp)
     Column(Modifier.fillMaxWidth().testTag(MemoriesTags.REVIEW_PAGE)) {
-        DiaryEntryHead(stringResource(Res.string.mem_review_today), "", ink)
+        DiaryEntryHead(stringResource(Res.string.mem_review_today), ink)
         if (!writing) {
             val label = stringResource(Res.string.mem_cd_write_review)
             Text(
@@ -866,11 +852,8 @@ private fun DiaryReviewWriter(app: YoinApp, m: MacMemory, ink: Color) {
 }
 
 @Composable
-private fun DiaryEntryHead(date: String, label: String, ink: Color) {
-    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(date, style = MaterialTheme.typography.labelLarge, color = inkOf(ink))
-        Text("  $label", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-    }
+private fun DiaryEntryHead(date: String, ink: Color) {
+    Text(date, style = MaterialTheme.typography.labelLarge, color = inkOf(ink), modifier = Modifier.padding(bottom = 6.dp))
 }
 
 @Composable
