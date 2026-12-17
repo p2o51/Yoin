@@ -114,7 +114,7 @@ data class InboxImageScreenState(
     /** Playlists can be picked here (the page has the Add to playlist sheet). */
     val canAddAll: Boolean = true,
 ) {
-    /** The text went to the AI service set up in Settings: the page says so instead of "read on this device". */
+    /** The text went to the AI service set up in Settings: the page says so (reading on the device goes unsaid). */
     val textSent: Boolean get() = namesBy == NamesBy.Cloud
 
     /** A language model read the names: the songs lead and picking words is the way on; else picking words leads. */

@@ -353,7 +353,7 @@ private fun OcrLine.scaled(scale: Float) = Rect(left * scale, top * scale, right
 @Composable
 private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageActions, tools: ImageTools) {
     val scheme = MaterialTheme.colorScheme
-    PrivacyLine(state)
+    StatusLine(state)
     state.clipboardPrompt?.let { words ->
         Spacer(Modifier.height(10.dp))
         ClipboardPrompt(words, onSearch = { actions.search(words) }, onDismiss = actions::dismissClipboard)
@@ -376,12 +376,6 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
     }
     if (review.isNotEmpty()) {
         SectionTitle(stringResource(R.string.inbox_image_section_review))
-        Text(
-            stringResource(R.string.inbox_image_section_review_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
         review.forEach { song -> SongRow(song, actions) }
     }
     if (notFound.isNotEmpty()) {
@@ -490,25 +484,27 @@ private val PickHeight = 56.dp
 /** About how long the word picker takes to grow open. */
 private const val OPEN_SETTLE_MS = 450L
 
-/** 文字在本机识别，不上传; or, when the names were asked of the AI service in Settings, that the text went there. */
+/**
+ * Where reading got while it works, and, when the names were asked of the AI service in Settings, that the text went
+ * there. Nothing at all otherwise (reading on the device is the rule, not news).
+ */
 @Composable
-private fun PrivacyLine(state: InboxImageScreenState) {
+private fun StatusLine(state: InboxImageScreenState) {
     val scheme = MaterialTheme.colorScheme
+    val working = state.reading.working || state.reading == InboxImageReading.Downloading
+    if (!state.textSent && !working) return
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-        Icon(
-            if (state.textSent) YoinSymbols.Send else YoinSymbols.Lock,
-            contentDescription = null,
-            tint = scheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            stringResource(if (state.textSent) R.string.inbox_image_privacy_cloud else R.string.inbox_image_privacy),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        if (state.reading.working || state.reading == InboxImageReading.Downloading) {
+        if (state.textSent) {
+            Icon(YoinSymbols.Send, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(R.string.inbox_image_privacy_cloud),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (working || state.reading == InboxImageReading.Downloading) {
             Text(
                 stringResource(
                     when (state.reading) {
@@ -1077,12 +1073,16 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
                 Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.inbox_image_pick_close), tint = scheme.onSurfaceVariant)
             }
         }
-        Text(
-            stringResource(if (bang.tiles.isEmpty()) R.string.inbox_bigbang_empty else R.string.inbox_bigbang_hint),
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
-        )
+        if (bang.tiles.isEmpty()) {
+            Text(
+                stringResource(R.string.inbox_bigbang_empty),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
+            )
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
         TilePool(bang, actions, Modifier.heightIn(max = 300.dp).padding(end = 8.dp))
         Spacer(Modifier.height(10.dp))
         Box(Modifier.padding(end = 8.dp)) {

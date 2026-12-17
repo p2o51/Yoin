@@ -150,12 +150,6 @@ internal fun InboxDropArea(
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Text(stringResource(R.string.inbox_drop_title), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            stringResource(R.string.inbox_drop_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DropPill(YoinSymbols.Copy, stringResource(R.string.inbox_drop_paste), primary = true) {
