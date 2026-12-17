@@ -282,11 +282,13 @@ targets:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
           NSExtensionAttributes:
-            # A link (Spotify's and Apple Music's share sheets, Safari), text (a chat), or audio files (WeChat,
-            # Files; Inbox phase 2). Not other files: a file's own URL doesn't count as a link.
+            # A link (Spotify's and Apple Music's share sheets, Safari), text (a chat), audio files (WeChat,
+            # Files; Inbox phase 2), or screenshots and photos (YOI-97). Not other files: a file's own URL doesn't
+            # count as a link.
             NSExtensionActivationRule: >-
               SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $a,
               ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.ogg"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.opus"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"

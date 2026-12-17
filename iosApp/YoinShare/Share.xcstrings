@@ -209,6 +209,48 @@
           }
         }
       }
+    },
+    "%lld pictures kept": {
+      "comment": "Share extension: screenshots or photos kept for the Inbox (Android share_inbox_images_kept).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Picture kept"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pictures kept"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收进了 %lld 张图片"
+          }
+        }
+      }
+    },
+    "Song names in it are found on this device.": {
+      "comment": "Share extension: the pictures' text is read on the device (Android share_inbox_image_body).",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图里的歌名会在本机找出来。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

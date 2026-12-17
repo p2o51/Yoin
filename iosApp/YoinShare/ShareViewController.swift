@@ -24,6 +24,11 @@ final class ShareViewController: UIViewController {
         handled = true
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         Task { @MainActor in
+            // Screenshots and photos (YOI-97): copied for Yoin, which reads them on its next return.
+            if let pictures = await Self.keepImages(items) {
+                showConfirmation(pictures)
+                return
+            }
             // Audio files (Inbox phase 2: WeChat, Files): copied for Yoin, which keeps them on its next return.
             if let files = await Self.keepAudio(items) {
                 showConfirmation(files)
@@ -76,6 +81,50 @@ final class ShareViewController: UIViewController {
             return .refused(refusals.contains(.notAudio) ? .notAudio : .unsupportedFormat)
         }
         return .refused(.fileUnreadable)
+    }
+
+    /// The most pictures one share keeps (Android InboxImages.MAX_PER_SHARE).
+    static let maxImages = 10
+    /// The largest picture taken in (Android InboxImages.MAX_INPUT_BYTES).
+    static let maxImageBytes = 40 * 1024 * 1024
+
+    /// The shared pictures (YOI-97), each copied into the App Group's incoming folder and queued for Yoin, which
+    /// reads them on the device; nil when nothing shared is a picture. Only the pictures go in when a share mixes them
+    /// with text (a caption): the text isn't a link to keep.
+    static func keepImages(_ items: [NSExtensionItem]) async -> ShareConfirmation.Outcome? {
+        let providers = items.flatMap { $0.attachments ?? [] }
+        let pictures = providers.compactMap { p -> (NSItemProvider, String)? in
+            p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }.map { (p, $0) }
+        }
+        guard !pictures.isEmpty else { return nil }
+        var kept = 0
+        for (provider, type) in pictures.prefix(maxImages) where await keepImage(provider, type: type) { kept += 1 }
+        guard kept > 0 else { return .refused(.fileUnreadable) }
+        OpenInInbox.postShared()
+        return .savedImages(kept)
+    }
+
+    private static func keepImage(_ provider: NSItemProvider, type: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                guard let url, let dir = OpenInInbox.incomingDirectory else { return continuation.resume(returning: false) }
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size > 0, size <= maxImageBytes else { return continuation.resume(returning: false) }
+                let ext = UTType(type)?.preferredFilenameExtension ?? (url.pathExtension.isEmpty ? "img" : url.pathExtension)
+                let copy = "\(OpenInInbox.imagePrefix)\(UUID().uuidString.lowercased()).\(ext.lowercased())"
+                do {
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: url, to: dir.appendingPathComponent(copy))
+                } catch {
+                    return continuation.resume(returning: false)
+                }
+                let shownName = provider.suggestedName.map { name in
+                    (name as NSString).pathExtension.isEmpty ? "\(name).\(ext)" : name
+                } ?? url.lastPathComponent
+                OpenInInbox.enqueueFile(copy: copy, name: shownName)
+                continuation.resume(returning: true)
+            }
+        }
     }
 
     /// A shared attachment that is a file (audio, or a file of any kind that isn't a web link) and the type to load
