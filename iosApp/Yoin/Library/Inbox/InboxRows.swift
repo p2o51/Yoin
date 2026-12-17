@@ -389,7 +389,8 @@ enum InboxCovers {
 struct InboxCover: View {
     var kind: InboxKind
     var palette: CoverPalette
-    var size: CGFloat
+    /// Nil: as wide as it is given, square (a scrapbook sticker).
+    var size: CGFloat?
     var stroke: Color
 
     var body: some View {
@@ -397,6 +398,7 @@ struct InboxCover: View {
         let shape = LibraryCoverShape(round: kind == .song || kind == .artist)
         Color.clear
             .frame(width: size, height: size)
+            .aspectRatio(1, contentMode: .fit)
             .overlay { CoverArt(palette: palette, cornerRadius: 0, seed: 0) }
             .clipShape(shape)
             .overlay { shape.strokeBorder(stroke.opacity(0.08), lineWidth: 0.5) }

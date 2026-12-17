@@ -5,9 +5,10 @@ import UniformTypeIdentifiers
 
 /*
  * The Inbox as a scrapbook (YOI-97; Android ui/inbox/InboxScrapbook.kt): the drop area on top, then each day under
- * its header, newest first. A screenshot or photo is a piece of paper taped down, leaning a little, its found songs
- * stuck on the corner like stickers; the songs, albums and links between keep their rows (iOS keeps the row's pulls
- * and panels, which the stickers would have had to learn again).
+ * its header, newest first, its pieces in lanes (two on a phone, more on a wide window), each dropped into the
+ * shortest. A screenshot or photo is a piece of paper taped down, leaning a little, its found songs stuck on the
+ * corner; a song, album or link is a sticker (its cover and a small label). Opened, an entry spans the lanes as its
+ * full row, one at a time.
  */
 
 /// One day of the scrapbook: [key] its first moment (local), [rows] newest first.
@@ -15,26 +16,6 @@ struct InboxDay: Identifiable, Hashable {
     var key: Date
     var rows: [InboxRowUI]
     var id: Date { key }
-
-    /// The day's rows in runs: pictures together (laid out as a collage), the other rows together (the list).
-    var runs: [InboxRun] {
-        var out: [InboxRun] = []
-        for row in rows {
-            let picture = row.entry.kind == .image
-            if let last = out.last, last.pictures == picture {
-                out[out.count - 1].rows.append(row)
-            } else {
-                out.append(InboxRun(pictures: picture, rows: [row]))
-            }
-        }
-        return out
-    }
-}
-
-struct InboxRun: Identifiable, Hashable {
-    var pictures: Bool
-    var rows: [InboxRowUI]
-    var id: String { (pictures ? "p|" : "r|") + (rows.first?.id ?? "") }
 }
 
 enum InboxDays {
@@ -204,48 +185,70 @@ struct InboxDayHeader: View {
 /// The paper a picture is printed on: white by day, a lifted grey at night rather than a black hole.
 func inboxPaper(_ scheme: CoverScheme, dark: Bool) -> Color { dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLowest }
 
-/// A run of pictures in a day, laid out as a collage: two columns on a phone (more on a wide window), each piece in
-/// the column that is shortest so far.
-struct InboxPictureRun: View {
-    var rows: [InboxRowUI]
-    var columns: Int
-    var now: Date
-    var scheme: CoverScheme
-    var onOpen: (String) -> Void
-    var onArchive: (String) -> Void
+/// Spans every lane (an opened entry): Android's StaggeredGridItemSpan.FullLine.
+struct InboxLaneFull: LayoutValueKey { static let defaultValue = false }
 
-    private var store: InboxStore { .shared }
+extension View {
+    func inboxLaneFull(_ full: Bool) -> some View { layoutValue(key: InboxLaneFull.self, value: full) }
+}
 
-    var body: some View {
-        let laid = Self.lay(rows.compactMap { row in store.image(row.id).map { (row, $0) } }, columns: columns)
-        HStack(alignment: .top, spacing: 4) {
-            ForEach(0..<columns, id: \.self) { c in
-                VStack(spacing: 0) {
-                    ForEach(laid[c], id: \.0.id) { row, image in
-                        InboxImagePiece(row: row, image: image, now: now, scheme: scheme,
-                                        onOpen: { onOpen(row.id) }, onArchive: { onArchive(row.id) })
-                            .transition(.asymmetric(
-                                insertion: .scale(scale: 0.88, anchor: .top).combined(with: .opacity),
-                                removal: .opacity))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .top)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
+/// A day's pieces in lanes (Android's LazyVerticalStaggeredGrid): each into the lane that is shortest so far, the
+/// first of the shortest on a tie; a full-line piece goes below every lane, and the lanes go on under it.
+struct InboxLanes: Layout {
+    var lanes: Int
+    var spacing: CGFloat = 4
+
+    /// Where a piece sits: its lane (nil: across all of them) and its top.
+    struct Spot: Equatable {
+        var lane: Int?
+        var y: CGFloat
     }
 
-    /// Each piece into the shortest column so far, by its shape (Android's staggered grid).
-    static func lay(_ pieces: [(InboxRowUI, InboxImage)], columns: Int) -> [[(InboxRowUI, InboxImage)]] {
-        var out = Array(repeating: [(InboxRowUI, InboxImage)](), count: max(1, columns))
-        var heights = Array(repeating: CGFloat(0), count: max(1, columns))
-        for piece in pieces {
-            let c = heights.indices.min { heights[$0] < heights[$1] } ?? 0
-            out[c].append(piece)
-            heights[c] += InboxImagePiece.shownAspect(piece.1) + 0.35
+    static func place(_ items: [(full: Bool, height: CGFloat)], lanes: Int) -> (spots: [Spot], height: CGFloat) {
+        var tops = Array(repeating: CGFloat(0), count: max(1, lanes))
+        var spots: [Spot] = []
+        for item in items {
+            if item.full {
+                let y = tops.max() ?? 0
+                spots.append(Spot(lane: nil, y: y))
+                tops = tops.map { _ in y + item.height }
+            } else {
+                let lane = tops.indices.min { tops[$0] < tops[$1] } ?? 0
+                spots.append(Spot(lane: lane, y: tops[lane]))
+                tops[lane] += item.height
+            }
         }
-        return out
+        return (spots, tops.max() ?? 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 360
+        return CGSize(width: width, height: arrange(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let lane = laneWidth(bounds.width)
+        let laid = arrange(subviews, width: bounds.width)
+        for (i, subview) in subviews.enumerated() {
+            let spot = laid.spots[i]
+            let x = spot.lane.map { bounds.minX + CGFloat($0) * (lane + spacing) } ?? bounds.minX
+            subview.place(at: CGPoint(x: x, y: bounds.minY + spot.y),
+                          proposal: ProposedViewSize(width: spot.lane == nil ? bounds.width : lane, height: nil))
+        }
+    }
+
+    private func laneWidth(_ width: CGFloat) -> CGFloat {
+        let n = CGFloat(max(1, lanes))
+        return max(1, (width - spacing * (n - 1)) / n)
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (spots: [Spot], height: CGFloat) {
+        let lane = laneWidth(width)
+        let items = subviews.map { subview -> (full: Bool, height: CGFloat) in
+            let full = subview[InboxLaneFull.self]
+            return (full, subview.sizeThatFits(ProposedViewSize(width: full ? width : lane, height: nil)).height)
+        }
+        return Self.place(items, lanes: lanes)
     }
 }
 
