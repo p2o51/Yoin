@@ -14,15 +14,15 @@
     <string name="share_format_story">Story</string>
     <string name="share_tone_soft">柔和配色</string>
     <string name="share_tone_deep">深色配色</string>
-    <string name="share_tone_vivid">鲜明配色</string>
-    <string name="share_tone_mist">雾色配色</string>
+    <string name="share_tone_vivid">鲜艳配色</string>
+    <string name="share_tone_mist">薄雾配色</string>
     <string name="share_tone_paper">白纸配色</string>
     <string name="share_copy_image">复制图片</string>
     <string name="share_save_image">保存图片…</string>
     <string name="share_image_copied">已复制图片</string>
     <string name="share_image_saved">图片已保存</string>
     <string name="share_image_failed">无法生成图片</string>
-    <string name="share_no_image">还没有可以做成图片的内容。写一条笔记、给专辑评分，或者让手机写好“关于”。</string>
+    <string name="share_no_image">暂无可生成图片的内容。写一条笔记、为专辑评分，或在手机上生成「关于」。</string>
     <string name="share_card_brand">Yoin</string>
     <string name="share_card_about_eyebrow">关于这张专辑</string>
     <string name="share_card_from_service">来自 %1$s</string>
@@ -33,7 +33,7 @@
     <string name="share_about_creation_location">创作地点</string>
     <string name="share_about_review">关于</string>
     <string name="share_about_from_phone">来自手机</string>
-    <string name="album_link_hint">你在另一个版本里有 %1$s</string>
+    <string name="album_link_hint">另一个版本里有你的记录：%1$s</string>
     <plurals name="album_link_notes">
         <item quantity="other">%1$d 条笔记</item>
     </plurals>

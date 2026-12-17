@@ -10,7 +10,7 @@
     <string name="menu_remove_from_library">从资料库移除</string>
     <string name="menu_add_to_inbox">加入收件箱</string>
 
-    <string name="sync_what_language">歌词翻译成哪种语言</string>
+    <string name="sync_what_language">歌词翻译目标语言</string>
     <string name="sync_remove_from_cloud">从云端移除…</string>
     <string name="sync_remove_title">从云端移除 %1$s？</string>
     <string name="sync_remove_body">从你的 Google Drive 删除这个账号同步的笔记、评分和首页布局。这台电脑上的数据会保留，但这个账号不再同步。登录了它的其他设备也不再上传它的数据。</string>

@@ -694,7 +694,8 @@ private fun Footer(state: PlaylistPopoverState, close: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).testTag(PlaylistTags.SUMMARY), verticalAlignment = Alignment.CenterVertically) {
             if (n > 0) {
-                Text(pluralStringResource(Res.plurals.playlist_changes, n, n) + " · ", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                Text(pluralStringResource(Res.plurals.playlist_changes, n, n), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
                 Kbd("⌘ ↩")
             } else {
                 Text(stringResource(Res.string.playlist_toggle_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

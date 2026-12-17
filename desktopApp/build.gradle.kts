@@ -434,6 +434,15 @@ val patchMacInfoPlist = tasks.register<Exec>("patchMacInfoPlist") {
         "-c", "Set :CFBundleVersion ${yoinBuildNumber.get()}",
         macInfoPlist.get().asFile.absolutePath,
     )
+    // The permission prompts in Chinese (YOI-141): jpackage writes only Info.plist's English, so the zh-Hans
+    // InfoPlist.strings goes into Contents/Resources here, before signing seals the bundle.
+    val zhInfoPlistStrings = layout.projectDirectory.file("macos/zh-Hans.lproj/InfoPlist.strings").asFile
+    val appResourcesDir = macInfoPlist.get().asFile.parentFile.resolve("Resources")
+    inputs.file(zhInfoPlistStrings)
+    doLast {
+        val dir = appResourcesDir.resolve("zh-Hans.lproj").apply { mkdirs() }
+        zhInfoPlistStrings.copyTo(dir.resolve("InfoPlist.strings"), overwrite = true)
+    }
 }
 
 // createDistributable, patchMacInfoPlist, then re-sign the .app with the local Apple Development identity (mac/sign-app.sh):
