@@ -60,6 +60,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import com.gpo.yoin.ui.inbox.InboxFoundUi
+import com.gpo.yoin.ui.inbox.InboxRowUi
+import com.gpo.yoin.ui.inbox.kindLabel
+import com.gpo.yoin.ui.inbox.rowTitle
+import com.gpo.yoin.ui.inbox.shapeKind
+import com.gpo.yoin.shared.search.SEARCH_ALL_MAX_ROWS
+import java.io.File
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
@@ -125,7 +134,10 @@ internal class SearchTileActions(
 private val TileGap = 12.dp
 private val TileRowGap = 16.dp
 
-/** The All page: the best-match card, then each section as rows of tiles, best section first. */
+/**
+ * The All page: the best-match card, what the Inbox holds of the query (YOI-97: one search for everything), then each
+ * section as rows of tiles, best section first.
+ */
 @Composable
 internal fun SearchAllTiles(
     page: SearchPage,
@@ -137,10 +149,18 @@ internal fun SearchAllTiles(
     modifier: Modifier = Modifier,
     columns: Int = 3,
     bottomReserve: Dp = 24.dp,
+    inbox: InboxFoundUi? = null,
+    onInboxOpen: (row: InboxRowUi, archived: Boolean) -> Unit = { _, _ -> },
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // The Inbox's rows past All's first few show on Show all, in place (the Inbox has no chip of its own).
+    var inboxAll by remember(inbox?.query) { mutableStateOf(false) }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val cell = (maxWidth - 32.dp - TileGap * (columns - 1)) / columns
+        val inboxRows = remember(inbox, columns) {
+            inbox?.let { found -> packInboxTiles(found.rows.map { it.id in found.snippets }, columns) }.orEmpty()
+        }
+        val inboxShown = if (inboxAll) inboxRows else inboxRows.take(SEARCH_ALL_MAX_ROWS)
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -161,6 +181,40 @@ internal fun SearchAllTiles(
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         ),
                     )
+                }
+            }
+            if (inbox != null && inboxRows.isNotEmpty()) {
+                item(key = "head-inbox") {
+                    SearchTileHeader(
+                        title = stringResource(R.string.library_search_section_inbox),
+                        showAll = inboxShown.size < inboxRows.size,
+                        onShowAll = { inboxAll = true },
+                        modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
+                    )
+                }
+                items(items = inboxShown, key = { row -> "inbox-" + row.joinToString("|") { inbox.rows[it].id } }) { row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = TileRowGap)
+                            .animateItem(fadeInSpec = null, placementSpec = YoinMotion.spatialSpring(), fadeOutSpec = YoinMotion.effectsSpring()),
+                        horizontalArrangement = Arrangement.spacedBy(TileGap),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        row.forEach { index ->
+                            val hit = inbox.rows[index]
+                            val snippet = inbox.snippets[hit.id]
+                            val archived = hit.id in inbox.archivedIds
+                            InboxSearchTile(
+                                row = hit,
+                                snippet = snippet,
+                                cell = cell,
+                                width = if (snippet != null) cell * 2 + TileGap else cell,
+                                query = query,
+                                onClick = { onInboxOpen(hit, archived) },
+                            )
+                        }
+                    }
                 }
             }
             page.sections.forEach { section ->
@@ -202,6 +256,90 @@ internal fun SearchAllTiles(
                 }
             }
         }
+    }
+}
+
+/**
+ * The Inbox's hits packed into rows of [columns] cells, in their order: a picture found by its words ([wide]) takes two
+ * cells, its words beside it, anything else one. A row holds what fits; a 1×2 that doesn't starts the next. Indexes.
+ */
+internal fun packInboxTiles(wide: List<Boolean>, columns: Int): List<List<Int>> {
+    val rows = ArrayList<List<Int>>()
+    var row = ArrayList<Int>()
+    var used = 0
+    wide.forEachIndexed { index, isWide ->
+        val span = if (isWide && columns >= 2) 2 else 1
+        if (used + span > columns) {
+            rows += row
+            row = ArrayList()
+            used = 0
+        }
+        row += index
+        used += span
+    }
+    if (row.isNotEmpty()) rows += row
+    return rows
+}
+
+/**
+ * One Inbox entry search found (YOI-97): a picture as itself (a 1×2 with the line its words were on, the hit inked, when
+ * found by its words), a song, album, playlist or artist as its cover in Library's shapes; its title under it.
+ */
+@Composable
+private fun InboxSearchTile(
+    row: InboxRowUi,
+    snippet: SearchFragment?,
+    cell: Dp,
+    width: Dp,
+    query: SearchQuery,
+    onClick: () -> Unit,
+) {
+    val image = row.image
+    val title = rowTitle(row)
+    TileFrame(
+        width = width,
+        cell = cell,
+        art = { size, source ->
+            if (image != null) {
+                AsyncImage(
+                    model = File(image.filePath),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .size(size)
+                        .elasticPress(source)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            } else {
+                TileArt(
+                    model = row.coverUrl,
+                    kind = row.kind.shapeKind(),
+                    size = size,
+                    description = title,
+                    interactionSource = source,
+                )
+            }
+        },
+        side = snippet?.let { { InboxWordsSide(it) } },
+        title = title,
+        subtitle = if (image != null) null else row.artist.ifBlank { kindLabel(row.kind) },
+        query = query,
+        onClick = onClick,
+    )
+}
+
+/** A picture's words beside it: "In the picture", and the line they were on with the hit inked. */
+@Composable
+private fun InboxWordsSide(snippet: SearchFragment) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = stringResource(R.string.library_search_inbox_words),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FragmentText(snippet, lines = 4)
     }
 }
 

@@ -172,7 +172,7 @@
     <string name="scrap_title">剪贴簿</string>
     <string name="scrap_track_empty">这首还没有内容。播放时按 ⌘N 在某一秒写笔记。</string>
     <string name="search_best">最佳匹配</string>
-    <string name="search_empty">搜索歌曲、专辑、艺人和你的笔记</string>
+    <string name="search_empty">搜索歌曲、专辑、艺人、你的笔记和收件箱</string>
     <string name="search_hint">搜索歌曲、专辑、笔记</string>
     <string name="search_no_results">没有找到“%1$s”</string>
     <string name="search_notes">你的笔记和 Memories</string>
@@ -182,6 +182,8 @@
     <string name="search_your_memory">你的 Memory</string>
     <string name="search_no_memories">没有碰到你写过的东西。</string>
     <string name="search_show_all">显示全部</string>
+    <string name="search_inbox">收件箱</string>
+    <string name="search_inbox_words">图中文字</string>
     <string name="settings">设置</string>
     <string name="settings_about_mac">Yoin for Mac · Compose Multiplatform 预览版</string>
     <string name="settings_about_win">Yoin for Windows · Compose Multiplatform 预览版</string>

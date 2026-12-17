@@ -31,7 +31,7 @@ data class ImageSongUi(
     val canSave: Boolean get() = state != ImageSongState.NotFound
 }
 
-/** A song a search turned up (the search field, 选词搜索, 改): in [profileId]'s account. */
+/** A song 改's search turned up: in [profileId]'s account. */
 @Immutable
 data class ImageHitUi(
     val key: String,
@@ -43,12 +43,11 @@ data class ImageHitUi(
     val accountName: String?,
     /** "Live", "Cover", "Remix": the version, when its title says. */
     val tags: List<ImageVersionTag>,
-    val saved: Boolean = false,
 )
 
 enum class ImageVersionTag { Live, Cover, Remix }
 
-/** A search and what it found: [query] as typed; [searched] once it has run; [noAccount] nothing to search in. */
+/** 改's search and what it found: [query] as typed; [searched] once it has run; [noAccount] nothing to search in. */
 @Immutable
 data class ImageSearchUi(
     val query: String = "",
@@ -94,7 +93,8 @@ data class InboxImageScreenState(
     val songs: List<ImageSongUi> = emptyList(),
     /** The song tapped: its lines glow on the picture for a moment. */
     val highlight: String? = null,
-    val search: ImageSearchUi = ImageSearchUi(),
+    /** The light field's words (searched in Library search, YOI-97). */
+    val query: String = "",
     val bigBang: BigBangUi? = null,
     val fix: ImageFixUi? = null,
     /** Back from Google Lens with words on the clipboard: 搜索刚复制的「…」. */

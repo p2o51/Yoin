@@ -75,7 +75,5 @@
     <string name="inbox_text_list_save">存入收件箱</string>
     <string name="inbox_unarchive">移回收件箱</string>
     <string name="inbox_unarchived">已移回收件箱</string>
-    <string name="inbox_archived_search">搜索已归档</string>
-    <string name="inbox_archived_empty">没有符合的已归档内容</string>
     <string name="inbox_footnote_count_unlimited">收件箱里有 %1$d 项</string>
 </resources>
