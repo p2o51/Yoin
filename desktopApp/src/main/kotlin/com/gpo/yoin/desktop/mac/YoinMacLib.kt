@@ -54,6 +54,24 @@ interface YoinMacLib : Library {
     fun yoin_app_hide(bundleId: String): Int
     fun yoin_seconds_since_input(): Double
 
+    // Sing (Sing/ in the Swift package, player/sing/ here): Lyra-Sing-Lite on Core ML, the song's decoder, and the live tap
+    // that takes the vocal out of what the AV engine plays.
+    fun yoin_sing_model_open(packagePath: String, compiledDir: String, computeUnits: Int): Long
+    fun yoin_sing_model_run(handle: Long, input: FloatArray, output: FloatArray): Int
+    fun yoin_sing_model_close(handle: Long)
+    fun yoin_sing_decoder_open(url: String, startMs: Long): Long
+    fun yoin_sing_decoder_rate(handle: Long): Int
+    fun yoin_sing_decoder_estimated_frames(handle: Long): Long
+    fun yoin_sing_decoder_read(handle: Long, left: FloatArray, right: FloatArray, max: Int, startOut: LongArray): Int
+    fun yoin_sing_decoder_close(handle: Long)
+    fun yoin_sing_bind(url: String, path: String, sampleRate: Int, frames: Long): Long
+    fun yoin_sing_mark_ready(id: Long, from: Long, to: Long)
+    fun yoin_sing_unbind()
+    fun yoin_sing_set_armed(on: Int)
+    fun yoin_sing_set_level(gain: Float, rampMs: Int, curve: Int, cutIn: Int)
+    fun yoin_sing_status(): Int
+    fun yoin_sing_describe(timeout: Int): Pointer?
+
     fun yoin_am_developer_token(timeout: Int): Pointer?
     fun yoin_am_user_token(timeout: Int): Pointer?
     fun yoin_free(p: Pointer?)

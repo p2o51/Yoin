@@ -150,28 +150,40 @@ fun main(args: Array<String>) {
         syncDir = com.gpo.yoin.desktop.sync.MacCloudSync.defaultSyncDir(),
         backupDir = com.gpo.yoin.desktop.sync.MacCloudSync.defaultBackupDir(),
     )
+    // Downloads next to store.json (in %LOCALAPPDATA% on Windows, moved there once from a roaming %APPDATA%\Yoin);
+    // the audio cache with the other caches (not backed up, not roamed).
+    val downloads = com.gpo.yoin.desktop.offline.DesktopDownloads(
+        com.gpo.yoin.desktop.offline.DesktopDownloads.migrateDownloads(
+            from = storeFile.parent.resolve("Downloads"),
+            to = com.gpo.yoin.desktop.offline.DesktopDownloads.defaultDownloadsDir(storeFile),
+        ),
+        com.gpo.yoin.desktop.offline.DesktopDownloads.defaultCacheDir(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
+    )
+    // DLNA speakers on the network for Navidrome / Subsonic songs (Android's DlnaManager); discovery only when the
+    // Play on popover asks.
+    val routing = RoutingDesktopPlayer(player, spotify, com.gpo.yoin.desktop.dlna.DlnaCast(appScope))
+    // Sing (karaoke with the vocal separated on this Mac): the Swift player only; none on Windows yet.
+    val sing = com.gpo.yoin.desktop.player.sing.DesktopSing.create(
+        mac = player as? com.gpo.yoin.desktop.player.MacDesktopPlayer,
+        playback = routing.state,
+        downloads = downloads,
+        cacheRoot = com.gpo.yoin.desktop.data.LibraryCache.defaultDir(),
+        scope = appScope,
+        onSpeaker = { routing.onDlna },
+    )
     val app = YoinApp(
         store = store,
         secrets = secrets,
         appleTokens = AppleMusicTokens,
-        // DLNA speakers on the network for Navidrome / Subsonic songs (Android's DlnaManager); discovery only when the
-        // Play on popover asks.
-        player = RoutingDesktopPlayer(player, spotify, com.gpo.yoin.desktop.dlna.DlnaCast(appScope)),
+        player = routing,
+        sing = sing,
         scope = appScope,
         openUrl = ::openInBrowser,
         launchSpotify = ::launchSpotifyApp,
         openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
         revealFile = ::revealInFinder,
-        // Downloads next to store.json (in %LOCALAPPDATA% on Windows, moved there once from a roaming %APPDATA%\Yoin);
-        // the audio cache with the other caches (not backed up, not roamed).
-        downloads = com.gpo.yoin.desktop.offline.DesktopDownloads(
-            com.gpo.yoin.desktop.offline.DesktopDownloads.migrateDownloads(
-                from = storeFile.parent.resolve("Downloads"),
-                to = com.gpo.yoin.desktop.offline.DesktopDownloads.defaultDownloadsDir(storeFile),
-            ),
-            com.gpo.yoin.desktop.offline.DesktopDownloads.defaultCacheDir(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
-        ),
+        downloads = downloads,
         // Open in Spotify shows Spotify: a hidden start stops keeping it hidden.
         openExternal = { url -> spotifyBackground.stopHiding(); openServicePage(url) },
         // Library's lists and covers are kept in the cache folder: a launch shows the last library at once.

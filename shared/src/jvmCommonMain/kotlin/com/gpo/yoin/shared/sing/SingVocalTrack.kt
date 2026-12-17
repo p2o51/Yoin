@@ -4,12 +4,12 @@ import com.gpo.yoin.shared.sing.dsp.getAt
 import com.gpo.yoin.shared.sing.dsp.shortsAt
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.zip.CRC32
 import kotlin.math.roundToInt
@@ -27,7 +27,10 @@ import kotlin.math.roundToInt
  * Memory: the samples live in a memory-mapped file (the [file] in the Sing cache), not on the heap:
  * ~6 bytes a frame, ~64 MB for a 4-minute song at 44.1 kHz, paged by the system. Nothing ever unmaps
  * it explicitly (the GC does, once no binding holds the track), so a reader can never touch an
- * unmapped page — deleting or renaming the file under a live mapping is fine.
+ * unmapped page — renaming the file under a live mapping is fine. On Windows that holds only because
+ * the file is opened through NIO ([FileChannel.open]), which shares delete access: a mapping made
+ * through a `RandomAccessFile` locks the name until the GC unmaps it, and the cache couldn't move a
+ * finished track in.
  *
  * Coverage: [BLOCK_FRAMES]-frame blocks, each ready once all its frames are written. The ready
  * flags are an [AtomicIntegerArray]: the writer stores the samples, then sets the flag (release);
@@ -345,11 +348,14 @@ class SingVocalTrack private constructor(
             require(frames in 0..MAX_FRAMES) { "song too long for a vocal track: $frames frames" }
             file.parentFile?.mkdirs()
             val bytes = tableBytesEnd(frames)
-            val buffer = RandomAccessFile(file, "rw").use { raf ->
-                raf.setLength(0)
-                raf.setLength(bytes)
-                raf.channel.map(FileChannel.MapMode.READ_WRITE, 0, bytes)
-            }
+            // Truncated, then grown to [bytes] by the read-write map (zero-filled, like setLength).
+            val buffer = FileChannel.open(
+                file.toPath(),
+                StandardOpenOption.CREATE,
+                StandardOpenOption.READ,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+            ).use { channel -> channel.map(FileChannel.MapMode.READ_WRITE, 0, bytes) }
             buffer.order(ByteOrder.LITTLE_ENDIAN)
             writeHeader(buffer, sampleRate, frames)
             return SingVocalTrack(sampleRate, frames, buffer, complete = false, file = file)
@@ -363,8 +369,9 @@ class SingVocalTrack private constructor(
         fun open(file: File, partial: Boolean = false): SingVocalTrack? {
             if (!file.isFile || file.length() < HEADER_BYTES) return null
             return try {
-                val buffer = RandomAccessFile(file, if (partial) "rw" else "r").use { raf ->
-                    raf.channel.map(if (partial) FileChannel.MapMode.READ_WRITE else FileChannel.MapMode.READ_ONLY, 0, raf.length())
+                val options = if (partial) arrayOf(StandardOpenOption.READ, StandardOpenOption.WRITE) else arrayOf(StandardOpenOption.READ)
+                val buffer = FileChannel.open(file.toPath(), *options).use { channel ->
+                    channel.map(if (partial) FileChannel.MapMode.READ_WRITE else FileChannel.MapMode.READ_ONLY, 0, channel.size())
                 }
                 buffer.order(ByteOrder.LITTLE_ENDIAN)
                 if (buffer.getInt(0) != MAGIC) return null
