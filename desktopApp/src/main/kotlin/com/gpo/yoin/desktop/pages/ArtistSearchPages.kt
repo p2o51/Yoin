@@ -128,7 +128,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
     val item = remember(route.id) { app.details.item(route.source, ItemKind.ARTIST, route.id) }
     val a = (load as? Load.Ready)?.value ?: item?.let { com.gpo.yoin.desktop.data.ArtistPage(it, emptyList()) }
     if (a == null) {
-        if (load is Load.Failed) FailedState(load.error, retry) else LoadingState()
+        if (load is Load.Failed) DetailFailedState(app, load.error, retry) else LoadingState()
         return
     }
     val pending = load !is Load.Ready
