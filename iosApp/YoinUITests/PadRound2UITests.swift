@@ -2,7 +2,8 @@ import XCTest
 
 /// iPad round 2 (owner 2026-11-27, iosApp/docs/ipad.md), on the mock data:
 /// - Full Now Playing: landscape is option A (the title and the transport right under a large cover, the block
-///   centred, not the title at the window's foot); portrait is the enlarged poster (B2), not two columns;
+///   centred, not the title at the window's foot); portrait is the enlarged poster (B2), not two columns, its title
+///   and transport right under the cover (YOI-21);
 /// - a regular-width window pops the Queue and the song sheet over from what opened them (popovers, not sheets);
 /// - ⌘F opens Search;
 /// - two-column Home: Lyric Cards' beta intro takes one grid cell, so its row is one unit tall.
@@ -105,7 +106,19 @@ final class PadRound2UITests: XCTestCase {
         let column = min(max(w.width - 160, 360), 640)
         XCTAssertGreaterThanOrEqual(pause.frame.minX, (w.width - column) / 2 - 1)
         // The bottom pills (Queue, Devices, Write) are the enlarged player's.
-        XCTAssertTrue(app.buttons["Queue"].firstMatch.exists)
+        let queue = app.buttons["Queue"].firstMatch
+        XCTAssertTrue(queue.exists)
+        // YOI-21 (owner 2026-12-18): the title and the transport right under the cover, then the tabs and the
+        // lyrics; the pills stay at the foot. Pause takes its taps where it is drawn.
+        let artist = app.staticTexts["Mina Asahi"].firstMatch
+        let lyricsTab = app.buttons["Lyrics"].firstMatch
+        XCTAssertTrue(artist.exists)
+        XCTAssertLessThan(artist.frame.maxY, pause.frame.minY)
+        XCTAssertLessThan(pause.frame.minY - artist.frame.maxY, 120, "the transport sits right under the title")
+        XCTAssertLessThan(artist.frame.minY, w.height * 0.62, "the title is under the cover, not at the foot")
+        if lyricsTab.exists { XCTAssertLessThan(pause.frame.maxY, lyricsTab.frame.minY) }
+        XCTAssertLessThan(pause.frame.maxY, queue.frame.minY)
+        XCTAssertTrue(pause.isHittable)
     }
 
     // MARK: Popovers

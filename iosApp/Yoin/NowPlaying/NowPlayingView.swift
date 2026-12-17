@@ -1422,6 +1422,21 @@ struct NowPlayingView: View, Equatable {
             : pose.lyricWindow + inkRoom
         let oneLine = pose.oneLineLyric
         let restCover = budget.rest.cover
+        // YOI-21: a regular-width portrait iPad window rests as cover → title → transport, then the tabs and the
+        // lyric window (NowPlayingPoster). Expanded and focus keep the column's order: the shifts fall to 0.
+        let posterRest: NowPlayingPoster.Rest? = stage == .compact && demo == nil
+            && NowPlayingPoster.titleUnderCover(isPad: model.isPad, panel: panel, wide: wide,
+                                                regularWidth: horizontalSizeClass == .regular,
+                                                width: size.width, height: size.height, lyricOneLine: oneLine)
+            ? NowPlayingPoster.rest(.init(
+                topBar: topBarH, cover: coverH, coverGap: coverGap, tabs: tabsH, tabGap: tabGap, lyrics: clear,
+                transport: transportH, slack: slack, hero: pose.hero,
+                transportContent: controlSize * 2 + Tokens.np.CONTROL_ROW_GAP.cg
+                    + (NPChrome.timeLabelsBeside(twoColumns: false) ? 0 : Self.timeLabelLine),
+                heroContent: CGFloat(budget.inlineHero ? NowPlayingBudget.metrics.heroOneLine
+                                                        : NowPlayingBudget.metrics.hero)))
+            : nil
+        let lyricClear = posterRest?.lyrics ?? clear
         return VStack(alignment: .leading, spacing: 0) {
             topBar(p, docked: expanded, tabs: tabsInBar)
                 .frame(height: topBarH)
@@ -1454,15 +1469,18 @@ struct NowPlayingView: View, Equatable {
                 .allowsHitTesting(!tabsInBar)
                 .animation(inkMotion(.chrome)) { $0.opacity(inkFocus ? 0 : 1) }
                 .npFade(open, contentFade)
+                .offset(y: posterRest?.windowShift ?? 0)
             Spacer().frame(height: tabGap)
             // The lyrics run on under the glass transport; the current line
             // always sits in the clear band above it.
             ZStack(alignment: .top) {
-                lyricArea(p, page: page, stage: stage, preview: pose.preview, clear: clear, under: transportH,
+                // (The poster's window ends on the pills: nothing runs under it.)
+                lyricArea(p, page: page, stage: stage, preview: pose.preview, clear: lyricClear,
+                          under: posterRest == nil ? transportH : 0,
                           anchor: oneLine
                               // OneLineLyricRow: the 32 pt line centered in its slot.
                               ? Self.oneLineAnchor(clear)
-                              : clear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
+                              : lyricClear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
                 // At rest, the one-line lyric sits midway between the cover's bottom edge and the PLAY row
                 // (owner 2026-11-30, Android a56df33e3): its slot starts the cover gap below the cover and ends
                 // on the transport, so it rises by half that gap. The stage spring carries it into Expanded
@@ -1481,7 +1499,7 @@ struct NowPlayingView: View, Equatable {
                     && !(inkFocus && focusInk.ownsLyrics) {
                     // The small window (and the focused line) open the page.
                     Color.clear
-                        .frame(height: clear)
+                        .frame(height: lyricClear)
                         .contentShape(.rect)
                         .onTapGesture { openPage(windowPage) }
                         .accessibilityAddTraits(.isButton)
@@ -1498,7 +1516,8 @@ struct NowPlayingView: View, Equatable {
                     .allowsHitTesting(!(inkFocus && focusIdle))
                     .padding(.top, clear)
                     .opacity(expanded ? 0 : 1)
-                    .offset(y: expanded ? 48 : 0)
+                    // The poster: up under the title (the window itself moves down under it).
+                    .offset(y: (expanded ? 48 : 0) + (posterRest?.transportShift ?? 0))
                     .allowsHitTesting(!expanded)
             }
             .frame(height: clear + transportH, alignment: .top)
@@ -1511,6 +1530,7 @@ struct NowPlayingView: View, Equatable {
                                   // (Not on the demo phone: a sideways drag there turns the tips.)
                                   && demo == nil))
             .npFade(open, contentFade)
+            .offset(y: posterRest?.windowShift ?? 0)
             Spacer().frame(height: slack)
             hero(p, inline: budget.inlineHero)
                 // Focus v15 on the iPad's big-cover layout: the title moves out to the ink lines' left edge
@@ -1521,6 +1541,8 @@ struct NowPlayingView: View, Equatable {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.titleTop = $0 }
                 // StageHeightSlot: content at the top, air below.
                 .frame(height: pose.hero, alignment: .top)
+                // The poster: right under the cover.
+                .offset(y: posterRest?.heroShift ?? 0)
             accessorySlot(page: page, expanded: expanded,
                           rowWidth: min(stageWidth, size.width) - Tokens.np.COLUMN_PADDING.cg * 2)
                 // The expanded page's bar rides the swipe (Android's

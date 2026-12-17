@@ -41,6 +41,68 @@ enum NowPlayingPadFrame: Equatable {
     }
 }
 
+/// YOI-21 (owner 2026-12-18): the resting poster in a regular-width portrait iPad window reads like the two-column
+/// player's left block — the cover, the title right under it, the transport under that — then the tabs and the lyric
+/// window, the pills at the foot. Same gaps as option A (`DualPaneBudget` cover → title 20, title → transport 12);
+/// the transport keeps the cover gap to the tabs. Only the resting pose moves: expanded and focus keep the column's
+/// own order (the title at the foot, where Focus v15's ink lines end), the pieces gliding there on the stage spring.
+/// iPhone, the side panel, compact-width windows, short windows (the one-line lyric) and the two columns are as before.
+enum NowPlayingPoster {
+    static let coverToTitle = DualPaneBudget.coverToTitleNominal
+    static let titleToTransport = DualPaneBudget.titleToTransportNominal
+
+    static func titleUnderCover(isPad: Bool, panel: Bool, wide: Bool, regularWidth: Bool,
+                                width: CGFloat, height: CGFloat, lyricOneLine: Bool) -> Bool {
+        isPad && !panel && !wide && regularWidth && height >= width && !lyricOneLine
+    }
+
+    /// The resting column's slots (the budget's heights, top to bottom as the phone stacks them) and what the
+    /// title and the transport draw inside theirs.
+    struct Slots: Equatable {
+        var topBar: CGFloat
+        var cover: CGFloat
+        var coverGap: CGFloat
+        var tabs: CGFloat
+        var tabGap: CGFloat
+        var lyrics: CGFloat
+        var transport: CGFloat
+        var slack: CGFloat
+        var hero: CGFloat
+        var transportContent: CGFloat
+        var heroContent: CGFloat
+    }
+
+    /// Where the pieces go: the column keeps its stack (so expanded and focus are untouched) and the pieces are
+    /// moved by these. The lyric window runs from under the tabs down to the pills.
+    struct Rest: Equatable {
+        /// The title's move up (≤ 0), from the foot to under the cover.
+        var heroShift: CGFloat
+        /// The tabs and the lyric window's move down, under the transport.
+        var windowShift: CGFloat
+        /// The transport's move inside the lyric window (whose top it sat at the foot of).
+        var transportShift: CGFloat
+        /// The lyric window's height.
+        var lyrics: CGFloat
+    }
+
+    static func rest(_ s: Slots) -> Rest {
+        let titleTop = s.topBar + s.cover + coverToTitle
+        let transportTop = titleTop + s.heroContent + titleToTransport
+        let tabsTop = transportTop + s.transportContent + s.coverGap
+        let naturalTabs = s.topBar + s.cover + s.coverGap
+        let naturalWindow = naturalTabs + s.tabs + s.tabGap
+        let pillsTop = naturalWindow + s.lyrics + s.transport + s.slack + s.hero
+        let windowShift = tabsTop - naturalTabs
+        let windowTop = naturalWindow + windowShift
+        return Rest(
+            heroShift: titleTop - (pillsTop - s.hero),
+            windowShift: windowShift,
+            transportShift: transportTop - (windowTop + s.lyrics),
+            lyrics: max(0, pillsTop - windowTop)
+        )
+    }
+}
+
 /// iPad's two-column Full Now Playing (option A, owner 2026-11-27, after the iPad audit; it replaced Android
 /// DualPane's 312 stack, which left a 13" window's cover at 23 % of the width and a ~500 pt hole under it).
 /// The content is at most 1220 wide, centred; the columns share it 44 : 56. LEFT: the cover (as large as the
