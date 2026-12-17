@@ -6,6 +6,7 @@ import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.shared.albumabout.AlbumAboutGrounding
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits
 import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -252,9 +253,20 @@ class GeminiService(
     ): Map<Int, String> {
         val prompt = GeminiPrompts.lyricsTranslation(title, artist, lines, targetLanguage)
         val rawText = this.ai.generate(ai, prompt, temperature = 0.8f, useSearch = false)
-        return parseLineTranslations(rawText, lines.size)
+        val first = parseLineTranslations(rawText, lines.size)
             .takeIf { it.isNotEmpty() }
             ?: throw GeminiException("No usable lyric translations in AI response")
+        // The model sometimes skips lines or stops early: ask once more for just the lines it left out,
+        // so the song doesn't stay half translated (the result is cached as it is).
+        val missing = missingLyricLines(lines, first)
+        if (missing.isEmpty()) return first
+        val retry = runSuspendCatching {
+            val missingLines = missing.map { lines[it] }
+            val retryPrompt = GeminiPrompts.lyricsTranslation(title, artist, missingLines, targetLanguage)
+            val retryText = this.ai.generate(ai, retryPrompt, temperature = 0.8f, useSearch = false)
+            parseLineTranslations(retryText, missing.size)
+        }.getOrNull().orEmpty()
+        return first + retry.mapKeys { (i, _) -> missing[i] }
     }
 
     /**
@@ -370,6 +382,10 @@ class GeminiService(
 
         fun parseLineTranslations(rawText: String, lineCount: Int): Map<Int, String> =
             GeminiResponseParsers.parseLineTranslations(rawText, lineCount)
+
+        /** Indices of [lines] with words in them that [translated] has no translation for. */
+        internal fun missingLyricLines(lines: List<String>, translated: Map<Int, String>): List<Int> =
+            lines.indices.filter { lines[it].isNotBlank() && translated[it].isNullOrBlank() }
 
         internal fun cleanLineTranslation(text: String): String =
             GeminiResponseParsers.cleanLineTranslation(text)

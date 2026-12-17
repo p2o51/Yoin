@@ -63,6 +63,14 @@ class GeminiServiceTest {
     }
 
     @Test
+    fun should_listOnlyWordedLinesWithoutTranslation_when_findingMissingLyricLines() {
+        val lines = listOf("今すぐ会いたいけど", "", "そう手のひら私色", "カバンやポケットの中")
+        val translated = mapOf(0 to "真想马上见面", 2 to " ")
+
+        assertEquals(listOf(2, 3), GeminiService.missingLyricLines(lines, translated))
+    }
+
+    @Test
     fun should_parseLineTranslations_when_taggedResponseReturned() {
         val raw = """
             [L0][1] 第一行[/L0]

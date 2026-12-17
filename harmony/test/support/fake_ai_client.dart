@@ -1,11 +1,14 @@
 import 'package:yoin/data/ai/ai_client.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
 
-/// An [AiClient] that answers [reply] and returns [hits] for every search.
+/// An [AiClient] that answers [replies] in turn (then [reply]) and returns
+/// [hits] for every search.
 class FakeAiClient implements AiClient {
-  FakeAiClient({this.reply = '', this.hits = const [], this.models = const []});
+  FakeAiClient({this.reply = '', List<String>? replies, this.hits = const [], this.models = const []})
+    : replies = replies ?? [];
 
   String reply;
+  final List<String> replies;
   List<AiSearchHit> hits;
   List<String> models;
   Object? error;
@@ -27,7 +30,7 @@ class FakeAiClient implements AiClient {
     this.useSearch.add(useSearch);
     this.deepThinking.add(deepThinking);
     if (error case final e?) throw e;
-    return reply;
+    return replies.isNotEmpty ? replies.removeAt(0) : reply;
   }
 
   @override
