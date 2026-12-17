@@ -41,6 +41,13 @@ object YoinInboxPictures {
 
     fun modelInstructions(): String = SongNamePrompt.systemInstruction()
 
+    /**
+     * [lines] as the model reads them (Android `ImageNameReader`): misread dashes put right ([OcrDashes]), then the
+     * picture's layout ([SongNamePrompt.layout]: one line per row, " | " between pieces on a row, a blank line between
+     * blocks). What [modelUserPrompt] and [modelPrompt] take.
+     */
+    fun modelText(lines: List<OcrLine>): String = SongNamePrompt.layout(OcrText(lines).dashesNormalized())
+
     /** The input paired with [modelInstructions]. */
     fun modelUserPrompt(text: String): String = SongNamePrompt.userPrompt(text)
 
@@ -55,9 +62,12 @@ object YoinInboxPictures {
     /** A structured answer's names cleaned up as [parseModelAnswer]'s are. */
     fun tidy(names: List<AiSongName>): List<AiSongName> = SongNamePrompt.tidy(names)
 
-    /** The candidates a model's [names] make in [lines]: the model's first, the rules' to fill the rest. */
+    /**
+     * The candidates a model's [names] make in [lines]: the model's alone, even none (the rules only when no model
+     * answered), a title the text doesn't have dropped as made up ([SongNamePrompt.writtenIn]).
+     */
     fun candidates(lines: List<OcrLine>, names: List<AiSongName>): List<SongCandidate> =
-        SongNamePrompt.candidates(OcrText(lines), names, RuleSongExtractor)
+        SongNamePrompt.candidates(OcrText(lines).dashesNormalized(), names)
 
     // ── What a search found ─────────────────────────────────────────────────────────────────────────
 

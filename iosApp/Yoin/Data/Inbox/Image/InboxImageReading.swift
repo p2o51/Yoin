@@ -164,11 +164,12 @@ protocol SongNameModel: Sendable {
     func answer(instructions: String, userPrompt: String, prompt: String) async -> SongNameAnswer?
 }
 
-/// Android SongNamesSchema, as FoundationModels guided generation.
+/// Android SongNamesSchema, as FoundationModels guided generation (the macro takes literals: 12 is `:shared`'s
+/// `YoinInboxPictures.maxCandidates`, which InboxImagesTests holds it to).
 @Generable(description: "Songs named in text read off a screenshot")
 struct SongNamesSchema {
-    @Guide(description: "Each song the text names, at most 5, most likely first; empty when it names none",
-           .maximumCount(5))
+    @Guide(description: "Each song the text names, at most 12, in the order the text names them; empty when it names none",
+           .maximumCount(12))
     var songs: [SongNameSchema]
 }
 
@@ -233,8 +234,9 @@ struct CloudSongNameModel: SongNameModel {
 
 /// `:shared`'s model constants, read once (plain values Swift can pass anywhere).
 enum YoinInboxPicturesConstants {
-    static let temperature: Float = 0.1
-    static let maxOutputTokens = 320
+    static let temperature: Float = YoinInboxPictures.shared.modelTemperature
+    /// Room for twelve songs' JSON (Android's 640).
+    static let maxOutputTokens = Int(YoinInboxPictures.shared.modelMaxOutputTokens)
 }
 
 /// What the names came to, who named them, and whether the text was sent to a cloud AI service.
@@ -244,15 +246,17 @@ struct InboxNamesRead: Sendable, Hashable {
     var textSent: Bool = false
 }
 
-/// The names in a picture's text (Android ImageNameReader): a model's first ([device], else [cloud]), then the
-/// rules' to fill the rest; the rules alone when there is no model, or the one there is gave no usable answer in
-/// time. A device model that fails doesn't hand the text to the cloud: the listener's text leaves the device only when
-/// there is no device model.
+/// The names in a picture's text (Android ImageNameReader): a model's ([device], else [cloud]) and only the model's,
+/// even when it names none, a title the text doesn't have dropped as made up; the rules alone when there is no model,
+/// or the one there is gave no usable answer in time. The model reads the text laid out as the picture has it (rows,
+/// " | " beside, a blank line between blocks), misread dashes put right. A device model that fails doesn't hand the
+/// text to the cloud: the listener's text leaves the device only when there is no device model.
 @MainActor
 struct InboxNameReader {
     var device: @MainActor () -> SongNameModel?
     var cloud: @MainActor () -> SongNameModel?
-    var deviceTimeout: Duration = .seconds(20)
+    /// A long playlist's answer is a few hundred tokens: time to write it on the device (Android's 40 s).
+    var deviceTimeout: Duration = .seconds(40)
     var cloudTimeout: Duration = .seconds(30)
 
     /// Apple's model where this device has it ready; else the service in Settings; else the rules.
@@ -267,7 +271,7 @@ struct InboxNameReader {
         let pictures = YoinInboxPictures.shared
         let kotlinLines = InboxImageText.kotlin(lines)
         let byRules = pictures.rules(lines: kotlinLines).map(InboxImageCandidate.init)
-        let text = lines.map(\.text).joined(separator: "\n")
+        let text = pictures.modelText(lines: kotlinLines)
         guard lines.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             return InboxNamesRead(candidates: byRules, by: .rules, textSent: false)
         }
