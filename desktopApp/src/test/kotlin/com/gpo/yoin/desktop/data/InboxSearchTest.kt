@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.data
 
+import com.gpo.yoin.desktop.app.addAllHeader
 import com.gpo.yoin.desktop.app.pictureTracks
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
@@ -83,6 +84,15 @@ class InboxSearchTest {
         val found = pictureTracks(lib, "nav", songs, "周杰伦的《晴天》\nBohemian Rhapsody - Queen\nLemon 米津玄師")
         assertEquals(listOf("t1", "n-bo"), found.tracks.map { it.track.id })
         assertEquals(1, found.missing)
+        // The popover's header counts what goes in, not what the picture had; with nothing left out, as it was.
+        val saved = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+        try {
+            assertEquals("2 songs to add", addAllHeader(found, "3 songs found"))
+            assertEquals("3 songs found", addAllHeader(found.copy(missing = 0), "3 songs found"))
+        } finally {
+            java.util.Locale.setDefault(saved)
+        }
         // The song already in this account isn't searched for again.
         assertEquals(listOf("Bohemian Rhapsody Queen", "Lemon 米津玄師"), lib.asked)
     }

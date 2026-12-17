@@ -30,6 +30,22 @@ class RuleSongExtractorDashTest {
     }
 
     @Test
+    fun should_split_atAHyphenWithNoSpaces_betweenHanKanaOrHangul() {
+        // ML Kit drops the spaces in Chinese lines: "夜曲黄昏 -周杰伦" arrives as "夜曲黄昏-周杰伦".
+        assertEquals(listOf("夜曲黄昏" to "周杰伦"), read("夜曲黄昏-周杰伦"))
+        assertEquals(listOf("晴天" to "周杰伦"), read("晴天-周杰伦"))
+        assertEquals(listOf("花火とカセット" to "米津玄師"), read("花火とカセット-米津玄師"))
+        assertEquals(listOf("봄날" to "방탄소년단"), read("봄날-방탄소년단"))
+    }
+
+    @Test
+    fun should_notSplitAHyphenWithNoSpaces_unlessBothSidesAreCjk() {
+        listOf("Spider-Man", "AC-DC", "Jay-Z周杰伦", "周杰伦-Jay", "Lemon-米津玄師").forEach {
+            assertEquals(emptyList(), read(it), it)
+        }
+    }
+
+    @Test
     fun should_notSplitAHyphenInsideAWord() {
         assertEquals(emptyList(), read("Jay-Z"))
         assertEquals(emptyList(), read("K-pop"))

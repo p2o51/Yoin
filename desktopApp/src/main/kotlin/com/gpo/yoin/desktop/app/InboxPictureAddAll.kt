@@ -6,6 +6,7 @@ import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.inbox_image_add_all_count
 import com.gpo.yoin.desktop.res.inbox_image_add_all_left_out
 import com.gpo.yoin.desktop.res.inbox_image_add_all_none
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
@@ -56,6 +57,13 @@ internal suspend fun pictureTracks(
     return PictureTracks(distinct, songs.size - tracks.size)
 }
 
+/**
+ * The popover header's count: [subtitle] (找到 3 首) when every song goes in; with some left out, only those that do
+ * (可加入 2 首), as the line under it says what's left out.
+ */
+internal suspend fun addAllHeader(found: PictureTracks, subtitle: String): String =
+    if (found.missing > 0) getPluralString(Res.plurals.inbox_image_add_all_count, found.tracks.size, found.tracks.size) else subtitle
+
 /** 全部收进歌单: the songs found on [entry] in the Add to playlist popover at [anchor], titled [title] / [subtitle]. */
 fun YoinApp.inboxImageAddAll(entry: InboxEntryRecord, title: String, subtitle: String, anchor: String) {
     val image = entry.image ?: return
@@ -72,9 +80,10 @@ fun YoinApp.inboxImageAddAll(entry: InboxEntryRecord, title: String, subtitle: S
             }
             // What's left out is said in the popover, under its header: a snack as it opens would go unseen.
             val note = if (found.missing > 0) getPluralString(Res.plurals.inbox_image_add_all_left_out, found.missing, found.missing) else null
+            val header = addAllHeader(found, subtitle)
             if (library.value === lib) {
                 menu = null
-                popover = Popover.AddToPlaylist(PlaylistTarget(title, subtitle, null, null, note) { found.tracks }, anchor)
+                popover = Popover.AddToPlaylist(PlaylistTarget(title, header, null, null, note) { found.tracks }, anchor)
             }
         } finally {
             inboxAddingAllIds -= entry.id

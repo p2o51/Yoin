@@ -222,11 +222,18 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     // ── "A - B", "title by artist" ─────────────────────────────────────────────────────────────────
 
+    /** Han, kana and Hangul, as a regex class's insides: the scripts whose lines go without spaces in OCR. */
+    private const val CJK = "\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3041-\u309F\u30A1-\u30FA\u30FC-\u30FF\uFF66-\uFF9F" +
+        "\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF"
+
     /**
      * "A - B": a dash (-, －, –, —) with a space on at least one side ("晴天 -周杰伦", "夜曲黄昏- 周杰伦"); a wide or long
-     * dash needs none ("花火とカセット－米津玄師"); " / ". An ASCII hyphen inside a word never splits it (Jay-Z, K-pop, Wi-Fi).
+     * dash needs none ("花火とカセット－米津玄師"), nor does a hyphen between Han, kana or Hangul ("夜曲黄昏-周杰伦": ML Kit
+     * drops the spaces in Chinese lines); " / ". An ASCII hyphen inside a Latin word never splits it (Jay-Z, K-pop, Wi-Fi).
      */
-    private val DASH = Regex("""^(.{1,40}?)\s*(?:\s[-－–—―]|[-－–—―]\s|[－–—―]|\s/\s)\s*(.{1,40})$""")
+    private val DASH = Regex(
+        """^(.{1,40}?)\s*(?:\s[-－–—―]|[-－–—―]\s|[－–—―]|(?<=[$CJK])-(?=[$CJK])|\s/\s)\s*(.{1,40})$""",
+    )
     private val BY = Regex("""^(.{1,40}?)\s+by\s+(.{1,40})$""", RegexOption.IGNORE_CASE)
 
     private fun dash(text: String, line: Int): SongCandidate? {
