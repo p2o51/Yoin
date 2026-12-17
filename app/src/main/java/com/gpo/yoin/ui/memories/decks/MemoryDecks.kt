@@ -1,0 +1,938 @@
+package com.gpo.yoin.ui.memories.decks
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
+import com.gpo.yoin.R
+import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.detail.DetailBackButton
+import com.gpo.yoin.ui.detail.DetailBackButtonFace
+import com.gpo.yoin.ui.theme.ContinuousRoundedCornerShape
+import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.YoinMotion
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+
+/*
+ * YOI-96: All Memories as month decks (owner, 2026-12-17). Collapsed, the page is a list of decks: each one a
+ * month (or a run of quiet months, or a week of a busy one), its newest card on top and the rest behind as
+ * cover-coloured edges, the deck's name beside it and the other cards listed under the name. Tapping a deck lifts
+ * it, a flat fill of its top cover's colour grows out of it, and the cards fan down into a stream of full-size
+ * cards for that deck only, snapping one at a time. Past the last card a hint asks for one more pull up; pulling
+ * past it, or back, folds the cards into the deck and it lands in its place in the list.
+ *
+ * On Medium and Expanded (600 dp and up) the decks stand in two columns and the stream's card lies on its side
+ * (the cover a full-height square at the start, the words beside it). Held upright, the card before and the card
+ * after both peek at the page's edges.
+ *
+ * One function draws every moment of that: [MemoryDecksFrame] at expansion [MemoryDeckMotion.t] (0 the list,
+ * 1 the stream), stream position [MemoryDeckMotion.position] and overscroll [MemoryDeckMotion.pull].
+ * [MemoryDecksPage] drives it from the gestures.
+ */
+
+/** What the page's controls do, for touch and for accessibility services alike. Null in the review renders. */
+@Immutable
+internal class MemoryDecksActions(
+    val back: () -> Unit,
+    val openDeck: (Int) -> Unit,
+    val fold: () -> Unit,
+    val openCard: (MemoryCard) -> Unit,
+)
+
+internal data class MemoryDeckMotion(
+    /** 0 the list at rest, 1 the stream settled. */
+    val t: Float = 0f,
+    /** The open month's stream position (0 its first card in focus). */
+    val position: Float = 0f,
+    /** How far past the month's last card it is pulled up, dp. */
+    val pull: Dp = 0.dp,
+    /**
+     * Folding back ([t] running 1 → 0) in two beats: the bar fades and the cards gather into the deck at its
+     * place in the list over the still-full fill (the one in focus first, the rest a beat apart, no lift); then
+     * the fill shrinks back into the deck and lets go.
+     */
+    val closing: Boolean = false,
+)
+
+internal class DeckLayout(
+    /** Medium and up: two columns of decks, and the stream's card on its side. */
+    val wide: Boolean,
+    val columns: Int,
+    val listTop: Dp,
+    /** Where the first column starts, and each column's width and the gap between them. */
+    val side: Dp,
+    val colW: Dp,
+    val colGap: Dp,
+    /** The deck's top card. */
+    val cw: Dp,
+    val ch: Dp,
+    val peek: Dp,
+    val sectionGap: Dp,
+    /** From the deck's end to the words beside it, and how far they may run. */
+    val textGap: Dp,
+    val textW: Dp,
+    /** A deck of 200 dp or more: the words beside it a size up. */
+    val roomy: Boolean,
+    val thumb: Dp,
+    val compact: CardSpec,
+    // the stream
+    val fw: Dp,
+    val fh: Dp,
+    val fx: Dp,
+    /** The open month's bar (back, the month, a dot per card). */
+    val bar: Dp,
+    /** Where the card in focus sits. */
+    val top: Dp,
+    val gap: Dp,
+    val full: CardSpec,
+    /**
+     * A tall Medium window: the cards before and after the one in focus both show at the page's edges (just under
+     * the bar, and at the foot), at the next card's size and veil, so the page reads as a stream.
+     */
+    val peekBoth: Boolean = false,
+) {
+    val step: Dp get() = ch * DeckShrink + peek
+
+    fun deckHeight(count: Int): Dp = ch + peek * min(count - 1, 3)
+}
+
+private const val DeckShrink = 0.05f
+
+private val PhoneCompact = CardSpec(
+    pad = 8.dp, corner = 22.dp, text = 4.dp, title = 15.5f, album = 11.5f, body = 12f, label = 11f,
+    emblem = 40.dp, excerptLines = 0, titleLines = 2, textTop = 12.dp,
+)
+private val RoomyCompact = CardSpec(
+    pad = 10.dp, corner = 26.dp, text = 6.dp, title = 19f, album = 13f, body = 13f, label = 12.5f,
+    emblem = 48.dp, excerptLines = 0, titleLines = 2, textTop = 16.dp,
+)
+
+internal fun deckLayout(width: Dp, height: Dp): DeckLayout {
+    if (width < 600.dp) {
+        val cw = 172.dp
+        val fw = width - 40.dp
+        return DeckLayout(
+            wide = false, columns = 1, listTop = 92.dp, side = 20.dp, colW = width - 40.dp, colGap = 0.dp,
+            cw = cw, ch = cw / 0.59f, peek = 9.dp, sectionGap = 40.dp,
+            textGap = 20.dp, textW = min(180.dp, width - 20.dp - cw - 20.dp - 16.dp), roomy = false, thumb = 30.dp,
+            compact = PhoneCompact,
+            fw = fw, fh = fw / 0.59f, fx = 20.dp, bar = 84.dp, top = 84.dp, gap = 16.dp, full = PhoneCard,
+        )
+    }
+    // two columns of decks; Expanded gets wider margins and a deck a size up
+    val expanded = width >= 840.dp
+    val side = if (expanded) 56.dp else 28.dp
+    val colGap = if (expanded) 48.dp else 24.dp
+    val colW = (width - side * 2 - colGap) / 2
+    val cw = (colW * 0.44f).coerceIn(168.dp, 232.dp)
+    val roomy = cw >= 200.dp
+    val textGap = if (roomy) 28.dp else 18.dp
+    val bar = 96.dp
+    if (height > width) {
+        // upright (800 x 1280): a bigger card on its side, 48 dp from each edge (at most 760 wide), its cover a
+        // 416 square (440 left the words a column three characters wide: 小城女 / 孩的笨 / 拙勇气; 416 keeps five);
+        // the card before peeks 56 dp under the bar, the card after 56 dp at the foot, the one in focus centred
+        // between them
+        val fw = min(760.dp, width - 96.dp)
+        val fh = min(416.dp, fw - 288.dp)
+        val peek = 56.dp
+        val top = (height - peek - fh + bar + peek) / 2
+        return DeckLayout(
+            wide = true, columns = 2, listTop = 120.dp, side = side, colW = colW, colGap = colGap,
+            cw = cw, ch = cw / (if (roomy) 0.64f else 0.59f), peek = if (roomy) 12.dp else 10.dp,
+            sectionGap = if (roomy) 52.dp else 44.dp,
+            textGap = textGap, textW = colW - cw - textGap, roomy = roomy, thumb = if (roomy) 40.dp else 30.dp,
+            compact = if (roomy) RoomyCompact else PhoneCompact,
+            fw = fw, fh = fh, fx = (width - fw) / 2, bar = bar, top = top,
+            gap = height - peek - top - fh, full = WideTallCard, peekBoth = true,
+        )
+    }
+    // the stream: one card on its side to a screen, centred on the fill, the next a sliver at the foot
+    val fw = min(840.dp, width - 64.dp)
+    val fh = min(fw * 0.5f, height - bar - 120.dp)
+    val top = max(bar + 16.dp, (height - fh) / 2)
+    return DeckLayout(
+        wide = true, columns = 2, listTop = 120.dp, side = side, colW = colW, colGap = colGap,
+        cw = cw, ch = cw / (if (roomy) 0.64f else 0.59f), peek = if (roomy) 12.dp else 10.dp,
+        sectionGap = if (roomy) 52.dp else 44.dp,
+        textGap = textGap, textW = colW - cw - textGap, roomy = roomy, thumb = if (roomy) 40.dp else 30.dp,
+        compact = if (roomy) RoomyCompact else PhoneCompact,
+        fw = fw, fh = fh, fx = (width - fw) / 2, bar = bar, top = top,
+        gap = max(32.dp, height - top - fh - 28.dp), full = WideCard,
+    )
+}
+
+/** A deck in the list: its name, its cards (newest first) and where it sits. */
+internal class Month(val label: String, val cards: List<MemoryCard>, val x: Dp, val y: Dp)
+
+/** The decks newest first, a row at a time (reading order across the columns). */
+internal fun months(deck: MemoryCardSet, l: DeckLayout, locale: Locale = Locale.getDefault()): List<Month> {
+    var y = l.listTop
+    return groupMemoryDecks(deck.memories, { dateOf(it.at, deck) }).chunked(l.columns).flatMap { row ->
+        row.mapIndexed { i, group ->
+            Month(memoryDeckLabel(group.span, deck.today, locale), group.items, l.side + (l.colW + l.colGap) * i, y)
+        }.also { y += it.maxOf { m -> l.deckHeight(m.cards.size) } + l.sectionGap }
+    }
+}
+
+/**
+ * A deck's name that may only wrap after its dash: 「2024 年 7 月–」 / 「2025 年 12 月」, never inside 「7 月」.
+ * Word joiners hold each side together (spaces become no-break spaces); a zero-width space after the dash is the
+ * one place a line may end.
+ */
+internal fun breakAtDashOnly(label: String): String = label.split('–').joinToString("–\u200B") { part ->
+    part.replace(' ', '\u00A0').toList().joinToString("\u2060")
+}
+
+/** The foot of the list's last row. */
+internal fun listBottom(all: List<Month>, l: DeckLayout): Dp = all.maxOf { it.y + l.deckHeight(it.cards.size) }
+
+private fun clamp01(x: Float) = x.coerceIn(0f, 1f)
+
+/*
+ * The frames sample the curves the app animates on (YoinMotion): positions and sizes on the spatial spring
+ * (expressive: damping .8, a hair of overshoot), colour and fades on M3's emphasized-decelerate curve. Nothing
+ * moves linearly.
+ */
+
+/** The spatial spring's step response over x 0…1 (settled by 1). */
+private fun springStep(x: Float): Float {
+    if (x <= 0f) return 0f
+    if (x >= 1f) return 1f
+    val zeta = 0.8
+    val omega = 9.0
+    val wd = omega * kotlin.math.sqrt(1 - zeta * zeta)
+    val tau = x.toDouble()
+    val r = 1 - kotlin.math.exp(-zeta * omega * tau) *
+        (kotlin.math.cos(wd * tau) + zeta / kotlin.math.sqrt(1 - zeta * zeta) * kotlin.math.sin(wd * tau))
+    return r.toFloat()
+}
+
+/** cubic-bezier(.05, .7, .1, 1): M3 emphasized decelerate. */
+private fun emphasized(x: Float): Float {
+    val c = clamp01(x)
+    if (c == 0f || c == 1f) return c
+    fun bez(a: Double, b: Double, u: Double) = 3 * a * u * (1 - u) * (1 - u) + 3 * b * u * u * (1 - u) + u * u * u
+    var lo = 0.0
+    var hi = 1.0
+    repeat(30) {
+        val mid = (lo + hi) / 2
+        if (bez(0.05, 0.1, mid) < c) lo = mid else hi = mid
+    }
+    return bez(0.7, 1.0, (lo + hi) / 2).toFloat()
+}
+
+private fun phase(t: Float, start: Float, length: Float) = clamp01((t - start) / length)
+
+/*
+ * The fold's clock, u 0 → 1 (t falling 1 → 0). Each card gathers on the spatial spring, the one in focus first and
+ * the rest [FoldStagger] apart (about 36 ms each); the fill shrinks into the deck's own shape and finishes as the
+ * last card lands; the list comes back underneath only then; and the deck settles with a small bounce.
+ */
+private const val FoldStart = 0.03f
+private const val FoldStagger = 0.03f
+
+/** One card's spring window; the spring has all but arrived (97 %) [SpringLands] of the way through it. */
+private const val FoldCard = 0.9f
+private const val SpringLands = 0.42f
+
+/** When the last card of a fold lands: [n] cards, folded from stream position [position]. */
+private fun foldLandsAt(n: Int, position: Float): Float {
+    val far = max(position, (n - 1) - position).coerceIn(0f, 4f)
+    return FoldStart + FoldStagger * far + FoldCard * SpringLands
+}
+
+/**
+ * The landing, as a spring rings: out to about +0.45 at x ≈ .17, a smaller swing back, settled by the end (0 before it
+ * lands and at 1). Scaled by [LandOvershoot] that is a 3.6 % overshoot on the deck.
+ */
+private fun landBounce(x: Float): Float =
+    if (x <= 0f || x >= 1f) 0f else (kotlin.math.exp(-4.5f * x) * kotlin.math.sin(2.4f * Math.PI.toFloat() * x))
+
+private const val LandOvershoot = 0.08f
+
+/** Folding on Medium and up, where in its flight (f) a card trades its stream face for its deck face. */
+private const val FaceSwapAt = 0.1f
+
+/**
+ * How far the open deck's fill has grown, 0 (the deck's own bounds) to 1 (the whole page). Folding, it shrinks
+ * into the deck's bounds and corners, done as the last card lands.
+ */
+internal fun fillGrow(motion: MemoryDeckMotion, n: Int): Float = if (motion.closing) {
+    1f - emphasized(phase(1f - motion.t, 0.08f, foldLandsAt(n, motion.position) - 0.08f))
+} else {
+    emphasized(phase(motion.t, 0.1f, 0.5f))
+}
+
+/** A resting deck's cards are not quite square to each other: the k-th from the top turns this many degrees. */
+internal fun deckTilt(k: Int): Float = when (k) {
+    1 -> -1.4f
+    2 -> 1.1f
+    3 -> -0.8f
+    4 -> 0.6f
+    else -> 0f
+}
+
+/**
+ * The page. [open] is the month being opened (index into the months, newest first); null draws the list alone.
+ * [listScroll] is how far the list is scrolled, px (read in the draw layer, so scrolling never recomposes it).
+ * [pressed] is the deck under a finger that has not let go yet. [actions] makes the controls work (and speak);
+ * null draws them inert.
+ */
+@Composable
+internal fun MemoryDecksFrame(
+    deck: MemoryCardSet,
+    open: Int? = null,
+    motion: MemoryDeckMotion = MemoryDeckMotion(),
+    listScroll: () -> Float = { 0f },
+    pressed: Int? = null,
+    actions: MemoryDecksActions? = null,
+) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        val width = maxWidth
+        val l = remember(width, maxHeight) { deckLayout(width, maxHeight) }
+        val locale = LocalConfiguration.current.locales[0]
+        val all = remember(deck, l, locale) { months(deck, l, locale) }
+        // only the decks near the screen are composed: the window moves a screen at a time as the list scrolls
+        val screen = with(LocalDensity.current) { maxHeight.toPx() }
+        val window by remember(screen) { derivedStateOf { (listScroll() / screen).toInt() } }
+        val opened = open?.let(all::get)
+        val t = if (opened == null) 0f else motion.t
+        val first = opened?.let { cardColors(deck.art(it.cards.first()).palette, dark) }
+
+        // opening, the list fades under the growing fill; folding, it comes back (a fade and a short rise) only as
+        // the deck lands. The open deck's own cards are drawn in flight.
+        val shown = when {
+            opened == null || t <= 0f -> 1f
+            motion.closing -> {
+                val lands = foldLandsAt(opened.cards.size, motion.position)
+                emphasized(phase(1f - t, lands - 0.1f, 0.3f))
+            }
+            else -> 1f - emphasized(phase(t, 0.05f, 0.3f))
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = shown
+                    translationY = (1f - shown) * 18.dp.toPx()
+                }
+                // a deck open, the list under it is out of reach
+                .then(if (opened != null) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            Box(Modifier.fillMaxSize().graphicsLayer { translationY = -listScroll() }) {
+                val density = LocalDensity.current
+                all.forEachIndexed { i, m ->
+                    val top = with(density) { m.y.toPx() }
+                    val bottom = with(density) { (m.y + l.deckHeight(m.cards.size)).toPx() }
+                    if (bottom < (window - 1) * screen || top > (window + 2) * screen) return@forEachIndexed
+                    key(m.label, m.cards.first().key) {
+                        MonthSection(
+                            m, deck, l, dark,
+                            cardsHidden = m === opened && t > 0f,
+                            pressed = pressed == i,
+                            onOpen = actions?.let { a -> { a.openDeck(i) } },
+                        )
+                    }
+                }
+            }
+            ListBar(deck, l, actions?.back)
+        }
+        if (opened != null && t > 0f) {
+            // the deck where it sits on screen now (the list does not scroll while a month is open)
+            val scrolled = with(LocalDensity.current) { listScroll().toDp() }
+            val here = Month(opened.label, opened.cards, opened.x, opened.y - scrolled)
+            OpenDeck(here, deck, l, motion.copy(t = t), dark, width, maxHeight, first!!, actions)
+        }
+    }
+}
+
+@Composable
+private fun ListBar(deck: MemoryCardSet, l: DeckLayout, onBack: (() -> Unit)?) {
+    val surface = MaterialTheme.colorScheme.surface
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(if (l.wide) 104.dp else 80.dp)
+            .background(Brush.verticalGradient(0f to surface, 0.75f to surface, 1f to surface.copy(alpha = 0f))),
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, top = if (l.wide) 28.dp else 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackButton(
+            onBack = onBack,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.memory_ledger_title),
+            style = style(GoogleSansFlex, FontWeight.SemiBold, if (l.wide) 24f else 20f, 1.2f),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = pluralStringResource(R.plurals.memory_decks_cards, deck.memories.size, deck.memories.size),
+            style = style(GoogleSansFlex, FontWeight.Medium, if (l.wide) 15f else 13f, 1.2f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * One month: its deck at the start side, and beside it the month, its count and what else is in the deck.
+ * Under a finger the deck sinks a little on the fast spatial spring, and comes back up if the finger leaves.
+ */
+@Composable
+private fun MonthSection(
+    m: Month,
+    deck: MemoryCardSet,
+    l: DeckLayout,
+    dark: Boolean,
+    cardsHidden: Boolean,
+    pressed: Boolean,
+    onOpen: (() -> Unit)?,
+) {
+    val press by animateFloatAsState(if (pressed) 1f else 0f, YoinMotion.fastSpatialSpec(), label = "deck press")
+    // one node for the deck and the words beside it: its name, its count and what is on it; tapping opens it
+    val count = pluralStringResource(R.plurals.memory_decks_cards, m.cards.size, m.cards.size)
+    val description = stringResource(R.string.memory_decks_deck_description, m.label, count) +
+        m.cards.take(4).joinToString(prefix = ": ") { it.headline }
+    val openLabel = stringResource(R.string.memory_decks_open)
+    if (!cardsHidden) {
+        Box(
+            Modifier
+                .offset(x = m.x, y = m.y)
+                .size(l.cw, l.deckHeight(m.cards.size))
+                .clearAndSetSemantics {
+                    contentDescription = description
+                    role = Role.Button
+                    if (onOpen != null) {
+                        onClick(label = openLabel) {
+                            onOpen()
+                            true
+                        }
+                    }
+                }
+                .graphicsLayer {
+                    val s = 1f - 0.05f * press
+                    scaleX = s
+                    scaleY = s
+                },
+        ) {
+            m.cards.take(5).indices.reversed().forEach { k ->
+                DeckCard(m.cards[k], deck, l, dark, k, Modifier)
+            }
+        }
+    }
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val variant = MaterialTheme.colorScheme.onSurfaceVariant
+    val big = l.roomy
+    Column(Modifier.offset(x = m.x + l.cw + l.textGap, y = m.y + 2.dp).width(l.textW).clearAndSetSemantics {}) {
+        // a long name (a range across years, a week) steps down a size and may take two lines
+        val long = m.label.length > 7
+        Column {
+            Text(
+                text = breakAtDashOnly(m.label),
+                style = style(
+                    deck.serif,
+                    FontWeight.SemiBold,
+                    if (big) (if (long) 28f else 34f) else (if (long) 21f else 27f),
+                    1.2f,
+                ),
+                color = onSurface,
+            )
+            Text(
+                text = pluralStringResource(R.plurals.memory_decks_cards, m.cards.size, m.cards.size),
+                style = style(GoogleSansFlex, FontWeight.Medium, if (big) 15f else 13f, 1.2f),
+                color = variant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(if (big) 24.dp else 18.dp))
+        val rest = m.cards.drop(1)
+        rest.take(3).forEach { memory ->
+            Row(
+                Modifier.padding(bottom = if (big) 14.dp else 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val bitmap = deck.art(memory).cover
+                Box(
+                    Modifier
+                        .size(l.thumb)
+                        .clip(ContinuousRoundedCornerShape(if (big) 10.dp else 8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    if (bitmap != null) Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.width(if (big) 14.dp else 10.dp))
+                Column {
+                    Text(
+                        text = memory.headline,
+                        style = if (memory.title != null) {
+                            style(deck.serif, FontWeight.SemiBold, if (big) 17f else 13.5f, 1.25f)
+                        } else {
+                            style(GoogleSansFlex, FontWeight.SemiBold, if (big) 16f else 13f, 1.25f)
+                        },
+                        color = onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = memory.album.artist,
+                        style = style(GoogleSansFlex, FontWeight.Medium, if (big) 13.5f else 11.5f, 1.25f),
+                        color = variant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (rest.size > 3) {
+            Text(
+                text = stringResource(R.string.memory_decks_more, rest.size - 3),
+                style = style(GoogleSansFlex, FontWeight.Medium, if (big) 14f else 12f, 1.2f),
+                color = variant,
+            )
+        }
+        if (rest.isEmpty()) {
+            Text(
+                text = dayLabel(dateOf(m.cards.first().at, deck), deck.today),
+                style = style(GoogleSansFlex, FontWeight.Medium, if (big) 15f else 13f, 1.2f),
+                color = variant,
+            )
+        }
+    }
+}
+
+/** A card of a resting deck: the k-th from the top, a step lower and smaller, veiled toward its own colour. */
+@Composable
+private fun DeckCard(memory: MemoryCard, deck: MemoryCardSet, l: DeckLayout, dark: Boolean, k: Int, modifier: Modifier) {
+    val depth = min(k.toFloat(), 3.4f)
+    val colors = cardColors(deck.art(memory).palette, dark)
+    val scale = 1f - DeckShrink * depth
+    Box(
+        modifier
+            .zIndex(-k.toFloat())
+            .offset(y = l.step * depth)
+            .size(l.cw, l.ch)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationZ = deckTilt(k)
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            },
+    ) {
+        MemoryPortraitCard(memory, deck, colors, l.compact, l.cw, l.ch, foot = false)
+        DeckVeil(k.toFloat(), colors, l.compact, l.cw, l.ch, dark, MaterialTheme.colorScheme.surface)
+    }
+}
+
+@Composable
+private fun DeckVeil(depth: Float, colors: CardColors, spec: CardSpec, w: Dp, h: Dp, dark: Boolean, page: Color) {
+    if (depth <= 0f) return
+    val shade = (0.64f * min(depth, 1f) + 0.06f * (min(depth, 3.4f) - 1f).coerceAtLeast(0f)).coerceAtMost(0.8f)
+    val veil = lerp(page, colors.ink, if (dark) 0.22f else 0.55f)
+    Box(
+        Modifier
+            .size(w, h)
+            .clip(ContinuousRoundedCornerShape(spec.corner))
+            .background(veil.copy(alpha = shade)),
+    )
+}
+
+/**
+ * The open month's cards in flight between the deck (t 0) and the stream (t 1): the deck lifts first, then
+ * each card fans down to its place in the stream a beat after the one above it. A card in flight is one frame
+ * whose width, height and corners move from the deck card's to the stream card's; inside it the small face
+ * gives way to the full one, each scaled to fill the frame (on Medium the portrait face opens into the card on
+ * its side, cover into cover).
+ */
+@Composable
+private fun OpenDeck(
+    m: Month,
+    deck: MemoryCardSet,
+    l: DeckLayout,
+    motion: MemoryDeckMotion,
+    dark: Boolean,
+    width: Dp,
+    height: Dp,
+    tint: CardColors,
+    actions: MemoryDecksActions?,
+) {
+    val t = motion.t
+    val p = motion.position
+    val closing = motion.closing
+    // settled, each card in reach speaks for itself: what it is, where it is in the deck, open it or fold the deck
+    val settled = t >= 1f && !closing
+    val foldLabel = stringResource(R.string.memory_decks_fold)
+    val openLabel = stringResource(R.string.memory_decks_open_album)
+    // folding runs on its own clock, u 0 → 1 as t falls 1 → 0
+    val u = 1f - t
+    // the tap: the deck rises a little on the spring, and settles back into the fan (no lift on the way back)
+    val lift = if (closing) 0f else springStep(phase(t, 0f, 0.22f)) * (1f - emphasized(phase(t, 0.3f, 0.3f)))
+    val n = m.cards.size
+    Box(Modifier.fillMaxSize()) {
+        // the deck's colour grows out of the deck's own bounds until it is the whole page: a flat fill
+        val lands = foldLandsAt(n, p)
+        val grow = fillGrow(motion, n)
+        // the deck, landed, overshoots a few per cent on the spring and settles
+        val bounce = if (closing) 1f + LandOvershoot * landBounce(phase(u, lands - 0.04f, 0.4f)) else 1f
+        if (grow > 0f) {
+            val pad = 10.dp * grow
+            Box(
+                Modifier
+                    .offset(x = lerp(m.x - pad, 0.dp, grow), y = lerp(m.y - pad, 0.dp, grow))
+                    .size(
+                        width = lerp(l.cw + pad * 2, width, grow),
+                        height = lerp(l.deckHeight(n) + pad * 2, height, grow),
+                    )
+                    .zIndex(-100f)
+                    // it comes in (and goes) as a fade at the deck's size, never a pop
+                    .graphicsLayer { alpha = clamp01(grow * 6f) }
+                    .clip(ContinuousRoundedCornerShape(lerp(l.compact.corner, 0.dp, grow)))
+                    .background(tint.page),
+            )
+        }
+        for (k in n - 1 downTo 0) {
+            val memory = m.cards[k]
+            val colors = cardColors(deck.art(memory).palette, dark)
+            // the deck
+            val depth = min(k.toFloat(), 3.4f)
+            val ds = (1f - DeckShrink * depth) * (1f + 0.05f * lift) * bounce
+            val dw = l.cw * ds
+            val dh = l.ch * ds
+            val dx = m.x + (l.cw - dw) / 2
+            val dy = m.y + l.step * depth * bounce - 14.dp * lift
+            // the stream
+            val d = k - p
+            val ahead = max(d, 0f)
+            val gone = clamp01(-d)
+            // the stream shrinks the next card a little; a card leaving shrinks more and fades, unless the page shows
+            // both neighbours, where the one before waits like the one after
+            val ss = if (l.peekBoth) 1f - 0.06f * min(kotlin.math.abs(d), 1f) else 1f - 0.06f * min(ahead, 1f) - 0.1f * gone
+            val sw = l.fw * ss
+            val sh = l.fh * ss
+            val sx = l.fx + (l.fw - sw) / 2
+            // a card leaving the top shrinks toward its own foot
+            val inStream = l.top + (l.fh + l.gap) * d - motion.pull + if (d < 0f) l.fh - sh else 0.dp
+            // folding, a card far above the screen starts from just above it (it was out of sight either way)
+            val sy = if (closing) max(inStream, -l.fh) else inStream
+            // fan: each card a beat after the one above; folding, the one in focus goes first and the rest a beat
+            // apart by how far they are from it
+            val f = if (closing) {
+                1f - springStep(phase(u, FoldStart + FoldStagger * min(kotlin.math.abs(d), 4f), FoldCard))
+            } else {
+                springStep(phase(t, 0.24f + 0.065f * min(k, 6), 0.6f))
+            }
+            // settled in the stream and well off screen: not drawn
+            val culled = f >= 0.999f && (d < -1.5f || d > 2.5f)
+            // folding a card on its side into an upright deck, it narrows first, so it is upright (and never so short
+            // that the next card's title shows under it) before it lands; its faces swap outright at [FaceSwapAt],
+            // when the frame is the deck card's own shape (a crossfade there showed two covers and two titles)
+            val narrow = closing && l.wide
+            val across = if (narrow) f * f else f
+            val x = lerp(dx, sx, across)
+            val y = lerp(dy, sy, f)
+            val w = lerp(dw, sw, across)
+            val h = lerp(dh, sh, f)
+            val corner = lerp(l.compact.corner * ds, l.full.corner * ss, clamp01(f))
+            val small = if (narrow) (if (f < FaceSwapAt) 1f else 0f) else 1f - emphasized(phase(f, 0.3f, 0.22f))
+            // a card that has left the top fades only once it is nearly there (and is solid all the flight back)
+            val alpha = when {
+                l.peekBoth -> 1f
+                // folding, a card that had left the top is solid again before it shows under the bar
+                closing -> 1f - 0.85f * gone * clamp01((f - 0.75f) / 0.25f)
+                f >= 0.999f -> 1f - 0.85f * gone
+                else -> 1f
+            }
+            // veiled as deep as it sits in the deck, then only as much as the stream's neighbours
+            val near = if (l.peekBoth) min(kotlin.math.abs(d), 1f) else min(ahead, 1f)
+            val veilDepth = lerp(depth, 0.3f * near, emphasized(f))
+            if (!culled) {
+                val description = cardDescription(memory, deck)
+                val where = stringResource(R.string.memory_decks_card_position, k + 1, n)
+                Box(
+                    Modifier
+                        .zIndex(-k.toFloat())
+                        .offset(x = x, y = y)
+                        .size(w, h)
+                        .then(
+                            if (settled && actions != null) {
+                                Modifier.clearAndSetSemantics {
+                                    contentDescription = description
+                                    stateDescription = where
+                                    onClick(label = openLabel) {
+                                        actions.openCard(memory)
+                                        true
+                                    }
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(foldLabel) {
+                                            actions.fold()
+                                            true
+                                        },
+                                    )
+                                }
+                            } else {
+                                Modifier.clearAndSetSemantics {}
+                            },
+                        )
+                        .graphicsLayer {
+                            this.alpha = alpha
+                            clip = true
+                            shape = ContinuousRoundedCornerShape(corner)
+                            // it takes on its turn in the deck as it gathers (about its top centre, as the deck's)
+                            rotationZ = deckTilt(k) * (1f - clamp01(f))
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        },
+                ) {
+                    // the full face stays solid underneath; the small face fades off on top of it (never see-through)
+                    if (small < 1f) {
+                        FaceIn(l.fw, l.fh, w, h) {
+                            MemoryStreamCard(memory, deck, colors, l.full, l.fw, l.fh, l.wide)
+                            DeckVeil(veilDepth, colors, l.full, l.fw, l.fh, dark, tint.page)
+                        }
+                    }
+                    if (small > 0f) {
+                        FaceIn(l.cw, l.ch, w, h, alpha = small) {
+                            MemoryPortraitCard(memory, deck, colors, l.compact, l.cw, l.ch, foot = false)
+                            DeckVeil(veilDepth, colors, l.compact, l.cw, l.ch, dark, MaterialTheme.colorScheme.surface)
+                        }
+                    }
+                }
+            }
+        }
+        val chrome = if (closing) 1f - emphasized(phase(u, 0f, 0.2f)) else emphasized(phase(t, 0.68f, 0.32f))
+        if (chrome > 0f) {
+            // folding, the bar fades under the cards (never over them: they would look cut at the top)
+            OpenBar(m, deck, l, tint, p, chrome, z = if (closing) -50f else 30f, onBack = actions?.fold?.takeIf { !closing })
+            // the hint is the gesture's; the fold is each card's action and the bar's back button
+            Box(Modifier.clearAndSetSemantics {}) { EndHint(m, l, tint, motion, chrome, width) }
+        }
+    }
+}
+
+/** A face laid out at its own size ([fw] × [fh]) and scaled to fill a [w] × [h] frame from its top start. */
+@Composable
+private fun FaceIn(fw: Dp, fh: Dp, w: Dp, h: Dp, alpha: Float = 1f, content: @Composable () -> Unit) {
+    val s = max(w / fw, h / fh)
+    Box(
+        Modifier
+            .wrapContentSize(Alignment.TopStart, unbounded = true)
+            .requiredSize(fw, fh)
+            .graphicsLayer {
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0f, 0f)
+                this.alpha = alpha
+            },
+    ) { content() }
+}
+
+/** The open month's bar: close, the month and its count, and a dot for each card. */
+@Composable
+private fun OpenBar(
+    m: Month,
+    deck: MemoryCardSet,
+    l: DeckLayout,
+    tint: CardColors,
+    position: Float,
+    alpha: Float,
+    z: Float,
+    onBack: (() -> Unit)?,
+) {
+    Box(
+        Modifier
+            .zIndex(z)
+            .fillMaxWidth()
+            .height(l.bar + 8.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .background(Brush.verticalGradient(0f to tint.page, 0.72f to tint.page, 1f to tint.page.copy(alpha = 0f))),
+    )
+    Row(
+        Modifier
+            .zIndex(z + 1f)
+            .fillMaxWidth()
+            .graphicsLayer { this.alpha = alpha }
+            .padding(start = 12.dp, end = 24.dp, top = if (l.wide) 28.dp else 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackButton(onBack = onBack, containerColor = tint.card, contentColor = tint.text)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = m.label,
+            style = style(deck.serif, FontWeight.SemiBold, if (l.wide) 26f else 22f, 1.2f),
+            color = tint.text,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = pluralStringResource(R.plurals.memory_decks_cards, m.cards.size, m.cards.size),
+            style = style(GoogleSansFlex, FontWeight.Medium, if (l.wide) 15f else 13f, 1.2f),
+            color = tint.ink.copy(alpha = 0.72f),
+            modifier = Modifier.weight(1f),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            m.cards.indices.forEach { i ->
+                val near = clamp01(1f - kotlin.math.abs(i - position))
+                Box(
+                    Modifier
+                        .size(width = 6.dp + 12.dp * near, height = 6.dp)
+                        .background(lerp(tint.muted.copy(alpha = 0.55f), tint.ink, near), CircleShape),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Under the month's last card: the way back to the list. Pulled past [CollapseAt] it turns solid and says
+ * let go; the two states cross-fade (fill, ink and words) on the fast effects spring rather than switching.
+ */
+@Composable
+private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MemoryDeckMotion, alpha: Float, width: Dp) {
+    val isArmed = motion.pull >= CollapseAt
+    val armed by animateFloatAsState(if (isArmed) 1f else 0f, YoinMotion.fastEffectsSpec(), label = "fold hint")
+    // it grows with the pull (1 → 1.12 by the arm point, a rubber band past it), smoothed on the fast spatial spring;
+    // let go short of the arm point, the pull springs back and so does it
+    val grown by animateFloatAsState(hintScale(motion.pull), YoinMotion.fastSpatialSpec(), label = "fold hint size")
+    // arming, a pop: a kick on a loose spatial spring (damping .6) that overshoots and settles
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(isArmed) {
+        if (isArmed && !motion.closing) {
+            pop.snapTo(0f)
+            pop.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), initialVelocity = 1.4f)
+        }
+    }
+    val last = m.cards.lastIndex
+    val at = clamp01(1f - (last - motion.position))
+    if (at <= 0f) return
+    val y = l.top + (l.fh + l.gap) * (last - motion.position) + l.fh + (if (l.wide) 28.dp else 22.dp) - motion.pull * 0.6f
+    Box(
+        Modifier
+            .zIndex(5f)
+            .offset(y = y)
+            .width(width)
+            .graphicsLayer { this.alpha = alpha * at },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Row(
+            Modifier
+                .graphicsLayer {
+                    val s = grown * (1f + pop.value)
+                    scaleX = s
+                    scaleY = s
+                }
+                .background(lerp(tint.card, tint.ink, armed), CircleShape)
+                .padding(start = 14.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val on = lerp(tint.text, tint.card, armed)
+            Icon(YoinSymbols.UnfoldLess, null, tint = on, modifier = Modifier.size(22.dp))
+            val words = style(GoogleSansFlex, FontWeight.SemiBold, if (l.wide) 15f else 14f, 1.2f)
+            // both lines are laid out, so the pill keeps the longer one's width while they cross
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.memory_decks_keep_pulling),
+                    style = words,
+                    color = on,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.graphicsLayer { this.alpha = 1f - armed },
+                )
+                Text(
+                    text = stringResource(R.string.memory_decks_let_go),
+                    style = words,
+                    color = on,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.graphicsLayer { this.alpha = armed },
+                )
+            }
+        }
+    }
+}
+
+internal val CollapseAt = 56.dp
+
+/** The hint's size for a pull: 1 at rest, 1.12 at [CollapseAt] (eased in), then a rubber band toward 1.18. */
+internal fun hintScale(pull: Dp): Float {
+    val x = pull / CollapseAt
+    return if (x <= 1f) {
+        1f + 0.12f * (1f - (1f - x.coerceAtLeast(0f)) * (1f - x.coerceAtLeast(0f)))
+    } else {
+        1.12f + 0.06f * (1f - kotlin.math.exp(-(x - 1f) * 1.2f))
+    }
+}
+
+/** The bar's back arrow: a real button when it does something, else its face alone (the review renders). */
+@Composable
+private fun BackButton(onBack: (() -> Unit)?, containerColor: Color, contentColor: Color) {
+    if (onBack != null) {
+        DetailBackButton(onClick = onBack, containerColor = containerColor, contentColor = contentColor)
+    } else {
+        DetailBackButtonFace(containerColor = containerColor, contentColor = contentColor)
+    }
+}
