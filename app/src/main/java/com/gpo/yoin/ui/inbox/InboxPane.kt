@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -69,6 +70,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -311,10 +313,14 @@ internal fun InboxPane(
     onListen: (() -> Unit)? = null,
     // A picture opened: its own page (its songs, 选词搜索, Google Lens).
     onOpenImage: (rowId: String) -> Unit = {},
+    // The Inbox's search (YOI-97): what is typed narrows the list, pictures found by their words too.
+    onSearch: (String) -> Unit = {},
+    initiallySearching: Boolean = false,
 ) {
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val expandedId = expandedOverride?.invoke() ?: ownExpanded
     var archiveOpen by rememberSaveable { mutableStateOf(initiallyArchiveOpen) }
+    var searching by rememberSaveable { mutableStateOf(initiallySearching || state.search != null) }
     val bottom = floatingBottomGroupContentPadding()
     val ids = remember(state.rows) { state.rows.mapTo(HashSet()) { it.id } }
     LaunchedEffect(ids) { swipeStates.retain(ids) }
@@ -380,6 +386,12 @@ internal fun InboxPane(
                         InboxDropArea(onPaste = onPaste, onPick = onPickImages, onListen = onListen, onMore = onAddClick, modifier = it)
                     },
                     onOpenImage = onOpenImage,
+                    searching = searching,
+                    onSearchingChange = { open ->
+                        searching = open
+                        if (!open) onSearch("")
+                    },
+                    onSearch = onSearch,
                 )
             }
         }
@@ -435,13 +447,21 @@ private fun InboxList(
     kindFilter: InboxKind?,
     drop: @Composable (Modifier) -> Unit,
     onOpenImage: (String) -> Unit,
+    searching: Boolean,
+    onSearchingChange: (Boolean) -> Unit,
+    onSearch: (String) -> Unit,
 ) {
     // The kind picked in the chip's pill (YOI-92): the rows and the archive narrowed to it. The cap and the
     // footnote still count every row, and the oldest row still dissolves only when it is the Inbox's oldest.
-    val rows = remember(state.rows, kindFilter) { if (kindFilter == null) state.rows else state.rows.filter { it.kind == kindFilter } }
-    val archived = remember(state.archived, kindFilter) {
-        if (kindFilter == null) state.archived else state.archived.filter { it.kind == kindFilter }
+    // The search (YOI-97) narrows them again to what it found; the archive opens on what it found there.
+    val search = state.search?.takeIf { searching }
+    val rows = remember(state.rows, kindFilter, search) {
+        state.rows.filter { (kindFilter == null || it.kind == kindFilter) && (search == null || it.id in search.ids) }
     }
+    val archived = remember(state.archived, kindFilter, search) {
+        state.archived.filter { (kindFilter == null || it.kind == kindFilter) && (search == null || it.id in search.ids) }
+    }
+    val archiveShown = archiveOpen || (search != null && archived.isNotEmpty())
     val scope = rememberCoroutineScope()
     // While a recognized song lands, the rows make room on the recognition's own spring.
     val placement = if (landing != null) {
@@ -466,7 +486,8 @@ private fun InboxList(
     // would sit in the last third of the view, or out of it.
     LaunchedEffect(expandedId) {
         val id = expandedId ?: return@LaunchedEffect
-        var index = (if (archived.isNotEmpty()) 1 else 0) + 1 + (if (state.archiveNote) 1 else 0)
+        var index = 1 + (if (search == null) 1 else 0) + (if (search != null && rows.isEmpty() && archived.isEmpty()) 1 else 0) +
+            (if (state.archiveNote) 1 else 0)
         var found = false
         for (day in days) {
             index += 1
@@ -495,25 +516,50 @@ private fun InboxList(
         verticalItemSpacing = 0.dp,
         modifier = Modifier.fillMaxSize(),
     ) {
-        // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive, where it
-        // keeps one.
-        if (archived.isNotEmpty()) {
-            item(key = "tools", span = StaggeredGridItemSpan.FullLine) {
+        // The tools line every view of Library has under its chips (YOI-92): the Inbox's search (YOI-97), and its
+        // archive where it keeps one. Searching, the line is the search's field.
+        item(key = "tools", span = StaggeredGridItemSpan.FullLine) {
+            if (searching) {
+                InboxSearchField(
+                    query = state.search?.query.orEmpty(),
+                    onQuery = onSearch,
+                    onClose = { onSearchingChange(false) },
+                    modifier = Modifier.animateItem(),
+                )
+            } else {
                 InboxToolsRow(
-                    onArchive = {
-                        onArchiveOpenChange(true)
-                        // The archive's header: after this line, the drop area, the note, the days and their
-                        // pieces, and the footnote.
-                        val footnote = (limit != null || debugCapacityLink) && rows.isNotEmpty()
-                        val header = 2 + (if (state.archiveNote) 1 else 0) + days.size + rows.size + (if (footnote) 1 else 0)
-                        scope.launch { gridState.animateScrollToItem(header) }
+                    onSearch = { onSearchingChange(true) },
+                    onArchive = if (state.archived.isEmpty()) {
+                        null
+                    } else {
+                        {
+                            onArchiveOpenChange(true)
+                            // The archive's header: after this line, the drop area, the note, the days and their
+                            // pieces, and the footnote.
+                            val footnote = (limit != null || debugCapacityLink) && rows.isNotEmpty()
+                            val header = 2 + (if (state.archiveNote) 1 else 0) + days.size + rows.size + (if (footnote) 1 else 0)
+                            scope.launch { gridState.animateScrollToItem(header) }
+                        }
                     },
                     modifier = Modifier.animateItem(),
                 )
             }
         }
-        item(key = "drop", span = StaggeredGridItemSpan.FullLine) {
-            drop(Modifier.padding(bottom = 4.dp).animateItem())
+        // While searching, what it found comes up to the field: the ways in step aside.
+        if (search == null) {
+            item(key = "drop", span = StaggeredGridItemSpan.FullLine) {
+                drop(Modifier.padding(bottom = 4.dp).animateItem())
+            }
+        } else if (rows.isEmpty() && archived.isEmpty()) {
+            item(key = "search-none", span = StaggeredGridItemSpan.FullLine) {
+                Text(
+                    stringResource(R.string.inbox_search_none, search.query.trim()),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp).animateItem(),
+                )
+            }
         }
         if (state.archiveNote) {
             item(key = "archive-note", span = StaggeredGridItemSpan.FullLine) {
@@ -555,6 +601,7 @@ private fun InboxList(
                     onArchive = { onArchive(row.id) },
                     onOpen = { onOpen(row.id) },
                     onOpenImage = { onOpenImage(row.id) },
+                    snippet = search?.snippets?.get(row.id),
                     onPlayPlaylist = { profileId -> onPlayPlaylist(row.id, profileId) },
                     onSavePlaylist = { profileId -> onSavePlaylist(row.id, profileId) },
                     actions = actions,
@@ -565,7 +612,7 @@ private fun InboxList(
                 )
             }
         }
-        if ((limit != null || debugCapacityLink) && rows.isNotEmpty()) {
+        if ((limit != null || debugCapacityLink) && rows.isNotEmpty() && search == null) {
             item(key = "capacity", span = StaggeredGridItemSpan.FullLine) {
                 InboxCapacityFootnote(
                     count = state.load,
@@ -580,12 +627,12 @@ private fun InboxList(
             item(key = "archived-header", span = StaggeredGridItemSpan.FullLine) {
                 InboxArchivedHeader(
                     count = archived.size,
-                    open = archiveOpen,
+                    open = archiveShown,
                     onOpenChange = onArchiveOpenChange,
                     modifier = Modifier.animateItem(),
                 )
             }
-            if (archiveOpen) {
+            if (archiveShown) {
                 items(archived, key = { "archived-${it.id}" }) { row ->
                     InboxArchivedRow(row, onUnarchive = { onUnarchive(row.id) }, modifier = Modifier.animateItem())
                 }
@@ -625,22 +672,92 @@ private fun InboxArchiveNote(onDismiss: () -> Unit, modifier: Modifier = Modifie
 
 /**
  * The Inbox's tools line, as every view of Library has one under its chips (the order and grid / list elsewhere):
- * 已归档 at its end, which opens the archive at the list's end and goes to it.
+ * 搜索 at its start (YOI-97), which turns the line into the search's field, and 已归档 at its end (where there is an
+ * archive), which opens the archive at the list's end and goes to it.
  */
 @Composable
-private fun InboxToolsRow(onArchive: () -> Unit, modifier: Modifier = Modifier) {
+private fun InboxToolsRow(onSearch: () -> Unit, onArchive: (() -> Unit)?, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
     Row(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.weight(1f))
         LibraryHeadTool(
-            label = stringResource(R.string.inbox_archived),
-            icon = YoinSymbols.Folder,
+            label = stringResource(R.string.inbox_search),
+            icon = YoinSymbols.Search,
             onClick = {
                 haptics.performTick()
-                onArchive()
+                onSearch()
             },
-            endAligned = true,
         )
+        Spacer(Modifier.weight(1f))
+        if (onArchive != null) {
+            LibraryHeadTool(
+                label = stringResource(R.string.inbox_archived),
+                icon = YoinSymbols.Folder,
+                onClick = {
+                    haptics.performTick()
+                    onArchive()
+                },
+                endAligned = true,
+            )
+        }
+    }
+}
+
+/**
+ * The Inbox's search field (YOI-97), in the tools line's place: what is typed narrows the list to the entries that
+ * hold it, and the pictures with it among the words read off them. ✕ ends the search (back to the whole list).
+ */
+@Composable
+private fun InboxSearchField(query: String, onQuery: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = rememberYoinHaptics()
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var text by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .background(scheme.surfaceContainerHigh)
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(YoinSymbols.Search, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) {
+                Text(
+                    stringResource(R.string.inbox_search_hint),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    onQuery(it)
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        }
+        IconButton(
+            onClick = {
+                haptics.performTick()
+                text = ""
+                onClose()
+            },
+            modifier = Modifier.handPointer(),
+        ) {
+            Icon(YoinSymbols.Close, contentDescription = stringResource(R.string.inbox_search_close), tint = scheme.onSurfaceVariant)
+        }
     }
 }
 

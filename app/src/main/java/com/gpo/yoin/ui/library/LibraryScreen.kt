@@ -376,6 +376,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel, onOpenArtist: (S
             },
             onListen = { viewModel.openSheet(com.gpo.yoin.ui.inbox.InboxSheetMode.Recognize) }.takeIf { sheet.canRecognize },
             onOpenImage = { id -> context.startActivity(com.gpo.yoin.ui.inbox.image.InboxImageActivity.intent(context, id)) },
+            onSearch = viewModel::search,
         )
         if (sheet.open) {
             InboxAddSheet(

@@ -97,4 +97,15 @@
     <string name="share_inbox_image_body">Song names in it are found on this device.</string>
     <string name="share_inbox_not_image">Not a picture</string>
     <string name="share_inbox_not_image_body">Screenshots and photos can be kept.</string>
+    <!-- YOI-97: searching the Inbox, pictures by the words in them; all of a picture's songs into a playlist. -->
+    <string name="inbox_search">Search</string>
+    <string name="inbox_search_hint">Titles, artists, words in pictures</string>
+    <string name="inbox_search_close">Close search</string>
+    <string name="inbox_search_none">Nothing in your Inbox has “%1$s”</string>
+    <string name="inbox_image_add_all">Add all to a playlist</string>
+    <string name="inbox_image_add_all_none">These songs aren\'t in the account in use</string>
+    <plurals name="inbox_image_add_all_left_out">
+        <item quantity="one">%d song isn\'t in this account and won\'t be added</item>
+        <item quantity="other">%d songs aren\'t in this account and won\'t be added</item>
+    </plurals>
 </resources>

@@ -2,10 +2,12 @@ package com.gpo.yoin.data.inbox.image
 
 import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.transfer.TrackMatcher
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
 import com.gpo.yoin.shared.inbox.image.ImageSongMatching
+import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.SongCandidate
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.Serializable
@@ -90,14 +92,40 @@ class ImageSongFinder(private val accounts: InboxAccounts) {
                 )
             }
         } ?: return null
-        return candidates.zip(found) { candidate, best ->
+        return candidates.zip(found).mapNotNull { (candidate, best) ->
             val judged = best?.second
             val hit = judged?.hit
+            // A weak name (big letters alone, one Latin word: "qhe" off a keyboard) shows only once a search finds it.
+            if (!judge.keeps(candidate, judged?.takeIf { hit != null }?.verdict)) return@mapNotNull null
             if (judged == null || hit == null) {
                 ImageSong(candidate.key, candidate.title, candidate.artist, ImageSong.NOT_FOUND, candidate.lines)
             } else {
                 songOf(candidate, judged.verdict.code, hit.track, best.first.id, hit.provider, judged.title, judged.artist)
             }
+        }
+    }
+
+    /**
+     * [song] in [profileId]'s account (全部收进歌单 adds to the account in use): its own id when it was found there, else
+     * the first of that account's search hits sure to be it (the shared verdict: found, with the artist the song has,
+     * or one [readText] names). Null when that account hasn't it, or couldn't be asked. Throws only on cancellation.
+     */
+    suspend fun idIn(profileId: String, song: ImageSong, readText: String): MediaId? {
+        val provider = song.provider
+        val mediaId = song.mediaId
+        if (song.profileId == profileId && provider != null && mediaId != null) return MediaId(provider, mediaId)
+        val title = song.title ?: return null
+        return try {
+            accounts.withSource(profileId) { source ->
+                source.library().search(listOfNotNull(title, song.artist).joinToString(" ")).tracks
+                    .take(SEARCH_DEPTH)
+                    .firstOrNull { judge.verdict(title, song.artist, readText, it.title, it.artist) == ImageVerdict.Found }
+                    ?.id
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            null
         }
     }
 

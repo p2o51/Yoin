@@ -46,11 +46,12 @@ import androidx.room.RoomDatabase
         InboxPlaylistMatchRow::class,
         InboxOriginalRow::class,
         InboxImageRow::class,
+        InboxImageWordsRow::class,
         BlendEntity::class,
         BlendBlockEntity::class,
         BlendBlockTrackEntity::class,
     ],
-    version = BLEND_FROM + 1,
+    version = INBOX_IMAGE_WORDS_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {

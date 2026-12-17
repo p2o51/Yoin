@@ -101,6 +101,10 @@ data class InboxImageScreenState(
     val clipboardPrompt: String? = null,
     /** Who picked the names out of the text; null until it has been done. */
     val namesBy: NamesBy? = null,
+    /** 全部收进歌单 is getting the songs ready (looking for them in the account in use). */
+    val addingAll: Boolean = false,
+    /** Playlists can be picked here (the page has the Add to playlist sheet). */
+    val canAddAll: Boolean = true,
 ) {
     /** The text went to the AI service set up in Settings: the page says so instead of "read on this device". */
     val textSent: Boolean get() = namesBy == NamesBy.Cloud

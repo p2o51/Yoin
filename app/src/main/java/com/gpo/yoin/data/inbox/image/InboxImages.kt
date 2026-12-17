@@ -312,6 +312,20 @@ class InboxImages(
     suspend fun choices(query: String): List<ImageSongChoice> = finder.choices(query)
 
     /**
+     * The songs found on [entryId]'s picture (not torn off), as they are in [profileId]'s account, in the picture's
+     * order (全部收进歌单, YOI-97): ([ids], how many weren't there ([missing])).
+     */
+    suspend fun foundIn(entryId: String, profileId: String): FoundIn {
+        val row = repository.image(entryId) ?: return FoundIn(emptyList(), 0)
+        val found = ImageSong.decode(row.songsJson).filter { it.found && !it.dismissed }
+        val ids = found.map { finder.idIn(profileId, it, row.text.orEmpty()) }
+        return FoundIn(ids.filterNotNull().distinct(), ids.count { it == null })
+    }
+
+    /** What [foundIn] found: the songs' ids in one account, and how many it hasn't. */
+    data class FoundIn(val ids: List<com.gpo.yoin.data.model.MediaId>, val missing: Int)
+
+    /**
      * Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else
      * in the folder that old no entry holds.
      */

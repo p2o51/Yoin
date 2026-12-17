@@ -47,6 +47,12 @@ data class SongCandidate(
 ) {
     /** The same candidate however it was written: folded title (and artist). */
     val key: String get() = ImageNoise.fold(title)
+
+    /**
+     * Read by a rule that guesses ([ImageNoise.isWeak]): big letters with nothing under them, or one Latin word with no
+     * artist. Shown only once a search finds it ([ImageSongJudge.keeps]); a keyboard's "qhe" never is.
+     */
+    val weak: Boolean get() = ImageNoise.isWeak(this)
 }
 
 /** Picks the candidates out of what was read, on the device. A language model's go first (Android's ImageNameReader). */
@@ -216,7 +222,18 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     // ── "A - B", "title by artist" ─────────────────────────────────────────────────────────────────
 
-    private val DASH = Regex("""^(.{1,40}?)\s*(?:\s[-－]\s|[–—―]|\s/\s)\s*(.{1,40})$""")
+    /** Han, kana and Hangul, as a regex class's insides: the scripts whose lines go without spaces in OCR. */
+    private const val CJK = "\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3041-\u309F\u30A1-\u30FA\u30FC-\u30FF\uFF66-\uFF9F" +
+        "\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF"
+
+    /**
+     * "A - B": a dash (-, －, –, —) with a space on at least one side ("晴天 -周杰伦", "夜曲黄昏- 周杰伦"); a wide or long
+     * dash needs none ("花火とカセット－米津玄師"), nor does a hyphen between Han, kana or Hangul ("夜曲黄昏-周杰伦": ML Kit
+     * drops the spaces in Chinese lines); " / ". An ASCII hyphen inside a Latin word never splits it (Jay-Z, K-pop, Wi-Fi).
+     */
+    private val DASH = Regex(
+        """^(.{1,40}?)\s*(?:\s[-－–—―]|[-－–—―]\s|[－–—―]|(?<=[$CJK])-(?=[$CJK])|\s/\s)\s*(.{1,40})$""",
+    )
     private val BY = Regex("""^(.{1,40}?)\s+by\s+(.{1,40})$""", RegexOption.IGNORE_CASE)
 
     private fun dash(text: String, line: Int): SongCandidate? {
@@ -250,13 +267,15 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     private const val MAX_TITLE = 40
 
-    /** Trimmed of the marks around it; null when what is left is noise. */
+    /** Trimmed of the marks around it; null when what is left is noise or junk (a keyboard's keys). */
     private fun SongCandidate.cleaned(): SongCandidate? {
         val t = title.trim().trim(*TRIM_MARKS)
-        val a = artist?.trim()?.trim(*TRIM_MARKS)?.let(::withoutSentenceEnd)?.takeIf { it.isNotEmpty() && !ImageNoise.isNoise(it) }
+        val a = artist?.trim()?.trim(*TRIM_MARKS)?.let(::withoutSentenceEnd)
+            ?.takeIf { it.isNotEmpty() && !ImageNoise.isNoise(it) && !ImageNoise.isJunk(it) }
         // A single character is a title only when it was put in brackets (《糸》).
         val bracketed = rule == CandidateRule.Bracketed || rule == CandidateRule.Possessive
         if (t.isEmpty() || t.length > MAX_TITLE || (ImageNoise.isNoise(t) && !(bracketed && ImageNoise.isSingleSyllable(t)))) return null
+        if (rule != CandidateRule.Labeled && ImageNoise.isJunk(t)) return null
         return copy(title = t, artist = a)
     }
 
@@ -309,6 +328,78 @@ object ImageNoise {
         // Nothing but marks and digits.
         if (t.none { it.isLetter() }) return true
         return false
+    }
+
+    // ── Junk: what a photo of a keyboard, a code or a smudge reads as (YOI-97, "qhe") ────────────────────────
+
+    /** A keyboard's rows (QWERTY, AZERTY, QWERTZ): three or more keys in a row are never a song. */
+    private val KEY_ROWS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm", "azertyuiop", "qsdfghjklm", "wxcvbn", "qwertzuiop", "yxcvbnm")
+
+    private const val VOWELS = "aeiouyàáâãäåèéêëìíîïòóôõöùúûüý"
+
+    /**
+     * Latin letters no song is called: three or more keys of a keyboard's row ("asdf", "q w e r t y"), single letters
+     * spaced out ("q w e"), a lowercase word with no vowel ("hjkl", "xkcd"), or a q before a consonant ("qhe"). Words
+     * in capitals keep their letters (MGMT, BTS): bands write their names that way. Only Latin text is judged.
+     */
+    fun isJunk(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || t.any { it.isLetter() && !isLatin(it) }) return false
+        val words = t.split(Regex("""\s+""")).filter(String::isNotEmpty)
+        val letters = t.filter(Char::isLetter).lowercase()
+        if (letters.isEmpty()) return false
+        // Keys spaced out, one letter each: "q w e r t y", "a s d".
+        if (words.size >= 3 && words.all { it.length == 1 }) return true
+        // A run along a keyboard's row: "qwer", "asdf", "zxcv", "QWERTYUIOP".
+        if (letters.length >= 3 && letters.length == t.count { !it.isWhitespace() } && KEY_ROWS.any { letters in it }) return true
+        val word = words.singleOrNull() ?: return false
+        if (word.any { !it.isLetter() } || word.length < 2) return false
+        val lower = word.lowercase()
+        val capitals = word.length >= 2 && word.all { it.isUpperCase() }
+        if (capitals) return false
+        // "qhe", "qwrt": a q with a consonant after it.
+        if (Regex("q[bcdfghjklmnpqrstvwxz]").containsMatchIn(lower)) return true
+        // "hjkl", "xkcd": a lowercase word of three or more letters and no vowel.
+        if (lower.length >= 3 && lower.none { it in VOWELS }) return true
+        return false
+    }
+
+    private fun isLatin(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c.code in 0x00C0..0x024F
+
+    /**
+     * Whether [candidate] was read by a rule that guesses: big letters with nothing named under them, or a single Latin
+     * word (a short one most of all) with no artist, from anything but a label or a language model. Such a name shows
+     * only once a search finds it ([ImageSongJudge.keeps]).
+     */
+    fun isWeak(candidate: SongCandidate): Boolean {
+        // Hangul a recognizer made up out of other letters ("1커 - 몸☆1" off "在晴天 - 周杰伦"): only a search can vouch for it.
+        if (isGarbledHangul(candidate.title) || candidate.artist?.let(::isGarbledHangul) == true) return true
+        if (candidate.rule == CandidateRule.Labeled || candidate.rule == CandidateRule.Model) return false
+        if (candidate.artist != null) return false
+        if (candidate.rule == CandidateRule.Layout) return true
+        val t = candidate.title.trim()
+        val oneLatinWord = t.isNotEmpty() && t.none(Char::isWhitespace) && t.all { (it.isLetter() && isLatin(it)) || it.isDigit() || it in "'’-" }
+        return oneLatinWord
+    }
+
+    /** Numbers Korean writes right after its digits ("3월", "2002년", "1위"): a digit before them is no smudge. */
+    private const val KOREAN_COUNTERS = "년월일시분초위번개명살집회부장곡화층호차주편"
+
+    /** Marks that sit in real names beside Hangul ("봄날 (Spring Day)", "Love, Me!"). */
+    private const val NAME_MARKS = "'’-.,!?&~·:()[]"
+
+    /**
+     * Hangul glued to digits or symbols in one word, as a Korean recognizer writes Chinese or Japanese it can't read
+     * ("1커", "몸☆1"): a symbol in a word with Hangul, a digit after Hangul, or a digit before Hangul that isn't one of
+     * Korean's counters ("3월", "2002년" are words).
+     */
+    fun isGarbledHangul(text: String): Boolean = text.trim().split(Regex("""\s+""")).any { word ->
+        if (!OcrMerge.hasHangul(word)) return@any false
+        val symbol = word.any { !it.isLetterOrDigit() && it !in NAME_MARKS }
+        val firstHangul = word.indexOfFirst { OcrMerge.hasHangul(it.toString()) }
+        val digitAfter = word.withIndex().any { (i, c) -> c.isDigit() && i > firstHangul }
+        val digitBefore = firstHangul > 0 && word[firstHangul - 1].isDigit() && word[firstHangul] !in KOREAN_COUNTERS
+        symbol || digitAfter || digitBefore
     }
 
     fun isSingleHan(text: String): Boolean = text.length == 1 && scriptOf(text[0].code) == TextScript.Han
