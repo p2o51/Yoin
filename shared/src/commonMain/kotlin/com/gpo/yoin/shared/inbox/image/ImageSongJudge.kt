@@ -52,10 +52,11 @@ data class JudgedSong<T>(val verdict: ImageVerdict, val hit: T?, val title: Stri
  * Looks the candidates up in the listener's accounts, the one in use first, with each service's own search, and
  * judges each hit (Rebecca and the recognition research, 2026-12-16):
  *
- * - [ImageVerdict.Found]: the title matches and so does the artist, either the one the text gives or one the
+ * - [ImageVerdict.Found]: the title matches and so does the artist: the one the name carries when it carries one
+ *   (a playlist's row: 花火 by 米津玄師, never the 花火 by another singer the list names further down), else one the
  *   picture names anywhere (a post that says 米津玄師 above 《さよーならまたいつか！》).
- * - [ImageVerdict.Review]: the title matches but nothing in the picture says who sings it (a same-title cover is
- *   likely), or the title only nearly matches.
+ * - [ImageVerdict.Review]: the title matches but not who sings it (a same-title cover is likely), or the title only
+ *   nearly matches.
  * - [ImageVerdict.NotFound]: nothing near.
  */
 class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMatching) {
@@ -141,16 +142,21 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         return review ?: JudgedSong(ImageVerdict.NotFound, null, candidate.title, candidate.artist)
     }
 
-    /** The verdict on a song ([trackTitle] by [trackArtist]) for a candidate [title] by [artist] read off a picture. */
+    /**
+     * The verdict on a song ([trackTitle] by [trackArtist]) for a candidate [title] by [artist] read off a picture.
+     * A name that says who sings it is found only by that artist: the picture naming another one elsewhere (周杰伦 a
+     * few rows down a playlist) says nothing about this row. A name without one is found by an artist the picture
+     * names anywhere.
+     */
     fun verdict(title: String, artist: String?, readText: String, trackTitle: String?, trackArtist: String?): ImageVerdict {
         val titleScore = matching.titleSimilarity(title, trackTitle)
         if (titleScore < TITLE_NEAR) return ImageVerdict.NotFound
-        val artistSaid = artist != null && matching.artistSimilarity(artist, trackArtist) >= ARTIST_SURE
-        val artistInPicture = artistNamedIn(readText, trackArtist)
-        return when {
-            titleScore >= TITLE_SURE && (artistSaid || artistInPicture) -> ImageVerdict.Found
-            else -> ImageVerdict.Review
+        val artistAgrees = if (artist.isNullOrBlank()) {
+            artistNamedIn(readText, trackArtist)
+        } else {
+            matching.artistSimilarity(artist, trackArtist) >= ARTIST_SURE
         }
+        return if (titleScore >= TITLE_SURE && artistAgrees) ImageVerdict.Found else ImageVerdict.Review
     }
 
     /**

@@ -113,4 +113,46 @@ class ImageSongJudgeTest {
         assertNull(judge.find<String, Song>(names, listOf("signed out"), timeoutMs = 1_000) { _, _ -> null })
         assertNull(judge.find<String, Song>(names, emptyList(), timeoutMs = 1_000) { _, _ -> null })
     }
+
+    // ---- Two singers, one title (the Fold: a playlist's rows resolved to the 周杰伦 named further down) ----
+
+    private val playlist = "我的歌单\n长街之后\n王菲\n在风筝\n陈奕迅\n晴天\n周杰伦\n花火\n米津玄師\nFirst Love\n宇多田ヒカル"
+
+    @Test
+    fun should_findTheRowsOwnArtist_notOneTheListNamesElsewhere() = runTest {
+        assertEquals(ImageVerdict.Review, judge.verdict("长街之后", "王菲", playlist, "长街之后", "周杰伦"))
+        assertEquals(ImageVerdict.Found, judge.verdict("长街之后", "王菲", playlist, "长街之后", "王菲"))
+        for ((name, theirs, others) in listOf(
+            Triple(Song("长街之后", "王菲"), "王菲", "周杰伦"),
+            Triple(Song("在风筝", "陈奕迅"), "陈奕迅", "周杰伦"),
+            Triple(Song("花火", "米津玄師"), "米津玄師", "宇多田ヒカル"),
+        )) {
+            val judged = judge.judge(
+                candidate = SongCandidate(name.title, name.artist, CandidateRule.Model),
+                readText = playlist,
+                search = { listOf(Song(name.title, others), Song(name.title, theirs)) },
+                titleOf = Song::title,
+                artistOf = Song::artist,
+            )
+            assertEquals(ImageVerdict.Found, judged.verdict, name.toString())
+            assertEquals(theirs, judged.hit!!.artist, name.toString())
+        }
+    }
+
+    @Test
+    fun should_stillFindByAnArtistThePictureNames_when_theNameSaysNoOne() {
+        assertEquals(ImageVerdict.Found, judge.verdict("花火", null, playlist, "花火", "宇多田ヒカル"))
+    }
+
+    @Test
+    fun should_checkForAnotherSinger_when_theNamesOwnIsNotThere() = runTest {
+        val judged = judge.judge(
+            candidate = SongCandidate("花火", "米津玄師", CandidateRule.Model),
+            readText = playlist,
+            search = { listOf(Song("花火", "宇多田ヒカル")) },
+            titleOf = Song::title,
+            artistOf = Song::artist,
+        )
+        assertEquals(ImageVerdict.Review, judged.verdict)
+    }
 }
