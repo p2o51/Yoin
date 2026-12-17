@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -116,10 +119,12 @@ internal fun cardColors(p: MemoryPalette, dark: Boolean): CardColors = if (!dark
         rule = mixSrgb(p.base, card, 0.75),
     )
 } else {
+    // the page keeps enough of the album that its fill reads against the app's dark surface; the card one
+    // step lighter again
     val ink = mixSrgb(p.base, p.soft, 0.62)
-    val card = mixSrgb(p.base, Night, 0.56)
+    val card = mixSrgb(p.base, Night, 0.44)
     CardColors(
-        page = mixSrgb(p.base, Night, 0.86),
+        page = mixSrgb(p.base, Night, 0.68),
         card = card,
         ink = ink,
         text = DarkText,
@@ -183,7 +188,10 @@ internal fun style(family: FontFamily, weight: FontWeight, size: Float, line: Fl
 
 // ── the card ───────────────────────────────────────────────────────────────────────────────────────────
 
-/** One card's measures: a Polaroid, the cover inset by [pad] on three sides, the words in the deep bottom margin. */
+/**
+ * One card's measures. The cover runs to the card's edges (the card's corners round its top); [pad] is the
+ * inset of the stamp on the cover and of the words from the card's edges together with [text].
+ */
 internal data class CardSpec(
     val pad: Dp,
     val corner: Dp,
@@ -192,27 +200,34 @@ internal data class CardSpec(
     val album: Float,
     val body: Float,
     val label: Float,
+    /** The score's groove emblem, on the title's row. */
     val emblem: Dp,
     val excerptLines: Int,
     val titleLines: Int = 2,
     val textTop: Dp = 18.dp,
-) {
-    val coverCorner: Dp get() = corner - pad
-}
+)
 
 internal val PhoneCard = CardSpec(
     pad = 12.dp, corner = 30.dp, text = 10.dp,
-    title = 26f, album = 15f, body = 15.5f, label = 13f, emblem = 76.dp, excerptLines = 3,
+    title = 26f, album = 15f, body = 15.5f, label = 13f, emblem = 56.dp, excerptLines = 3,
 )
 internal val TabletCard = CardSpec(
     pad = 16.dp, corner = 38.dp, text = 14.dp,
-    title = 32f, album = 18f, body = 18f, label = 15f, emblem = 100.dp, excerptLines = 3,
+    title = 32f, album = 18f, body = 18f, label = 15f, emblem = 68.dp, excerptLines = 3,
 )
 
 /**
- * A tall portrait card. The cover square on top, inset like a photo print; the groove emblem pinned where the
- * cover meets the words; then the day, the title, the album and artist, and at the foot the quote (or the songs
- * scored, when nothing was written).
+ * Medium and Expanded: the stream's card lies on its side, the cover a square on the start side (to the card's
+ * edges, its corners the card's) and the words beside it.
+ */
+internal val WideCard = CardSpec(
+    pad = 18.dp, corner = 36.dp, text = 18.dp,
+    title = 28f, album = 16.5f, body = 17f, label = 14f, emblem = 64.dp, excerptLines = 6, textTop = 34.dp,
+)
+
+/**
+ * A tall portrait card. The cover to the card's edges on top, taking every dp the words leave; under it the
+ * day, the title with the score beside it, the album and artist, and the quote (or the songs scored).
  */
 @Composable
 internal fun MemoryPortraitCard(
@@ -236,58 +251,149 @@ internal fun MemoryPortraitCard(
             .background(if (memory.isSingle) colors.page else colors.card)
             .then(if (memory.isSingle) Modifier.border(1.5.dp, colors.rule, shape) else Modifier),
     ) {
-        Column(Modifier.fillMaxSize().padding(spec.pad)) {
+        Column(Modifier.fillMaxSize()) {
             // the words take what they need; every spare dp goes to the cover (square or taller, cropped)
-            Box(Modifier.weight(1f).fillMaxWidth().zIndex(1f)) {
-                CardCover(memory, deck, art.cover, spec, colors, Modifier.fillMaxSize())
-                if (memory.scoreKind != GrooveKind.Unrated) {
-                    GrooveEmblem(
-                        model = GrooveModel(memory.scoreKind, memory.score?.toDouble(), memory.trackRated, art.palette),
-                        size = spec.emblem,
-                        surface = GrooveSurface.Cover,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = (-14).dp, y = spec.emblem * 0.4f),
-                    )
-                }
-            }
+            CardCover(memory, deck, art.cover, spec, colors, Modifier.weight(1f).fillMaxWidth())
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spec.text)
-                    .padding(top = spec.textTop, bottom = 8.dp),
+                    .padding(horizontal = spec.pad + spec.text)
+                    .padding(top = spec.textTop, bottom = spec.pad + 8.dp),
             ) {
-                Text(
-                    text = dayLabel(dateOf(memory.at, deck), deck.today),
-                    style = style(GoogleSansFlex, FontWeight.SemiBold, spec.label, 1.3f, 0.2f),
-                    color = colors.ink,
-                    maxLines = 1,
-                    modifier = Modifier.padding(end = spec.emblem),
-                )
-                Spacer(Modifier.height(if (foot) 8.dp else 4.dp))
-                CardTitle(memory, deck, colors, spec.title, spec.titleLines)
-                Spacer(Modifier.height(if (foot) 6.dp else 3.dp))
-                AlbumLine(memory, colors, spec.album, maxLines = 1)
-                if (memory.isSingle) {
-                    Text(
-                        text = memory.album.name,
-                        style = style(GoogleSansFlex, FontWeight.Medium, spec.label, 1.3f),
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                if (foot && (memory.excerpt != null || memory.songs.isNotEmpty())) {
-                    Spacer(Modifier.height(16.dp))
-                    CardFoot(memory, colors, deck, spec.body, spec.label, spec.excerptLines)
-                }
+                CardWords(memory, deck, colors, spec, foot, Modifier)
             }
         }
     }
 }
 
-/** The cover, and on it, when it is one, the anniversary as a small stamp at its top-left. */
+/**
+ * The stream's card on Medium and Expanded: the cover a full-height square on the start side, to the card's
+ * edges, and the same words as the portrait card beside it.
+ */
+@Composable
+internal fun MemoryLandscapeCard(
+    memory: CardMemory,
+    deck: CardsDeck,
+    colors: CardColors,
+    spec: CardSpec,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val art = deck.art(memory)
+    val shape = ContinuousRoundedCornerShape(spec.corner)
+    Row(
+        modifier
+            .size(width, height)
+            .clip(shape)
+            .background(if (memory.isSingle) colors.page else colors.card)
+            .then(if (memory.isSingle) Modifier.border(1.5.dp, colors.rule, shape) else Modifier),
+    ) {
+        CardCover(memory, deck, art.cover, spec, colors, Modifier.size(height))
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(horizontal = spec.text + 12.dp)
+                .padding(top = spec.textTop, bottom = spec.textTop - 4.dp),
+        ) {
+            CardWords(memory, deck, colors, spec, foot = true, Modifier)
+        }
+    }
+}
+
+/** The stream's card for this layout: on its side when [wide], else the portrait card. */
+@Composable
+internal fun MemoryStreamCard(
+    memory: CardMemory,
+    deck: CardsDeck,
+    colors: CardColors,
+    spec: CardSpec,
+    width: Dp,
+    height: Dp,
+    wide: Boolean,
+) {
+    if (wide) {
+        MemoryLandscapeCard(memory, deck, colors, spec, width, height)
+    } else {
+        MemoryPortraitCard(memory, deck, colors, spec, width, height)
+    }
+}
+
+/** The words of a card, top to bottom: the day, the title and its score, the album and artist, the foot. */
+@Composable
+private fun ColumnScope.CardWords(
+    memory: CardMemory,
+    deck: CardsDeck,
+    colors: CardColors,
+    spec: CardSpec,
+    foot: Boolean,
+    modifier: Modifier,
+) {
+    Text(
+        text = dayLabel(dateOf(memory.at, deck), deck.today),
+        style = style(GoogleSansFlex, FontWeight.SemiBold, spec.label, 1.3f, 0.2f),
+        color = colors.ink,
+        maxLines = 1,
+        modifier = modifier,
+    )
+    Spacer(Modifier.height(if (foot) 6.dp else 3.dp))
+    TitleRow(memory, deck, colors, spec)
+    Spacer(Modifier.height(if (foot) 6.dp else 3.dp))
+    AlbumLine(memory, colors, spec.album, maxLines = 1)
+    if (memory.isSingle) {
+        Text(
+            text = memory.album.name,
+            style = style(GoogleSansFlex, FontWeight.Medium, spec.label, 1.3f),
+            color = colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+    if (foot && (memory.excerpt != null || memory.songs.isNotEmpty())) {
+        Spacer(Modifier.height(16.dp))
+        CardFoot(memory, colors, deck, spec)
+    }
+}
+
+/** The title at the start, the score at the end, centred on each other. */
+@Composable
+private fun TitleRow(memory: CardMemory, deck: CardsDeck, colors: CardColors, spec: CardSpec) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { CardTitle(memory, deck, colors, spec.title, spec.titleLines) }
+        if (memory.scoreKind != GrooveKind.Unrated) {
+            Spacer(Modifier.width(12.dp))
+            ScoreBadge(memory, deck, colors, spec)
+        }
+    }
+}
+
+/**
+ * The score: the groove emblem (its rings the tracks, cut where scored). A track average is not the listener's
+ * own album score, so it says so under the emblem (平均 / Avg) and the emblem keeps its single rim and plain label.
+ */
+@Composable
+private fun ScoreBadge(memory: CardMemory, deck: CardsDeck, colors: CardColors, spec: CardSpec) {
+    val art = deck.art(memory)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        GrooveEmblem(
+            model = GrooveModel(memory.scoreKind, memory.score?.toDouble(), memory.trackRated, art.palette),
+            size = spec.emblem,
+            surface = GrooveSurface.Bar,
+        )
+        if (memory.scoreKind == GrooveKind.Average) {
+            Text(
+                text = copy("平均", "Avg"),
+                style = style(GoogleSansFlex, FontWeight.SemiBold, spec.label - 1.5f, 1.1f, 0.4f),
+                color = colors.ink,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+    }
+}
+
+/** The cover, to the edges of where it sits, and on it, when it is one, the anniversary as a small stamp. */
 @Composable
 private fun CardCover(
     memory: CardMemory,
@@ -297,7 +403,7 @@ private fun CardCover(
     colors: CardColors,
     modifier: Modifier,
 ) {
-    Box(modifier.clip(ContinuousRoundedCornerShape(spec.coverCorner))) {
+    Box(modifier.clipToBounds()) {
         if (bitmap != null) {
             Image(bitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
@@ -309,7 +415,7 @@ private fun CardCover(
                 style = style(GoogleSansFlex, FontWeight.SemiBold, spec.label, 1.2f, 0.2f),
                 color = colors.text,
                 modifier = Modifier
-                    .padding(spec.pad)
+                    .padding(spec.pad + 4.dp)
                     .background(colors.card, CircleShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
@@ -351,27 +457,36 @@ private fun AlbumLine(memory: CardMemory, colors: CardColors, size: Float, maxLi
     )
 }
 
-/** The foot of a card: the quote, else the songs scored. */
+/**
+ * The foot of a card: the quote, else the songs scored. An album under the coverage gate has no score to show,
+ * so its songs scored follow the quote.
+ */
 @Composable
-private fun CardFoot(
-    memory: CardMemory,
-    colors: CardColors,
-    deck: CardsDeck,
-    body: Float,
-    label: Float,
-    lines: Int,
-) {
+private fun ColumnScope.CardFoot(memory: CardMemory, colors: CardColors, deck: CardsDeck, spec: CardSpec) {
     val excerpt = memory.excerpt
-    when {
-        excerpt != null -> Excerpt(excerpt, colors, deck, body, label, lines)
-        memory.songs.isNotEmpty() -> Receipt(memory.songs, colors, body, max = 3)
+    val listSongs = memory.songs.isNotEmpty() && (excerpt == null || memory.scoreKind == GrooveKind.Unrated)
+    if (excerpt != null) {
+        val lines = if (listSongs) (spec.excerptLines - 1).coerceAtLeast(2) else spec.excerptLines
+        Excerpt(excerpt, colors, deck, spec.body, spec.label, lines, Modifier.weight(1f, fill = false))
+    }
+    if (listSongs) {
+        if (excerpt != null) Spacer(Modifier.height(12.dp))
+        Receipt(memory.songs, colors, spec.body, max = if (excerpt != null) 2 else 3)
     }
 }
 
 /** The listener's own words in the serif, behind a short rule in the album's ink; whose words, under them. */
 @Composable
-private fun Excerpt(excerpt: CardExcerpt, colors: CardColors, deck: CardsDeck, body: Float, label: Float, lines: Int) {
-    Column {
+private fun Excerpt(
+    excerpt: CardExcerpt,
+    colors: CardColors,
+    deck: CardsDeck,
+    body: Float,
+    label: Float,
+    lines: Int,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
         Box(Modifier.width(22.dp).height(2.dp).background(colors.ink, CircleShape))
         Spacer(Modifier.height(10.dp))
         Text(
@@ -380,12 +495,14 @@ private fun Excerpt(excerpt: CardExcerpt, colors: CardColors, deck: CardsDeck, b
             color = colors.body,
             maxLines = lines,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val who = if (excerpt.review) stringResource(R.string.mem_review_yours) else excerpt.track.orEmpty()
+        // a review is the album's: nothing to say under it. A song note says which song, and where in it.
+        val track = excerpt.track?.takeIf { !excerpt.review }
+        if (track != null) Spacer(Modifier.height(8.dp))
+        if (track != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = who,
+                text = track,
                 style = style(GoogleSansFlex, FontWeight.SemiBold, label - 0.5f, 1.3f, 0.1f),
                 color = colors.muted,
                 maxLines = 1,
@@ -722,7 +839,10 @@ private fun GridCard(memory: CardMemory, deck: CardsDeck, colors: CardColors, sp
             .padding(spec.pad),
     ) {
         Box(Modifier.zIndex(1f)) {
-            CardCover(memory, deck, art.cover, spec, colors, Modifier.fillMaxWidth().aspectRatio(1f))
+            CardCover(
+                memory, deck, art.cover, spec, colors,
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(ContinuousRoundedCornerShape(spec.corner - spec.pad)),
+            )
             if (memory.scoreKind != GrooveKind.Unrated) {
                 GrooveEmblem(
                     model = GrooveModel(memory.scoreKind, memory.score?.toDouble(), memory.trackRated, art.palette),
