@@ -999,7 +999,8 @@ private fun MemoriesSection(app: YoinApp, width: Float) {
         value = fresh
     }
     val wide = width >= 720f
-    val wall = @Composable { m: Modifier -> entries?.let { AllMemoriesCard(app, it, m) } }
+    // Nothing on the wall yet: no card of zeros beside the deck's own empty line.
+    val wall = @Composable { m: Modifier -> entries?.takeIf { it.isNotEmpty() }?.let { AllMemoriesCard(app, it, m) } }
     if (wide) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Box(Modifier.weight(1f)) { MemoriesDeck(app, cards) }
@@ -1035,11 +1036,7 @@ private fun AllMemoriesCard(app: YoinApp, entries: List<com.gpo.yoin.shared.memo
             )
         }
         Spacer(Modifier.height(14.dp))
-        if (entries.isEmpty()) {
-            Text(stringResource(Res.string.mem_empty_title), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            MemoryWall(app, grid, picked = null, maxWidth = 320.dp, onPick = null)
-        }
+        MemoryWall(app, grid, picked = null, maxWidth = 320.dp, onPick = null)
     }
 }
 
