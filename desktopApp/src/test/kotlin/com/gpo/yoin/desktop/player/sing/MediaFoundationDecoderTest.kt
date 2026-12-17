@@ -92,9 +92,9 @@ class MediaFoundationDecoderTest {
                 val (at, sl, sr) = decode(file, startMs)
                 val target = startMs * RATE / 1000
                 // At or before the wanted frame (a frame after it when the ms falls between two: 1234 ms is 54 419.4).
-                // MF's FLAC source can't seek in a file without a SEEKTABLE (sing-chirp.flac has none, as ffmpeg
-                // writes it): it starts from 0, still placed exactly, so the decoder only does more work.
-                val earliest = if (file.name == "sing-chirp.flac") 0L else target - RATE / 2
+                // MF's FLAC source didn't seek in either FLAC on the runner (with or without a SEEKTABLE): it starts
+                // from 0, or refuses (decoded from 0 then), still placed exactly, so the decoder only does more work.
+                val earliest = if (file.extension == "flac") 0L else target - RATE / 2
                 println("[MediaFoundationDecoderTest] ${file.name} from $startMs ms: first frame $at for $target")
                 assertTrue(at in earliest..(target + 1), "${file.name} from $startMs ms: first frame $at for $target")
                 assertEquals(FRAMES - at.toInt(), sl.size, "${file.name} from $startMs ms: on to the end")

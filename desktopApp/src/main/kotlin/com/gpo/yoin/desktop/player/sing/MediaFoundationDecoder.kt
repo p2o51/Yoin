@@ -20,7 +20,7 @@ import java.net.URI
  * decoder, as AVAssetReader is the Mac's (SingDecoder.swift). It reads a local file many times faster than real time
  * — libVLC can't, its callbacks come at the playing pace — as 32-bit float at the file's own rate, from any position:
  * the first buffer at the frame its timestamp gives, the rest following on ([SingDecoderHandle.read]). A seek may land
- * early — in a FLAC file without a SEEKTABLE Media Foundation starts from the beginning, or can't seek at all — but
+ * early — Media Foundation's FLAC source went back to the beginning, or refused, with or without a SEEKTABLE — but
  * never misplaced.
  *
  * Formats are Windows': MP3, AAC / ALAC (MP4), FLAC and WAV everywhere; Ogg / Opus only with the Store's codec
