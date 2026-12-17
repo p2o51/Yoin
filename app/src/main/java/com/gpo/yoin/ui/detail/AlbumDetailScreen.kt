@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
@@ -117,6 +118,9 @@ import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.rememberStagedReveal
+import com.gpo.yoin.ui.component.LocalSeamTornCard
+import com.gpo.yoin.ui.component.SeamTopStyle
+import com.gpo.yoin.ui.component.currentSeamTopStyle
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamRemainingPx
@@ -431,6 +435,9 @@ private fun AlbumDetailContent(
     val secondaryBlock by animateColorAsState(s.secondary, YoinMotion.effectsSpring(), label = "albumSecondaryBlock")
     val titleColor by animateColorAsState(s.primary, YoinMotion.effectsSpring(), label = "albumTitleColor")
     val accentText = s.secondary
+    // The scrapbook's header card under the Torn seam: a deeper tone of the page's wash, from the cover.
+    val tornHeader = currentSeamTopStyle() == SeamTopStyle.Torn
+    val tornCard by animateColorAsState(albumTornCardColor(s), YoinMotion.effectsSpring(), label = "albumTornCard")
 
     // Height first (断点交接 §5 / §14.6): a landscape handset turns the portrait
     // hero sideways (cover left, what sits under it on the right) and keeps
@@ -877,6 +884,13 @@ private fun AlbumDetailContent(
                         titleRowHeight = row.size.height
                     },
                     modifier = Modifier
+                        // Torn (撕纸): over the scrapbook the header is a card of its own colour, so the
+                        // tear under it reads as coloured cardstock. It comes in with the page swipe;
+                        // outside Torn, or on page 0, the header stays on the page's wash.
+                        .drawBehind {
+                            val fraction = if (tornHeader) pageFraction() else 0f
+                            if (fraction > 0f) drawRect(tornCard, alpha = fraction)
+                        }
                         .onSizeChanged { headerHeight = it.height }
                         .albumBarHeaderFade(textProgress, barInHeader),
                 )
@@ -1050,34 +1064,38 @@ private fun AlbumDetailContent(
                             }
                         }
 
-                        else -> AlbumScrapbookPage(
-                            state = scrapbook ?: AlbumScrapbookUiState.Loading,
-                            content = content,
-                            colors = rememberScrapbookColors(s),
-                            currentTrackId = currentTrackId,
-                            pageOffset = {
-                                // 0 settled here, 1 a whole page away (page 0): the
-                                // pieces' parallax, read in their graphicsLayer only.
-                                (1f - (pagerState.currentPage + pagerState.currentPageOffsetFraction))
-                                    .coerceIn(0f, 1f)
-                            },
-                            onSongClick = onSongClick,
-                            onNoteMomentClick = onNoteMomentClick,
-                            onEditReview = { showEditSheet = true },
-                            onRenameTitle = onRenameMemoryTitle,
-                            onRestoreTitle = onRestoreMemoryTitle,
-                            onEdit = onScrapEdit,
-                            settled = pagerState.settledPage == 1,
-                            stamped = scrapbookStamped,
-                            onStamped = { scrapbookStamped = true },
-                            focusSongId = scrapbookFocusSongId,
-                            focusEdit = scrapbookFocusEdit,
-                            onFocused = {
-                                scrapbookFocusSongId = null
-                                scrapbookFocusEdit = null
-                            },
-                            feeds = scrapFeeds,
-                        )
+                        else -> CompositionLocalProvider(
+                            LocalSeamTornCard provides if (tornHeader) tornCard else Color.Unspecified,
+                        ) {
+                            AlbumScrapbookPage(
+                                state = scrapbook ?: AlbumScrapbookUiState.Loading,
+                                content = content,
+                                colors = rememberScrapbookColors(s),
+                                currentTrackId = currentTrackId,
+                                pageOffset = {
+                                    // 0 settled here, 1 a whole page away (page 0): the
+                                    // pieces' parallax, read in their graphicsLayer only.
+                                    (1f - (pagerState.currentPage + pagerState.currentPageOffsetFraction))
+                                        .coerceIn(0f, 1f)
+                                },
+                                onSongClick = onSongClick,
+                                onNoteMomentClick = onNoteMomentClick,
+                                onEditReview = { showEditSheet = true },
+                                onRenameTitle = onRenameMemoryTitle,
+                                onRestoreTitle = onRestoreMemoryTitle,
+                                onEdit = onScrapEdit,
+                                settled = pagerState.settledPage == 1,
+                                stamped = scrapbookStamped,
+                                onStamped = { scrapbookStamped = true },
+                                focusSongId = scrapbookFocusSongId,
+                                focusEdit = scrapbookFocusEdit,
+                                onFocused = {
+                                    scrapbookFocusSongId = null
+                                    scrapbookFocusEdit = null
+                                },
+                                feeds = scrapFeeds,
+                            )
+                        }
                     }
                 }
 
@@ -1121,6 +1139,13 @@ internal fun albumHeroYieldsCover(
     playingThisAlbum
 
 private val AlbumHeaderTopPadding = 4.dp
+
+/** Torn (撕纸): the scrapbook header's card, the page wash's surface tinted this far toward the cover's primary. */
+private const val AlbumTornCardTint = .3f
+
+/** The album header's card colour under the Torn seam (the scrapbook side): a deeper tone of the page's wash. */
+internal fun albumTornCardColor(scheme: androidx.compose.material3.ColorScheme): Color =
+    androidx.compose.ui.graphics.lerp(scheme.surfaceContainer, scheme.primary, AlbumTornCardTint)
 
 // Room the title leaves the stamp, besides the stamp itself.
 internal val AlbumBarTitleGap = 12.dp

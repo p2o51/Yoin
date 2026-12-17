@@ -54,6 +54,7 @@ import com.gpo.yoin.ui.detail.AlbumScrapbookPage
 import com.gpo.yoin.ui.detail.AlbumScrapbookUiState
 import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.detail.AlbumTopHeader
+import com.gpo.yoin.ui.detail.albumTornCardColor
 import com.gpo.yoin.ui.detail.DetailBackButtonFace
 import com.gpo.yoin.ui.detail.buildAlbumScrapbook
 import com.gpo.yoin.ui.detail.rememberScrapbookColors
@@ -116,6 +117,17 @@ class TornSeamRenders {
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
     @Test fun closeUpDark() = album("3x-dark", widthDp = 412, styles = listOf(SeamTopStyle.Torn), states = listOf(State.Scrolled))
 
+    // The first round's warm, flat dark core, beside the fibre one above.
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
+    @Test fun closeUpDarkFelt() {
+        SeamTorn.feltDarkCore = true
+        try {
+            album("3x-dark-felt", widthDp = 412, styles = listOf(SeamTopStyle.Torn), states = listOf(State.Scrolled))
+        } finally {
+            SeamTorn.feltDarkCore = false
+        }
+    }
+
     /** How far the page is scrolled, dp: nothing, a third of the way through the tear's reveal, well past it. */
     private enum class State(val file: String, val scrollDp: Float) {
         Rest("rest", 0f),
@@ -149,9 +161,9 @@ class TornSeamRenders {
                 }
             }
         }
-        // Torn twice: on the page's own wash (as the app is), and with the header as a card of its own colour.
-        val runs = styles.flatMap { if (it == SeamTopStyle.Torn) listOf(it to false, it to true) else listOf(it to false) }
-        for ((style, withCard) in runs) {
+        // Torn: the header is a card of its own colour, as the album page now does it (albumTornCardColor).
+        for (style in styles) {
+            val withCard = style == SeamTopStyle.Torn
             SeamTopPreference.preview(style)
             for (state in states) {
                 rule.runOnIdle {
@@ -162,7 +174,7 @@ class TornSeamRenders {
                 val px = with(rule.density) { state.scrollDp.dp.toPx() }
                 rule.runOnIdle { scroll.dispatchRawDelta(px) }
                 settle(1_500L)
-                val name = "album-${state.file}-${style.key}${if (withCard) "-card" else ""}-$theme.png"
+                val name = "album-${state.file}-${style.key}-$theme.png"
                 save(rule.onRoot().captureToImage().asAndroidBitmap(), File(root, name))
             }
         }
@@ -220,15 +232,15 @@ class TornSeamRenders {
 
     /**
      * The album page as it stands on page 2: the wash, the real header with its page dots, then the paper.
-     * [card]: the header is a sheet tinted 30% toward the cover's primary instead of the wash — what
-     * the owner's "coloured cardstock" would need on this page — and the tear is painted in it.
+     * [card]: the header is a card of its own colour ([albumTornCardColor]) instead of the wash, as the app
+     * does under Torn, and the tear is painted in it.
      */
     @Composable
     private fun AlbumScrapbookScene(scroll: ScrollState, card: Boolean) {
         val content = remember { album() }
         val book = remember { buildAlbumScrapbook(content, scrapbookData(), NOW) }
         val scheme = MaterialTheme.colorScheme
-        val cardColor = if (card) lerp(scheme.surfaceContainer, scheme.primary, 0.3f) else Color.Unspecified
+        val cardColor = if (card) albumTornCardColor(scheme) else Color.Unspecified
         ExpressivePageBackground(accentColor = scheme.primary) {
             Column(Modifier.fillMaxSize()) {
                 AlbumTopHeader(
@@ -314,8 +326,8 @@ class TornSeamRenders {
 
     // ── the Memories month decks (YOI-96 prototype's list, top bar ported as is) ──────────────────────────
 
-    /** The decks page's top bar: as the prototype has it, or torn (a card in the theme's tonal colour, or white). */
-    private enum class Decks(val file: String) { Fade("fade"), Torn("torn"), TornWhite("torn-white") }
+    /** The decks page's top bar: as the prototype has it, or torn (a card in the theme's tonal colour). */
+    private enum class Decks(val file: String) { Fade("fade"), Torn("torn") }
 
     /**
      * The decks list under its bar. [Decks.Fade]: the prototype's ListBar as it is (80dp of surface that fades
@@ -326,7 +338,7 @@ class TornSeamRenders {
         val surface = MaterialTheme.colorScheme.surface
         Box(Modifier.fillMaxSize().background(surface)) {
             if (variant != Decks.Fade) {
-                val card = if (variant == Decks.Torn) MaterialTheme.colorScheme.secondaryContainer else surface
+                val card = MaterialTheme.colorScheme.secondaryContainer
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxWidth().height(DecksBar).background(card)) { DecksBarRow() }
                     Column(
@@ -337,7 +349,7 @@ class TornSeamRenders {
                                 background = SeamBackground(listOf(surface)),
                                 style = SeamTopStyle.Torn,
                                 tornSeed = 96,
-                                tornFace = if (variant == Decks.Torn) card else Color.Unspecified,
+                                tornFace = card,
                             ) { scroll.value.toFloat() }
                             .verticalScroll(scroll),
                     ) {

@@ -293,6 +293,9 @@ internal object SeamDissolveTokens {
 
     /** The hairline shadow under the paper's edge. */
     val TornShadow = 1.5.dp
+
+    /** The core's fibre (an opacity ramp across x) repeats over this width. */
+    val TornFibrePeriod = 120.dp
 }
 
 /**
@@ -658,26 +661,26 @@ private class SeamViewportNode(
             // The card's lip, from the seam down (the bar above it is the same card).
             if (face != null) clipRect(top = 0f) { drawPath(edge.cut, face) }
             drawPath(edge.fuzz, colors.fuzz)
-            drawPath(edge.core, colors.core)
+            drawPath(edge.core, colors.coreBrush)
             if (colors.bleed.alpha > 0f) drawPath(edge.bleed, colors.bleed)
         }
     }
 
-    // Recomputed only when the page colour or the night mode changes (a scroll frame reuses it).
+    // Recomputed only when the card colour, the night mode, the seed or the density changes (a scroll
+    // frame reuses it, brush and all).
     private var tornColors: SeamTorn.Colors? = null
-    private var tornColorsFace: Color? = null
-    private var tornColorsNight = false
+    private var tornColorsKey: List<Any?> = emptyList()
 
-    private fun tornColors(card: Color?): SeamTorn.Colors {
+    private fun ContentDrawScope.tornColors(card: Color?): SeamTorn.Colors {
         val face = card ?: background?.at(seamRootFraction())
         val night = (
             currentValueOf(LocalConfiguration).uiMode and Configuration.UI_MODE_NIGHT_MASK
             ) == Configuration.UI_MODE_NIGHT_YES
-        tornColors?.let { if (face == tornColorsFace && night == tornColorsNight) return it }
-        return SeamTorn.colors(face, night).also {
+        val key = listOf(face, night, tornSeed, density, SeamTorn.feltDarkCore)
+        tornColors?.let { if (key == tornColorsKey) return it }
+        return SeamTorn.colors(face, night, SeamDissolveTokens.TornFibrePeriod.toPx(), tornSeed).also {
             tornColors = it
-            tornColorsFace = face
-            tornColorsNight = night
+            tornColorsKey = key
         }
     }
 

@@ -1,7 +1,9 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
@@ -157,20 +159,57 @@ internal object SeamTorn {
         return 1f - (1f - t) * (1f - t)
     }
 
-    /** The paper's colours for a sheet whose face is [face] (null: unknown, judged by [night]). */
-    fun colors(face: Color?, night: Boolean): Colors {
+    /**
+     * The paper's colours for a sheet whose face is [face] (null: unknown, judged by [night]). The core is
+     * filled with a repeating opacity ramp across x ([fibrePx] per period): paper fibre, not a flat strip.
+     * In the dark it is a cool grey a little below the face's brightness, its fibre clearly broken up;
+     * in the light the warm white is barely touched.
+     */
+    fun colors(face: Color?, night: Boolean, fibrePx: Float, seed: Int = 0): Colors {
         val dark = if (face != null) face.luminance() < DarkFaceLuminance else night
-        val base = if (dark) CoreDark else CoreLight
-        val core = if (face != null) lerp(base, face, if (dark) CoreTintDark else CoreTintLight) else base
+        val felt = dark && feltDarkCore
+        val base = when {
+            felt -> CoreDarkFelt
+            dark -> CoreDark
+            else -> CoreLight
+        }
+        val tint = when {
+            felt -> CoreTintDarkFelt
+            dark -> CoreTintDark
+            else -> CoreTintLight
+        }
+        val core = if (face != null) lerp(base, face, tint) else base
+        val (low, high) = when {
+            felt -> 1f to 1f
+            dark -> FibreLowDark to 1f
+            else -> FibreLowLight to 1f
+        }
+        // Periodic: the last stop repeats the first, so the tiles meet without a seam.
+        val stops = Array(FibreStops + 1) { i ->
+            val k = i % FibreStops
+            val n = .8f * noise(k * .73f, seed + 12, smooth = false) + .2f * noise(k * .17f, seed + 13, smooth = true)
+            val a = low + (high - low) * (.5f + .5f * n).coerceIn(0f, 1f)
+            i.toFloat() / FibreStops to core.copy(alpha = a)
+        }
         return Colors(
             core = core,
+            coreBrush = Brush.horizontalGradient(
+                colorStops = stops,
+                startX = 0f,
+                endX = max(1f, fibrePx),
+                tileMode = TileMode.Repeated,
+            ),
             bleed = face?.copy(alpha = BleedAlpha) ?: Color.Transparent,
             fuzz = core.copy(alpha = FuzzAlpha),
             shadow = Color.Black.copy(alpha = if (dark) ShadowAlphaDark else ShadowAlphaLight),
         )
     }
 
-    class Colors(val core: Color, val bleed: Color, val fuzz: Color, val shadow: Color)
+    class Colors(val core: Color, val coreBrush: Brush, val bleed: Color, val fuzz: Color, val shadow: Color)
+
+    /** Review renders only: the first round's warm, flat dark core ("felt"), to compare with the fibre one. */
+    @Volatile
+    internal var feltDarkCore: Boolean = false
 
     /** A closed band between two contours sampled at the same xs: [upper] left → right, [lower] back. */
     private fun Path.band(xs: FloatArray, upper: FloatArray, lower: FloatArray) {
@@ -234,11 +273,18 @@ internal object SeamTorn {
 
     private const val DarkFaceLuminance = .3f
 
-    /** A warm paper white; in the dark a light warm grey, so the core never glares. */
+    /** A warm paper white; in the dark a cool grey, so the core never glares and reads as fibre. */
     private val CoreLight = Color(0xFFFFFCF4)
-    private val CoreDark = Color(0xFFBDB5A9)
+    private val CoreDark = Color(0xFFA6A9AC)
+    private val CoreDarkFelt = Color(0xFFBDB5A9)
     private const val CoreTintLight = .06f
-    private const val CoreTintDark = .18f
+    private const val CoreTintDark = .1f
+    private const val CoreTintDarkFelt = .18f
+
+    /** The core's fibre: opacity stops across one period, low end per theme. */
+    private const val FibreStops = 96
+    private const val FibreLowDark = .6f
+    private const val FibreLowLight = .84f
     private const val BleedAlpha = .55f
     private const val FuzzAlpha = .5f
     private const val ShadowAlphaLight = .1f

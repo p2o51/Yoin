@@ -70,11 +70,13 @@ class SeamTornTest {
 
     @Test
     fun should_dimTheCore_when_thePaperIsDark() {
-        val light = SeamTorn.colors(Color(0xFFF1ECF4), night = false)
-        val dark = SeamTorn.colors(Color(0xFF1D1B20), night = true)
+        val light = SeamTorn.colors(Color(0xFFF1ECF4), night = false, fibrePx = 240f)
+        val dark = SeamTorn.colors(Color(0xFF1D1B20), night = true, fibrePx = 240f)
         assertTrue(light.core.luminance() > .9f)
-        assertTrue(dark.core.luminance() in .3f..light.core.luminance() - .2f)
+        assertTrue(dark.core.luminance() in .25f..light.core.luminance() - .3f)
+        // Cool, not warm: blue at least red.
+        assertTrue(dark.core.blue >= dark.core.red)
         // Unknown face: the night mode decides.
-        assertEquals(SeamTorn.colors(null, night = true).core, Color(0xFFBDB5A9))
+        assertEquals(Color(0xFFA6A9AC), SeamTorn.colors(null, night = true, fibrePx = 240f).core)
     }
 }
