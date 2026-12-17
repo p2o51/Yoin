@@ -19,7 +19,8 @@ import java.net.URI
  * Sing's decoder on Windows (YOI-139, groundwork: nothing opens it yet): Media Foundation's source reader, the OS
  * decoder, as AVAssetReader is the Mac's (SingDecoder.swift). It reads a local file many times faster than real time
  * — libVLC can't, its callbacks come at the playing pace — as 32-bit float at the file's own rate, from any position:
- * the first buffer at the frame its timestamp gives, the rest following on ([SingDecoderHandle.read]).
+ * the first buffer at the frame its timestamp gives, the rest following on ([SingDecoderHandle.read]). A seek may land
+ * early — in a FLAC file without a SEEKTABLE Media Foundation starts from the beginning — but never misplaced.
  *
  * Formats are Windows': MP3, AAC / ALAC (MP4), FLAC and WAV everywhere; Ogg / Opus only with the Store's codec
  * extensions installed (otherwise [open] fails and the song can't be sung, as on the Mac).
