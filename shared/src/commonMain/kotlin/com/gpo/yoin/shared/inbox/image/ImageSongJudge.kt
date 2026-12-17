@@ -111,8 +111,10 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
 
     /**
      * [candidate] in one account: a search for title and artist (the other way round too when the text doesn't say
-     * which is which), else for the title alone; the first [ImageVerdict.Found] of the first [SEARCH_DEPTH] songs,
-     * else the first [ImageVerdict.Review]. [readText] is the picture's whole text.
+     * which is which), and when that finds it for no one sure, for the title alone (a service that matches every word
+     * finds nothing for "微光 周杰伦"); the first [ImageVerdict.Found] of the first [SEARCH_DEPTH] songs
+     * ([TITLE_SEARCH_DEPTH] of a title-only search: a common title's song may be well down the list), else the first
+     * [ImageVerdict.Review]. [readText] is the picture's whole text.
      */
     suspend fun <T> judge(
         candidate: SongCandidate,
@@ -128,14 +130,17 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         var review: JudgedSong<T>? = null
         for ((title, artist) in orders) {
             val query = listOfNotNull(title, artist).joinToString(" ")
-            val hits = search(query).take(SEARCH_DEPTH).ifEmpty {
-                if (artist != null) search(title).take(SEARCH_DEPTH) else emptyList()
+            val searches = buildList {
+                add(suspend { search(query).take(SEARCH_DEPTH) })
+                if (artist != null) add(suspend { search(title).take(TITLE_SEARCH_DEPTH) })
             }
-            for (hit in hits) {
-                when (verdict(title, artist, readText, titleOf(hit), artistOf(hit))) {
-                    ImageVerdict.Found -> return JudgedSong(ImageVerdict.Found, hit, title, artist)
-                    ImageVerdict.Review -> if (review == null) review = JudgedSong(ImageVerdict.Review, hit, title, artist)
-                    ImageVerdict.NotFound -> Unit
+            for (hits in searches) {
+                for (hit in hits()) {
+                    when (verdict(title, artist, readText, titleOf(hit), artistOf(hit))) {
+                        ImageVerdict.Found -> return JudgedSong(ImageVerdict.Found, hit, title, artist)
+                        ImageVerdict.Review -> if (review == null) review = JudgedSong(ImageVerdict.Review, hit, title, artist)
+                        ImageVerdict.NotFound -> Unit
+                    }
                 }
             }
         }
@@ -177,6 +182,9 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
     companion object {
         /** How many of a search's songs are weighed. */
         const val SEARCH_DEPTH = 8
+
+        /** How many of a title-only search's songs are weighed (one page of a service's answer; no more searches). */
+        const val TITLE_SEARCH_DEPTH = 25
 
         /** How long one account gets to answer for one name before it counts as not reached. */
         const val ACCOUNT_TIMEOUT_MS = 15_000L
