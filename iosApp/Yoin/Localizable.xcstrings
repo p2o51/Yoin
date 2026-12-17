@@ -23968,13 +23968,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Look with Google Lens"
+            "value": "Look up this picture"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用 Google Lens 看"
+            "value": "用这张图搜"
           }
         }
       }
@@ -24002,13 +24002,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No words in this picture. Google Lens can look at what's in it."
+            "value": "No words in this picture. Another app can look at what's in it."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这张图里没有字。可以交给 Google Lens 看看画面里有什么。"
+            "value": "这张图里没有字。可以交给别的应用看看画面里有什么。"
           }
         }
       }

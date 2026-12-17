@@ -47,9 +47,9 @@ enum InboxImageCopy {
     static var tagCover: String { String(localized: "inbox.image.tag_cover", defaultValue: "Cover") }
     static var tagRemix: String { String(localized: "inbox.image.tag_remix", defaultValue: "Remix") }
     static var toolsWords: String { String(localized: "inbox.image.tools_words", defaultValue: "Pick words") }
-    static var toolsLens: String { String(localized: "inbox.image.tools_lens", defaultValue: "Look with Google Lens") }
+    static var toolsLens: String { String(localized: "inbox.image.tools_lens", defaultValue: "Look up this picture") }
     static var lensFailed: String { String(localized: "inbox.image.lens_failed", defaultValue: "Couldn't hand the picture over.") }
-    static var noTextBody: String { String(localized: "inbox.image.no_text_body", defaultValue: "No words in this picture. Google Lens can look at what's in it.") }
+    static var noTextBody: String { String(localized: "inbox.image.no_text_body", defaultValue: "No words in this picture. Another app can look at what's in it.") }
     static var failedBody: String { String(localized: "inbox.image.failed_body", defaultValue: "Couldn't read it. Try Read again in the ⋯ menu.") }
     static var clearedBody: String { String(localized: "inbox.image.cleared_body", defaultValue: "What was read is cleared.") }
     static var noneBody: String { String(localized: "inbox.image.none_body", defaultValue: "No song names found in the words.") }
