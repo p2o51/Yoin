@@ -112,17 +112,17 @@ private fun min3(x: Int) = if (x > 3) 3 else x
 internal fun memoryDeckLabelZh(span: MemoryDeckSpan, today: LocalDate): String = when (span) {
     is MemoryDeckSpan.Months -> {
         val (a, b) = span.from to span.to
-        val year = if (b.year == today.year) "" else "${b.year} 年 "
+        val year = if (b.year == today.year) "" else "${b.year} 年 " // i18n-allow: zh date label
         when {
-            a == b -> "$year${b.monthValue} 月"
-            a.year == b.year -> "$year${a.monthValue}–${b.monthValue} 月"
-            else -> "${a.year} 年 ${a.monthValue} 月–${b.year} 年 ${b.monthValue} 月"
+            a == b -> "$year${b.monthValue} 月" // i18n-allow: zh date label
+            a.year == b.year -> "$year${a.monthValue}–${b.monthValue} 月" // i18n-allow: zh date label
+            else -> "${a.year} 年 ${a.monthValue} 月–${b.year} 年 ${b.monthValue} 月" // i18n-allow: zh date label
         }
     }
     is MemoryDeckSpan.Days -> {
-        val year = if (span.month.year == today.year) "" else "${span.month.year} 年 "
+        val year = if (span.month.year == today.year) "" else "${span.month.year} 年 " // i18n-allow: zh date label
         val days = if (span.firstDay == span.lastDay) "${span.firstDay}" else "${span.firstDay}–${span.lastDay}"
-        "$year${span.month.monthValue} 月 $days 日"
+        "$year${span.month.monthValue} 月 $days 日" // i18n-allow: zh date label
     }
 }
 

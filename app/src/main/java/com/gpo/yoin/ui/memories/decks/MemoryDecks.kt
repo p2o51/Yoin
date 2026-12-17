@@ -1,9 +1,7 @@
 package com.gpo.yoin.ui.memories.decks
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -864,7 +862,7 @@ private fun EndHint(m: Month, l: DeckLayout, tint: CardColors, motion: MemoryDec
     LaunchedEffect(isArmed) {
         if (isArmed && !motion.closing) {
             pop.snapTo(0f)
-            pop.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), initialVelocity = 1.4f)
+            pop.animateTo(0f, YoinMotion.memoryFoldHintPopSpring(), initialVelocity = 1.4f)
         }
     }
     val last = m.cards.lastIndex
