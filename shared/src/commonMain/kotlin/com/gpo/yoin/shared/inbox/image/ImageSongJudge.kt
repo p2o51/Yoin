@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.inbox.image
 
 import com.gpo.yoin.shared.transfer.TrackMatcher
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * What a name read off an Inbox picture comes to in the listener's accounts (YOI-97): Android's verdicts and search
@@ -61,25 +62,35 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
 
     /**
      * Each candidate's best answer across [accounts] (in order): the first [ImageVerdict.Found] stops the search, a
-     * [ImageVerdict.Review] beats a [ImageVerdict.NotFound]. [judgeIn] judges one candidate in one account (null, or
-     * a throw: that account couldn't be asked). Null for a candidate no account answered; null for the whole list
-     * when no account answered at all (the check is left for later). Throws only on cancellation.
+     * [ImageVerdict.Review] beats a [ImageVerdict.NotFound]. [judgeIn] judges one candidate in one account (null, a
+     * throw, or no answer in [timeoutMs]: that account couldn't be asked; after a null or a timeout it isn't asked
+     * about the rest of the list either). Null for a candidate no account answered; null for the whole list when no
+     * account answered at all (the check is left for later). Throws only on cancellation.
      */
     suspend fun <A, T> find(
         candidates: List<SongCandidate>,
         accounts: List<A>,
+        timeoutMs: Long = ACCOUNT_TIMEOUT_MS,
         judgeIn: suspend (A, SongCandidate) -> JudgedSong<T>?,
     ): List<Pair<A, JudgedSong<T>>?>? {
         if (accounts.isEmpty()) return null
         var answered = false
+        // An account that couldn't be asked (offline, signed out, too slow) isn't waited on again for each name.
+        val down = HashSet<Int>()
         val songs = candidates.map { candidate ->
             var best: Pair<A, JudgedSong<T>>? = null
-            for (account in accounts) {
+            for ((i, account) in accounts.withIndex()) {
+                if (i in down) continue
                 val judged = try {
-                    judgeIn(account, candidate)
+                    // Null: no answer in time, or no account to ask (no source for it): not waited on again.
+                    withTimeoutOrNull(timeoutMs) { judgeIn(account, candidate) } ?: run {
+                        down += i
+                        null
+                    }
                 } catch (c: CancellationException) {
                     throw c
                 } catch (_: Exception) {
+                    // A search that failed (offline fails fast; one odd name may fail alone): this name only.
                     null
                 } ?: continue
                 answered = true
@@ -160,6 +171,9 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
     companion object {
         /** How many of a search's songs are weighed. */
         const val SEARCH_DEPTH = 8
+
+        /** How long one account gets to answer for one name before it counts as not reached. */
+        const val ACCOUNT_TIMEOUT_MS = 15_000L
 
         private const val TITLE_SURE = 0.9
         private const val TITLE_NEAR = 0.75

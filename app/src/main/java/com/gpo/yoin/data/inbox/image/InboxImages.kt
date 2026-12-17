@@ -24,10 +24,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Screenshots and photos in the Inbox (YOI-97, the Inbox as a junk drawer). Each one shared in, picked or pasted is
@@ -50,6 +52,13 @@ class InboxImages(
     private val sweepDelayMs: Long = GRACE_MS + 1_000L,
     /** Whether Yoin is on screen: a picture left for Gemini Nano while it wasn't is read when it is again. */
     private val onScreen: Flow<Boolean> = flowOf(true),
+    /**
+     * When a look-up no account answered is worth trying again: the network back, the account in use changed or
+     * reconnected, an account added.
+     */
+    private val lookupsAgain: Flow<Any?> = emptyFlow(),
+    /** How long the names of one picture are looked for before the look-up counts as not reached. */
+    private val lookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
 ) {
     /** A picture handed in: its display [name] and [mimeType] as the app gave them, and how to read it. */
     class SharedImage(
@@ -162,8 +171,11 @@ class InboxImages(
         launch { watch(this) }
         // Back on screen: what was left for Gemini Nano while Yoin wasn't (Nano answers only the app in front).
         launch { onScreen.distinctUntilChanged().collect { if (it) poke() } }
+        // The network back, an account reconnected or added: the names no account could be asked about, again.
+        launch { lookupsAgain.collect { if (repository.retryUnreachedImages()) poke() } }
         // What failed or waited last time is tried again.
         repository.retryFailedImages()
+        repository.retryUnreachedImages()
         poke()
         var retries = 0
         for (signal in work) {
@@ -174,6 +186,7 @@ class InboxImages(
                 launch {
                     delay(wait)
                     repository.retryFailedImages()
+                    repository.retryUnreachedImages()
                     poke()
                 }
             }
@@ -263,22 +276,33 @@ class InboxImages(
     }
 
     /**
-     * Picks the names out of [row]'s text and looks for them; left for later when no account answered. Left as it is
-     * (still to check) while Gemini Nano waits for Yoin to be on screen again.
+     * Picks the names out of [row]'s text and looks for them. Left as it is (still to check) while Gemini Nano waits
+     * for Yoin to be on screen again. The names are picked out once a picture and kept ([InboxImageRow.namesJson]): a
+     * look-up no account answered (offline, signed out, none at all, nothing in [lookupTimeoutMs]) keeps them as
+     * [ImageSong.UNLOOKED] ([InboxImageRow.SONGS_UNREACHED], shown) and is tried again with them, never asking the
+     * model again.
      */
     private suspend fun check(row: InboxImageRow) {
         val text = OcrText(OcrText.decode(row.linesJson)).dashesNormalized()
-        val read = names.read(text) ?: return
-        repository.setImageNamesBy(row.entryId, read.by.code)
-        val candidates = read.candidates
+        val candidates = ImageName.decode(row.namesJson) ?: run {
+            val read = names.read(text) ?: return
+            repository.setImageNames(row.entryId, read.by.code, ImageName.encode(read.candidates))
+            read.candidates
+        }
         if (candidates.isEmpty()) {
             repository.setImageSongs(row.entryId, ImageSong.encode(emptyList()))
             return
         }
-        val songs = finder.find(candidates, text.text) ?: return
+        val songs = withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, text.text) }
         // Hand-made changes since (a song saved, torn off or picked) stand.
         val before = ImageSong.decode(repository.image(row.entryId)?.songsJson).associateBy { it.key }
-        repository.setImageSongs(row.entryId, ImageSong.encode(songs.map { before[it.key]?.takeIf { b -> b.saved || b.dismissed || b.fixed } ?: it }))
+        fun ImageSong.orHandMade() = before[key]?.takeIf { b -> b.saved || b.dismissed || b.fixed } ?: this
+        if (songs == null) {
+            failedThisRound = true
+            repository.setImageUnreached(row.entryId, ImageSong.encode(candidates.map { ImageSong.unlooked(it).orHandMade() }))
+            return
+        }
+        repository.setImageSongs(row.entryId, ImageSong.encode(songs.map { it.orHandMade() }))
     }
 
     /** 重新识别: read again from the start (after 清除识别结果, or a read that failed). */
@@ -287,20 +311,25 @@ class InboxImages(
         poke()
     }
 
-    /** Its page opened: a read that failed or waited for the recognizers is tried again now. */
+    /**
+     * Its page opened: a read that failed or waited for the recognizers is tried again now, and so is a look-up no
+     * account answered.
+     */
     suspend fun opened(entryId: String) {
-        if (repository.retryImage(entryId)) poke()
+        val read = repository.retryImage(entryId)
+        val looked = repository.retryUnreachedImage(entryId)
+        if (read || looked) poke()
     }
 
     /** 清除识别结果: the text read and the songs found go; the picture stays. */
     suspend fun clear(entryId: String) = repository.clearImageReading(entryId)
 
-    /** Looks the names up again (an account added since, a search that failed). */
+    /**
+     * Looks the names up again (an account added since, a search that failed), with the names already picked out:
+     * the model isn't asked again. What was found and done by hand stays until the new answer.
+     */
     suspend fun recheck(entryId: String) {
-        val row = repository.image(entryId) ?: return
-        if (row.textState != InboxImageRow.TEXT_READ) return
-        repository.setImageSongs(entryId, null)
-        repository.image(entryId)?.let { check(it) }
+        if (repository.lookAgainImage(entryId)) poke()
     }
 
     /** Changes one song of [entryId]'s list ([change] on the one with [key]); a new one when [key] isn't there. */
@@ -454,7 +483,10 @@ class InboxImages(
         /** How long a copy outlives its entry leaving the list: the archive's Undo has had its time. */
         const val GRACE_MS: Long = 30_000L
 
-        /** How long after a failed read the worker tries again: once after each, in one run of the app. */
+        /** How long one picture's names are looked for before the look-up counts as not reached. */
+        const val LOOKUP_TIMEOUT_MS: Long = 90_000L
+
+        /** How long after a failed read or look-up the worker tries again: once after each, in one run of the app. */
         val RETRY_DELAYS: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L)
 
         /** Most watches for the recognizers in one run of the app (one that came and went keeps it from looping). */

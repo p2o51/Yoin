@@ -91,4 +91,26 @@ class ImageSongJudgeTest {
         assertEquals(listOf("YOASOBI", "の", "夜"), oneByOne.map { it.text })
         assertEquals("周杰伦晴天", WordTiles.join("周杰伦晴天", WordTiles.words("周杰伦晴天", characters = true), (0..4).toSet()))
     }
+
+    @Test
+    fun should_stopWaitingOnAnAccount_thatDoesNotAnswer() = runTest {
+        // The Fold: an account that couldn't be reached kept 查找歌曲 going forever.
+        val names = listOf("Lemon", "晴天", "海阔天空").map { SongCandidate(it, null, CandidateRule.Bracketed) }
+        val asked = mutableMapOf<String, Int>()
+        val found = judge.find(names, listOf("hung", "nav"), timeoutMs = 1_000) { account, candidate ->
+            asked[account] = (asked[account] ?: 0) + 1
+            if (account == "hung") kotlinx.coroutines.awaitCancellation()
+            JudgedSong(ImageVerdict.Found, Song(candidate.title, "x"), candidate.title, null)
+        }!!
+        assertEquals(listOf("nav", "nav", "nav"), found.map { it?.first })
+        assertEquals(1, asked["hung"], "the hung account is given up on after its first name")
+    }
+
+    @Test
+    fun should_leaveTheLookUpForLater_when_noAccountAnswersInTime() = runTest {
+        val names = listOf(SongCandidate("Lemon", null, CandidateRule.Bracketed))
+        assertNull(judge.find<String, Song>(names, listOf("hung"), timeoutMs = 1_000) { _, _ -> kotlinx.coroutines.awaitCancellation() })
+        assertNull(judge.find<String, Song>(names, listOf("signed out"), timeoutMs = 1_000) { _, _ -> null })
+        assertNull(judge.find<String, Song>(names, emptyList(), timeoutMs = 1_000) { _, _ -> null })
+    }
 }

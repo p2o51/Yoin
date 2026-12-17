@@ -285,6 +285,17 @@ interface InboxDao {
     @Query("UPDATE inbox_images SET textState = 'pending' WHERE entryId = :entryId AND (textState = 'failed' OR textState = 'waiting')")
     suspend fun retryImage(entryId: String): Int
 
+    /** The look-ups no account answered, tried again (with the names already picked out). */
+    @Query("UPDATE inbox_images SET songsState = 'pending' WHERE songsState = 'unreached'")
+    suspend fun retryUnreachedImages(): Int
+
+    @Query("UPDATE inbox_images SET songsState = 'pending' WHERE entryId = :entryId AND songsState = 'unreached'")
+    suspend fun retryUnreachedImage(entryId: String): Int
+
+    /** One picture's names looked for again (what was found and done by hand stays until the new answer). */
+    @Query("UPDATE inbox_images SET songsState = 'pending' WHERE entryId = :entryId AND textState = 'read'")
+    suspend fun lookAgainImage(entryId: String): Int
+
     @Query("SELECT * FROM inbox_images WHERE contentHash = :hash LIMIT 1")
     suspend fun imageByHash(hash: String): InboxImageRow?
 
@@ -309,7 +320,7 @@ interface InboxDao {
 
     @Query(
         "UPDATE inbox_images SET textState = :state, text = :text, linesJson = :linesJson, readAt = :at, " +
-            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
     )
     suspend fun setImageTextRow(entryId: String, state: String, text: String?, linesJson: String?, at: Long)
 
@@ -322,13 +333,13 @@ interface InboxDao {
     @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE entryId = :entryId")
     suspend fun setImageSongs(entryId: String, state: String, songsJson: String?, at: Long)
 
-    @Query("UPDATE inbox_images SET namesBy = :namesBy WHERE entryId = :entryId")
-    suspend fun setImageNamesBy(entryId: String, namesBy: String?)
+    @Query("UPDATE inbox_images SET namesBy = :namesBy, namesJson = :namesJson WHERE entryId = :entryId")
+    suspend fun setImageNames(entryId: String, namesBy: String?, namesJson: String?)
 
     /** 清除识别结果: back to not read, so it is read again (or left, if the listener only wanted it gone). */
     @Query(
         "UPDATE inbox_images SET textState = :state, text = NULL, linesJson = NULL, readAt = NULL, " +
-            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
     )
     suspend fun clearImageReadingRow(entryId: String, state: String)
 

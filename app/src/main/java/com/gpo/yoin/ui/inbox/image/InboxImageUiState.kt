@@ -6,8 +6,11 @@ import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.ui.inbox.InboxImageReading
 
-/** What a name read off the picture came to (research: every one shows, none dropped quietly). */
-enum class ImageSongState { Found, Review, NotFound }
+/**
+ * What a name read off the picture came to (research: every one shows, none dropped quietly); [Unlooked]: not looked
+ * for yet (no account could be asked).
+ */
+enum class ImageSongState { Found, Review, NotFound, Unlooked }
 
 /**
  * One name read off the picture and the song it is ([title] … [coverUrl] when one was found). [candidate] the
@@ -28,8 +31,11 @@ data class ImageSongUi(
     val fixed: Boolean,
     val lines: List<Int>,
 ) {
-    val canSave: Boolean get() = state != ImageSongState.NotFound
+    val canSave: Boolean get() = state == ImageSongState.Found || state == ImageSongState.Review
 }
+
+/** Why the names couldn't be looked for: no account here, the one in use needs signing in again, or none answered. */
+enum class ImageLookupTrouble { NoAccount, Reconnect, Unreachable }
 
 /** A song a search turned up (the search field, 选词搜索, 改): in [profileId]'s account. */
 @Immutable
@@ -101,6 +107,8 @@ data class InboxImageScreenState(
     val clipboardPrompt: String? = null,
     /** Who picked the names out of the text; null until it has been done. */
     val namesBy: NamesBy? = null,
+    /** [InboxImageReading.Unreached]: why, for the way on under the names (Look again, Reconnect). */
+    val lookupTrouble: ImageLookupTrouble? = null,
     /** 全部收进歌单 is getting the songs ready (looking for them in the account in use). */
     val addingAll: Boolean = false,
     /** Playlists can be picked here (the page has the Add to playlist sheet). */
@@ -115,6 +123,7 @@ data class InboxImageScreenState(
     val found: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Found }
     val review: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Review }
     val notFound: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.NotFound }
+    val unlooked: List<ImageSongUi> get() = songs.filter { it.state == ImageSongState.Unlooked }
 
     /** The lines under songs found: faintly underlined on the picture. */
     val matchedLines: Set<Int> get() = found.flatMapTo(HashSet()) { it.lines }

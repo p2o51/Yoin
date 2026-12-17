@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.inbox
 
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.ui.inbox.image.ImageLookupTrouble
+import com.gpo.yoin.ui.inbox.image.InboxImageViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,5 +53,28 @@ class InboxImageReadingTest {
         val done = row(InboxImageRow.TEXT_READ, InboxImageRow.SONGS_CHECKED, songs)
         assertEquals(InboxImageReading.Done, imageReadingOf(done))
         assertEquals(InboxImageReading.Done, imageUi(done) { null }.reading)
+    }
+
+    @Test
+    fun should_showTheNamesNotLookedFor_when_noAccountCouldBeAsked() {
+        val names = ImageSong.encode(
+            listOf(
+                ImageSong("haikuo", "海阔天空", "Beyond", ImageSong.UNLOOKED),
+                ImageSong("qingtian", "晴天", "周杰伦", ImageSong.UNLOOKED),
+            ),
+        )
+        val unreached = row(InboxImageRow.TEXT_READ, InboxImageRow.SONGS_UNREACHED, names)
+        val ui = imageUi(unreached) { null }
+        assertEquals(InboxImageReading.Unreached, ui.reading)
+        assertFalse("no spinner: it waits for an account", ui.reading.working)
+        assertEquals(listOf("海阔天空", "晴天"), ui.names)
+        assertTrue(ui.stickers.isEmpty())
+    }
+
+    @Test
+    fun should_sayWhyTheNamesWerentLookedFor() {
+        assertEquals(ImageLookupTrouble.NoAccount, InboxImageViewModel.lookupTrouble(noAccount = true, needsReconnect = false))
+        assertEquals(ImageLookupTrouble.Reconnect, InboxImageViewModel.lookupTrouble(noAccount = false, needsReconnect = true))
+        assertEquals(ImageLookupTrouble.Unreachable, InboxImageViewModel.lookupTrouble(noAccount = false, needsReconnect = false))
     }
 }

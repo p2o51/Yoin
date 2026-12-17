@@ -123,6 +123,7 @@ interface InboxImageActions {
     fun clearReading() {}
     fun reread() {}
     fun lookAgain() {}
+    fun reconnect() {}
     fun archive() {}
     fun addAllToPlaylist() {}
 }
@@ -399,9 +400,30 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
         Spacer(Modifier.height(12.dp))
         Text(quiet, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
-    if (state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
-        Spacer(Modifier.height(4.dp))
-        QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
+    // The names read but not looked for (no account could be asked): the names, then the way on.
+    val unlooked = state.unlooked
+    if (unlooked.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        unlooked.forEach { song -> NotFoundRow(song, actions) }
+    }
+    when (state.lookupTrouble) {
+        ImageLookupTrouble.NoAccount -> {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.inbox_image_no_account), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+        ImageLookupTrouble.Reconnect -> {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.home_account_reconnect_needed), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            QuietButton(YoinSymbols.Refresh, stringResource(R.string.home_account_reconnect), onClick = actions::reconnect)
+        }
+        ImageLookupTrouble.Unreachable -> {
+            Spacer(Modifier.height(4.dp))
+            QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
+        }
+        null -> if (state.reading == InboxImageReading.Done && state.songs.isNotEmpty() && found.isEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            QuietButton(YoinSymbols.Refresh, stringResource(R.string.inbox_image_look_again), onClick = actions::lookAgain)
+        }
     }
     if (!wordsFirst) {
         Spacer(Modifier.height(16.dp))

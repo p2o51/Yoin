@@ -104,6 +104,8 @@ data class InboxImageUi(
     val reading: InboxImageReading,
     val stickers: List<InboxStickerUi> = emptyList(),
     val reviewCount: Int = 0,
+    /** [InboxImageReading.Unreached]: the names picked out, not looked for yet. */
+    val names: List<String> = emptyList(),
 ) {
     /** Height over width, kept within what a scrapbook piece shows (a long screenshot shows its top). */
     val aspect: Float get() = if (width <= 0 || height <= 0) 1f else (height.toFloat() / width).coerceIn(0.6f, 1.35f)
@@ -122,6 +124,9 @@ enum class InboxImageReading {
 
     /** Read; songs found, likely, or none. */
     Done,
+
+    /** The names are picked out, but no account could be asked (offline, signed out, none): tried again later. */
+    Unreached,
 
     /** No text in it (a photo): Google Lens is the way in. */
     NoText,
@@ -143,7 +148,11 @@ internal fun imageReadingOf(row: InboxImageRow): InboxImageReading = when (row.t
     InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
     InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
     InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
-    else -> if (row.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Looking else InboxImageReading.Done
+    else -> when (row.songsState) {
+        InboxImageRow.SONGS_PENDING -> InboxImageReading.Looking
+        InboxImageRow.SONGS_UNREACHED -> InboxImageReading.Unreached
+        else -> InboxImageReading.Done
+    }
 }
 
 /** A song found in a picture, stuck on its corner. */
@@ -177,6 +186,7 @@ internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxIm
             )
         },
         reviewCount = songs.count { it.state == ImageSong.REVIEW },
+        names = if (reading == InboxImageReading.Unreached) songs.map { it.candidateTitle } else emptyList(),
     )
 }
 

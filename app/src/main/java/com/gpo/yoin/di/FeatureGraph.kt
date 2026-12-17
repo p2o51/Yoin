@@ -65,8 +65,11 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -540,6 +543,15 @@ internal class FeatureGraph(
             ),
             onScreen = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
                 .map { it.isAtLeast(Lifecycle.State.STARTED) },
+            // A look-up no account answered, tried again: the network back (and Yoin back on screen, as artwork is),
+            // the account in use switched or reconnected, its credentials renewed, an account added or removed.
+            lookupsAgain = merge(
+                com.gpo.yoin.ui.component.ArtworkRetrySignal.generation.drop(1),
+                profiles.activeSource.map { it != null }.distinctUntilChanged().drop(1),
+                profiles.activeProfileId.drop(1),
+                profiles.credentialsRevision.drop(1),
+                profiles.profiles.map { list -> list.map { it.id }.toSet() }.distinctUntilChanged().drop(1),
+            ),
         ).also { it.start(scope) }
     }
 

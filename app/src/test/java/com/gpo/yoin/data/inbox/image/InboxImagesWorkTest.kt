@@ -22,8 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -80,10 +82,29 @@ class InboxImagesWorkTest {
         fakeLibrary.searchResults = SearchResults(tracks = listOf(testTrack(id = MediaId.subsonic("lemon"), title = "Lemon", artist = "米津玄師")))
     }
 
+    /** How the account answers: reached, not reached (no source: signed out, offline), or never (a hung search). */
+    private enum class Reach { Yes, No, Hangs }
+
+    @Volatile
+    private var reach = Reach.Yes
+
     private val accounts = object : InboxAccounts {
         override suspend fun profiles(): List<Profile> = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC))
         override fun activeProfileId(): String = "nav"
-        override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = block(nav)
+        override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = when (reach) {
+            Reach.Yes -> block(nav)
+            Reach.No -> null
+            Reach.Hangs -> awaitCancellation()
+        }
+    }
+
+    private val lookupsAgain = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+    /** Nano, counted: it names Lemon by 米津玄師. */
+    private val namesAsked = AtomicInteger()
+    private val lemonNano = SongNameModel {
+        namesAsked.incrementAndGet()
+        NamesAnswer.Named(listOf(AiSongName("Lemon", "米津玄師", null)))
     }
 
     private val reader = object : InboxTextReader {
@@ -113,10 +134,13 @@ class InboxImagesWorkTest {
             dir = tmp.newFolder(),
             repository = repository,
             reader = reader,
-            finder = ImageSongFinder(accounts),
+            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
             names = names,
             onScreen = onScreen,
+            lookupsAgain = lookupsAgain,
         ).also { it.start(scope) }
+
+    private suspend fun state(id: String) = repository.image(id)?.songsState
 
     @Test
     fun should_leaveAPictureForNano_whileYoinIsOffScreen_andReadItWhenYoinIsBack() = runBlocking {
@@ -151,5 +175,67 @@ class InboxImagesWorkTest {
         val read = repository.image(id)!!
         assertEquals(InboxImageRow.SONGS_CHECKED, read.songsState)
         assertEquals(NamesBy.Rules.code, read.namesBy)
+    }
+
+    // ---- A look-up no account answered (the Fold: 查找歌曲 forever, Nano asked again on every new picture) ----
+
+    @Test
+    fun should_showTheNamesNotLookedFor_when_noAccountAnswers_andLookAgainWithoutAskingNano() = runBlocking {
+        reach = Reach.No
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        waitFor("left as not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        val unreached = repository.image(id)!!
+        val names = ImageSong.decode(unreached.songsJson)
+        assertEquals(listOf("Lemon" to "米津玄師"), names.map { it.candidateTitle to it.candidateArtist })
+        assertEquals(listOf(ImageSong.UNLOOKED), names.map { it.state })
+        assertEquals(NamesBy.Device.code, unreached.namesBy)
+        assertEquals(1, namesAsked.get())
+
+        // More pictures in: the one not reached isn't asked of Nano again.
+        keepRead(listOf(OcrLine("晴天 - 周杰伦", 40, 100, 600, 140)))
+        images.poke()
+        waitFor("the new picture asked") { namesAsked.get() == 2 }
+        assertEquals(InboxImageRow.SONGS_UNREACHED, state(id))
+
+        // The network back: looked for again with the names kept.
+        reach = Reach.Yes
+        lookupsAgain.emit(Unit)
+        waitFor("found once the account answers") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(listOf(ImageSong.FOUND), ImageSong.decode(repository.image(id)!!.songsJson).map { it.state })
+        assertEquals("Nano isn't asked again for names already known", 2, namesAsked.get())
+
+        // 再找一次: the names kept, Nano not asked.
+        images.recheck(id)
+        waitFor("looked for again") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(2, namesAsked.get())
+    }
+
+    @Test
+    fun should_giveUpWaitingOnAHungSearch_andTryAgainWhenThePageOpens() = runBlocking {
+        reach = Reach.Hangs
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        waitFor("not reached after the time out") { state(id) == InboxImageRow.SONGS_UNREACHED }
+
+        reach = Reach.Yes
+        images.opened(id)
+        waitFor("found when its page opens") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(1, namesAsked.get())
+    }
+
+    @Test
+    fun should_keepWhatWasDoneByHand_when_aLookUpFails() = runBlocking {
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        waitFor("found") { state(id) == InboxImageRow.SONGS_CHECKED }
+        val key = ImageSong.decode(repository.image(id)!!.songsJson).single().key
+        images.updateSong(id, key) { it?.copy(saved = true) }
+
+        reach = Reach.No
+        images.recheck(id)
+        waitFor("not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        val kept = ImageSong.decode(repository.image(id)!!.songsJson).single()
+        assertTrue("saved by hand, still the song found", kept.saved && kept.found)
     }
 }

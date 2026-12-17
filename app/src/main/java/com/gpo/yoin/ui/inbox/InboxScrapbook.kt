@@ -445,6 +445,8 @@ private fun ImageCaption(row: InboxRowUi, image: InboxImageUi, now: Long) {
         InboxImageReading.Downloading -> stringResource(R.string.inbox_image_downloading)
         InboxImageReading.NoText -> stringResource(R.string.inbox_image_no_text)
         InboxImageReading.NotRead -> stringResource(R.string.inbox_image_not_read)
+        // The names read, not looked for yet (no account could be asked): the page has them and Look again.
+        InboxImageReading.Unreached -> image.names.joinToString(" · ").ifEmpty { stringResource(R.string.inbox_image_no_song) }
         InboxImageReading.Done -> when {
             image.stickers.isNotEmpty() -> pluralStringResource(R.plurals.inbox_image_found, image.stickers.size, image.stickers.size)
             image.reviewCount > 0 -> pluralStringResource(R.plurals.inbox_image_review_count, image.reviewCount, image.reviewCount)
