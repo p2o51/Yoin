@@ -778,7 +778,7 @@ Checklist and findings (VoiceOver = what Compose desktop hands macOS's accessibi
 | Bar cover + arrow (panel toggle) | no name (a picture and an arrow) | "Open / Close lyrics, About and Note", Button, focus ring |
 | Score ring | named, gesture only | an adjustable 0–10 in tenths (VoiceOver can rate without the hold), read as "Score 8.6", Clear score as an action |
 | Heart | named, gesture only | Button with a click action; Add to playlist in its right-click menu (YOI-61) |
-| Volume, song position | no semantics | sliders ("Volume" 64 %, "Song position" 1:00 / 4:07) that VoiceOver can set |
+| Volume, song position | no semantics | sliders read in percent and seconds ("Volume" 64, "Song position" 60 of 0–247; macOS reads a slider value as a whole number, so 0..1 read as 0 / 1), stateDescription "64%" / "1:00 of 4:07", VoiceOver increment / decrement step 5 % / 5 s (`sliderSemantics`' `onStep`: JBR's actions 0 / 1 are click / long click); the wave indicator's own 0..1 node is cleared |
 | Rail covers (collapsed: covers only) | no name | "Title, Artist / Playlist / Artist", selected when open, "Playing", Play as an action, focus ring |
 | Chips (Library filters, Appearance, Streaming quality) | text only | Tab role with selected state, focus ring |
 | Panel tabs (Lyrics / About / Note) | text only | Tab role, selected |

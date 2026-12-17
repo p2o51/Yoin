@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
@@ -198,7 +199,9 @@ fun WaveProgressBar(
         }
         LinearWavyProgressIndicator(
             progress = indicatorProgress,
-            modifier = Modifier.fillMaxWidth().height(SeekTouchHeight).align(Alignment.Center)
+            // Drawing only: the caller's slider semantics speak for the bar (the indicator's own 0..1 progress node read
+            // as 0 or 1 to VoiceOver, a second, unlabelled control inside the slider).
+            modifier = Modifier.clearAndSetSemantics {}.fillMaxWidth().height(SeekTouchHeight).align(Alignment.Center)
                 .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) },
             color = progressColor,
             trackColor = trackColor.copy(alpha = 0.22f),
