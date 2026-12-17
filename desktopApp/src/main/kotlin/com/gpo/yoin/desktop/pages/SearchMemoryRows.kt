@@ -1,6 +1,5 @@
 package com.gpo.yoin.desktop.pages
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +56,7 @@ import com.gpo.yoin.desktop.res.mem_switch_title
 import com.gpo.yoin.desktop.res.memory_ledger_from
 import com.gpo.yoin.desktop.res.memory_ledger_unknown_song
 import com.gpo.yoin.desktop.res.search_filter_memories
-import com.gpo.yoin.desktop.shell.Chip
+import com.gpo.yoin.desktop.shell.TabChip
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.search.SearchFilter
@@ -110,7 +109,7 @@ fun SearchFilterChips(filters: List<SearchFilter>, selected: SearchFilter, modif
     FlowRow(modifier.testTag(SearchTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         filters.forEach { f ->
             Box(Modifier.testTag(SearchTags.filter(f))) {
-                Chip(stringResource(f.label()), f == selected) { onSelect(f) }
+                TabChip(stringResource(f.label()), f == selected) { onSelect(f) }
             }
         }
     }
@@ -126,7 +125,7 @@ private fun SearchFilter.label() = when (this) {
 }
 
 /**
- * Note and memory hits, one card each (the Memories chip lists them all; All its first few): what it is (your note at
+ * Note and memory hits, one row each (the Memories chip lists them all; All its first few): what it is (your note at
  * its second, or the memory's title and score), the song or album, the words with the hit marked, and whose account it
  * was written in when not the one in use. A click opens it ([searchHitOpen] → [openSearchHit]).
  */
@@ -157,14 +156,13 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
     val otherAccount = note?.isOtherAccount ?: memory?.isOtherAccount ?: false
     val owner = note?.profileId ?: memory?.album?.profileId
     val opens = open != SearchHitOpen.None
-    // The score and the note's second: tertiary where it reads on the row (light), else the row's own ink (dark, where
-    // the container is light and tertiary a pale tint on it).
-    val figure = remember(c.tertiary, c.primaryContainer, c.onPrimaryContainer) { readableOn(c.tertiary, c.primaryContainer, c.onPrimaryContainer) }
+    // A plain row on the page, like the song rows above it (Android's search tiles have no card). The score and the
+    // note's second in primary where it reads on the page, else the text's own ink.
+    val figure = remember(c.primary, c.surfaceContainerLowest, c.onSurface) { readableOn(c.primary, c.surfaceContainerLowest, c.onSurface) }
     Row(
         Modifier.widthIn(max = 760.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).testTag(SearchTags.hit(tile.key))
-            .background(c.primaryContainer)
             .desktopClickable(enabled = opens, hand = opens, onClickLabel = name) { openSearchHit(app, open, hits.songs) }
-            .padding(12.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
         CoverImage(
@@ -183,7 +181,7 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
                         memory.title?.let { title ->
                             Text(
                                 title, style = MaterialTheme.typography.labelMedium,
-                                color = c.onPrimaryContainer.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                             )
                         }
                         rating?.let {
@@ -193,12 +191,12 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
                     }
                 }
             }
-            Text(name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             (note?.fragment ?: memory?.fragment)?.let { f ->
-                Text(marked(f, c.onPrimaryContainer), style = MaterialTheme.typography.bodyMedium, color = c.onPrimaryContainer, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(marked(f, c.onSurface), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
             if (otherAccount && owner != null) {
-                Text(stringResource(Res.string.memory_ledger_from, from(owner)), style = MaterialTheme.typography.labelSmall, color = c.onPrimaryContainer.copy(alpha = 0.75f), modifier = Modifier.padding(top = 4.dp))
+                Text(stringResource(Res.string.memory_ledger_from, from(owner)), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -206,8 +204,7 @@ private fun MemoryHitRow(app: YoinApp, tile: SearchPageTile, hits: SearchHits, o
 
 /**
  * A hit's words with the part the query met marked (UTF-16 offsets, :shared's): in the row's own [ink], heavier, on a
- * marker of that ink. The row is primaryContainer in both themes, so `primary` read as a pale tint on it in dark; the
- * row's ink keeps the mark as readable as the words around it in light and dark alike.
+ * marker of that ink, so the mark reads as well as the words around it in light and dark alike.
  */
 @Composable
 private fun marked(f: SearchFragment, ink: androidx.compose.ui.graphics.Color): AnnotatedString =
