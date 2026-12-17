@@ -44,7 +44,21 @@ class QueueNextFromLabelTest {
             "cmp_queue_next_from_playlist",
             queueNextFromLabel(ActivityContext.Playlist(playlistId = "p", playlistName = "Mix"), named)
         )
+        assertEquals(
+            "cmp_queue_next_from_blend",
+            queueNextFromLabel(ActivityContext.Blend(blendId = "b", blendName = "Late Night Blend"), named)
+        )
         assertEquals("cmp_queue_next_up", queueNextFromLabel(ActivityContext.None, named))
+    }
+
+    @Test
+    fun should_nameTheBlend_when_readingTheRealStringAndHeader() {
+        val blend = ActivityContext.Blend(blendId = "b1", blendName = "Late Night Blend")
+
+        assertEquals("Next from: Late Night Blend", queueNextFromLabel(blend, real))
+        assertEquals("Next from: Late Night Blend", queueNextFromLabel(blend, null))
+        assertEquals("Late Night Blend", queuePlayingFrom(blend))
+        assertEquals("PLAYING FROM BLEND", real.getString(com.gpo.yoin.R.string.np_from_blend))
     }
 
     @Test

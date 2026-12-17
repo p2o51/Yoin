@@ -21,6 +21,7 @@ internal enum class PlaybackBackend {
     NONE,
     LOCAL,
     SPOTIFY_REMOTE,
+    BLEND,
 }
 
 /**

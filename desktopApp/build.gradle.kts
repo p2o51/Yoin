@@ -256,6 +256,10 @@ tasks.test {
     systemProperty("yoin.shots", providers.gradleProperty("yoin.shots").getOrElse(layout.buildDirectory.dir("ui-shots").get().asFile.absolutePath))
     // -Pyoin.vlcDir=<libVLC folder>: VlcSmokeTest plays a real file through it (the Windows CI job; skipped without).
     providers.gradleProperty("yoin.vlcDir").orNull?.let { systemProperty("yoin.vlcDir", it) }
+    // -Pyoin.singE2E=<audio file> (a Mac, with -Pyoin.macPlayerLib=<libYoinMacPlayer.dylib>): DesktopSingEndToEndTest
+    // separates it with the real Core ML model and reports the ready time and the real-time factor (skipped without).
+    listOf("yoin.singE2E", "yoin.macPlayerLib").forEach { k -> providers.gradleProperty(k).orNull?.let { systemProperty(k, it) } }
+    systemProperty("yoin.singModelZip", rootProject.layout.projectDirectory.file("iosApp/OnDemandResources/LyraSingLite.mlpackage.zip").asFile.absolutePath)
 }
 
 compose.resources {
@@ -285,6 +289,8 @@ val copyMacPlayer by tasks.registering(Copy::class) {
     onlyIf { mac }
     dependsOn(buildMacPlayer)
     from(macPlayerDir.file(".build/release/libYoinMacPlayer.dylib"))
+    // Sing's model (Lyra-Sing-Lite, Core ML): iOS's package, pinned by its SHA-256 in player/sing/MacSeparationModel.kt.
+    from(rootProject.layout.projectDirectory.file("iosApp/OnDemandResources/LyraSingLite.mlpackage.zip"))
     into(appResources.map { it.dir("macos-arm64") })
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyMacPlayer) }

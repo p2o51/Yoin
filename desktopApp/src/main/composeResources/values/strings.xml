@@ -636,6 +636,7 @@
     <!-- Accessibility and key-cap words (Mac 0.8 WP9) -->
     <string name="a11y_playing">Playing</string>
     <string name="a11y_position">Song position</string>
+    <string name="a11y_position_value">%1$s of %2$s</string>
     <string name="a11y_score">Score</string>
     <string name="kc_space">Space</string>
     <string name="kc_click">Click</string>

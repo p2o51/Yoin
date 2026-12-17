@@ -9,11 +9,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,8 +51,8 @@ import kotlin.test.assertTrue
 
 /**
  * Mac 0.8 WP9: what VoiceOver and the keyboard get from the bar. Every control you can click has a name; the score ring,
- * the volume and the song's position are adjustable (VoiceOver can rate without the hold); the heart's long press is
- * an action; Tab moves focus onto the bar's keys.
+ * the volume and the song's position are adjustable (VoiceOver can rate without the hold), the volume and the position
+ * read in percent and seconds and step 5 % / 5 s; the heart's long press is an action; Tab moves focus onto the bar's keys.
  */
 @OptIn(ExperimentalTestApi::class)
 class AccessibilityUiTest {
@@ -127,22 +132,79 @@ class AccessibilityUiTest {
         assertEquals(null, app.ratingOf(item))
     }
 
+    private fun SemanticsNodeInteractionsProvider.sliders() =
+        onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).fetchSemanticsNodes()
+            .associateBy { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() }
+
+    private fun SemanticsNodeInteractionsProvider.slider(name: String) = sliders().getValue(name).config
+
+    private fun SemanticsConfiguration.act(key: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>) = this[key].action!!()
+
     @Test
-    fun should_adjustVolumeAndPosition_when_setFromVoiceOver() = runDesktopComposeUiTest(1280, 300) {
+    fun should_readVolumeAndPositionInUnitsVoiceOverCanSay_when_theBarIsShown() = runDesktopComposeUiTest(1280, 300) {
         mainClock.autoAdvance = false
         val (app, _) = app()
         setContent { Bar(app) }
         mainClock.advanceTimeBy(400)
-        val sliders = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).fetchSemanticsNodes()
-        val byName = sliders.associateBy { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() }
+        val byName = sliders()
         assertTrue("Volume" in byName.keys && "Song position" in byName.keys && byName.keys.any { it?.contains("rate", ignoreCase = true) == true }, "sliders: ${byName.keys}")
-        assertEquals("1:00 / 4:07", byName.getValue("Song position").config.getOrNull(SemanticsProperties.StateDescription))
-        runOnUiThread { byName.getValue("Volume").config[SemanticsActions.SetProgress].action!!(0.3f) }
+        // macOS reads a slider's value as a whole number: percent and seconds, not a 0..1 fraction.
+        val volume = slider("Volume")
+        assertEquals(ProgressBarRangeInfo(60f, 0f..100f, steps = 19), volume.getOrNull(SemanticsProperties.ProgressBarRangeInfo))
+        assertEquals("60%", volume.getOrNull(SemanticsProperties.StateDescription))
+        val position = slider("Song position")
+        assertEquals(ProgressBarRangeInfo(60f, 0f..247f), position.getOrNull(SemanticsProperties.ProgressBarRangeInfo))
+        assertEquals("1:00 of 4:07", position.getOrNull(SemanticsProperties.StateDescription))
+        // The wave indicator inside the seek bar is drawing only: no second, unnamed 0..1 progress node.
+        val progressNodes = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes()
+        val unnamed = progressNodes.filter { it.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty() }
+        assertTrue(unnamed.isEmpty(), "progress nodes without a name: ${unnamed.map { it.config }}")
+    }
+
+    @Test
+    fun should_adjustVolumeAndPosition_when_setOrSteppedFromVoiceOver() = runDesktopComposeUiTest(1280, 300) {
+        mainClock.autoAdvance = false
+        val (app, _) = app()
+        setContent { Bar(app) }
+        mainClock.advanceTimeBy(400)
+        runOnUiThread { slider("Volume")[SemanticsActions.SetProgress].action!!(30f) }
         mainClock.advanceTimeBy(400)
         assertEquals(0.3f, app.playback.value.volume, 0.001f)
-        runOnUiThread { byName.getValue("Song position").config[SemanticsActions.SetProgress].action!!(0.5f) }
+        assertEquals("30%", slider("Volume").getOrNull(SemanticsProperties.StateDescription))
+        // VoiceOver's increment / decrement (JBR performs the first and second actions: click, long click): 5 % a step.
+        runOnUiThread { slider("Volume").act(SemanticsActions.OnClick) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(0.35f, app.playback.value.volume, 0.001f)
+        runOnUiThread { slider("Volume").act(SemanticsActions.OnLongClick) }
+        mainClock.advanceTimeBy(400)
+        runOnUiThread { slider("Volume").act(SemanticsActions.OnLongClick) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(0.25f, app.playback.value.volume, 0.001f)
+
+        runOnUiThread { slider("Song position")[SemanticsActions.SetProgress].action!!(123.5f) }
         mainClock.advanceTimeBy(400)
         assertEquals(123_500L, app.playback.value.positionMs)
+        assertEquals("2:03 of 4:07", slider("Song position").getOrNull(SemanticsProperties.StateDescription))
+        // 5 s a step.
+        runOnUiThread { slider("Song position").act(SemanticsActions.OnClick) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(128_500L, app.playback.value.positionMs)
+        runOnUiThread { slider("Song position").act(SemanticsActions.OnLongClick) }
+        mainClock.advanceTimeBy(400)
+        runOnUiThread { slider("Song position").act(SemanticsActions.OnLongClick) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(118_500L, app.playback.value.positionMs)
+    }
+
+    @Test
+    fun should_namePositionInChinese_when_theLocaleIsChinese() = runDesktopComposeUiTest(1280, 300) {
+        Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+        mainClock.autoAdvance = false
+        val (app, _) = app()
+        setContent { Bar(app) }
+        mainClock.advanceTimeBy(400)
+        assertEquals("1:00，共 4:07", slider("播放位置").getOrNull(SemanticsProperties.StateDescription))
+        assertEquals("60%", slider("音量").getOrNull(SemanticsProperties.StateDescription))
     }
 
     @Test

@@ -218,7 +218,8 @@ class SpotifyBackgroundUiTest {
         setContent { Harness(false) { SpotifyDevicesCard(r.app, r.spotify) } }
         until("devices") { r.spotify.devices.value.loaded }
         frames()
-        onNodeWithText("Play on this Mac").assertExists()
+        // The row is named for the host (the hidden start itself runs through the fake host on any OS).
+        onNodeWithText(if (com.gpo.yoin.desktop.DesktopOs.isMac) "Play on this Mac" else "Play on this PC").assertExists()
         assertTrue(onAllNodes(hasTestTag(SpotifyTags.OPEN_SPOTIFY)).fetchSemanticsNodes().isEmpty())
         shoot("spotify-devices-play-here-light")
         onNodeWithTag(SpotifyTags.PLAY_HERE).performMouseInput { moveTo(center); press(); release() }

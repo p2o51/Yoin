@@ -443,6 +443,9 @@
     <string name="labs_greetings_detail">Generate greetings based on recent activity</string>
     <string name="labs_about_followups_title">Suggested questions</string>
     <string name="labs_about_followups_detail">Follow-up questions from About</string>
+    <string name="labs_blend_title" translatable="false">Yoin Blend</string>
+    <string name="labs_blend_summary">Combine songs and playlists from Apple Music and self-hosted servers (Navidrome / Subsonic) in a standalone Blend tab in Library.</string>
+    <string name="labs_blend_note">Spotify is not supported yet due to client playback restrictions.</string>
     <string name="nano_diag_title">Gemini Nano diagnostics</string>
     <string name="nano_diag_entry_detail">Check model availability and run a test</string>
     <string name="nano_diag_intro">Check Gemini Nano availability and system components on this device, or troubleshoot why a supported device shows unavailable.</string>

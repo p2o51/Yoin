@@ -20,6 +20,8 @@ internal class MusicKitEndGate {
         private set
     var startItem: MusicKitItemIdentity? = null
         private set
+    val hasCandidate: Boolean
+        get() = candidate != null
 
     private var expectedCatalogIds = emptyList<String>()
     private val retiredIds = mutableSetOf<Long>()
@@ -115,30 +117,45 @@ internal class MusicKitEndGate {
             if (!reached) return
             awaitingItem = null
         }
-        if (!known || !sample.permitProgress || !sample.repeatOff || sample.durationMs <= 0) {
-            progress = null
-            lastAdvancing = null
-            candidate = null
-            return
-        }
         val end = candidate
         if (end != null) {
-            if (item != end.item || sample.stopped || !sample.finalItem ||
+            if (!sample.permitProgress || !sample.repeatOff ||
                 sample.nowMs - end.atMs !in 0..END_SETTLE_MS
             ) {
+                progress = null
+                lastAdvancing = null
                 candidate = null
-            } else if (!sample.playing && !sample.buffering && end.queueEpoch == queueEpoch &&
-                end.commandEpoch == commandEpoch
-            ) {
+                return
+            }
+            if (item == null || sample.stopped || sample.buffering) {
+                // Transient MusicKit teardown (STOPPED / null item / re-buffering) before PAUSED settles.
+                return
+            }
+            if (!known || item != end.item || !sample.finalItem) {
+                progress = null
+                lastAdvancing = null
+                candidate = null
+                return
+            }
+            if (!sample.playing && end.queueEpoch == queueEpoch && end.commandEpoch == commandEpoch) {
                 ended = true
                 completedPositionMs = end.durationMs
                 return
             }
+        } else if (!sample.permitProgress || !sample.repeatOff) {
+            progress = null
+            lastAdvancing = null
+            return
+        } else if (item == null && sample.stopped) {
+            progress = null
+            return
+        } else if (!known) {
+            progress = null
+            lastAdvancing = null
+            return
         }
         if (sample.durationMs <= 0 || sample.positionMs < 0) {
             progress = null
-            lastAdvancing = null
-            candidate = null
             return
         }
         if (!sample.playing || sample.buffering) return
@@ -150,9 +167,10 @@ internal class MusicKitEndGate {
             return
         }
         val elapsed = previous?.let { sample.nowMs - it.atMs }
-        val advanced = previous != null && previous.item == item && elapsed != null &&
-            elapsed in 1..PROGRESS_FRESH_MS && sample.positionMs > previous.positionMs &&
-            sample.positionMs - previous.positionMs <= elapsed + POSITION_JUMP_SLACK_MS &&
+        val posDelta = previous?.let { sample.positionMs - it.positionMs }
+        val advanced = previous != null && previous.item == item && elapsed != null && posDelta != null &&
+            elapsed > 0 && posDelta > 0 &&
+            kotlin.math.abs(posDelta - elapsed) <= driftSlackMs(posDelta, maxSlackMs = DOZE_MAX_DRIFT_MS) &&
             kotlin.math.abs(sample.durationMs - previous.durationMs) <= DURATION_SLACK_MS
         progress = Progress(
             item = requireNotNull(item),
@@ -168,18 +186,28 @@ internal class MusicKitEndGate {
         if (ended || candidate != null || !permitted || awaitingItem != null) return
         if (item == null || item != finalItem) return
         val last = lastAdvancing ?: return
-        if (last.item != item || nowMs - last.atMs !in 0..PROGRESS_FRESH_MS) return
+        if (last.item != item) return
+        val elapsed = nowMs - last.atMs
         val latestAllowedPosition = last.durationMs + DURATION_SLACK_MS
-        val tailStart = (last.durationMs - END_WINDOW_MS).coerceAtLeast(0)
-        if (last.positionMs !in tailStart..latestAllowedPosition) {
-            return
-        }
         val nativeEndStart = (last.durationMs - NATIVE_END_SLACK_MS).coerceAtLeast(0)
         if (endPositionMs !in nativeEndStart..latestAllowedPosition) {
             return
         }
+        val tailStart = (last.durationMs - END_WINDOW_MS).coerceAtLeast(0)
+        val freshTailMatch = elapsed in 0..PROGRESS_FRESH_MS && last.positionMs in tailStart..latestAllowedPosition
+        val distance = endPositionMs - last.positionMs
+        // During lockscreen Doze, Handler tickers pause while offloaded audio keeps advancing;
+        // elapsedRealtime() still ticks across CPU suspend, so a real end matches 1x playback time.
+        val dozeElapsedMatch = elapsed >= 0 && distance >= 0 &&
+            kotlin.math.abs(elapsed - distance) <= driftSlackMs(distance, maxSlackMs = DOZE_MAX_DRIFT_MS)
+        if (!freshTailMatch && !dozeElapsedMatch) {
+            return
+        }
         candidate = Candidate(queueEpoch, commandEpoch, item, last.durationMs, nowMs)
     }
+
+    private fun driftSlackMs(distanceMs: Long, maxSlackMs: Long): Long =
+        (distanceMs / 50L).coerceIn(BASE_DRIFT_SLACK_MS, maxSlackMs.coerceAtLeast(BASE_DRIFT_SLACK_MS))
 
     data class Sample(
         val nowMs: Long,
@@ -212,9 +240,10 @@ internal class MusicKitEndGate {
     private data class ItemChange(val from: MusicKitItemIdentity?, val targetQueueId: Long?)
 }
 
-private const val END_WINDOW_MS = 2_000L
+private const val END_WINDOW_MS = 3_000L
 private const val NATIVE_END_SLACK_MS = 1_000L
 private const val DURATION_SLACK_MS = 2_000L
-private const val POSITION_JUMP_SLACK_MS = 500L
+private const val BASE_DRIFT_SLACK_MS = 2_000L
+private const val DOZE_MAX_DRIFT_MS = 8_000L
 private const val PROGRESS_FRESH_MS = 3_500L
 private const val END_SETTLE_MS = 3_500L

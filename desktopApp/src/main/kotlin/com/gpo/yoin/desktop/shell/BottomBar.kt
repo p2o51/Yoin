@@ -112,6 +112,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_position
+import com.gpo.yoin.desktop.res.a11y_position_value
 import com.gpo.yoin.desktop.res.kc_space
 import com.gpo.yoin.desktop.res.a11y_score
 import com.gpo.yoin.desktop.res.menu_clear_score
@@ -160,6 +161,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberFavoriteSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -351,6 +353,8 @@ private fun TransportProgressRow(app: YoinApp, isPlaying: Boolean, dur: Long, wa
     Text(formatTrackDuration(pos), style = timeStyle, color = dim, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
     Spacer(Modifier.width(6.dp))
     val positionLabel = stringResource(Res.string.a11y_position)
+    val total = dur.coerceAtLeast(0)
+    val positionState = stringResource(Res.string.a11y_position_value, formatTrackDuration(pos), formatTrackDuration(total))
     WaveProgressBar(
         progress = if (dur > 0) pos.toFloat() / dur else 0f,
         durationMs = dur,
@@ -359,11 +363,11 @@ private fun TransportProgressRow(app: YoinApp, isPlaying: Boolean, dur: Long, wa
         height = 20.dp,
         // YOI-70: the lyrics show the line at the drag while the bar is dragged.
         onPreview = { f -> app.lyricTools.previewMs = f?.let { (it * dur).toLong() } },
-        // VoiceOver: the song's position as a slider ("1:02 of 4:22"); setting it seeks.
+        // VoiceOver: the song's position as a slider in seconds ("1:02 of 4:22"); increment / decrement seek 5 s.
         modifier = Modifier.width(waveWidth).sliderSemantics(
-            positionLabel, if (dur > 0) pos.toFloat() / dur else 0f,
-            state = "${formatTrackDuration(pos)} / ${formatTrackDuration(dur.coerceAtLeast(0))}",
-        ) { f -> if (dur > 0) app.player.seekTo((f * dur).toLong()) },
+            positionLabel, (pos / 1000).toFloat(), 0f..total / 1000f, state = positionState,
+            onStep = { d -> if (total > 0) app.player.seekTo((pos + d * SEEK_STEP_MS).coerceIn(0L, total)) },
+        ) { sec -> if (total > 0) app.player.seekTo((sec * 1000).toLong()) },
     )
     Spacer(Modifier.width(8.dp))
     Text(
@@ -401,6 +405,10 @@ private fun PlayKey(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
         }
     }
 }
+
+/** VoiceOver's increment / decrement on the bar's sliders: 5 s of the song, 5 % of the volume. */
+private const val SEEK_STEP_MS = 5_000L
+private const val VOLUME_STEP_PERCENT = 5
 
 val PlayKeySize = 36.dp
 val PlayPillWidth = 60.dp
@@ -506,12 +514,16 @@ private fun VolumeControl(app: YoinApp, s: BarPlaybackSlice, showSlider: Boolean
             Spacer(Modifier.width(2.dp))
             Tip(if (appleMusic) label else stringResource(Res.string.bar_volume) + " ${(s.volume * 100).toInt()}%", null, above = true) {
                 val volumeLabel = stringResource(Res.string.bar_volume)
+                val percent = (s.volume * 100).roundToInt()
                 VolumeSlider(
                     s.volume,
                     onChange = { app.setVolume(it, persist = false) },
                     onDone = { app.setVolume(app.playback.value.volume) },
-                    modifier = Modifier.width(96.dp)
-                        .sliderSemantics(volumeLabel, s.volume, state = "${(s.volume * 100).toInt()}%", steps = 9) { app.setVolume(it) },
+                    // VoiceOver: the volume in percent; increment / decrement step it 5 %.
+                    modifier = Modifier.width(96.dp).sliderSemantics(
+                        volumeLabel, percent.toFloat(), 0f..100f, state = "$percent%", steps = 19,
+                        onStep = { d -> app.setVolume(((percent + d * VOLUME_STEP_PERCENT).coerceIn(0, 100)) / 100f) },
+                    ) { app.setVolume(it / 100f) },
                 )
             }
         }

@@ -255,6 +255,10 @@ fun SettingsPage(app: YoinApp) {
             StreamQualitySetting(app, store.settings.streamQuality)
             Spacer(Modifier.height(12.dp))
             VolumeLevelingSetting(app, store.settings.volumeLeveling)
+            if (app.sing != null) {
+                Spacer(Modifier.height(12.dp))
+                SingCacheSetting(app)
+            }
 
             Spacer(Modifier.height(16.dp))
             com.gpo.yoin.desktop.offline.StorageSettings(app)
