@@ -168,9 +168,10 @@ class CloudSongNameModel(private val generate: suspend (prompt: String) -> Strin
 }
 
 /**
- * The names in a picture's text: a model's first ([device], else [cloud]), then the rules' to fill the rest; the
- * rules alone when there is no model, or the one there is gave no usable answer in time. A device model that fails
- * doesn't hand the text to the cloud: the listener's text leaves the device only when there is no device model.
+ * The names in a picture's text: a model's ([device], else [cloud]) and only the model's, even when it names none (the
+ * rules topped up on top of it were most of the wrong names on the Fold, YOI-97); the rules alone when there is no
+ * model, or the one there is gave no usable answer in time. A device model that fails doesn't hand the text to the
+ * cloud: the listener's text leaves the device only when there is no device model.
  */
 class ImageNameReader(
     private val device: suspend () -> SongNameModel?,
@@ -182,16 +183,15 @@ class ImageNameReader(
     data class Read(val candidates: List<SongCandidate>, val by: NamesBy)
 
     suspend fun read(text: OcrText): Read {
-        val byRules = rules.extract(text)
-        if (text.isEmpty) return Read(byRules, NamesBy.Rules)
+        if (text.isEmpty) return Read(rules.extract(text), NamesBy.Rules)
         val nano = runSuspendCatching { device() }.getOrNull()
         val (model, by, timeout) = when {
             nano != null -> Triple(nano, NamesBy.Device, deviceTimeoutMs)
             else -> runSuspendCatching { cloud() }.getOrNull()?.let { Triple(it, NamesBy.Cloud, cloudTimeoutMs) }
-                ?: return Read(byRules, NamesBy.Rules)
+                ?: return Read(rules.extract(text), NamesBy.Rules)
         }
         val names = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(text.text) }.getOrNull() }
-            ?: return Read(byRules, NamesBy.Rules)
+            ?: return Read(rules.extract(text), NamesBy.Rules)
         val byModel = names.map { name ->
             SongCandidate(
                 title = name.title,
@@ -201,8 +201,7 @@ class ImageNameReader(
                 album = name.album,
             )
         }
-        val candidates = (byModel + byRules).distinctBy { it.key }.take(CombinedExtractor.MAX_CANDIDATES)
-        return Read(candidates, by)
+        return Read(byModel.distinctBy { it.key }.take(CombinedExtractor.MAX_CANDIDATES), by)
     }
 
     /** The lines the title (and the artist) were read from, for the opened picture's marks. */

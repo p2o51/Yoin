@@ -92,11 +92,26 @@ class ImageNameReaderTest {
     }
 
     @Test
-    fun should_fillWithTheRules_when_theModelNamedFewerThanFive() = runTest {
+    fun should_useOnlyTheModelsAnswer_when_theModelAnswered() = runTest {
+        // The rules would add 《さよーならまたいつか！》: what the model says stands on its own (the Fold's wrong names).
         val nano = FakeModel { listOf(AiSongName("アイドル", "YOASOBI", "THE BOOK 3")) }
         val read = ImageNameReader(device = { nano }, cloud = { null }).read(weibo)
-        assertEquals(listOf("アイドル", "さよーならまたいつか！"), read.candidates.map { it.title })
+        assertEquals(NamesBy.Device, read.by)
+        assertEquals(listOf("アイドル"), read.candidates.map { it.title })
         assertEquals("THE BOOK 3", read.candidates.first().album)
+    }
+
+    @Test
+    fun should_findNoNames_when_theModelSaysThereAreNone() = runTest {
+        val nano = FakeModel { emptyList() }
+        val read = ImageNameReader(device = { nano }, cloud = { null }).read(weibo)
+        assertEquals(NamesBy.Device, read.by)
+        assertEquals(emptyList<String>(), read.candidates.map { it.title })
+
+        val cloud = FakeModel { emptyList() }
+        val byCloud = ImageNameReader(device = { null }, cloud = { cloud }).read(weibo)
+        assertEquals(NamesBy.Cloud, byCloud.by)
+        assertTrue(byCloud.candidates.isEmpty())
     }
 
     @Test
