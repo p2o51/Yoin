@@ -58,6 +58,11 @@
             android:name=".debug.MemoryCardScreenshotActivity"
             android:exported="true"
             android:theme="@style/Theme.Yoin" />
+        <!-- YOI-96 round 3: All Memories as month decks, live on sample data (MemoryDecksLiveActivity.kt). -->
+        <activity
+            android:name=".debug.MemoryDecksLiveActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Yoin" />
         <activity
             android:name=".debug.LibraryScreenshotActivity"
             android:exported="true"

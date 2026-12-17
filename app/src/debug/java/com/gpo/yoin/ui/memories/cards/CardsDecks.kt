@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,12 +32,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
@@ -65,9 +69,15 @@ internal data class MonthDeckMotion(
     val position: Float = 0f,
     /** How far past the month's last card it is pulled up, dp. */
     val pull: Dp = 0.dp,
+    /**
+     * Folding back ([t] running 1 → 0) in two beats: the bar fades and the cards gather into the deck at its
+     * place in the list over the still-full fill (the one in focus first, the rest a beat apart, no lift); then
+     * the fill shrinks back into the deck and lets go.
+     */
+    val closing: Boolean = false,
 )
 
-private class DeckLayout(
+internal class DeckLayout(
     val wide: Boolean,
     val listTop: Dp,
     val left: Dp,
@@ -94,7 +104,7 @@ private class DeckLayout(
 
 private const val DeckShrink = 0.05f
 
-private fun deckLayout(width: Dp): DeckLayout {
+internal fun deckLayout(width: Dp, height: Dp = Dp.Infinity): DeckLayout {
     val wide = width >= 600.dp
     return if (!wide) {
         val cw = 172.dp
@@ -110,6 +120,9 @@ private fun deckLayout(width: Dp): DeckLayout {
         )
     } else {
         val cw = 260.dp
+        // a short window (a tablet held landscape) gets a card that fits with the next one peeking
+        val fh = min(600.dp / 0.67f, height - 108.dp - 96.dp)
+        val fw = fh * 0.67f
         DeckLayout(
             wide = true, listTop = 120.dp, left = 48.dp, cw = cw, ch = cw / 0.67f, peek = 12.dp, sectionGap = 52.dp,
             textX = 48.dp + cw + 36.dp, thumb = 44.dp,
@@ -117,15 +130,15 @@ private fun deckLayout(width: Dp): DeckLayout {
                 pad = 10.dp, corner = 26.dp, text = 6.dp, title = 19f, album = 13f, body = 13f, label = 12.5f,
                 emblem = 58.dp, excerptLines = 0, titleLines = 2, textTop = 16.dp,
             ),
-            fw = 600.dp, fh = 600.dp / 0.67f, fx = (width - 600.dp) / 2, top = 108.dp, gap = 24.dp, full = TabletCard,
+            fw = fw, fh = fh, fx = (width - fw) / 2, top = 108.dp, gap = 24.dp, full = TabletCard,
         )
     }
 }
 
 /** A deck in the list: its name, its cards (newest first) and where it sits. */
-private class Month(val label: String, val cards: List<CardMemory>, val y: Dp)
+internal class Month(val label: String, val cards: List<CardMemory>, val y: Dp)
 
-private fun months(deck: CardsDeck, l: DeckLayout): List<Month> {
+internal fun months(deck: CardsDeck, l: DeckLayout): List<Month> {
     var y = l.listTop
     return groupMemoryDecks(deck.memories, { dateOf(it.at, deck) }).map { group ->
         Month(memoryDeckLabelZh(group.span, deck.today), group.items, y)
@@ -172,27 +185,38 @@ private fun phase(t: Float, start: Float, length: Float) = clamp01((t - start) /
 
 /**
  * The page. [open] is the month being opened (index into the months, newest first); null draws the list alone.
+ * [listScroll] is how far the list is scrolled, px (read in the draw layer, so scrolling never recomposes it).
  */
 @Composable
-internal fun MonthDecksProto(deck: CardsDeck, open: Int? = null, motion: MonthDeckMotion = MonthDeckMotion()) {
+internal fun MonthDecksProto(
+    deck: CardsDeck,
+    open: Int? = null,
+    motion: MonthDeckMotion = MonthDeckMotion(),
+    listScroll: () -> Float = { 0f },
+) {
     val dark = isSystemInDarkTheme()
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         val width = maxWidth
-        val l = deckLayout(width)
-        val all = months(deck, l)
+        val l = remember(width, maxHeight) { deckLayout(width, maxHeight) }
+        val all = remember(deck, l) { months(deck, l) }
         val opened = open?.let(all::get)
         val t = if (opened == null) 0f else motion.t
         val first = opened?.let { cardColors(deck.art(it.cards.first()).palette, dark) }
 
         // the list stays as it is (no blur, no dim); the open deck's own cards are drawn in flight
         Box(Modifier.fillMaxSize()) {
-            all.forEach { m ->
-                MonthSection(m, deck, l, dark, cardsHidden = m === opened && t > 0f)
+            Box(Modifier.fillMaxSize().graphicsLayer { translationY = -listScroll() }) {
+                all.forEach { m ->
+                    MonthSection(m, deck, l, dark, cardsHidden = m === opened && t > 0f)
+                }
             }
             ListBar(deck, l)
         }
         if (opened != null && t > 0f) {
-            OpenDeck(opened, deck, l, motion.copy(t = t), dark, width, maxHeight, first!!)
+            // the deck where it sits on screen now (the list does not scroll while a month is open)
+            val scrolled = with(LocalDensity.current) { listScroll().toDp() }
+            val here = Month(opened.label, opened.cards, opened.y - scrolled)
+            OpenDeck(here, deck, l, motion.copy(t = t), dark, width, maxHeight, first!!)
         }
     }
 }
@@ -369,12 +393,15 @@ private fun OpenDeck(
 ) {
     val t = motion.t
     val p = motion.position
-    // the tap: the deck rises a little on the spring, and settles back into the fan
-    val lift = spring(phase(t, 0f, 0.22f)) * (1f - emphasized(phase(t, 0.3f, 0.3f)))
+    val closing = motion.closing
+    // folding runs on its own clock, u 0 → 1 as t falls 1 → 0
+    val u = 1f - t
+    // the tap: the deck rises a little on the spring, and settles back into the fan (no lift on the way back)
+    val lift = if (closing) 0f else spring(phase(t, 0f, 0.22f)) * (1f - emphasized(phase(t, 0.3f, 0.3f)))
     val n = m.cards.size
     Box(Modifier.fillMaxSize()) {
         // the deck's colour grows out of the deck's own bounds until it is the whole page: a flat fill
-        val grow = emphasized(phase(t, 0.1f, 0.5f))
+        val grow = if (closing) 1f - emphasized(phase(u, 0.3f, 0.62f)) else emphasized(phase(t, 0.1f, 0.5f))
         if (grow > 0f) {
             val pad = 10.dp
             Box(
@@ -385,11 +412,13 @@ private fun OpenDeck(
                         height = lerp(l.deckHeight(n) + pad * 2, height, grow),
                     )
                     .zIndex(-100f)
+                    // it comes in (and goes) as a fade at the deck's size, never a pop
+                    .graphicsLayer { alpha = clamp01(grow * 6f) }
                     .clip(ContinuousRoundedCornerShape(lerp(l.compact.corner + pad, 0.dp, grow)))
                     .background(tint.page),
             )
         }
-        for (k in (min(n, 6) - 1) downTo 0) {
+        for (k in n - 1 downTo 0) {
             val memory = m.cards[k]
             val colors = cardColors(deck.art(memory).palette, dark)
             // the deck
@@ -403,18 +432,32 @@ private fun OpenDeck(
             val gone = clamp01(-d)
             val sw = l.fw * (1f - 0.06f * min(ahead, 1f) - 0.1f * gone)
             val sx = l.fx + (l.fw - sw) / 2
-            val sy = l.top + (l.fh + l.gap) * d - motion.pull + if (d < 0f) l.fh * (1f - sw / l.fw) else 0.dp
-            // fan: each card a beat after the one above
-            val f = spring(phase(t, 0.24f + 0.065f * k, 0.6f))
+            val inStream = l.top + (l.fh + l.gap) * d - motion.pull + if (d < 0f) l.fh * (1f - sw / l.fw) else 0.dp
+            // folding, a card far above the screen starts from just above it (it was out of sight either way)
+            val sy = if (closing) max(inStream, -l.fh) else inStream
+            // fan: each card a beat after the one above; folding, the one in focus goes first and the rest a beat
+            // apart by how far they are from it
+            val f = if (closing) {
+                1f - spring(phase(u, 0.035f * min(kotlin.math.abs(d), 4f), 0.75f))
+            } else {
+                spring(phase(t, 0.24f + 0.065f * min(k, 6), 0.6f))
+            }
+            // settled in the stream and well off screen: not drawn
+            val culled = f >= 0.999f && (d < -1.5f || d > 2.5f)
             val x = lerp(dx, sx, f)
             val y = lerp(dy, sy, f)
             val w = lerp(dw, sw, f)
             val small = 1f - emphasized(phase(f, 0.3f, 0.22f))
             // a card that has left the top fades only once it is nearly there (and is solid all the flight back)
-            val alpha = if (f >= 0.999f) 1f - 0.85f * gone else 1f
+            val alpha = when {
+                // folding, a card that had left the top is solid again before it shows under the bar
+                closing -> 1f - 0.85f * gone * clamp01((f - 0.75f) / 0.25f)
+                f >= 0.999f -> 1f - 0.85f * gone
+                else -> 1f
+            }
             // veiled as deep as it sits in the deck, then only as much as the stream's next card
             val veilDepth = lerp(depth, 0.3f * min(ahead, 1f), emphasized(f))
-            Box(Modifier.zIndex(-k.toFloat()).offset(x = x, y = y).graphicsLayer { this.alpha = alpha }) {
+            if (!culled) Box(Modifier.zIndex(-k.toFloat()).offset(x = x, y = y).graphicsLayer { this.alpha = alpha }) {
                 // the full face stays solid underneath; the small face fades off on top of it (never see-through)
                 if (small < 1f) {
                     Box(
@@ -447,7 +490,7 @@ private fun OpenDeck(
                 }
             }
         }
-        val chrome = emphasized(phase(t, 0.68f, 0.32f))
+        val chrome = if (closing) 1f - emphasized(phase(u, 0f, 0.24f)) else emphasized(phase(t, 0.68f, 0.32f))
         if (chrome > 0f) {
             OpenBar(m, deck, l, tint, p, chrome)
             EndHint(m, l, tint, motion, chrome, width)
