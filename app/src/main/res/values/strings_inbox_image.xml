@@ -105,7 +105,7 @@
     <string name="inbox_image_add_all">Add all to a playlist</string>
     <string name="inbox_image_add_all_none">These songs aren\'t in the account in use</string>
     <plurals name="inbox_image_add_all_left_out">
-        <item quantity="one">%d song isn\'t in the account in use, so it was left out</item>
-        <item quantity="other">%d songs aren\'t in the account in use, so they were left out</item>
+        <item quantity="one">%d song isn\'t in this account and won\'t be added</item>
+        <item quantity="other">%d songs aren\'t in this account and won\'t be added</item>
     </plurals>
 </resources>

@@ -82,4 +82,21 @@ class JunkCandidateTest {
         assertTrue(judge.keeps(named, ImageVerdict.NotFound))
         assertTrue(judge.keeps(han, ImageVerdict.NotFound))
     }
+
+    @Test
+    fun should_treatHangulGluedToDigitsOrSymbolsAsJunk_unlessASearchFindsIt() {
+        // A Korean recognizer's go at "在晴天 - 周杰伦".
+        val garbled = RuleSongExtractor.extract(photo("1커 - 몸☆1"))
+        assertTrue(garbled.isNotEmpty() && garbled.all { it.weak }, garbled.toString())
+        val judge = ImageSongJudge()
+        assertFalse(garbled.any { judge.keeps(it, ImageVerdict.NotFound) })
+        assertTrue(garbled.all { judge.keeps(it, ImageVerdict.Found) })
+        listOf("1커", "몸☆1", "커2", "사|랑").forEach { assertTrue(ImageNoise.isGarbledHangul(it), it) }
+        listOf("봄날", "빌려온 고양이", "3월", "2002년", "아이유 (IU)", "Love, 봄!", "晴天", "Lemon").forEach {
+            assertFalse(ImageNoise.isGarbledHangul(it), it)
+        }
+        // A real Korean name with an artist stays strong.
+        assertFalse(SongCandidate("봄날", "방탄소년단", CandidateRule.Dash).weak)
+        assertTrue(SongCandidate("晴天", "몸☆1", CandidateRule.Dash).weak)
+    }
 }

@@ -18,7 +18,7 @@ import org.jetbrains.compose.resources.getString
  * 全部收进歌单 (YOI-97, Android `InboxImageViewModel.addAllToPlaylist`): every song found on a picture into a playlist in
  * one go, through the same Add to playlist popover as a song or an album. Playlists are the account in use's, so each
  * song is taken as that account has it: a song found there as it is, one found in another account looked for here by
- * its name (the picture's judge has the last word). What this account hasn't got is left out, and the snack says so.
+ * its name (the picture's judge has the last word). What this account hasn't got is left out, and the popover says so.
  */
 
 /** The songs of a picture as the account in use has them, and how many of the found ones it hasn't got. */
@@ -70,11 +70,12 @@ fun YoinApp.inboxImageAddAll(entry: InboxEntryRecord, title: String, subtitle: S
                 showSnack(getString(Res.string.inbox_image_add_all_none))
                 return@launch
             }
+            // What's left out is said in the popover, under its header: a snack as it opens would go unseen.
+            val note = if (found.missing > 0) getPluralString(Res.plurals.inbox_image_add_all_left_out, found.missing, found.missing) else null
             if (library.value === lib) {
                 menu = null
-                popover = Popover.AddToPlaylist(PlaylistTarget(title, subtitle, null, null) { found.tracks }, anchor)
+                popover = Popover.AddToPlaylist(PlaylistTarget(title, subtitle, null, null, note) { found.tracks }, anchor)
             }
-            if (found.missing > 0) showSnack(getPluralString(Res.plurals.inbox_image_add_all_left_out, found.missing, found.missing))
         } finally {
             inboxAddingAllIds -= entry.id
         }

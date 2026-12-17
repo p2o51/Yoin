@@ -41,16 +41,19 @@ fun interface PictureTextReader {
 }
 
 /**
- * Vision with one script's recognizer at a time, as Android runs ML Kit's Chinese, Japanese and Korean ones, and their
- * readings merged by Android's rules ([OcrMerge]: kana over none, Hangul where the Korean reading is as sure).
+ * Vision in one pass that tells the languages apart itself (as the iPhone reads, PR #639): Chinese, Japanese, Korean
+ * and English, no language correction. One forced pass per script, merged ([OcrMerge]), let the Korean pass write
+ * Chinese lines as Hangul ("在晴天 - 周杰伦" → "1커 - 몸☆1"): Vision's confidences are too coarse to tell them apart.
  */
 class VisionTextReader(private val mac: MacPictures) : PictureTextReader {
     override fun read(path: Path): List<OcrLine> {
-        val chinese = mac.read(path, listOf("zh-Hans", "zh-Hant", "en-US"))
-        val japanese = mac.read(path, listOf("ja-JP", "en-US"))
-        val korean = mac.read(path, listOf("ko-KR", "en-US"))
-        if (chinese == null && japanese == null && korean == null) error("the picture couldn't be read")
-        return OcrMerge.merge(chinese.orEmpty(), japanese.orEmpty(), korean.orEmpty())
+        val lines = mac.read(path, LANGUAGES) ?: error("the picture couldn't be read")
+        return OcrMerge.readingOrder(lines.filter { it.text.isNotBlank() })
+    }
+
+    companion object {
+        /** Most wanted first; Vision detects which each line is in. */
+        val LANGUAGES = listOf("zh-Hans", "zh-Hant", "ja-JP", "ko-KR", "en-US")
     }
 }
 

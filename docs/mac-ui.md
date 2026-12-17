@@ -1286,8 +1286,9 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   (a photo as a Polaroid), the songs found on them stuck on the corner (two, then +N), the caption "Screenshot · Just now"
   and Reading the words / Looking for songs / "1 song found" / Check these / "Search for its songs".
   **Words read on the Mac** (`app/InboxPictureReading.kt`, Swift `TextReading.swift`, `mac/MacPictures.kt`): Vision's accurate
-  recognizer on this Mac (no generation, nothing uploaded; "Words are read on this Mac and never uploaded"), run once per
-  script as Android runs ML Kit's Chinese / Japanese / Korean recognizers and merged by Android's own `OcrMerge`; then
+  recognizer on this Mac (no generation, nothing uploaded; "Words are read on this Mac and never uploaded"), one pass that
+  detects each line's language (zh-Hans, zh-Hant, ja-JP, ko-KR, en-US; no language correction), as the iPhone reads —
+  a forced pass per script merged by `OcrMerge` let the Korean pass write Chinese lines as Hangul (2026-12-17); then
   Android's rules, verdicts and word tiles, **moved to `:shared`** (`com.gpo.yoin.shared.inbox.image`: `RuleSongExtractor`,
   `ImageNoise`, `OcrMerge`, `ImageSongJudge`, `WordTiles`; Android now calls them there with its own `TrackMatcher`, so its
   behaviour is unchanged): ≤ 5 names, each looked up in every account (the one in use first) — **found** sticks on the
@@ -1309,13 +1310,16 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   or a list) also **narrows the scrapbook** to the entries that hold it — title, artist, album, where it came from, the
   songs on a picture, and **the words read in a picture** (`:shared` `InboxWords`, the same reading as Android's full-text
   index: Chinese / Japanese / Korean by the character, other words from their start) — with the line that holds them
-  under the picture, the words lit; "Nothing in your Inbox has “…”" when none does; the archive's search reads the words
+  under the picture, the words lit (the line cut on a word's edge in spaced scripts); "Nothing in your Inbox has “…”"
+  when none does, or one "Nothing found for “…”" in place of the search card when the library has nothing either; the archive's search reads the words
   too. An opened picture with songs found has **Add all to a playlist** (全部收进歌单) by Songs in it, where the account in
   use's playlists take songs: the Add to playlist popover with them all, each taken as the account in use has it (a song
-  found in another account looked for here by name, the picture's judge deciding); what isn't there is left out and the
-  snack says how many. The rules drop **junk names** (`:shared` `ImageNoise.isJunk`: keyboard rows like qwerty / asdf,
+  found in another account looked for here by name, the picture's judge deciding); what isn't there is left out and a
+  line under the popover's header says how many. The rules drop **junk names** (`:shared` `ImageNoise.isJunk`: keyboard rows like qwerty / asdf,
   "q" without its "u", a lowercase word with no vowel, letters standing alone), and a name only a weak rule picked out
-  (a lone word, a line's place) stays only when the search backs it (`ImageSongJudge.keeps`).
+  (a lone word, a line's place) — or Hangul glued to digits or symbols ("1커", "몸☆1", a Korean recognizer's go at Chinese)
+  — stays only when the search backs it (`ImageSongJudge.keeps`). "title - artist" splits with a space on one side of
+  the dash ("晴天 -周杰伦") and at a wide or long dash with none ("花火とカセット－米津玄師"), never inside Jay-Z.
 - **Artist page** (2026-12-16): explicit / clean twins once (:shared `ExplicitTwins`: the edition rated here, else played
   more here, else the explicit one) and **Latest** on the newest release. **Spotify albums**: Save to library / Remove
   from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.

@@ -101,6 +101,6 @@
     <string name="inbox_image_add_all">全部收进歌单</string>
     <string name="inbox_image_add_all_none">这些歌不在当前账号里</string>
     <plurals name="inbox_image_add_all_left_out">
-        <item quantity="other">有 %d 首不在当前账号里，没有收进去</item>
+        <item quantity="other">%d 首不在当前账号里，不会加入</item>
     </plurals>
 </resources>

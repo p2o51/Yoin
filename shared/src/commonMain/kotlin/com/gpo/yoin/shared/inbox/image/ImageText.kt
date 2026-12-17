@@ -60,8 +60,8 @@ data class OcrText(val lines: List<OcrLine>) {
  * The Chinese, Japanese and Korean recognizers each read the whole picture (one recognizer reads one script well);
  * this keeps one reading of each line. Where they read the same place, the one with kana wins when either has kana (a
  * Japanese title read by the Chinese model loses its kana); then a Korean reading with Hangul over one without, when
- * the Korean model is at least as sure of it (surer, over one with kana); else the Chinese one (it reads simplified Chinese and Latin letters
- * better). Lines only one model saw are kept. The result is in reading order: top to bottom, then left
+ * the Korean model is at least as sure of it (surer, over one with Han or kana) and the others didn't both read the line
+ * as Chinese or Japanese; else the Chinese one (it reads simplified Chinese and Latin letters better). Lines only one model saw are kept. The result is in reading order: top to bottom, then left
  * to right for lines on the same row.
  */
 object OcrMerge {
@@ -71,7 +71,8 @@ object OcrMerge {
     /**
      * One line list from the recognizers' readings of the same picture. Where two read the same place: the reading
      * with kana over one without (Japanese), then the one with Hangul over one without when the Korean model is as
-     * sure (surer, over kana), else the Chinese model's.
+     * sure (surer, over Han or kana) and the line isn't one the others read as Chinese or Japanese, else the Chinese
+     * model's.
      */
     fun merge(chinese: List<OcrLine>, japanese: List<OcrLine>, korean: List<OcrLine> = emptyList()): List<OcrLine> {
         val withJapanese = overlay(chinese, japanese) { zh, ja ->
@@ -84,17 +85,37 @@ object OcrMerge {
             }
         }
         val withKorean = overlay(withJapanese, korean) { base, ko ->
-            // Only the Korean model writes Hangul, but it writes any line as Hangul: its reading wins where it is at
-            // least as sure as the other (surer than a reading with kana, which is Japanese more often than not).
-            val surer = if (hasKana(base.text)) ko.confidence > base.confidence else ko.confidence >= base.confidence
+            // Only the Korean model writes Hangul, but it writes any line as Hangul ("在晴天 - 周杰伦" → "1커 - 몸☆1"). So
+            // its reading never replaces a line the others both read as Chinese or Japanese (mostly Han or kana: the
+            // script their own recognizers are for), nor a reading with Han or kana it isn't surer than (a tie, as
+            // quantized or missing confidences give, keeps the other), nor wins with Hangul glued to digits or symbols.
+            // Over Latin-letter shapes (the Chinese model's go at Hangul) as sure is enough.
+            val others = listOfNotNull(twin(chinese, base), twin(japanese, base)).ifEmpty { listOf(base) }
+            val theirScript = others.all { mostlyHanOrKana(it.text) }
+            val surer = if (hasHan(base.text) || hasKana(base.text)) ko.confidence > base.confidence else ko.confidence >= base.confidence
             when {
-                hasHangul(ko.text) && !hasHangul(base.text) && surer -> ko
                 base.text.isBlank() -> ko
+                hasHangul(ko.text) && !hasHangul(base.text) && !theirScript && surer && !ImageNoise.isGarbledHangul(ko.text) -> ko
                 else -> base
             }
         }
         return readingOrder(withKorean.filter { it.text.isNotBlank() })
     }
+
+    /** The line of [lines] read in [line]'s place (the most overlapping one), if any. */
+    private fun twin(lines: List<OcrLine>, line: OcrLine): OcrLine? =
+        lines.filter { it.overlap(line) >= SAME_PLACE }.maxByOrNull { it.overlap(line) }
+
+    /** More than half of [text]'s letters are Han or kana: what the Chinese and Japanese recognizers read well. */
+    fun mostlyHanOrKana(text: String): Boolean {
+        val letters = text.filter(Char::isLetter)
+        if (letters.isEmpty()) return false
+        return letters.count { isHan(it) || hasKana(it.toString()) } * 2 > letters.length
+    }
+
+    fun hasHan(text: String): Boolean = text.any(::isHan)
+
+    private fun isHan(c: Char): Boolean = c in '\u4E00'..'\u9FFF' || c in '\u3400'..'\u4DBF' || c in '\uF900'..'\uFAFF'
 
     /** [base]'s lines, each one [other] also read in the same place settled by [pick]; then [other]'s own. */
     private fun overlay(base: List<OcrLine>, other: List<OcrLine>, pick: (OcrLine, OcrLine) -> OcrLine): List<OcrLine> {

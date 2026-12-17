@@ -309,7 +309,11 @@ class InboxScrapbookUiTest {
                 val adding = (app.popover as Popover.AddToPlaylist).target
                 assertEquals(listOf(first.mediaId, second.mediaId), runBlocking { adding.load() }.map { it.track.id })
                 frames(600)
+                assertTrue(!exists(PlaylistTags.NOTE), "nothing left out: no line under the header")
                 shot("inbox-picture-add-all-$mode", this)
+                // Songs left out are said in the popover, under its header (a snack as it opens went unseen).
+                app.popover = Popover.AddToPlaylist(adding.copy(note = "1 song isn't in this account and won't be added"), Anchors.INBOX_PICTURE_ADD_ALL)
+                until("the line under the header") { exists(PlaylistTags.NOTE) }
                 app.popover = null
                 frames(400)
                 click(InboxTags.pictureTear(picture.id, second.key))
@@ -385,6 +389,13 @@ class InboxScrapbookUiTest {
                 cleanShot("inbox-search-words-$mode", app)
                 onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextClearance()
                 until("everything back") { exists(InboxTags.row(photoEntry.id)) }
+                // Nonsense: one "nothing" line, not the search card's and the Inbox's stacked.
+                onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextInput("zqxjv")
+                until("one line saying so") { exists(InboxTags.SEARCH_NONE) && !exists(InboxTags.RESULTS) && onNodeWithText("Nothing found for “zqxjv”").let { runCatching { it.fetchSemanticsNode() }.isSuccess } }
+                frames(600)
+                assertTrue(!exists(InboxTags.RESULTS), "no search card with its own No results")
+                onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextClearance()
+                until("everything back again") { exists(InboxTags.row(photoEntry.id)) }
 
                 // Opened: the three sections; Paper Moon confirmed; Glass Harbor searched for.
                 click(InboxTags.expand(picture.id))

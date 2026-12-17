@@ -222,7 +222,11 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     // ── "A - B", "title by artist" ─────────────────────────────────────────────────────────────────
 
-    private val DASH = Regex("""^(.{1,40}?)\s*(?:\s[-－]\s|[–—―]|\s/\s)\s*(.{1,40})$""")
+    /**
+     * "A - B": a dash (-, －, –, —) with a space on at least one side ("晴天 -周杰伦", "夜曲黄昏- 周杰伦"); a wide or long
+     * dash needs none ("花火とカセット－米津玄師"); " / ". An ASCII hyphen inside a word never splits it (Jay-Z, K-pop, Wi-Fi).
+     */
+    private val DASH = Regex("""^(.{1,40}?)\s*(?:\s[-－–—―]|[-－–—―]\s|[－–—―]|\s/\s)\s*(.{1,40})$""")
     private val BY = Regex("""^(.{1,40}?)\s+by\s+(.{1,40})$""", RegexOption.IGNORE_CASE)
 
     private fun dash(text: String, line: Int): SongCandidate? {
@@ -361,12 +365,34 @@ object ImageNoise {
      * only once a search finds it ([ImageSongJudge.keeps]).
      */
     fun isWeak(candidate: SongCandidate): Boolean {
+        // Hangul a recognizer made up out of other letters ("1커 - 몸☆1" off "在晴天 - 周杰伦"): only a search can vouch for it.
+        if (isGarbledHangul(candidate.title) || candidate.artist?.let(::isGarbledHangul) == true) return true
         if (candidate.rule == CandidateRule.Labeled || candidate.rule == CandidateRule.Model) return false
         if (candidate.artist != null) return false
         if (candidate.rule == CandidateRule.Layout) return true
         val t = candidate.title.trim()
         val oneLatinWord = t.isNotEmpty() && t.none(Char::isWhitespace) && t.all { (it.isLetter() && isLatin(it)) || it.isDigit() || it in "'’-" }
         return oneLatinWord
+    }
+
+    /** Numbers Korean writes right after its digits ("3월", "2002년", "1위"): a digit before them is no smudge. */
+    private const val KOREAN_COUNTERS = "년월일시분초위번개명살집회부장곡화층호차주편"
+
+    /** Marks that sit in real names beside Hangul ("봄날 (Spring Day)", "Love, Me!"). */
+    private const val NAME_MARKS = "'’-.,!?&~·:()[]"
+
+    /**
+     * Hangul glued to digits or symbols in one word, as a Korean recognizer writes Chinese or Japanese it can't read
+     * ("1커", "몸☆1"): a symbol in a word with Hangul, a digit after Hangul, or a digit before Hangul that isn't one of
+     * Korean's counters ("3월", "2002년" are words).
+     */
+    fun isGarbledHangul(text: String): Boolean = text.trim().split(Regex("""\s+""")).any { word ->
+        if (!OcrMerge.hasHangul(word)) return@any false
+        val symbol = word.any { !it.isLetterOrDigit() && it !in NAME_MARKS }
+        val firstHangul = word.indexOfFirst { OcrMerge.hasHangul(it.toString()) }
+        val digitAfter = word.withIndex().any { (i, c) -> c.isDigit() && i > firstHangul }
+        val digitBefore = firstHangul > 0 && word[firstHangul - 1].isDigit() && word[firstHangul] !in KOREAN_COUNTERS
+        symbol || digitAfter || digitBefore
     }
 
     fun isSingleHan(text: String): Boolean = text.length == 1 && scriptOf(text[0].code) == TextScript.Han

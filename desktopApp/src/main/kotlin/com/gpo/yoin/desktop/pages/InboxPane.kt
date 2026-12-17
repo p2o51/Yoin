@@ -187,6 +187,7 @@ import com.gpo.yoin.desktop.res.inbox_text_list_swap_all
 import com.gpo.yoin.desktop.res.inbox_text_list_title
 import com.gpo.yoin.desktop.res.inbox_unarchive
 import com.gpo.yoin.desktop.res.inbox_search_none
+import com.gpo.yoin.desktop.res.inbox_search_none_anywhere
 import com.gpo.yoin.shared.openin.YoinTextSong
 import com.gpo.yoin.shared.openin.YoinTextSongList
 import com.gpo.yoin.shared.openin.swapped
@@ -343,6 +344,9 @@ fun InboxPane(app: YoinApp) {
         if (searched == null) emptyMap() else found.orEmpty().mapNotNull { e -> InboxEntries.snippet(e, searched)?.let { e.id to it } }.toMap()
     }
     val shown = found ?: entries
+    // One "nothing" line, not the search card's and the Inbox's stacked (YOI-97).
+    val libraryNone = hits?.let { it.songs.isEmpty() && it.albums.isEmpty() } == true && query.trim().length >= 2 && pasted == null
+    val note = searchNote(libraryNone = libraryNone, inboxNone = searched != null && found.isNullOrEmpty(), hasEntries = entries.isNotEmpty())
     val days = remember(shown, app.zone) { inboxDays(shown, app.zone) }
     if (openedId != null && shown.none { it.id == openedId }) openedId = null
     val listState = rememberLazyListState()
@@ -413,7 +417,7 @@ fun InboxPane(app: YoinApp) {
                             }
                         },
                     )
-                    AnimatedVisibility(draft == null && query.trim().length >= 2, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    AnimatedVisibility(draft == null && query.trim().length >= 2 && (pasted != null || !libraryNone || note == SearchNote.Library), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                         if (pasted != null) {
                             PasteOffer(app, pasted) { scope.launch { onPasted(app.inboxPaste(query)) } }
                         } else {
@@ -460,10 +464,11 @@ fun InboxPane(app: YoinApp) {
                     }
                 }
             }
-            if (searched != null && found.isNullOrEmpty() && entries.isNotEmpty()) {
+            if (searched != null && (note == SearchNote.Inbox || note == SearchNote.Both)) {
                 item(key = "search.none") {
                     Text(
-                        stringResource(Res.string.inbox_search_none, searched), style = MaterialTheme.typography.bodyMedium,
+                        stringResource(if (note == SearchNote.Both) Res.string.inbox_search_none_anywhere else Res.string.inbox_search_none, searched),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp).testTag(InboxTags.SEARCH_NONE),
                     )
                 }
@@ -498,6 +503,30 @@ internal fun scrapItemIndex(days: List<InboxDay>, id: String?): Int? {
         }
     }
     return null
+}
+
+/** What the Inbox's field says when a search finds nothing: one line, wherever it found nothing. */
+internal enum class SearchNote {
+    /** Something was found, or nothing searched. */
+    None,
+
+    /** The search card's "No results": songs and albums, nothing (the Inbox is empty, so it has nothing to say). */
+    Library,
+
+    /** Under the scrapbook: nothing in the Inbox has it (the card shows what the library has). */
+    Inbox,
+
+    /** Nowhere: one line under the field ("Nothing found for …"), the card left out. */
+    Both,
+}
+
+internal fun searchNote(libraryNone: Boolean, inboxNone: Boolean, hasEntries: Boolean): SearchNote = when {
+    !hasEntries -> if (libraryNone) SearchNote.Library else SearchNote.None
+    libraryNone && inboxNone -> SearchNote.Both
+    inboxNone -> SearchNote.Inbox
+    // Else the scrapbook shows what the Inbox has; with the library's nothing, a "No results" card above would contradict it
+    // (the card is left out whenever the library found nothing and this isn't Library).
+    else -> SearchNote.None
 }
 
 /** One stretch of a day in lanes: each piece in the shortest lane so far (a staggered grid's rule). */

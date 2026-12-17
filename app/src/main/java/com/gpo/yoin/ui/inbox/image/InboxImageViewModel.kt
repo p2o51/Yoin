@@ -17,6 +17,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.playlist.PlaylistPickerBackend
 import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
+import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrText
@@ -163,7 +164,7 @@ class InboxImageViewModel internal constructor(
             clipboardPrompt = l.clipboardPrompt,
             namesBy = NamesBy.of(image.namesBy),
             addingAll = l.addingAll,
-            canAddAll = pickerBackend != null,
+            canAddAll = canAddAll(pickerBackend != null, source),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 
@@ -279,11 +280,11 @@ class InboxImageViewModel internal constructor(
     /**
      * 全部收进歌单: every song found on the picture, into a playlist of the account in use (picked, or made, in the
      * Add to playlist sheet). A song found in another account is looked for in this one; those it hasn't are left
-     * out, and the page says how many.
+     * out, and the sheet says how many.
      */
     override fun addAllToPlaylist() {
         val picker = playlists ?: return
-        if (local.value.addingAll) return
+        if (local.value.addingAll || !canAddAll(true, activeSource.value)) return
         val profileId = activeProfileId.value
         if (profileId == null) {
             notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
@@ -297,10 +298,8 @@ class InboxImageViewModel internal constructor(
                     notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
                     return@launch
                 }
-                picker.requestAddTracksToPlaylist(found.ids)
-                if (found.missing > 0) {
-                    notices.post(AppNotice(UiText.Plural(R.plurals.inbox_image_add_all_left_out, found.missing, listOf(found.missing))))
-                }
+                // What's left out is said in the sheet, under its title: a snackbar now would sit behind it.
+                picker.requestAddTracksToPlaylist(found.ids, note = leftOutNote(found.missing))
             } finally {
                 local.update { it.copy(addingAll = false) }
             }
@@ -531,6 +530,17 @@ class InboxImageViewModel internal constructor(
         const val MAX_HITS = 3
         const val FIX_HITS = 8
         const val MAX_CLIP = 60
+
+        /**
+         * 全部收进歌单 shows only where the account in use writes playlists — the rule every Add to playlist uses
+         * (DetailMenu, the song sheet, the player bar): Apple Music here reads playlists but can't add to them.
+         */
+        fun canAddAll(hasPicker: Boolean, source: MusicSource?): Boolean =
+            hasPicker && source != null && Capability.PLAYLISTS_WRITE in source.capabilities
+
+        /** The sheet's line under its title when [missing] songs aren't in the account in use. */
+        fun leftOutNote(missing: Int): UiText? =
+            missing.takeIf { it > 0 }?.let { UiText.Plural(R.plurals.inbox_image_add_all_left_out, it, listOf(it)) }
 
         // Version words as catalogues spell them, matched, never shown.
         fun tagsOf(tags: Set<String>): List<ImageVersionTag> = buildList {

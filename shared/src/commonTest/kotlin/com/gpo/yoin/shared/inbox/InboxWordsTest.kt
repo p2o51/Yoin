@@ -72,4 +72,23 @@ class InboxWordsTest {
         assertEquals("米津", first.text.substring(first.highlight))
         assertTrue(first.text.endsWith("…"), first.text)
     }
+
+    @Test
+    fun should_startAndEndTheSnippetOnAWordBoundary_inLatinText() {
+        val line = "Tonight we listened to Bohemian Rhapsody by Queen on repeat until the neighbours knocked twice"
+        val snippet = assertNotNull(InboxWords.snippet("queen", line))
+        assertEquals("Queen", snippet.text.substring(snippet.highlight))
+        assertTrue(snippet.text.startsWith("…"), snippet.text)
+        // "…dy by Queen" would start mid-word: it starts on one.
+        val afterLead = snippet.text.removePrefix("…")
+        val at = line.indexOf(afterLead.removeSuffix("…"))
+        assertTrue(at == 0 || line[at - 1] == ' ', snippet.text)
+        val shown = afterLead.removeSuffix("…")
+        val endAt = at + shown.length
+        assertTrue(endAt == line.length || line[endAt] == ' ', snippet.text)
+        // CJK has no spaces to snap to: it is cut where it falls.
+        val cjk = assertNotNull(InboxWords.snippet("循环", "下班路上随机到米津玄師的歌前奏一出来直接愣在地铁口今晚就循环这两首"))
+        assertEquals("循环", cjk.text.substring(cjk.highlight))
+    }
 }
+

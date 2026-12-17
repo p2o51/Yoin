@@ -112,14 +112,16 @@ data class PlaylistTarget(
     val subtitle: String,
     val coverUrl: String?,
     val single: TrackItem?,
+    /** A short line under the header, said by whoever opened it (an Inbox picture's Add all: songs left out). */
+    val note: String? = null,
     val load: suspend () -> List<TrackItem>,
 ) {
     companion object {
         fun of(item: TrackItem) = PlaylistTarget(
             item.track.title,
             listOfNotNull(item.track.title, item.track.artist.ifBlank { null }).joinToString(" · "),
-            item.track.coverUrl, item, { listOf(item) },
-        )
+            item.track.coverUrl, item,
+        ) { listOf(item) }
     }
 }
 

@@ -311,7 +311,7 @@ class InboxScrapbookRenders {
     private fun addAllState(cover: (String, Int) -> String): InboxImageScreenState =
         xhsState(cover).let { s -> s.copy(songs = s.songs.filterNot { it.state == ImageSongState.Review }, highlight = null) }
 
-    /** The add-to-playlist sheet over the picture, for its four songs (adds only, as for an album). */
+    /** The add-to-playlist sheet over the picture, for its four songs (adds only, as for an album); one left out. */
     @Composable
     private fun AddAllPicker() {
         val day = 86_400_000L
@@ -330,6 +330,8 @@ class InboxScrapbookRenders {
             list = PlaylistPickerUiState.ListState.Ready,
             picks = PlaylistPicks(holding = keys.associateWith { false }).toggle(keys[0]),
             canCreate = true,
+            // One of the picture's songs isn't in the account in use: said here, under the title.
+            note = InboxImageViewModel.leftOutNote(1),
         )
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).padding(top = 120.dp),

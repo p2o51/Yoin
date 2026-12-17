@@ -91,12 +91,32 @@ object InboxWords {
         }
         var start = (range.first - SNIPPET_LEAD_CHARS).coerceAtLeast(0)
         if (start > 0 && flat[start].isLowSurrogate()) start--
+        // Never in the middle of a spaced word ("…mian Rhapsody"): on to the next word, or back to the hit's own.
+        if (start > 0 && isWordChar(flat[start - 1]) && isWordChar(flat[start])) {
+            val next = flat.indexOf(' ', start).let { if (it < 0) -1 else it + 1 }
+            start = if (next in 1..range.first) next else wordStart(flat, minOf(start, range.first))
+        }
         var end = maxOf(range.last + 1, start + maxChars).coerceAtMost(flat.length)
         if (end < flat.length && flat[end - 1].isHighSurrogate()) end--
+        // Nor ending in one, where a space before it leaves the hit whole.
+        if (end < flat.length && isWordChar(flat[end - 1]) && isWordChar(flat[end])) {
+            val space = flat.lastIndexOf(' ', end - 1)
+            if (space > range.last) end = space
+        }
         val lead = if (start > 0) "…" else ""
         val tail = if (end < flat.length) "…" else ""
         val offset = lead.length - start
         return SearchFragment(lead + flat.substring(start, end) + tail, (range.first + offset)..(range.last + offset))
+    }
+
+    /** A letter or digit of a spaced script (Latin, Cyrillic…): a word goes on across it. */
+    private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() && !isSpaceless(c.code)
+
+    /** Where the spaced word holding [at] starts. */
+    private fun wordStart(text: String, at: Int): Int {
+        var i = at
+        while (i > 0 && isWordChar(text[i - 1])) i--
+        return i
     }
 
     /** How much of a line a snippet keeps before the hit. */
