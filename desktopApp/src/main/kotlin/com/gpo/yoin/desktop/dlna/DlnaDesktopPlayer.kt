@@ -74,6 +74,7 @@ class DlnaDesktopPlayer(
     @Volatile
     private var volumeTarget: Float? = null
     private var volumeJob: Job? = null
+    private val volumeLock = Any()
 
     private val _state = MutableStateFlow(DesktopPlaybackState())
     override val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
@@ -221,24 +222,32 @@ class DlnaDesktopPlayer(
         this.volume = v
         publish()
         if (device?.renderingControl == null) return
-        volumeTarget = v
-        if (volumeJob?.isActive == true) return
-        volumeJob = scope.launch {
-            while (true) {
-                val target = volumeTarget ?: break
-                volumeTarget = null
-                commands.withLock {
-                    val selected = device ?: return@withLock
-                    try {
-                        transport.setVolume(selected, kotlin.math.round(target * 100).toInt())
-                        if (volumeTarget == null) this@DlnaDesktopPlayer.volume = transport.volume(selected) / 100f
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // The volume is a nicety: a renderer that refuses it keeps playing.
-                    }
-                    publish()
+        // The sender takes each target, and gives up when there is none, under the same lock as this hand-over: a
+        // value set as it finishes starts a new sender instead of being left unsent.
+        synchronized(volumeLock) {
+            volumeTarget = v
+            if (volumeJob?.isActive == true) return
+            volumeJob = scope.launch { sendVolume() }
+        }
+    }
+
+    private suspend fun sendVolume() {
+        val me = kotlin.coroutines.coroutineContext[Job]
+        while (true) {
+            val target = synchronized(volumeLock) {
+                volumeTarget.also { if (it != null) volumeTarget = null else if (volumeJob === me) volumeJob = null }
+            } ?: break
+            commands.withLock {
+                val selected = device ?: return@withLock
+                try {
+                    transport.setVolume(selected, kotlin.math.round(target * 100).toInt())
+                    if (volumeTarget == null) this@DlnaDesktopPlayer.volume = transport.volume(selected) / 100f
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The volume is a nicety: a renderer that refuses it keeps playing.
                 }
+                publish()
             }
         }
     }
