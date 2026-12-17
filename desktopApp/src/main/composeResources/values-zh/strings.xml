@@ -183,7 +183,6 @@
     <string name="search_no_memories">没有碰到你写过的东西。</string>
     <string name="search_show_all">显示全部</string>
     <string name="search_inbox">收件箱</string>
-    <string name="search_inbox_words">图中文字</string>
     <string name="settings">设置</string>
     <string name="settings_about_mac">Yoin for Mac · Compose Multiplatform 预览版</string>
     <string name="settings_about_win">Yoin for Windows · Compose Multiplatform 预览版</string>

@@ -183,7 +183,6 @@
     <string name="search_no_memories">Nothing you've written matches.</string>
     <string name="search_show_all">Show all</string>
     <string name="search_inbox">Inbox</string>
-    <string name="search_inbox_words">In the picture</string>
     <string name="settings">Settings</string>
     <string name="settings_about_mac">Yoin for Mac · preview build on Compose Multiplatform</string>
     <string name="settings_about_win">Yoin for Windows · preview build on Compose Multiplatform</string>

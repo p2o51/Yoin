@@ -1312,7 +1312,7 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   album, where it came from, the songs on a picture, and **the words read in a picture**: `:shared` `InboxWords`, the same
   reading as Android's full-text index, Chinese / Japanese / Korean by the character, other words from their start) in an
   **Inbox** section of All, after songs (six, then Show all; archived ones too when the Inbox is unlimited): a picture
-  found by its words shows "In the picture" and the line holding them, the words lit (cut on a word's edge in spaced
+  found by its words shows, as a song row does, its name and under it the line holding them, the words lit (cut on a word's edge in spaced
   scripts); a click shows it in the Inbox (`revealInInbox`: Library full screen on Inbox, a listed picture opened, an
   archived entry's archive opened and scrolled to). The Inbox's field stays the add-by-search card (Android's add sheet)
   and no longer narrows the scrapbook. An opened picture with songs found has **Add all to a playlist** (全部收进歌单) by Songs in it, where the account in

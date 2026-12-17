@@ -162,7 +162,9 @@ class SearchInboxUiTest {
                 until("the Inbox's hit") { exists(SearchTags.inboxHit(picture.id)) }
                 assertFalse(exists(SearchTags.inboxHit(song.id)), "the song doesn't hold it")
                 assertTrue(onAllNodes(hasText("No results", substring = true)).fetchSemanticsNodes().isEmpty())
-                assertTrue(onAllNodes(hasText("In the picture")).fetchSemanticsNodes().isNotEmpty())
+                // The line holding the words, under the name (no label saying so).
+                assertTrue(onAllNodes(hasText("the late bus home", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+                assertTrue(onAllNodes(hasText("In the picture")).fetchSemanticsNodes().isEmpty())
                 frames(600)
                 shoot("search-inbox-words-$mode")
                 // A name finds the picture by its words and the song by its title.

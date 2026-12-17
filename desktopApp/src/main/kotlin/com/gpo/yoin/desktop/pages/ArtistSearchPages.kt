@@ -348,7 +348,7 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
 
 /** [text] with the words [q] met lit, folded as :shared search folds them (Björk for "bjork", full-width for plain). */
 @Composable
-private fun highlight(text: String, q: String?) = buildAnnotatedString {
+internal fun highlight(text: String, q: String?) = buildAnnotatedString {
     append(text)
     val range = highlightRange(text, q)
     if (!range.isEmpty()) addStyle(SpanStyle(color = MaterialTheme.colorScheme.primary), range.first, range.last + 1)

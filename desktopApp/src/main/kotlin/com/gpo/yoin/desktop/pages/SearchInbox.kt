@@ -1,13 +1,10 @@
 package com.gpo.yoin.desktop.pages
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,12 +25,9 @@ import com.gpo.yoin.desktop.data.InboxEntries
 import com.gpo.yoin.desktop.data.InboxEntryRecord
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.search_inbox_words
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.symbols.YoinSymbols
-import org.jetbrains.compose.resources.stringResource
 
 /*
  * The Inbox in Search (YOI-97, Android's Inbox section of All): the Inbox has no search of its own, so what it keeps is
@@ -53,10 +47,10 @@ internal fun inboxSearchHits(all: List<InboxEntryRecord>, query: String, archive
 /** How many Inbox hits All shows before Show all (as notes and memories). */
 const val SEARCH_ALL_INBOX = 6
 
-/** The Inbox's hits, one row each: a picture or cover, the name, and the line of its words that holds [query] or its byline. */
+/** The Inbox's hits, one row each as Search's song rows are: a picture or cover, the name, and the line of its words that holds [query] or its byline. */
 @Composable
 internal fun InboxHitRows(app: YoinApp, hits: List<InboxEntryRecord>, query: String, modifier: Modifier = Modifier) {
-    Column(modifier.testTag(SearchTags.INBOX), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.testTag(SearchTags.INBOX)) {
         hits.forEach { e -> InboxHitRow(app, e, query) }
     }
 }
@@ -68,21 +62,22 @@ private fun InboxHitRow(app: YoinApp, e: InboxEntryRecord, query: String) {
     val name = if (image != null && e.title.isBlank()) imageName(image) else displayTitle(e)
     val snippet = remember(e, query) { InboxEntries.snippet(e, query) }
     Row(
-        Modifier.widthIn(max = 760.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).testTag(SearchTags.inboxHit(e.id))
-            .background(c.surfaceContainerHigh)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).testTag(SearchTags.inboxHit(e.id))
             .desktopClickable(onClickLabel = name) { app.revealInInbox(e.id) }
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (image != null) {
-            InboxPicture(image.fileUrl, name, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)))
+            InboxPicture(image.fileUrl, name, Modifier.size(44.dp).clip(YoinArtworkShapes.Thumb))
         } else {
-            CoverImage(inboxCover(app, e), Modifier.size(56.dp), YoinArtworkShapes.Thumb, requestSize = 112.dp, fallbackIcon = YoinSymbols.MusicNote)
+            CoverImage(inboxCover(app, e), Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp, fallbackIcon = YoinSymbols.MusicNote)
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                highlight(name, query), color = c.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             if (snippet != null) {
-                Text(stringResource(Res.string.search_inbox_words), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 InboxWordsLine(snippet)
             } else {
                 val (first, second) = inboxByline(e)
@@ -95,7 +90,7 @@ private fun InboxHitRow(app: YoinApp, e: InboxEntryRecord, query: String) {
     }
 }
 
-/** The line of a picture's words that holds the query, the hit lit as Search lights a note's words. */
+/** The line of a picture's words that holds the query, the hit lit as Search lights a note's words; two lines at most. */
 @Composable
 private fun InboxWordsLine(snippet: SearchFragment) {
     val c = MaterialTheme.colorScheme
@@ -108,5 +103,5 @@ private fun InboxWordsLine(snippet: SearchFragment) {
             }
         }
     }
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
