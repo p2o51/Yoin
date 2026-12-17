@@ -279,9 +279,17 @@ private fun foldLandsAt(n: Int, position: Float): Float {
     return FoldStart + FoldStagger * far + FoldCard * SpringLands
 }
 
-/** The landing: a squash and a smaller rebound that dies out (0 before it lands and by the end). */
+/**
+ * The landing, as a spring rings: out to about +0.45 at x ≈ .17, a smaller swing back, settled by the end (0 before it
+ * lands and at 1). Scaled by [LandOvershoot] that is a 3.6 % overshoot on the deck.
+ */
 private fun landBounce(x: Float): Float =
     if (x <= 0f || x >= 1f) 0f else (kotlin.math.exp(-4.5f * x) * kotlin.math.sin(2.4f * Math.PI.toFloat() * x))
+
+private const val LandOvershoot = 0.08f
+
+/** Folding on Medium and up, where in its flight (f) a card trades its stream face for its deck face. */
+private const val FaceSwapAt = 0.1f
 
 /** A resting deck's cards are not quite square to each other: the k-th from the top turns this many degrees. */
 internal fun deckTilt(k: Int): Float = when (k) {
@@ -548,8 +556,8 @@ private fun OpenDeck(
         val lands = foldLandsAt(n, p)
         // the fill shrinks into the deck's own bounds and corners, done as the last card lands
         val grow = if (closing) 1f - emphasized(phase(u, 0.08f, lands - 0.08f)) else emphasized(phase(t, 0.1f, 0.5f))
-        // the deck, landed, squashes a touch and settles
-        val bounce = if (closing) 1f - 0.035f * landBounce(phase(u, lands - 0.04f, 0.4f)) else 1f
+        // the deck, landed, overshoots a few per cent on the spring and settles
+        val bounce = if (closing) 1f + LandOvershoot * landBounce(phase(u, lands - 0.04f, 0.4f)) else 1f
         if (grow > 0f) {
             val pad = 10.dp * grow
             Box(
@@ -599,12 +607,17 @@ private fun OpenDeck(
             }
             // settled in the stream and well off screen: not drawn
             val culled = f >= 0.999f && (d < -1.5f || d > 2.5f)
-            val x = lerp(dx, sx, f)
+            // folding a card on its side into an upright deck, it narrows first, so it is upright (and never so short
+            // that the next card's title shows under it) before it lands; its faces swap outright at [FaceSwapAt],
+            // when the frame is the deck card's own shape (a crossfade there showed two covers and two titles)
+            val narrow = closing && l.wide
+            val across = if (narrow) f * f else f
+            val x = lerp(dx, sx, across)
             val y = lerp(dy, sy, f)
-            val w = lerp(dw, sw, f)
+            val w = lerp(dw, sw, across)
             val h = lerp(dh, sh, f)
             val corner = lerp(l.compact.corner * ds, l.full.corner * ss, clamp01(f))
-            val small = 1f - emphasized(phase(f, 0.3f, 0.22f))
+            val small = if (narrow) (if (f < FaceSwapAt) 1f else 0f) else 1f - emphasized(phase(f, 0.3f, 0.22f))
             // a card that has left the top fades only once it is nearly there (and is solid all the flight back)
             val alpha = when {
                 l.peekBoth -> 1f

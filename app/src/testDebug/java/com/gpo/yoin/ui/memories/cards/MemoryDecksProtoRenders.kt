@@ -227,6 +227,62 @@ class MemoryDecksProtoRenders {
     @Config(qualifiers = PhoneLight)
     @Test fun r5Hint90() = render("r5-hint-90") { MonthDecksProto(deck, December, open(1f, 4f, pull = 90)) }
 
+    // ── round 5b: the landing, upright tablet and phone: one face per card, then the deck's overshoot (peak t .444) ──
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet1() = render("r5b-land-tablet-1") { MonthDecksProto(deck, December, open(0.7f, 4f, 40, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet2() = render("r5b-land-tablet-2") { MonthDecksProto(deck, December, open(0.62f, 4f, 20, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet3() = render("r5b-land-tablet-3") { MonthDecksProto(deck, December, open(0.56f, 4f, 10, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet4() = render("r5b-land-tablet-4") { MonthDecksProto(deck, December, open(0.5f, 4f, 4, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet5() = render("r5b-land-tablet-5") { MonthDecksProto(deck, December, open(0.444f, 4f, 1, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet6() = render("r5b-land-tablet-6") { MonthDecksProto(deck, December, open(0.4f, 4f, 0, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bLandTablet7() = render("r5b-land-tablet-7") { MonthDecksProto(deck, December, open(0.3f, 4f, 0, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone1() = render("r5b-land-phone-1") { MonthDecksProto(deck, December, open(0.7f, 4f, 40, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone2() = render("r5b-land-phone-2") { MonthDecksProto(deck, December, open(0.62f, 4f, 20, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone3() = render("r5b-land-phone-3") { MonthDecksProto(deck, December, open(0.56f, 4f, 10, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone4() = render("r5b-land-phone-4") { MonthDecksProto(deck, December, open(0.5f, 4f, 4, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone5() = render("r5b-land-phone-5") { MonthDecksProto(deck, December, open(0.444f, 4f, 1, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone6() = render("r5b-land-phone-6") { MonthDecksProto(deck, December, open(0.4f, 4f, 0, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun r5bLandPhone7() = render("r5b-land-phone-7") { MonthDecksProto(deck, December, open(0.3f, 4f, 0, closing = true)) }
+
+    @Config(qualifiers = LandLight)
+    @Test fun r5bLandLandscape1() = render("r5b-land-landscape-1") { MonthDecksProto(deck, December, open(0.62f, 4f, 20, closing = true)) }
+
+    @Config(qualifiers = LandLight)
+    @Test fun r5bLandLandscape2() = render("r5b-land-landscape-2") { MonthDecksProto(deck, December, open(0.5f, 4f, 4, closing = true)) }
+
+    @Config(qualifiers = LandLight)
+    @Test fun r5bLandLandscape3() = render("r5b-land-landscape-3") { MonthDecksProto(deck, December, open(0.444f, 4f, 1, closing = true)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun r5bRestTablet() = render("r5b-rest-tablet") { MonthDecksProto(deck) }
+
     // ── tablet landscape (1280 × 800) ──
 
     @Config(qualifiers = LandLight)
