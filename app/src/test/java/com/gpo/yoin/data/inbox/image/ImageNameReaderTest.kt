@@ -74,8 +74,15 @@ class ImageNameReaderTest {
                 {"title":"カタオモイ","artist":"Aimer"}
             ]}""",
         )!!
-        assertEquals(listOf("アイドル", "糸", "First Love", "踊り子", "満ちてゆく"), names.map { it.title })
+        assertEquals(listOf("アイドル", "糸", "First Love", "踊り子", "満ちてゆく", "カタオモイ"), names.map { it.title })
         assertNull("\"null\" is no artist", names[1].artist)
+    }
+
+    @Test
+    fun should_keepAWholePlaylist_upToTwelve_when_tidying() {
+        val names = (1..15).map { AiSongName("Song $it", "Artist $it", null) }
+        assertEquals(names.take(12), SongNamePrompt.tidy(names))
+        assertTrue(SongNamePrompt.systemInstruction().contains("at most 12"))
     }
 
     // ---- The question ----

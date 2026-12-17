@@ -67,8 +67,11 @@ class CombinedExtractor(private val extractors: List<SongCandidateExtractor>, pr
         extractors.flatMap { it.extract(text) }.distinctBy { it.key }.take(limit)
 
     companion object {
-        /** No more than this many names from one picture go to search (Rebecca: 3–5). */
-        const val MAX_CANDIDATES = 5
+        /**
+         * No more than this many names from one picture go to search: a phone screenshot of a playlist shows about
+         * this many rows (five dropped the rest of a list without a word, YOI-97).
+         */
+        const val MAX_CANDIDATES = 12
     }
 }
 

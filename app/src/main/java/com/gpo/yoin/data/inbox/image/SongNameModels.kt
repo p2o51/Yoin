@@ -70,7 +70,10 @@ fun interface SongNameModel {
 /** Structured output for Gemini Nano (ML Kit GenAI Prompt API). */
 @Generable(description = "Songs named in text read off a screenshot")
 data class SongNamesSchema(
-    @Guide(description = "Each song the text names, at most 5, most likely first; empty when it names none", maxItems = 5)
+    @Guide(
+        description = "Each song the text names, at most ${CombinedExtractor.MAX_CANDIDATES}, in the order the text names them; empty when it names none",
+        maxItems = CombinedExtractor.MAX_CANDIDATES,
+    )
     val songs: List<SongNameSchema>,
 )
 
@@ -89,7 +92,8 @@ object SongNamePrompt {
     /** Text past this is left out: a screenshot's song names are near its top, and the device model's window is small. */
     const val MAX_TEXT_CHARS = 2_500
     const val MAX_SONGS = CombinedExtractor.MAX_CANDIDATES
-    const val MAX_OUTPUT_TOKENS = 320
+    /** Room for [MAX_SONGS] songs' JSON (about 40 tokens each with CJK titles). */
+    const val MAX_OUTPUT_TOKENS = 640
     const val TEMPERATURE = 0.1f
     const val TOP_K = 8
 
@@ -104,7 +108,7 @@ object SongNamePrompt {
             "(or beside it). A title and its artist always come from the same row or block; never pair a title " +
             "with an artist from the row above or below. List only songs the text actually names; copy titles and " +
             "artists exactly as written, without quotes or brackets; leave artist or album empty when the text " +
-            "doesn't say. Never invent a song. At most $MAX_SONGS, most likely first. Answer with JSON only: " +
+            "doesn't say. Never invent a song. List every song, in the order the text names them, at most $MAX_SONGS. Answer with JSON only: " +
             "{\"songs\":[{\"title\":\"…\",\"artist\":\"…\",\"album\":\"…\"}]}"
 
     /** [text] is the picture's text as [layout] lays it out. */
@@ -300,7 +304,8 @@ class ImageNameReader(
     }
 
     companion object {
-        const val DEVICE_TIMEOUT_MS = 20_000L
+        /** A long playlist's answer is a few hundred tokens: time to write it on the device. */
+        const val DEVICE_TIMEOUT_MS = 40_000L
         const val CLOUD_TIMEOUT_MS = 30_000L
     }
 }

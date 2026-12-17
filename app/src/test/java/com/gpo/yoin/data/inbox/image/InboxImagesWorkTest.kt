@@ -238,4 +238,17 @@ class InboxImagesWorkTest {
         val kept = ImageSong.decode(repository.image(id)!!.songsJson).single()
         assertTrue("saved by hand, still the song found", kept.saved && kept.found)
     }
+
+    // ---- A long playlist (the Fold: five songs of a twelve-song screenshot, the rest dropped without a word) ----
+
+    @Test
+    fun should_lookForEverySongOfAPlaylist_upToTwelve() = runBlocking {
+        val playlist = (1..12).map { AiSongName("Song $it", "Artist $it", null) }
+        val nano = SongNameModel { NamesAnswer.Named(playlist) }
+        val id = keepRead(lemon)
+        images(ImageNameReader(device = { nano }, cloud = { null }))
+        waitFor("looked for") { state(id) == InboxImageRow.SONGS_CHECKED }
+        val songs = ImageSong.decode(repository.image(id)!!.songsJson)
+        assertEquals(playlist.map { it.title }, songs.map { it.candidateTitle })
+    }
 }
