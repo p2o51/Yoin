@@ -64,6 +64,7 @@ import com.gpo.yoin.ui.desktop.DesktopTitleRowState
 import com.gpo.yoin.ui.desktop.LocalDesktopShell
 import com.gpo.yoin.ui.desktop.desktopRailItems
 import com.gpo.yoin.ui.desktop.rememberSystemMediaVolume
+import com.gpo.yoin.ui.desktop.showDesktopRated
 import com.gpo.yoin.ui.desktop.showDesktopUndo
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
@@ -82,7 +83,6 @@ import com.gpo.yoin.ui.nowplaying.localizedForSheet
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.launch
-import com.gpo.yoin.ui.component.ratingLabel
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
@@ -181,7 +181,6 @@ internal fun DesktopShellHost(
     // The bar's hold released on the clear button: back to not rated, with Undo for 5 s (bar v3e, as the
     // Mac app; the touch shell's NowPlayingOverlayHost does this where it is composed).
     val snackbarScope = rememberCoroutineScope()
-    val ratedText = stringResource(R.string.desktop_snack_rated)
     val ringHint = stringResource(R.string.desktop_bar_ring_hint)
     val ratingClearedText by rememberUpdatedState(stringResource(R.string.np_rating_cleared))
     val undoText by rememberUpdatedState(stringResource(R.string.np_about_undo))
@@ -336,8 +335,8 @@ internal fun DesktopShellHost(
                             onRate = { score ->
                                 playing?.let { state ->
                                     nowPlayingViewModel.setRating(state.songId, score)
-                                    val text = ratedText.format(ratingLabel(score).orEmpty(), state.songTitle)
-                                    snackbarScope.launch { snackbarHostState.showSnackbar(text, duration = SnackbarDuration.Short) }
+                                    // D8 (owner 2026-12-16): the score badge and the title, no "Rated".
+                                    snackbarScope.launch { snackbarHostState.showDesktopRated(score, state.songTitle) }
                                 }
                             },
                             // The ratingCleared event below offers Undo.

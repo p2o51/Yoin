@@ -18,7 +18,6 @@
     <string name="about_source">来源</string>
     <string name="about_track">曲目</string>
     <string name="about_year">年份</string>
-    <string name="album_hint">单击歌曲看剪贴簿 · 双击播放 · 右键更多</string>
     <string name="album_last_played">上次播放 %1$s</string>
     <string name="album_play">播放</string>
     <string name="album_shuffle">随机播放</string>
@@ -62,7 +61,7 @@
     <string name="rate_drag_up">向上拖动评分</string>
     <string name="rate_release">松手评分</string>
     <string name="rate_release_clear">松手清除</string>
-    <string name="snack_rated">已评 %1$s · %2$s</string>
+    <string name="snack_rated_badge">评分 %1$s / 10</string>
     <string name="snack_rating_cleared">已清除评分</string>
     <string name="snack_rating_restored">已恢复评分</string>
     <string name="snack_undo">撤销</string>
@@ -453,7 +452,8 @@
     <string name="tip_click_body">打开它的剪贴簿</string>
     <string name="tip_double">双击</string>
     <string name="tip_double_body">从这里播放</string>
-    <string name="tip_right">右键</string>
+    <string name="tip_right">辅助点按</string>
+    <string name="tip_right_win">右键</string>
     <string name="tip_right_body">其他操作</string>
     <string name="tip_also_in">也在</string>
     <string name="tip_got_it">知道了</string>
@@ -631,7 +631,8 @@
     <string name="kc_space">空格</string>
     <string name="kc_click">点按</string>
     <string name="kc_double_click">连按两次</string>
-    <string name="kc_right_click">右键点按</string>
+    <string name="kc_right_click">辅助点按</string>
+    <string name="kc_right_click_win">右键点按</string>
     <string name="kc_hold_ring">按住 ◯</string>
     <string name="kc_hold_heart">按住 ♥</string>
     <string name="kc_hover">悬停</string>

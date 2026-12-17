@@ -286,8 +286,9 @@ enum InboxMatcher {
         switch entry.kind {
         case .song: await findSong(entry, provider: provider, catalog: catalog)
         case .album: await findAlbum(entry, provider: provider, catalog: catalog)
-        // Never asked: a playlist or an artist lives on one service and isn't matched (Android #493).
-        case .playlist, .artist: InboxFound(match: InboxMatch(provider: provider, state: .notFound))
+        // Never asked: a playlist or an artist lives on one service and isn't matched (Android #493); a picture's
+        // songs are found by InboxImages (YOI-97).
+        case .playlist, .artist, .image: InboxFound(match: InboxMatch(provider: provider, state: .notFound))
         }
     }
 

@@ -189,12 +189,16 @@ class DownloadsUiTest {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, dark) { AlbumPage(app, Route.Album("al-0000", DesktopSource.SUBSONIC)) } }
                 until("the songs") { exists(PageTags.row(4)) }
-                until("the Download key (a Navidrome account)") { exists(DownloadTags.KEY) && app.downloadAccount() == "nav" }
+                until("a Navidrome account") { app.downloadAccount() == "nav" }
                 frames(600)
+                // D8: no key before a download (Download is in ⋯), so the header keeps to the score, Play, Shuffle, ⋯.
+                assertTrue(!exists(DownloadTags.KEY))
                 shot("download-album-$mode", this)
 
-                // The key: the songs come down, one holds at 40 %: the ring and "Downloading 4 of 5".
-                click(DownloadTags.KEY)
+                // ⋯ › Download: the songs come down, one holds at 40 %: the key's ring and "Downloading 4 of 5".
+                click(PageTags.MORE)
+                until("the menu's Download") { exists(MenuTags.row("Download")) }
+                click(MenuTags.row("Download"))
                 until("four of five") { (status() as? OfflineStatus.Downloading)?.done == 4 }
                 until("the toast") { hasText("Downloading 5 songs") }
                 frames(600)
@@ -220,7 +224,10 @@ class DownloadsUiTest {
                 assertTrue(app.toasts.any { it.text == "Download removed" })
 
                 // Download it again for the views below (and a second album through its menu's row).
-                click(DownloadTags.KEY)
+                until("the key gone with the download") { !exists(DownloadTags.KEY) }
+                click(PageTags.MORE)
+                until("the menu's Download again") { exists(MenuTags.row("Download")) }
+                click(MenuTags.row("Download"))
                 until("downloaded again") { status() == OfflineStatus.Downloaded }
             }
             runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
