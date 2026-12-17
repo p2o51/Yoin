@@ -14,6 +14,7 @@ import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
 import com.gpo.yoin.shared.inbox.image.SongCandidate
 import com.gpo.yoin.shared.inbox.image.SongCandidateExtractor
 import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -48,10 +49,22 @@ enum class NamesBy(val code: String) {
 /** One song a model says the text names. */
 data class AiSongName(val title: String, val artist: String?, val album: String?)
 
+/** What a model said about a picture's text. */
+sealed interface NamesAnswer {
+    /** The songs it names (empty: none). */
+    data class Named(val names: List<AiSongName>) : NamesAnswer
+
+    /** Not now, but it will answer: Gemini Nano while Yoin is off screen (it answers only the app in front). */
+    data object Later : NamesAnswer
+
+    /** No usable answer. */
+    data object None : NamesAnswer
+}
+
 /** A language model asked which songs a picture's text names: the text only, never the picture. */
 fun interface SongNameModel {
-    /** The songs [text] names ([SongNamePrompt.layout]: the picture's text) (empty: none); null: no answer now. */
-    suspend fun names(text: String): List<AiSongName>?
+    /** What it says [text] ([SongNamePrompt.layout]: the picture's text) names. */
+    suspend fun names(text: String): NamesAnswer
 }
 
 /** Structured output for Gemini Nano (ML Kit GenAI Prompt API). */
@@ -167,9 +180,27 @@ object SongNamePrompt {
         ((this[key] as? JsonPrimitive)?.contentOrNull)?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() != "null" }
 }
 
-/** Gemini Nano through the shared on-device model: structured output where AICore has it, else plain text. */
-class NanoSongNameModel(private val model: LyricHighlightModel) : SongNameModel {
-    override suspend fun names(text: String): List<AiSongName>? {
+/**
+ * Gemini Nano through the shared on-device model: structured output where AICore has it, else plain text. Nano
+ * answers only the app in front: while Yoin is off screen ([onScreen] false, or AICore says so) the answer is
+ * [NamesAnswer.Later]. Busy (another of Yoin's questions in its way) is asked again a few times, [busyWaitMs] apart.
+ */
+class NanoSongNameModel(
+    private val model: LyricHighlightModel,
+    private val onScreen: () -> Boolean = { true },
+    private val busyWaitMs: Long = BUSY_WAIT_MS,
+) : SongNameModel {
+    override suspend fun names(text: String): NamesAnswer {
+        repeat(BUSY_TRIES) {
+            if (!onScreen()) return NamesAnswer.Later
+            ask(text)?.let { return it }
+            delay(busyWaitMs)
+        }
+        return NamesAnswer.None
+    }
+
+    /** Nano's answer; null when it was busy. */
+    private suspend fun ask(text: String): NamesAnswer? {
         val typed = model.answerTyped(
             schema = SongNamesSchema::class,
             userPrompt = SongNamePrompt.userPrompt(text),
@@ -179,7 +210,7 @@ class NanoSongNameModel(private val model: LyricHighlightModel) : SongNameModel 
             topK = SongNamePrompt.TOP_K,
         )
         return when (typed) {
-            is NanoTypedAnswer.Value -> SongNamePrompt.tidy(typed.value.songs.map { AiSongName(it.title, it.artist, it.album) })
+            is NanoTypedAnswer.Value -> NamesAnswer.Named(SongNamePrompt.tidy(typed.value.songs.map { AiSongName(it.title, it.artist, it.album) }))
             NanoTypedAnswer.Unsupported -> when (
                 val answer = model.answer(
                     prompt = SongNamePrompt.prompt(text),
@@ -188,18 +219,28 @@ class NanoSongNameModel(private val model: LyricHighlightModel) : SongNameModel 
                     topK = SongNamePrompt.TOP_K,
                 )
             ) {
-                is NanoAnswer.Text -> SongNamePrompt.parse(answer.text)
-                NanoAnswer.Busy, NanoAnswer.QuotaExhausted, NanoAnswer.NotForeground, is NanoAnswer.Failed -> null
+                is NanoAnswer.Text -> SongNamePrompt.parse(answer.text)?.let(NamesAnswer::Named) ?: NamesAnswer.None
+                NanoAnswer.Busy -> null
+                NanoAnswer.NotForeground -> NamesAnswer.Later
+                NanoAnswer.QuotaExhausted, is NanoAnswer.Failed -> NamesAnswer.None
             }
-            NanoTypedAnswer.Busy, NanoTypedAnswer.QuotaExhausted, NanoTypedAnswer.NotForeground, is NanoTypedAnswer.Failed -> null
+            NanoTypedAnswer.Busy -> null
+            NanoTypedAnswer.NotForeground -> NamesAnswer.Later
+            NanoTypedAnswer.QuotaExhausted, is NanoTypedAnswer.Failed -> NamesAnswer.None
         }
+    }
+
+    companion object {
+        const val BUSY_TRIES = 3
+        const val BUSY_WAIT_MS = 3_000L
     }
 }
 
 /** The AI service set up in Settings, through [generate] (text in, text out); a failed call is no answer. */
 class CloudSongNameModel(private val generate: suspend (prompt: String) -> String) : SongNameModel {
-    override suspend fun names(text: String): List<AiSongName>? =
+    override suspend fun names(text: String): NamesAnswer =
         runSuspendCatching { generate(SongNamePrompt.prompt(text)) }.getOrNull()?.let(SongNamePrompt::parse)
+            ?.let(NamesAnswer::Named) ?: NamesAnswer.None
 }
 
 /**
@@ -207,6 +248,9 @@ class CloudSongNameModel(private val generate: suspend (prompt: String) -> Strin
  * rules topped up on top of it were most of the wrong names on the Fold, YOI-97); the rules alone when there is no
  * model, or the one there is gave no usable answer in time. A device model that fails doesn't hand the text to the
  * cloud: the listener's text leaves the device only when there is no device model.
+ *
+ * Gemini Nano here but Yoin off screen (Nano answers only the app in front: a picture shared in as Yoin went to the
+ * background) is no reason for the rules: [read] says to wait (null), and the picture is read when Yoin is back.
  */
 class ImageNameReader(
     private val device: suspend () -> SongNameModel?,
@@ -217,7 +261,8 @@ class ImageNameReader(
 ) {
     data class Read(val candidates: List<SongCandidate>, val by: NamesBy)
 
-    suspend fun read(read: OcrText): Read {
+    /** The names in [read]; null when Gemini Nano will answer once Yoin is on screen again (leave it till then). */
+    suspend fun read(read: OcrText): Read? {
         // "海阔天空 一 Beyond": the misread dash is a dash again before anyone looks for names.
         val text = read.dashesNormalized()
         if (text.isEmpty) return Read(rules.extract(text), NamesBy.Rules)
@@ -227,8 +272,12 @@ class ImageNameReader(
             else -> runSuspendCatching { cloud() }.getOrNull()?.let { Triple(it, NamesBy.Cloud, cloudTimeoutMs) }
                 ?: return Read(rules.extract(text), NamesBy.Rules)
         }
-        val names = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(SongNamePrompt.layout(text)) }.getOrNull() }
-            ?: return Read(rules.extract(text), NamesBy.Rules)
+        val answer = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(SongNamePrompt.layout(text)) }.getOrNull() }
+        val names = when (answer) {
+            is NamesAnswer.Named -> answer.names
+            NamesAnswer.Later -> return null
+            NamesAnswer.None, null -> return Read(rules.extract(text), NamesBy.Rules)
+        }
         val byModel = names.map { name ->
             SongCandidate(
                 title = name.title,

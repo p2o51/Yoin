@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +48,8 @@ class InboxImages(
     private val names: ImageNameReader = ImageNameReader(device = { null }, cloud = { null }),
     private val clock: () -> Long = System::currentTimeMillis,
     private val sweepDelayMs: Long = GRACE_MS + 1_000L,
+    /** Whether Yoin is on screen: a picture left for Gemini Nano while it wasn't is read when it is again. */
+    private val onScreen: Flow<Boolean> = flowOf(true),
 ) {
     /** A picture handed in: its display [name] and [mimeType] as the app gave them, and how to read it. */
     class SharedImage(
@@ -155,6 +160,8 @@ class InboxImages(
     fun start(scope: CoroutineScope): Job = scope.launch {
         workScope = this
         launch { watch(this) }
+        // Back on screen: what was left for Gemini Nano while Yoin wasn't (Nano answers only the app in front).
+        launch { onScreen.distinctUntilChanged().collect { if (it) poke() } }
         // What failed or waited last time is tried again.
         repository.retryFailedImages()
         poke()
@@ -255,10 +262,13 @@ class InboxImages(
         }
     }
 
-    /** Picks the names out of [row]'s text and looks for them; left for later when no account answered. */
+    /**
+     * Picks the names out of [row]'s text and looks for them; left for later when no account answered. Left as it is
+     * (still to check) while Gemini Nano waits for Yoin to be on screen again.
+     */
     private suspend fun check(row: InboxImageRow) {
         val text = OcrText(OcrText.decode(row.linesJson)).dashesNormalized()
-        val read = names.read(text)
+        val read = names.read(text) ?: return
         repository.setImageNamesBy(row.entryId, read.by.code)
         val candidates = read.candidates
         if (candidates.isEmpty()) {
