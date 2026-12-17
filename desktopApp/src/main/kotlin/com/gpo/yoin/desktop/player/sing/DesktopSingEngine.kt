@@ -332,14 +332,16 @@ class DesktopSingEngine(
         lastTrack?.let { (k, track) -> if (k == key && !track.isComplete && track.file?.isFile == true) return track }
         val file = cache.getPartial(key) ?: return null
         return SingVocalTrack.open(file, partial = true) ?: run {
-            file.delete()
+            cache.discard(file)
             null
         }
     }
 
     private fun dropPartial(key: String) {
         lastTrack?.let { (k, track) -> if (k == key && !track.isComplete) lastTrack = null }
-        cache.partialFile(key).delete()
+        // The old track may still be mapped (by the tap, or until the GC): on Windows its file can't be deleted then,
+        // and a new track must be able to take the name at once. The cache moves it aside first.
+        if (!cache.dropPartial(key)) log("the old partial track couldn't be dropped")
     }
 
     /** The finished track for [request] in the cache, mapped (null on a miss or a broken file). */
@@ -522,6 +524,9 @@ class DesktopSingEngine(
         val track = SingVocalTrack.create(fresh, old.sampleRate, frames)
         track.copyReadyFrom(old)
         old.file?.let(cache::unpin)
+        // The old track still holds [file] mapped: free the name first (Windows renames onto no existing file, and
+        // can't delete a mapped one), then move the remade one in.
+        cache.discard(file)
         check(fresh.renameTo(file)) { "could not move the remade track in" }
         cache.unpin(fresh)
         track.file = file
