@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
  * frames' own: the spatial spring for place and size, emphasized decelerate for colour and fades); the stream
  * snaps one card at a time on the spatial spring; pulled up past the last card the hint arms at [CollapseAt]
  * and letting go folds the cards back into the deck at its place in the list. Back, or the bar's back button,
- * folds too.
+ * folds too. A deck sinks under the finger while it is pressed.
  */
 
 /** The open: long enough to read the lift, the fill and the fan one beat apart. */
@@ -59,10 +59,7 @@ internal fun MonthDecksLive(deck: CardsDeck) {
         val l = remember(maxWidth, maxHeight) { deckLayout(maxWidth, maxHeight) }
         val all = remember(deck, l) { months(deck, l) }
         val viewport = with(density) { maxHeight.toPx() }
-        val maxScroll = with(density) {
-            val last = all.last()
-            (last.y + l.deckHeight(last.cards.size) + 64.dp).toPx() - viewport
-        }.coerceAtLeast(0f)
+        val maxScroll = with(density) { (listBottom(all, l) + 64.dp).toPx() - viewport }.coerceAtLeast(0f)
 
         var listScroll by remember { mutableFloatStateOf(0f) }
         var open by remember { mutableStateOf<Int?>(null) }
@@ -73,6 +70,7 @@ internal fun MonthDecksLive(deck: CardsDeck) {
         var busy by remember { mutableStateOf(false) }
         var settle by remember { mutableStateOf<Job?>(null) }
         var dragFrom by remember { mutableFloatStateOf(0f) }
+        var pressed by remember { mutableStateOf<Int?>(null) }
 
         val step = with(density) { (l.fh + l.gap).toPx() }
         val pxPerDp = density.density
@@ -173,7 +171,7 @@ internal fun MonthDecksLive(deck: CardsDeck) {
             .pointerInput(open) {
                 detectTapGestures { at ->
                     // the open bar's back button
-                    if (open != null && !busy && at.x < 80.dp.toPx() && at.y < l.top.toPx()) fold()
+                    if (open != null && !busy && at.x < 80.dp.toPx() && at.y < l.bar.toPx()) fold()
                 }
             }
 
@@ -185,14 +183,28 @@ internal fun MonthDecksLive(deck: CardsDeck) {
         val listModifier = Modifier
             .scrollable(listState, Orientation.Vertical, enabled = open == null)
             .pointerInput(all) {
-                detectTapGestures { at ->
-                    if (open != null || busy) return@detectTapGestures
+                fun deckAt(at: androidx.compose.ui.geometry.Offset): Int {
                     val y = at.y + listScroll
-                    val hit = all.indexOfFirst { m ->
-                        y >= m.y.toPx() && y <= (m.y + l.deckHeight(m.cards.size)).toPx() && at.x >= l.left.toPx()
+                    return all.indexOfFirst { m ->
+                        y >= m.y.toPx() && y <= (m.y + l.deckHeight(m.cards.size)).toPx() &&
+                            at.x >= m.x.toPx() && at.x <= (m.x + l.cw).toPx()
                     }
-                    if (hit >= 0) openMonth(hit)
                 }
+                detectTapGestures(
+                    // the deck under the finger sinks until it lets go (or the list takes the drag)
+                    onPress = { at ->
+                        if (open == null && !busy) {
+                            pressed = deckAt(at).takeIf { it >= 0 }
+                            tryAwaitRelease()
+                            pressed = null
+                        }
+                    },
+                    onTap = { at ->
+                        if (open != null || busy) return@detectTapGestures
+                        val hit = deckAt(at)
+                        if (hit >= 0) openMonth(hit)
+                    },
+                )
             }
 
         Box(Modifier.fillMaxSize().then(if (open == null) listModifier else streamModifier)) {
@@ -201,6 +213,7 @@ internal fun MonthDecksLive(deck: CardsDeck) {
                 open = open,
                 motion = MonthDeckMotion(t = t, position = position, pull = pull.dp, closing = closing),
                 listScroll = { listScroll },
+                pressed = pressed,
             )
         }
     }

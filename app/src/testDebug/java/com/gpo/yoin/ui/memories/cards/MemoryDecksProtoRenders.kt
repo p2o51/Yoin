@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,10 +28,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * YOI-96 round 3 review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder): All Memories as
- * month decks ([MonthDecksProto]) — the list, December opened (its single in focus), its end with the fold hint,
- * the open and fold as frames, and the tablet. Files are `<YOIN_RENDER_OUT>/r3-*.png`; covers and the CJK serif
- * as in MemoryCardsProtoRenders.
+ * YOI-96 review renders (not a check: skipped unless YOIN_RENDER_OUT names a folder): All Memories as month
+ * decks ([MonthDecksProto]). Round 4: the cover to the card's edges, the score beside the title (a track average
+ * marked 平均), two columns of decks and the card on its side from 600 dp, the dark fill a step brighter. The
+ * list, December opened at each card, its end with the fold hint, the open and fold as frames, the tablet held
+ * both ways, and the three ways an album card scores side by side. Files are `<YOIN_RENDER_OUT>/r4-*.png`;
+ * covers and the CJK serif as in MemoryCardsProtoRenders.
  *
  * `YOIN_RENDER_OUT=… YOIN_CARDS_COVERS=… YOIN_CARDS_SERIF=~/Library/Fonts ./gradlew :app:testDebugUnitTest --tests '*MemoryDecksProtoRenders'`
  */
@@ -46,76 +49,158 @@ class MemoryDecksProtoRenders {
     private val serif: File? = System.getenv("YOIN_CARDS_SERIF")?.let(::File)
     private lateinit var deck: CardsDeck
 
-    private fun open(t: Float, position: Float = 0f, pull: Int = 0) =
-        MonthDeckMotion(t = t, position = position, pull = pull.dp)
+    private fun open(t: Float, position: Float = 0f, pull: Int = 0, closing: Boolean = false) =
+        MonthDeckMotion(t = t, position = position, pull = pull.dp, closing = closing)
 
-    // ── the three states, phone ──
+    // ── phone: the list, December at each card, its end ──
 
     @Config(qualifiers = PhoneLight)
-    @Test fun listLight() = render("r3-list-phone-light") { MonthDecksProto(deck) }
+    @Test fun listLight() = render("r4-list-phone-light") { MonthDecksProto(deck) }
 
     @Config(qualifiers = PhoneDark)
-    @Test fun listDark() = render("r3-list-phone-dark") { MonthDecksProto(deck) }
+    @Test fun listDark() = render("r4-list-phone-dark") { MonthDecksProto(deck) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun openLight() = render("r3-open-phone-light") { MonthDecksProto(deck, December, open(1f, 1f)) }
+    @Test fun pressedLight() = render("r4-pressed-phone-light") { MonthDecksProto(deck, pressed = December) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun openLight() = render("r4-open-phone-light") { MonthDecksProto(deck, December, open(1f, 0f)) }
 
     @Config(qualifiers = PhoneDark)
-    @Test fun openDark() = render("r3-open-phone-dark") { MonthDecksProto(deck, December, open(1f, 1f)) }
+    @Test fun openDark() = render("r4-open-phone-dark") { MonthDecksProto(deck, December, open(1f, 0f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun endLight() = render("r3-end-phone-light") { MonthDecksProto(deck, December, open(1f, 3f)) }
+    @Test fun singleLight() = render("r4-single-phone-light") { MonthDecksProto(deck, December, open(1f, 1f)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun averageLight() = render("r4-average-phone-light") { MonthDecksProto(deck, December, open(1f, 2f)) }
 
     @Config(qualifiers = PhoneDark)
-    @Test fun endDark() = render("r3-end-phone-dark") { MonthDecksProto(deck, December, open(1f, 3f)) }
-
-    // ── expand: tap, lift, dim, fan, settle ──
+    @Test fun averageDark() = render("r4-average-phone-dark") { MonthDecksProto(deck, December, open(1f, 2f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun expand1() = render("r3-expand-1") { MonthDecksProto(deck, December, open(0.08f)) }
+    @Test fun underGateLight() = render("r4-undergate-phone-light") { MonthDecksProto(deck, December, open(1f, 3f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun expand2() = render("r3-expand-2") { MonthDecksProto(deck, December, open(0.15f)) }
+    @Test fun endLight() = render("r4-end-phone-light") { MonthDecksProto(deck, December, open(1f, 4f, pull = 30)) }
+
+    @Config(qualifiers = PhoneDark)
+    @Test fun endArmedDark() = render("r4-end-armed-phone-dark") { MonthDecksProto(deck, December, open(1f, 4f, pull = 72)) }
+
+    // ── phone: open and fold as frames (light and dark: the fill against the page) ──
 
     @Config(qualifiers = PhoneLight)
-    @Test fun expand3() = render("r3-expand-3") { MonthDecksProto(deck, December, open(0.34f)) }
+    @Test fun expand1() = render("r4-expand-1") { MonthDecksProto(deck, December, open(0.15f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun expand4() = render("r3-expand-4") { MonthDecksProto(deck, December, open(0.48f)) }
+    @Test fun expand2() = render("r4-expand-2") { MonthDecksProto(deck, December, open(0.34f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun expand5() = render("r3-expand-5") { MonthDecksProto(deck, December, open(0.64f)) }
+    @Test fun expand3() = render("r4-expand-3") { MonthDecksProto(deck, December, open(0.48f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun expand6() = render("r3-expand-6") { MonthDecksProto(deck, December, open(1f)) }
+    @Test fun expand4() = render("r4-expand-4") { MonthDecksProto(deck, December, open(0.64f)) }
 
-    // ── collapse: pull past the end, fold, land ──
+    @Config(qualifiers = PhoneDark)
+    @Test fun expandDark1() = render("r4-expand-dark-1") { MonthDecksProto(deck, December, open(0.2f)) }
 
-    @Config(qualifiers = PhoneLight)
-    @Test fun collapse1() = render("r3-collapse-1") { MonthDecksProto(deck, December, open(1f, 3f, pull = 72)) }
-
-    @Config(qualifiers = PhoneLight)
-    @Test fun collapse2() = render("r3-collapse-2") { MonthDecksProto(deck, December, open(0.6f, 3f, pull = 50)) }
+    @Config(qualifiers = PhoneDark)
+    @Test fun expandDark2() = render("r4-expand-dark-2") { MonthDecksProto(deck, December, open(0.4f)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun collapse3() = render("r3-collapse-3") { MonthDecksProto(deck, December, open(0.42f, 3f, pull = 30)) }
+    @Test fun collapse1() = render("r4-collapse-1") { MonthDecksProto(deck, December, open(0.9f, 4f, 60, closing = true)) }
 
     @Config(qualifiers = PhoneLight)
-    @Test fun collapse4() = render("r3-collapse-4") { MonthDecksProto(deck, December, open(0.22f, 3f, pull = 10)) }
+    @Test fun collapse2() = render("r4-collapse-2") { MonthDecksProto(deck, December, open(0.75f, 4f, 40, closing = true)) }
 
-    // ── tablet ──
+    @Config(qualifiers = PhoneLight)
+    @Test fun collapse3() = render("r4-collapse-3") { MonthDecksProto(deck, December, open(0.55f, 4f, 20, closing = true)) }
+
+    @Config(qualifiers = PhoneLight)
+    @Test fun collapse4() = render("r4-collapse-4") { MonthDecksProto(deck, December, open(0.3f, 4f, 5, closing = true)) }
+
+    // ── tablet portrait (800 × 1280) ──
 
     @Config(qualifiers = TabletLight)
-    @Test fun tabletListLight() = render("r3-list-tablet-light") { MonthDecksProto(deck) }
+    @Test fun tabletListLight() = render("r4-list-tablet-light") { MonthDecksProto(deck) }
 
     @Config(qualifiers = TabletDark)
-    @Test fun tabletListDark() = render("r3-list-tablet-dark") { MonthDecksProto(deck) }
+    @Test fun tabletListDark() = render("r4-list-tablet-dark") { MonthDecksProto(deck) }
 
     @Config(qualifiers = TabletLight)
-    @Test fun tabletOpenLight() = render("r3-open-tablet-light") { MonthDecksProto(deck, December, open(1f, 1f)) }
+    @Test fun tabletOpenLight() = render("r4-open-tablet-light") { MonthDecksProto(deck, December, open(1f, 0f)) }
 
     @Config(qualifiers = TabletDark)
-    @Test fun tabletOpenDark() = render("r3-open-tablet-dark") { MonthDecksProto(deck, December, open(1f, 1f)) }
+    @Test fun tabletOpenDark() = render("r4-open-tablet-dark") { MonthDecksProto(deck, December, open(1f, 2f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun tabletMidLight() = render("r4-scroll-tablet-light") { MonthDecksProto(deck, December, open(1f, 2.45f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun tabletEndLight() = render("r4-end-tablet-light") { MonthDecksProto(deck, December, open(1f, 4f, pull = 72)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun tabletExpand1() = render("r4-expand-tablet-1") { MonthDecksProto(deck, December, open(0.34f)) }
+
+    @Config(qualifiers = TabletLight)
+    @Test fun tabletExpand2() = render("r4-expand-tablet-2") { MonthDecksProto(deck, December, open(0.5f)) }
+
+    // ── tablet landscape (1280 × 800) ──
+
+    @Config(qualifiers = LandLight)
+    @Test fun landListLight() = render("r4-list-land-light") { MonthDecksProto(deck) }
+
+    @Config(qualifiers = LandDark)
+    @Test fun landListDark() = render("r4-list-land-dark") { MonthDecksProto(deck) }
+
+    @Config(qualifiers = LandLight)
+    @Test fun landOpenLight() = render("r4-open-land-light") { MonthDecksProto(deck, December, open(1f, 0f)) }
+
+    @Config(qualifiers = LandDark)
+    @Test fun landOpenDark() = render("r4-open-land-dark") { MonthDecksProto(deck, December, open(1f, 2f)) }
+
+    @Config(qualifiers = LandLight)
+    @Test fun landUnderGate() = render("r4-undergate-land-light") { MonthDecksProto(deck, December, open(1f, 3f)) }
+
+    @Config(qualifiers = LandLight)
+    @Test fun landExpand() = render("r4-expand-land-1") { MonthDecksProto(deck, December, open(0.42f)) }
+
+    // ── the three ways an album card scores: its own score, the songs' average (≥ 60 %), none (under) ──
+
+    @Config(qualifiers = RatingsLight)
+    @Test fun ratingsLight() = render("r4-ratings-light") { RatingStates(wide = false) }
+
+    @Config(qualifiers = RatingsDark)
+    @Test fun ratingsDark() = render("r4-ratings-dark") { RatingStates(wide = false) }
+
+    @Config(qualifiers = RatingsWideLight)
+    @Test fun ratingsWideLight() = render("r4-ratings-wide-light") { RatingStates(wide = true) }
+
+    /** illit (album score), NewJeans (4 of 6 songs scored: average), Tuno (1 of 10: none), and the single. */
+    @Composable
+    private fun RatingStates(wide: Boolean) {
+        val dark = androidx.compose.foundation.isSystemInDarkTheme()
+        fun album(cover: String) = deck.memories.first { it.album.albumId == "al-$cover" && !it.isSingle }
+        val cards = listOf(album("illit"), album("newjeans"), album("tuno"), deck.memories.first { it.isSingle })
+        val gap = 24.dp
+        if (!wide) {
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxSize().padding(gap),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap),
+            ) {
+                cards.forEach { MemoryPortraitCard(it, deck, cardColors(deck.art(it).palette, dark), PhoneCard, 340.dp, 576.dp) }
+            }
+        } else {
+            androidx.compose.foundation.layout.Column(
+                Modifier.fillMaxSize().padding(gap),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap),
+            ) {
+                cards.forEach {
+                    MemoryLandscapeCard(it, deck, cardColors(deck.art(it).palette, dark), WideCard, 760.dp, 380.dp)
+                }
+            }
+        }
+    }
 
     // ── harness ──
 
@@ -145,8 +230,13 @@ class MemoryDecksProtoRenders {
         const val PhoneDark = "zh-rCN-w411dp-h891dp-night-xhdpi"
         const val TabletLight = "zh-rCN-w800dp-h1280dp-notnight-xhdpi"
         const val TabletDark = "zh-rCN-w800dp-h1280dp-night-xhdpi"
+        const val LandLight = "zh-rCN-w1280dp-h800dp-land-notnight-xhdpi"
+        const val LandDark = "zh-rCN-w1280dp-h800dp-land-night-xhdpi"
+        const val RatingsLight = "zh-rCN-w1480dp-h624dp-land-notnight-xhdpi"
+        const val RatingsDark = "zh-rCN-w1480dp-h624dp-land-night-xhdpi"
+        const val RatingsWideLight = "zh-rCN-w808dp-h1664dp-notnight-xhdpi"
 
-        /** The decks newest first: December first (four cards, one a single). */
+        /** The decks newest first: December first (five cards: album score, a single, average, under, score). */
         const val December = 0
     }
 }
