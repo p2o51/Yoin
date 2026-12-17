@@ -70,6 +70,11 @@ dependencies {
     // An audio file put in the Inbox: its title, artist, album, length and cover from its tags (data/InboxSources.kt),
     // as Android's MediaMetadataRetriever reads them. LGPL-2.1, used as the unmodified jar (About › Licenses).
     implementation("net.jthink:jaudiotagger:3.0.1")
+    // Sing on Windows (YOI-139, groundwork): Lyra-Sing-Lite on ONNX Runtime's CPU kernels (MIT;
+    // player/sing/OnnxSeparationModel.kt). Compile-only until Windows Sing is switched on: the app doesn't carry its
+    // 55 MB jar yet, and the model then reports itself unavailable. The tests run it on the bundled model.
+    compileOnly(libs.onnxruntime.jvm)
+    testImplementation(libs.onnxruntime.jvm)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
@@ -260,6 +265,8 @@ tasks.test {
     // separates it with the real Core ML model and reports the ready time and the real-time factor (skipped without).
     listOf("yoin.singE2E", "yoin.macPlayerLib").forEach { k -> providers.gradleProperty(k).orNull?.let { systemProperty(k, it) } }
     systemProperty("yoin.singModelZip", rootProject.layout.projectDirectory.file("iosApp/OnDemandResources/LyraSingLite.mlpackage.zip").asFile.absolutePath)
+    // Windows Sing's ONNX model (OnnxSeparationModelTest runs it; skipped without the file).
+    systemProperty("yoin.singOnnx", layout.projectDirectory.file("sing-model/lyra_sing_lite_fp32.onnx").asFile.absolutePath)
 }
 
 compose.resources {
@@ -294,6 +301,16 @@ val copyMacPlayer by tasks.registering(Copy::class) {
     into(appResources.map { it.dir("macos-arm64") })
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyMacPlayer) }
+
+// Sing's model for Windows (YOI-139): Lyra-Sing-Lite as fp32 ONNX, pinned by its SHA-256 in
+// player/sing/OnnxSeparationModel.kt. Only the Windows app carries it (the Mac has the Core ML zip above).
+val copyWindowsSingModel by tasks.registering(Copy::class) {
+    val windows = isWindowsHost
+    onlyIf { windows }
+    from(layout.projectDirectory.file("sing-model/lyra_sing_lite_fp32.onnx"))
+    into(appResources.map { it.dir("windows-x64/sing") })
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyWindowsSingModel) }
 
 // ---- libVLC for Windows --------------------------------------------------------------------------------------
 // The official VLC build for Windows x64 (videolan.org), pinned by version and SHA-256, unpacked into the app's
