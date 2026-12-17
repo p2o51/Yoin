@@ -625,6 +625,7 @@
     <!-- Accessibility and key-cap words (Mac 0.8 WP9) -->
     <string name="a11y_playing">正在播放</string>
     <string name="a11y_position">播放位置</string>
+    <string name="a11y_position_value">%1$s，共 %2$s</string>
     <string name="a11y_score">评分</string>
     <string name="kc_space">空格</string>
     <string name="kc_click">点按</string>

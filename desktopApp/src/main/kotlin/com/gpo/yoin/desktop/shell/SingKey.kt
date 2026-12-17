@@ -10,9 +10,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.stateDescription
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -44,11 +41,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
@@ -167,13 +161,8 @@ private fun SingCapsule(sing: DesktopSingController, keySize: Dp, iconSize: Dp, 
         Box(Modifier.size(width, keySize).clip(RoundedCornerShape(50)).background(c.surfaceVariant)) {
             Box(
                 Modifier.testTag(SingTags.CAPSULE).matchParentSize()
-                    .semantics {
-                        contentDescription = name
-                        progressBarRangeInfo = ProgressBarRangeInfo(percent.toFloat(), 0f..100f)
-                        stateDescription = "$percent%"
-                        setProgress { sing.setVocalLevel(it / 100f); true }
-                        onClick { sing.stepVocalLevel(+1); true }
-                        onLongClick { sing.stepVocalLevel(-1); true }
+                    .sliderSemantics(name, percent.toFloat(), 0f..100f, state = "$percent%", onStep = sing::stepVocalLevel) {
+                        sing.setVocalLevel(it / 100f)
                     }
                     .onKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
