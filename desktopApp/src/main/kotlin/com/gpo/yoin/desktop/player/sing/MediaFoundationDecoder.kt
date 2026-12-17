@@ -12,6 +12,7 @@ import com.sun.jna.ptr.LongByReference
 import com.sun.jna.ptr.PointerByReference
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.net.URI
 
 /**
@@ -277,7 +278,11 @@ class MediaFoundationDecoder private constructor(
                 }
                 if (rate <= 0 || channels <= 0) throw IOException("no sample rate")
                 if (if (isFloat) bits != 32 else bits !in setOf(16, 24, 32)) throw IOException("unexpected sample size: $bits bits")
-                val estimated = duration(reader)?.let { Math.round(it.toDouble() * rate / HNS_PER_SECOND) } ?: -1L
+                // FLAC's own count first: Media Foundation's FLAC source can state a wrong length (1 s for a 1.5 s
+                // file on Windows Server 2025), and a short estimate leaves the buffer too small for the song.
+                val estimated = flacFrames(File(path), rate)
+                    ?: duration(reader)?.let { Math.round(it.toDouble() * rate / HNS_PER_SECOND) }
+                    ?: -1L
                 if (startMs > 0) {
                     val position = Memory(24).apply {
                         clear()
@@ -292,6 +297,32 @@ class MediaFoundationDecoder private constructor(
                 throw if (e is IOException) e else IOException("Media Foundation: ${e.message}", e)
             }
         }
+
+        /**
+         * The frame count a FLAC file's STREAMINFO states (at [rate]), or null: not FLAC, no count, another rate, or
+         * unreadable. Skips a leading ID3v2 tag.
+         */
+        internal fun flacFrames(file: File, rate: Int): Long? = runCatching {
+            RandomAccessFile(file, "r").use { f ->
+                val head = ByteArray(10)
+                f.readFully(head)
+                var at = 0L
+                if (head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) {
+                    // Syncsafe size, plus the 10-byte header (and a 10-byte footer when flagged).
+                    val size = (6..9).fold(0L) { acc, i -> (acc shl 7) or (head[i].toLong() and 0x7F) }
+                    at = 10 + size + if (head[5].toInt() and 0x10 != 0) 10 else 0
+                }
+                f.seek(at)
+                val b = ByteArray(4 + 4 + 18)
+                f.readFully(b)
+                if (String(b, 0, 4, Charsets.ISO_8859_1) != "fLaC" || b[4].toInt() and 0x7F != 0) return@use null
+                // STREAMINFO bytes 10..17: rate (20 bits), channels − 1 (3), bits − 1 (5), total samples (36).
+                val packed = (0 until 8).fold(0L) { acc, i -> (acc shl 8) or (b[8 + 10 + i].toLong() and 0xFF) }
+                val streamRate = (packed ushr 44).toInt()
+                val total = packed and ((1L shl 36) - 1)
+                total.takeIf { it > 0 && streamRate == rate }
+            }
+        }.getOrNull()
 
         /** Little-endian signed integer PCM of [bytes] bytes at [at], as a float in −1..1. */
         internal fun pcmSample(data: ByteArray, at: Int, bytes: Int): Float {

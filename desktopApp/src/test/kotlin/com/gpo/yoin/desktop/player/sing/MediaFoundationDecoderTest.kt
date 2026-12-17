@@ -146,6 +146,23 @@ class MediaFoundationDecoderTest {
         assertEquals((0x7FFFFF / 8388608.0).toFloat(), MediaFoundationDecoder.pcmSample(b, 3, 3))
     }
 
+    @Test
+    fun aFlacFileStatesItsOwnLength() {
+        // Not Windows-only: read from the file, as Media Foundation's stated FLAC length can be wrong.
+        val flac = fixture("sing-chirp.flac")
+        assertEquals(FRAMES.toLong(), MediaFoundationDecoder.flacFrames(flac, RATE))
+        assertEquals(null, MediaFoundationDecoder.flacFrames(flac, 48_000), "another rate")
+        val tagged = File(dir, "tagged.flac")
+        // A 20-byte ID3v2.4 tag in front, as some taggers write.
+        val id3 = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0, 0, 0, 0, 20) + ByteArray(20)
+        tagged.writeBytes(id3 + flac.readBytes())
+        assertEquals(FRAMES.toLong(), MediaFoundationDecoder.flacFrames(tagged, RATE), "after an ID3 tag")
+        for (other in listOf(fixture("sing-chirp.mp3"), fixture("sing-chirp.m4a"))) {
+            assertEquals(null, MediaFoundationDecoder.flacFrames(other, RATE), other.name)
+        }
+        assertEquals(null, MediaFoundationDecoder.flacFrames(File(dir, "missing.flac"), RATE))
+    }
+
     private fun assertMatches(what: String, first: Long, l: FloatArray, r: FloatArray) {
         var worst = 0f
         var at = -1
