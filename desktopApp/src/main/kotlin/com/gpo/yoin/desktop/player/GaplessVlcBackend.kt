@@ -18,6 +18,9 @@ import com.gpo.yoin.desktop.app.CrashLog
  * starts exactly at its first sample. The position is the frames the output has played since the song's first one.
  * The same format (rate, channels) runs on without a break; a change reopens the output (a gap only then).
  *
+ * A [stage] (null unless given: Sing's vocal removal, YOI-139) sees every chunk before its volume, with the song's frame
+ * it starts at by the same count as the position ([Slot.songFrames]); without one the samples are written as they come.
+ *
  * Threads: the engine's calls, libVLC's callbacks (deck sinks), the decks' event threads and the writer ([pump], on
  * "yoin-gapless-writer" unless [startWriter] is false, as in tests). State is guarded by [lock]; decks and the output
  * are never called while holding it (libVLC's stop waits for callbacks that take the lock).
@@ -28,6 +31,8 @@ internal class GaplessVlcBackend(
     private val output: PcmOutput,
     startWriter: Boolean = true,
     private val onRelease: () -> Unit = {},
+    /** Runs on the writer thread over every chunk, raw (before the song's volume). None by default. */
+    private val stage: PcmStage? = null,
 ) : VlcBackend {
     private class Slot(val deck: PcmDeck, val name: String) {
         var mrl: String? = null
@@ -59,6 +64,9 @@ internal class GaplessVlcBackend(
         /** The length libVLC last gave (asked by the engine every tick). */
         var knownLengthMs = -1L
 
+        /** Frames of this song taken for the output since [baseMs] (the song's frame of the next chunk, from there). */
+        var songFrames = 0L
+
         fun reset(mrl: String?) {
             this.mrl = mrl
             generation++
@@ -73,6 +81,7 @@ internal class GaplessVlcBackend(
             baseMs = 0
             adoptable = false
             knownLengthMs = -1
+            songFrames = 0
         }
     }
 
@@ -202,6 +211,7 @@ internal class GaplessVlcBackend(
             epoch++
         }
         output.flush()
+        stage?.flushed()
         synchronized(lock) { written = output.framesPlayed() }
         if (play) output.resume() else output.pause()
         deck.load(mrl, startMs, play)
@@ -255,6 +265,7 @@ internal class GaplessVlcBackend(
         }
         decks.forEach { it.stop() }
         output.flush()
+        stage?.flushed()
         synchronized(lock) { written = output.framesPlayed() }
     }
 
@@ -266,6 +277,7 @@ internal class GaplessVlcBackend(
             cur.chunks.clear()
             cur.ended = false
             cur.baseMs = positionMs
+            cur.songFrames = 0
             cur.firstFrame = -1
             cur.awaitFlushSince = now()
             finishedSent = false
@@ -283,6 +295,7 @@ internal class GaplessVlcBackend(
             synchronized(lock) { if (next.mrl == null) next.reset(nextMrl) }
         }
         output.flush()
+        stage?.flushed()
         synchronized(lock) { written = output.framesPlayed() }
         deck.seek(positionMs)
     }
@@ -348,6 +361,11 @@ internal class GaplessVlcBackend(
     /** What one step of the writer decided, taken under the lock and acted on outside it. */
     private class Step(
         val chunk: ByteArray? = null,
+        /** The chunk's volume, applied after [stage] (100: as it is). */
+        val volume: Int = 100,
+        val mrl: String? = null,
+        /** The song's frame of the chunk's first frame. */
+        val songFrame: Long = 0,
         val format: PcmFormat? = null,
         val epoch: Int = 0,
         val startNext: Pair<PcmDeck, String>? = null,
@@ -372,8 +390,16 @@ internal class GaplessVlcBackend(
         val step = synchronized(lock) { decide(near) } ?: return false
         step.startNext?.let { (deck, mrl) -> deck.load(mrl, 0, play = true) }
         if (step.finished) send(VlcBackend.Event.FINISHED)
-        val chunk = step.chunk ?: return step.startNext != null || step.finished
+        val raw = step.chunk ?: return step.startNext != null || step.finished
         val format = step.format!!
+        if (stage != null && step.mrl != null) {
+            try {
+                stage.process(step.mrl, format, step.songFrame, raw)
+            } catch (t: Throwable) {
+                System.err.println("[GaplessVlc] stage: $t")
+            }
+        }
+        val chunk = scale(raw, step.volume)
         if (output.format != format) {
             output.open(format)
             synchronized(lock) {
@@ -400,7 +426,12 @@ internal class GaplessVlcBackend(
         if (chunk != null) {
             val format = cur.format ?: return Step(startNext = startNext)
             if (cur.firstFrame < 0) cur.firstFrame = if (output.format == format) written else 0
-            return Step(chunk = scale(chunk, cur.volume), format = format, epoch = epoch, startNext = startNext)
+            val songFrame = cur.baseMs * format.rate / 1000 + cur.songFrames
+            cur.songFrames += chunk.size / format.frameBytes
+            return Step(
+                chunk = chunk, volume = cur.volume, mrl = cur.mrl, songFrame = songFrame,
+                format = format, epoch = epoch, startNext = startNext,
+            )
         }
         if (!cur.ended || finishedSent || cur.mrl == null) return startNext?.let { Step(startNext = it) }
         // The current song's last sample is written.

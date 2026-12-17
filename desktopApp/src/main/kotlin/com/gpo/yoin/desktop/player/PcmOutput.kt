@@ -108,3 +108,19 @@ class JavaSoundOutput : PcmOutput {
         const val BUFFER_MS = 200L
     }
 }
+
+/**
+ * Something [GaplessVlcBackend] runs every chunk through on its writer thread, before the song's volume and the
+ * output: Sing's vocal removal (YOI-139, `player/sing/SingPcmStage`). Never given by default.
+ */
+fun interface PcmStage {
+    /**
+     * [data] is whole [format] frames of the song libVLC was given as [mrl]; [songFrame] is the song's frame of its
+     * first frame by the backend's count (where the song was opened or sought to, plus the frames taken since).
+     * Changes [data] in place; must not block.
+     */
+    fun process(mrl: String, format: PcmFormat, songFrame: Long, data: ByteArray)
+
+    /** The backend dropped what it had and starts anew (a load, a seek, a stop); any thread. */
+    fun flushed() {}
+}

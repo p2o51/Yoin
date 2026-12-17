@@ -126,7 +126,22 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
   narrowest window, covers; then the media session with the real player: the shortcut's AppUserModelID, its name in
   the Start menu's apps, the session's id and title, its timeline running, a seek through Windows), next to the light
   / dark screenshots (`ui-shots.ps1`). Without ffmpeg (the runner) the mock server streams a WAV tone it writes itself.
-- **Secrets**: DPAPI-encrypted files in `%APPDATA%\Yoin\secrets` (`DpapiSecretStore`) instead of the Keychain.
+- **Sing** (YOI-139, groundwork only; nothing is wired to a player or the UI, the Windows app plays as before): the
+  vocal can only be taken out where Yoin sees the PCM, i.e. in the gapless player (`GaplessVlcBackend`, still behind
+  `YOIN_GAPLESS`); the default libVLC player sends it straight to the sound card. Which player Windows Sing runs on
+  (make the gapless one the default, or switch to it only while Sing is on) is still open. What is built:
+  - **Model**: Lyra-Sing-Lite as fp32 ONNX (`desktopApp/sing-model/`, 8.6 MB, pinned SHA-256), copied into the
+    Windows app's resources only (`copyWindowsSingModel` → `resources/sing/`), on ONNX Runtime's CPU kernels
+    (`OnnxSeparationModel`). ONNX Runtime is compile-only until Sing is switched on (its jar is 55 MB).
+  - **Decoder**: Media Foundation's source reader over JNA (`MediaFoundationDecoder`): far faster than real time
+    (libVLC's callbacks come at the playing pace), float, from any position, buffers placed by their timestamps. MP3,
+    AAC / ALAC, FLAC and WAV; Ogg / Opus only with the Store's codec extensions.
+  - **Vocal removal**: `SingPcmStage`, a `PcmStage` of the gapless backend (the Mac tap's rules: aligned by
+    `SingLiveAligner`, mixed by `SingLiveMixCore` at 16 bits, before the song's volume).
+  - **Deleting mapped files**: Windows can't delete a memory-mapped file, so `SingCache` moves vocal tracks aside
+    (`.gone`) before deleting them and sweeps what's left at launch; `SingWorkFiles` retries scratch files whose
+    delete failed.
+ in `%APPDATA%\Yoin\secrets` (`DpapiSecretStore`) instead of the Keychain.
 - **Folders**: data in `%APPDATA%\Yoin`, cache and logs in `%LOCALAPPDATA%\Yoin\{Cache,Logs}` (`DesktopOs`).
 
 ## Build

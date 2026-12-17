@@ -96,6 +96,25 @@ class DesktopSingEngineTest {
     }
 
     @Test
+    fun aWrongLengthEstimateRemakesTheTrackUnderItsOwnName() = runBlocking<Unit> {
+        // The file says 2 s more than it decodes to: the track is remade at the true length and moved in over the old
+        // one, which is still mapped (on Windows that rename used to fail: no replacing a file, nor deleting a mapped one).
+        val song = FakeSong(seconds = 12.0, estimated = 14L * 44_100)
+        val n = FakeSingNative(mapOf("c.flac" to song))
+        val e = DesktopSingEngine(
+            n, { n.openModel(root, root) }, "model1", cache, File(root, "work"),
+            { _, _ -> File(root, "c.flac").also { if (!it.exists()) it.writeText("x") } }, scope, log = {},
+        )
+        e.start(request("c"))
+        withTimeout(120_000) { while (e.timings.doneMs < 0 && e.status.value?.second !is SingStatus.Failed) kotlinx.coroutines.delay(20) }
+        assertIs<SingStatus.Ready>(e.status.value?.second)
+        val kept = assertNotNull(SingVocalTrack.open(cache.fileFor(SingCache.keyFor("c", "model1"))))
+        assertEquals(song.frames, kept.frames, "kept at the true length")
+        assertTrue(cache.dir.listFiles().orEmpty().none { it.name.endsWith(SingCache.PARTIAL_SUFFIX) || it.name.endsWith(SingCache.REMAKE_SUFFIX) })
+        assertEquals(listOf(14 * 44_100, song.frames), n.binds.map { it.third }, "bound again after the remake")
+    }
+
+    @Test
     fun aFileThatCantBeReadFails() = runBlocking<Unit> {
         val broken = DesktopSingEngine(native, { native.openModel(root, root) }, "model1", cache, File(root, "work"), { _, _ -> throw java.io.IOException("offline") }, scope, log = {})
         broken.start(request("a"))
