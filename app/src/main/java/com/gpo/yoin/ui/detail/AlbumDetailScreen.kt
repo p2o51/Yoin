@@ -1126,7 +1126,7 @@ private val AlbumHeaderTopPadding = 4.dp
 internal val AlbumBarTitleGap = 12.dp
 
 @Composable
-private fun AlbumTopHeader(
+internal fun AlbumTopHeader(
     albumName: String,
     albumVersion: String?,
     albumExplicit: Boolean,

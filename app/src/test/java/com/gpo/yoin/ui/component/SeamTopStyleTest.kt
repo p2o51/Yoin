@@ -18,6 +18,7 @@ class SeamTopStyleTest {
         assertEquals(SeamTopStyle.Tide, SeamTopStyle.fromKey("tide"))
         assertEquals(SeamTopStyle.Dots, SeamTopStyle.fromKey("dots"))
         assertEquals(SeamTopStyle.Cookie, SeamTopStyle.fromKey("cookie"))
+        assertEquals(SeamTopStyle.Torn, SeamTopStyle.fromKey("torn"))
     }
 
     @Test
@@ -33,6 +34,20 @@ class SeamTopStyleTest {
         assertFalse(SeamTopStyle.Tide.liftsText)
         assertTrue(SeamTopStyle.Dots.liftsText)
         assertTrue(SeamTopStyle.Cookie.liftsText)
+        assertFalse(SeamTopStyle.Torn.liftsText)
+    }
+
+    @Test
+    fun should_coverTextWithoutAFade_when_underTornPaper() {
+        assertFalse(SeamTopStyle.Torn.fadesText)
+        assertTrue(SeamTopStyle.Tide.fadesText)
+        assertTrue(SeamTopStyle.Dots.fadesText)
+        assertTrue(SeamTopStyle.Cookie.fadesText)
+    }
+
+    @Test
+    fun should_offerOnlyTheSettledStyles_when_firstRunPicks() {
+        assertEquals(listOf(SeamTopStyle.Tide, SeamTopStyle.Dots, SeamTopStyle.Cookie), SeamTopStyle.Landing)
     }
 
     @Test

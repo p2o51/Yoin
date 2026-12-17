@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import android.content.res.Configuration
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RenderEffect
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
@@ -62,6 +65,7 @@ import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -272,6 +276,23 @@ internal object SeamDissolveTokens {
     /** Tip veil: this far toward the page colour at the seam, gone at [CookieVeilDepth] × G. */
     const val CookieVeil = .5f
     const val CookieVeilDepth = .55f
+
+    // ── 撕纸: the Torn top seam (SeamTorn.kt, prototype) ──
+    /** Scroll over which the tear opens from a flat bar to its full depth; after it, it holds still. */
+    val TornReveal = 32.dp
+
+    /** The paper's mean edge, this far below the seam at full open (the tear wanders ±5dp about it). */
+    val TornDepth = 7.dp
+
+    /** The white core's width along the tear. */
+    val TornCoreMin = 1.dp
+    val TornCoreMax = 4.dp
+
+    /** Contour sampling: the paths hold one point per step across the width. */
+    val TornStep = .75.dp
+
+    /** The hairline shadow under the paper's edge. */
+    val TornShadow = 1.5.dp
 }
 
 /**
@@ -357,6 +378,13 @@ internal class SeamBackground(val colors: List<Color>) {
     override fun hashCode(): Int = colors.hashCode()
 }
 
+/**
+ * The colour of the chrome's card above the viewports in this subtree, for the Torn seam: a page whose
+ * bar is a solid colour of its own provides it, and its torn lip is painted in it. Unspecified (the
+ * default): the content is masked and whatever is behind the viewport shows as the card.
+ */
+internal val LocalSeamTornCard = androidx.compose.runtime.staticCompositionLocalOf { Color.Unspecified }
+
 /** What a viewport does at its top edge. */
 internal enum class SeamTop {
     /**
@@ -394,8 +422,15 @@ internal fun Modifier.seamDissolveViewport(
     // Pins the chrome seam to one look instead of the user's choice — only for
     // previews of the styles themselves (Settings › Scroll edge, the landing).
     style: SeamTopStyle? = null,
+    // The Torn style's tear for this page: the same seed, the same tear (an album's id, say).
+    tornSeed: Int = 0,
+    // The Torn style's card, when the bar is a colour of its own (not what is behind the viewport):
+    // the sheet's torn lip is painted in it. Unspecified: the content is masked and the page shows.
+    tornFace: Color = Color.Unspecified,
     scrolledPx: () -> Float,
-): Modifier = this then SeamViewportElement(top, topInset, flow, background, remainingPx, style, scrolledPx)
+): Modifier = this then SeamViewportElement(
+    top, topInset, flow, background, remainingPx, style, tornSeed, tornFace, scrolledPx,
+)
 
 private data class SeamViewportElement(
     val top: SeamTop,
@@ -404,12 +439,17 @@ private data class SeamViewportElement(
     val background: SeamBackground?,
     val remainingPx: (() -> Float)?,
     val style: SeamTopStyle?,
+    val tornSeed: Int,
+    val tornFace: Color,
     val scrolledPx: () -> Float,
 ) : ModifierNodeElement<SeamViewportNode>() {
-    override fun create() = SeamViewportNode(top, topInset, flow, background, remainingPx, style, scrolledPx)
+    override fun create() =
+        SeamViewportNode(top, topInset, flow, background, remainingPx, style, tornSeed, tornFace, scrolledPx)
     override fun update(node: SeamViewportNode) {
         node.top = top
         node.styleOverride = style
+        node.tornSeed = tornSeed
+        node.tornFace = tornFace
         node.topInset = topInset
         node.useFlow(flow)
         node.background = background
@@ -435,6 +475,8 @@ private class SeamViewportNode(
     background: SeamBackground?,
     var remainingPx: (() -> Float)?,
     style: SeamTopStyle?,
+    tornSeed: Int,
+    tornFace: Color,
     var scrolledPx: () -> Float,
 ) : DelegatingNode(),
     TraversableNode,
@@ -458,6 +500,9 @@ private class SeamViewportNode(
     private var follower: Job? = null
     private val tidePath = Path()
     private val tidePaint = Paint()
+    var tornSeed by mutableIntStateOf(tornSeed)
+    var tornFace by mutableStateOf(tornFace)
+    private val tornEdge = SeamTorn.Edge()
 
     init {
         delegate(
@@ -521,10 +566,14 @@ private class SeamViewportNode(
     // — Library's gradient, a detail page's accent wash — shows through.
     // Same as painting the page colour, without having to know it.
     override fun ContentDrawScope.draw() {
-        if (!tideActive) {
-            drawContent()
-            return
+        when (topStyle) {
+            SeamTopStyle.Tide -> drawTide()
+            SeamTopStyle.Torn -> drawTorn()
+            else -> drawContent()
         }
+    }
+
+    private fun ContentDrawScope.drawTide() {
         val reveal = seamReveal(scrolledPx(), SeamDissolveTokens.RevealDistance.toPx())
         val reduced = reducedMotion()
         val amplitude = tideAmplitudePx(flow, reduced)
@@ -546,10 +595,10 @@ private class SeamViewportNode(
         // Below the band the content draws straight through (sideways bleed kept).
         val outside = max(size.width, size.height)
         clipRect(-outside, depth, size.width + outside, size.height + outside) {
-            this@draw.drawContent()
+            this@drawTide.drawContent()
         }
         drawIntoCanvas { it.saveLayer(Rect(0f, 0f, size.width, depth), tidePaint) }
-        clipRect(0f, 0f, size.width, depth) { this@draw.drawContent() }
+        clipRect(0f, 0f, size.width, depth) { this@drawTide.drawContent() }
         drawTideWaves(tidePath, base, amplitude, tidePhase(flow, reduced)) { back ->
             drawPath(
                 path = tidePath,
@@ -559,6 +608,77 @@ private class SeamViewportNode(
             )
         }
         drawIntoCanvas { it.restore() }
+    }
+
+    // 撕纸 (SeamTorn.kt). With no card colour given, the content is masked away above the tear in a
+    // band layer, as under the tide, so the sheet's face is whatever is really behind. With one
+    // ([tornFace], opaque), the lip is simply painted over the content — no layer at all. Then the
+    // core, its fibres and the hairline shadow go on top. The paths are built once per width; a
+    // frame only scales them by how far the tear is open.
+    private fun ContentDrawScope.drawTorn() {
+        val open = SeamTorn.open(scrolledPx(), SeamDissolveTokens.TornReveal.toPx())
+        if (open <= 0f) {
+            drawContent()
+            return
+        }
+        val edge = with(SeamTorn) { ensure(tornEdge, size.width, tornSeed) }
+        val inset = topInset.toPx()
+        val depth = min(size.height, ceil(inset + edge.depth * open))
+        if (depth <= 0f) {
+            drawContent()
+            return
+        }
+        val card = if (tornFace.isSpecified) tornFace else currentValueOf(LocalSeamTornCard)
+        val face = card.takeIf { it.isSpecified && it.alpha >= 1f }
+        if (face != null) {
+            drawContent()
+        } else {
+            val outside = max(size.width, size.height)
+            clipRect(-outside, depth, size.width + outside, size.height + outside) {
+                this@drawTorn.drawContent()
+            }
+            drawIntoCanvas { it.saveLayer(Rect(0f, 0f, size.width, depth), tidePaint) }
+            clipRect(0f, 0f, size.width, depth) { this@drawTorn.drawContent() }
+            // Whatever sits between the viewport's top and the seam is under the chrome already.
+            if (inset > 0f) drawRect(Color.Black, size = Size(size.width, inset), blendMode = BlendMode.DstOut)
+            withTransform({
+                translate(top = inset)
+                scale(scaleX = 1f, scaleY = open, pivot = Offset.Zero)
+            }) {
+                drawPath(edge.cut, Color.Black, blendMode = BlendMode.DstOut)
+            }
+            drawIntoCanvas { it.restore() }
+        }
+        val colors = tornColors(face)
+        withTransform({
+            translate(top = inset)
+            scale(scaleX = 1f, scaleY = open, pivot = Offset.Zero)
+        }) {
+            drawPath(edge.shadow, colors.shadow)
+            // The card's lip, from the seam down (the bar above it is the same card).
+            if (face != null) clipRect(top = 0f) { drawPath(edge.cut, face) }
+            drawPath(edge.fuzz, colors.fuzz)
+            drawPath(edge.core, colors.core)
+            if (colors.bleed.alpha > 0f) drawPath(edge.bleed, colors.bleed)
+        }
+    }
+
+    // Recomputed only when the page colour or the night mode changes (a scroll frame reuses it).
+    private var tornColors: SeamTorn.Colors? = null
+    private var tornColorsFace: Color? = null
+    private var tornColorsNight = false
+
+    private fun tornColors(card: Color?): SeamTorn.Colors {
+        val face = card ?: background?.at(seamRootFraction())
+        val night = (
+            currentValueOf(LocalConfiguration).uiMode and Configuration.UI_MODE_NIGHT_MASK
+            ) == Configuration.UI_MODE_NIGHT_YES
+        tornColors?.let { if (face == tornColorsFace && night == tornColorsNight) return it }
+        return SeamTorn.colors(face, night).also {
+            tornColors = it
+            tornColorsFace = face
+            tornColorsNight = night
+        }
     }
 
     override fun onDetach() {
@@ -1411,6 +1531,8 @@ private class SeamFadeNode(var fontSize: TextUnit) : SeamNode(), CompositionLoca
         val viewport = viewport()
         val offset = offsetFromSeam
         if (viewport == null || !nearTop || offset.isNaN()) return null
+        // Under the torn paper text is simply covered, as everything else is.
+        if (viewport.topStyle?.fadesText == false) return null
         val reveal = seamReveal(viewport.scrolledPx(), SeamDissolveTokens.RevealDistance.toPx())
         val stretch = viewport.flow.stretch
         val band = lerp(SeamDissolveTokens.TextBand, SeamDissolveTokens.TextBandStretched, stretch).toPx()

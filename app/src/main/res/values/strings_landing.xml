@@ -66,6 +66,7 @@
     <string name="landing_edge_tide_short">Content sinks under two soft waves.</string>
     <string name="landing_edge_dots_short">Covers break into fine dots.</string>
     <string name="landing_edge_cookie_short">Covers leave with a scalloped edge.</string>
+    <string name="landing_edge_torn_short">Content slips under a torn edge of card.</string>
 
     <string name="landing_ready_accounts">Accounts</string>
     <string name="landing_ready_in_use">In use</string>

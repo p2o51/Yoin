@@ -4,6 +4,7 @@
     <string name="settings_scroll_edge_tide_desc">封面与文字沉入边缘的两道柔和波浪之下。快速滑动时依然保持平静。</string>
     <string name="settings_scroll_edge_dots_desc">封面穿过顶栏下方时散成细密的网点。Yoin 最初的样式。</string>
     <string name="settings_scroll_edge_cookie_desc">每张封面的上缘变为曲奇花边，离开时卷成柔和的软尖。</string>
+    <string name="settings_scroll_edge_torn_desc">顶栏化作一张卡纸，下缘是撕开的毛边，撕口露出一线白色纸芯。内容滑入它的下方。</string>
     <string name="settings_scroll_edge_foot">仅作用于资料库、专辑页等带固定顶栏的页面下方。首页与队列、设备等弹出面板始终保留潮线，底栏与状态栏不变。</string>
     <string name="settings_scroll_edge_default">默认</string>
     <string name="settings_about_welcome_guide">欢迎向导</string>
