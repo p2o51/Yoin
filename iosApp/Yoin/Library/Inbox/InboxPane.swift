@@ -14,6 +14,8 @@ struct InboxPane: View {
     var kindFilter: InboxKind? = nil
     /// The tools line's 已归档: Library scrolls to the archive, which it opens.
     var onShowArchive: () -> Void = {}
+    /// The drop area's ways in that go through the "+" sheet (粘贴 with no picture, 听歌识曲, 更多方式).
+    var onAddWay: (WidgetLink.InboxWay) -> Void = { _ in }
     var onCapacity: () -> Void
 
     @State private var expanded: String?
@@ -22,13 +24,17 @@ struct InboxPane: View {
     @State private var now = Date()
     /// A kept playlist's songs page (YOI-63).
     @State private var songsPage: InboxPlaylistPageRequest?
+    /// An opened screenshot or photo (YOI-97).
+    @State private var imagePage: InboxImagePageRequest?
 
     private var store: InboxStore { .shared }
     private var coordinator: InboxCoordinator { .shared }
     private var matcher: InboxPlaylistMatcher { .shared }
 
-    /// Android WideRowMin: each column at least 340 wide; a phone has one.
-    static func columns(width: CGFloat) -> Int { max(1, Int((width - 16 + 8) / (340 + 8))) }
+    /// The scrapbook's lanes (Android ScrapLaneMin): two on a phone, else as many as fit at least 210 wide.
+    static func lanes(width: CGFloat) -> Int {
+        width < 600 ? 2 : max(2, Int((width - 24 + 4) / (210 + 4)))
+    }
 
     private var rows: [InboxRowUI] {
         InboxRowUI.rows(store.items, accounts: coordinator.accounts(), activeId: coordinator.activeId(),
@@ -70,6 +76,10 @@ struct InboxPane: View {
                 .padding(.top, 8)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+            // 什么都可以丢进来 (YOI-97): the way in, on top, in place of the old "+".
+            InboxDropArea(scheme: scheme, onPaste: paste, onPicked: { keep($0, origin: .picked) },
+                          onListen: InboxFeatures.recognitionEnabled ? { onAddWay(.identify) } : nil,
+                          onMore: { onAddWay(.add) })
             if allRows.isEmpty && allArchived.isEmpty {
                 DoodleColumn(marks: InboxDoodle.marks, scheme: scheme, drawKey: "inbox", reserve: 120) {
                     Text(InboxCopy.empty)
@@ -83,7 +93,7 @@ struct InboxPane: View {
                 .frame(maxWidth: .infinity)
                 .transition(.opacity)
             } else {
-                list(rows, oldest: store.full ? allRows.last?.id : nil)
+                scrapbook(rows, oldest: store.full ? allRows.last?.id : nil)
                 if !archived.isEmpty { archivedSection(archived) }
                 if let limit = store.limit {
                     InboxCapacityFootnote(count: store.load, limit: limit, scheme: scheme, onLearnMore: onCapacity)
@@ -92,8 +102,7 @@ struct InboxPane: View {
                 }
             }
         }
-        // The FAB's room (Android FabReserve).
-        .padding(.bottom, 72)
+        .padding(.bottom, 24)
         .animation(.spring(response: 0.36, dampingFraction: 0.72).speed(LaunchConfig.animationSpeed), value: rows.map(\.id))
         .animation(Yoin.effects, value: rows)
         .onAppear {
@@ -109,6 +118,17 @@ struct InboxPane: View {
             // Kept playlists' songs missing answers from an account are looked for (YOI-63).
             matcher.matchMissing()
             #if DEBUG
+            // `-inboxDemo pictures -inboxImageOpen YES`: the chat screenshot's page (screenshots). The Inbox is built more
+            // than once while Library settles, and a page on a pane that went goes with it: asked again while not up.
+            if let id = InboxImagesDemo.openId {
+                for _ in 0..<15 where !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    if InboxImagesDemo.pageShown { continue }
+                    imagePage = nil
+                    try? await Task.sleep(for: .milliseconds(100))
+                    imagePage = InboxImagePageRequest(entryId: id)
+                }
+            }
             InboxDemo.seedTextList()
             // `-inboxSongsPageDemo YES`: the first kept playlist's songs page (screenshots).
             if UserDefaults.standard.bool(forKey: "inboxSongsPageDemo"),
@@ -124,9 +144,13 @@ struct InboxPane: View {
             matcher.matchMissing()
         }
         .sheet(item: $songsPage) { InboxPlaylistPage(entryId: $0.entryId) }
+        .sheet(item: $imagePage) { InboxImagePage(entryId: $0.entryId) }
         .onAppear {
             // Copies of shared files whose entries left while Yoin wasn't looking (archived, then the app went).
             InboxAudioFiles.shared.sweep()
+            InboxImages.shared.sweep()
+            // Pictures not read yet (shared while Yoin was away, a read cut short) are read now.
+            InboxImages.shared.poke()
         }
         .task {
             while !Task.isCancelled {
@@ -159,36 +183,76 @@ struct InboxPane: View {
         .padding(.horizontal, 16)
     }
 
-    private func list(_ rows: [InboxRowUI], oldest: String?) -> some View {
-        let columns = Self.columns(width: width)
-        return HStack(alignment: .top, spacing: 8) {
-            ForEach(0..<columns, id: \.self) { c in
-                VStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()).filter { $0.offset % columns == c }.map(\.element)) { row in
-                        InboxRowView(row: row, now: now, expanded: expanded == row.id, rollsOffNext: oldest == row.id,
-                                     scheme: scheme,
-                                     onToggle: { withAnimation(Yoin.spatial) { expanded = expanded == row.id ? nil : row.id } },
-                                     onAddToLibrary: { addToLibrary(row.id, profileId: $0) },
-                                     onResearch: { coordinator.research(row.id, profileId: $0) },
-                                     onArchive: { archive(row.id) },
-                                     onOpen: { openInYoin(row.entry) },
-                                     onPlayPlaylist: { profileId in
-                                         Task { await InboxPlaylistActions.play(row.id, profileId: profileId, model: model) }
-                                     },
-                                     onSavePlaylist: { matcher.savePlaylist(row.id, profileId: $0) },
-                                     actions: originalActions)
+    /// The scrapbook (YOI-97): each day under its header, its pieces in lanes; an opened entry spans them.
+    private func scrapbook(_ rows: [InboxRowUI], oldest: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(InboxDays.group(rows)) { day in
+                InboxDayHeader(label: InboxDays.label(day.key, now: now), count: day.rows.count, scheme: scheme)
+                InboxLanes(lanes: Self.lanes(width: width)) {
+                    ForEach(day.rows) { row in
+                        piece(row, oldest: oldest)
+                            .inboxLaneFull(expanded == row.id && row.entry.kind != .image)
                             .transition(.asymmetric(
-                                insertion: .scale(scale: 0.88, anchor: .topLeading)
-                                    .combined(with: .offset(y: -14))
-                                    .combined(with: .opacity),
-                                removal: .opacity
-                            ))
+                                insertion: .scale(scale: 0.88, anchor: .top).combined(with: .opacity),
+                                removal: .opacity))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
             }
         }
-        .padding(.top, 8)
+    }
+
+    /// One piece: a picture (it opens its page), else the entry as a sticker, or opened, its full row on a card.
+    @ViewBuilder private func piece(_ row: InboxRowUI, oldest: String?) -> some View {
+        if row.entry.kind == .image {
+            if let image = store.image(row.id) {
+                InboxImagePiece(row: row, image: image, now: now, scheme: scheme,
+                                onOpen: { imagePage = InboxImagePageRequest(entryId: row.id) },
+                                onArchive: { archive(row.id) })
+            }
+        } else {
+            let open = expanded == row.id
+            InboxRowView(row: row, now: now, expanded: open, rollsOffNext: oldest == row.id,
+                         scheme: scheme,
+                         onToggle: { withAnimation(Yoin.spatial) { expanded = expanded == row.id ? nil : row.id } },
+                         onAddToLibrary: { addToLibrary(row.id, profileId: $0) },
+                         onResearch: { coordinator.research(row.id, profileId: $0) },
+                         onArchive: { archive(row.id) },
+                         onOpen: { openInYoin(row.entry) },
+                         onPlayPlaylist: { profileId in
+                             Task { await InboxPlaylistActions.play(row.id, profileId: profileId, model: model) }
+                         },
+                         onSavePlaylist: { matcher.savePlaylist(row.id, profileId: $0) },
+                         actions: originalActions,
+                         sticker: true)
+                .padding(.vertical, open ? 6 : 0)
+                .background(open ? scheme.surfaceContainerLow : .clear, in: .rect(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, open ? 6 : 0)
+                .padding(.vertical, open ? 8 : 0)
+        }
+    }
+
+    /// 粘贴: the pictures on the clipboard come in; with none, the "+" sheet reads it for a link or a list.
+    private func paste() {
+        let datas = InboxClipboard.images()
+        guard !datas.isEmpty else { return onAddWay(.paste) }
+        keep(datas, origin: .pasted)
+    }
+
+    /// Keeps pictures picked or pasted; a picture that can't be kept says so.
+    private func keep(_ datas: [Data], origin: InboxOrigin) {
+        guard !datas.isEmpty else { return }
+        Task {
+            var failed = false
+            for data in datas.prefix(InboxImages.maxPerShare) {
+                switch await InboxImages.shared.importData(data, name: nil, origin: origin) {
+                case .kept: break
+                default: failed = true
+                }
+            }
+            if failed { PlaylistActions.shared.show(InboxImageCopy.dropKeptFailed) }
+        }
     }
 
     private func archivedSection(_ archived: [InboxEntry]) -> some View {
@@ -215,11 +279,33 @@ struct InboxPane: View {
             if archiveOpen {
                 ForEach(archived) { entry in
                     HStack(spacing: 14) {
-                        InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
-                            .opacity(0.72)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
-                            Text(entry.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                        if entry.kind == .image {
+                            let image = store.image(entry.id)
+                            if let image {
+                                InboxPicture(url: InboxImages.shared.url(image), maxPixel: 200, scheme: scheme)
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: 48, height: 48)
+                                    .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                                    .opacity(0.72)
+                            } else {
+                                InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
+                                    .opacity(0.72)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(image.map(InboxImageName.of) ?? InboxImageCopy.kind)
+                                    .yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
+                                if let image {
+                                    Text(InboxImageName.state(image))
+                                        .yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                                }
+                            }
+                        } else {
+                            InboxCover(kind: entry.kind, palette: palette(entry), size: 48, stroke: scheme.onSurface)
+                                .opacity(0.72)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface).lineLimit(1)
+                                Text(entry.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                         Button(InboxCopy.unarchive) { coordinator.unarchive(entry.id) }
@@ -305,6 +391,9 @@ struct InboxPane: View {
         if store.original(id)?.type == .file {
             InboxAudioFiles.shared.sweep(after: .milliseconds(InboxAudioFiles.graceMs + 1_000))
         }
+        if store.image(id) != nil {
+            InboxImages.shared.sweep(after: .milliseconds(InboxImages.graceMs + 1_000))
+        }
         if !result.kept, !store.entitlement.archiveNoteSeen {
             withAnimation(Yoin.spatial) { archiveNote = true }
         }
@@ -385,29 +474,6 @@ struct InboxCapacityFootnote: View {
     }
 }
 
-/// The Inbox's Add (Android's extended FAB in primaryContainer, the same face as Playlists' New playlist).
-struct InboxAddButton: View {
-    var scheme: CoverScheme
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                YoinIcon("add", size: 24)
-                Text(InboxCopy.addFab).yoinRole(Tokens.type.labelLarge)
-            }
-            .foregroundStyle(scheme.onPrimaryContainer)
-            .padding(.horizontal, 20)
-            .frame(height: 56)
-            .background(scheme.primaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(PressScale())
-        .accessibilityLabel(InboxCopy.addFab)
-        .padding(.trailing, 16)
-        .padding(.bottom, 16)
-    }
-}
-
 // MARK: - Row
 
 /// One entry (Android InboxRow). A pull toward the start past 38 % of the row (or a fling) adds it to the library
@@ -431,6 +497,9 @@ struct InboxRowView: View {
     var onSavePlaylist: (_ profileId: String) -> Void = { _ in }
     /// An entry's own audio and the versions its accounts found (Inbox phase 2).
     var actions = InboxOriginalActions()
+    /// The scrapbook's face (YOI-97, Android InboxSongSticker): closed, a sticker in its lane (the cover, a small
+    /// label with the title, the byline and the row's one button); opened, the full row with its accounts.
+    var sticker = false
 
     @Environment(AppModel.self) private var model
     @Environment(\.layoutDirection) private var direction
@@ -452,7 +521,7 @@ struct InboxRowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            main
+            face
                 .offset(x: offset)
                 .background { pills }
                 .gesture(InboxRowPan(changed: dragged, ended: released))
@@ -515,6 +584,53 @@ struct InboxRowView: View {
         }
     }
 
+    @ViewBuilder private var face: some View {
+        if sticker && !expanded { stickerFace } else { main }
+    }
+
+    /// A sticker: the cover in its own shape (it plays, as the row's does; else it opens), and under it a small label
+    /// (a tap opens the full row) with the title, the byline, and the mark line beside the row's one button.
+    private var stickerFace: some View {
+        let lean = ScrapLean(row.id)
+        return VStack(spacing: 6) {
+            InboxCover(kind: row.entry.kind, palette: InboxCovers.palette(row.entry, store: model.store,
+                                                                         activeId: model.profiles.activeId),
+                       size: nil, stroke: scheme.onSurface)
+                .dotDissolve(rollsOffNext ? 0.42 : 0)
+                .animation(Yoin.slowEffects, value: rollsOffNext)
+                .overlay { InboxCoverPlayMark(state: row.playState, scheme: scheme) }
+                .animation(Yoin.effects, value: row.playState)
+                .padding(.horizontal, rowWidth * 0.07)
+                .contentShape(.rect)
+                .onTapGesture { row.canPlay ? actions.play(row.id) : onToggle() }
+                .sensoryFeedback(.selection, trigger: row.playState)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(InboxCopy.title(row.entry))
+                    .yoinRole(Tokens.type.titleSmall)
+                    .foregroundStyle(scheme.onSurface)
+                    .lineLimit(2)
+                    .padding(.trailing, 8)
+                byline.yoinRole(Tokens.type.bodySmall).lineLimit(1).padding(.trailing, 8)
+                HStack(spacing: 0) {
+                    markLine.frame(maxWidth: .infinity, alignment: .leading)
+                    action
+                }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 14, style: .continuous))
+            .contentShape(.rect)
+            .onTapGesture(perform: onToggle)
+        }
+        .rotationEffect(.degrees(lean.tilt))
+        .padding(.horizontal, 6)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
     private var main: some View {
         HStack(spacing: 0) {
             InboxCover(kind: row.entry.kind, palette: InboxCovers.palette(row.entry, store: model.store,
@@ -541,72 +657,78 @@ struct InboxRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer().frame(width: 8)
-            if let progress = row.progress {
-                // Its songs being matched: Android's wavy ring and "32/64" (a plain ring here); a tap opens the page.
-                InboxPlaylistRing(progress: progress, scheme: scheme, action: onOpen)
-            } else if row.canAddHere {
-                Button { commit(add: true) } label: {
-                    YoinIcon("library_add", size: 24)
-                        .foregroundStyle(scheme.onSecondaryContainer)
-                        .frame(width: 40, height: 40)
-                        .background(scheme.secondaryContainer, in: .circle)
-                        .frame(width: 48, height: 48)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(InboxCopy.addToLibrary)
-            } else if row.original?.playable == true {
-                // Nowhere to add it yet, but it plays (Inbox phase 2): ▶, or its songs for an album or playlist.
-                Button { row.opensTrackList ? onOpen() : actions.play(row.id) } label: {
-                    YoinIcon(row.playState == .playing && !row.opensTrackList ? "pause_filled" : "play_filled", size: 24)
-                        .foregroundStyle(scheme.onSecondaryContainer)
-                        .frame(width: 40, height: 40)
-                        .background(scheme.secondaryContainer, in: .circle)
-                        .frame(width: 48, height: 48)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(row.opensTrackList ? InboxOriginalCopy.openTracks : InboxOriginalCopy.play)
-            } else if row.entry.keepsSongs {
-                // A playlist whose songs are kept: its songs' page.
-                Button(action: onOpen) {
-                    YoinIcon("playlist", size: 22)
-                        .foregroundStyle(scheme.onSecondaryContainer)
-                        .frame(width: 40, height: 40)
-                        .background(scheme.secondaryContainer, in: .circle)
-                        .frame(width: 48, height: 48)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(InboxPlaylistCopy.view)
-            } else if row.entry.opensInYoin {
-                // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
-                Button(action: onOpen) {
-                    YoinIcon("launch", size: 22)
-                        .foregroundStyle(scheme.onSecondaryContainer)
-                        .frame(width: 40, height: 40)
-                        .background(scheme.secondaryContainer, in: .circle)
-                        .frame(width: 48, height: 48)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(InboxCopy.openInYoin)
-            } else {
-                Button(action: onToggle) {
-                    YoinIcon("refresh", size: 24)
-                        .foregroundStyle(scheme.onSurfaceVariant)
-                        .frame(width: 48, height: 48)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(InboxCopy.notFound)
-            }
+            action
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .contentShape(.rect)
         .onTapGesture(perform: onToggle)
         .background(Color.clear)
+    }
+
+    /// The row's one button: Add to the account in use, else ▶ (or its songs), its songs' page, Open in Yoin, or
+    /// search again.
+    @ViewBuilder private var action: some View {
+        if let progress = row.progress {
+            // Its songs being matched: Android's wavy ring and "32/64" (a plain ring here); a tap opens the page.
+            InboxPlaylistRing(progress: progress, scheme: scheme, action: onOpen)
+        } else if row.canAddHere {
+            Button { commit(add: true) } label: {
+                YoinIcon("library_add", size: 24)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .frame(width: 40, height: 40)
+                    .background(scheme.secondaryContainer, in: .circle)
+                    .frame(width: 48, height: 48)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(InboxCopy.addToLibrary)
+        } else if row.original?.playable == true {
+            // Nowhere to add it yet, but it plays (Inbox phase 2): ▶, or its songs for an album or playlist.
+            Button { row.opensTrackList ? onOpen() : actions.play(row.id) } label: {
+                YoinIcon(row.playState == .playing && !row.opensTrackList ? "pause_filled" : "play_filled", size: 24)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .frame(width: 40, height: 40)
+                    .background(scheme.secondaryContainer, in: .circle)
+                    .frame(width: 48, height: 48)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(row.opensTrackList ? InboxOriginalCopy.openTracks : InboxOriginalCopy.play)
+        } else if row.entry.keepsSongs {
+            // A playlist whose songs are kept: its songs' page.
+            Button(action: onOpen) {
+                YoinIcon("playlist", size: 22)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .frame(width: 40, height: 40)
+                    .background(scheme.secondaryContainer, in: .circle)
+                    .frame(width: 48, height: 48)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(InboxPlaylistCopy.view)
+        } else if row.entry.opensInYoin {
+            // A playlist, an artist, a link not read yet: no library to add it to here, it opens in Yoin.
+            Button(action: onOpen) {
+                YoinIcon("launch", size: 22)
+                    .foregroundStyle(scheme.onSecondaryContainer)
+                    .frame(width: 40, height: 40)
+                    .background(scheme.secondaryContainer, in: .circle)
+                    .frame(width: 48, height: 48)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(InboxCopy.openInYoin)
+        } else {
+            Button(action: onToggle) {
+                YoinIcon("refresh", size: 24)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .frame(width: 48, height: 48)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(InboxCopy.notFound)
+        }
     }
 
     /// "Artist · album" for a song; "Album · artist", "Playlist · curator", "Artist" otherwise, the second part
