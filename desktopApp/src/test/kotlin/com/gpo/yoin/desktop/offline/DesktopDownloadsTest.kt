@@ -228,12 +228,12 @@ class DesktopDownloadsTest {
         waitFor("s2 under way") { d.index.value.songs.any { it.songId == "s2" && it.state == DownloadState.DOWNLOADING } }
         // Quit mid-song: the index is written as it was.
         d.close()
+        // The cut-off request ends in the old (cancelled) run at once, though the server still holds the answer: it
+        // deletes its part file and queues s2 again. Wait for that, not for "no part file" (none is written yet): a
+        // run still going would write and delete the same part file the relaunch below downloads into.
+        waitFor("the cut-off download stopped") { d.index.value.songs.single { it.songId == "s2" }.state != DownloadState.DOWNLOADING }
         server.gate = null
         gate.countDown()
-        // The cut-off request ends in the old (cancelled) run, which deletes its part file and queues s2 again. Wait for
-        // that, not for "no part file" (none is written while the server holds the answer): a run still going writes
-        // and deletes the same part file the relaunch below downloads into.
-        waitFor("the cut-off download stopped") { d.index.value.songs.single { it.songId == "s2" }.state != DownloadState.DOWNLOADING }
         assertTrue(dir.resolve("Downloads").listDirectoryEntries().none { it.name.endsWith(".part") }, "no half file")
         // A new launch reads the index: s1 is kept, s2 is queued again.
         val again = DesktopDownloads(dir.resolve("Downloads"), null, saveDelayMs = 0)
