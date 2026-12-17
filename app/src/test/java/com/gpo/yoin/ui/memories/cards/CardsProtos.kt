@@ -224,7 +224,6 @@ internal fun MemoryPortraitCard(
 ) {
     val art = deck.art(memory)
     val shape = ContinuousRoundedCornerShape(spec.corner)
-    val cover = width - spec.pad * 2
     Box(
         modifier
             .size(width, height)
@@ -232,10 +231,22 @@ internal fun MemoryPortraitCard(
             .background(colors.card),
     ) {
         Column(Modifier.fillMaxSize().padding(spec.pad)) {
-            CardCover(memory, deck, art.cover, spec, colors, Modifier.size(cover))
+            // the words take what they need; every spare dp goes to the cover (square or taller, cropped)
+            Box(Modifier.weight(1f).fillMaxWidth().zIndex(1f)) {
+                CardCover(memory, deck, art.cover, spec, colors, Modifier.fillMaxSize())
+                if (memory.scoreKind != GrooveKind.Unrated) {
+                    GrooveEmblem(
+                        model = GrooveModel(memory.scoreKind, memory.score?.toDouble(), memory.trackRated, art.palette),
+                        size = spec.emblem,
+                        surface = GrooveSurface.Cover,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-14).dp, y = spec.emblem * 0.4f),
+                    )
+                }
+            }
             Column(
                 Modifier
-                    .weight(1f)
                     .fillMaxWidth()
                     .padding(horizontal = spec.text)
                     .padding(top = 18.dp, bottom = 8.dp),
@@ -251,20 +262,11 @@ internal fun MemoryPortraitCard(
                 CardTitle(memory, deck, colors, spec.title, spec.titleLines)
                 Spacer(Modifier.height(6.dp))
                 AlbumLine(memory, colors, spec.album, maxLines = 1)
-                Spacer(Modifier.weight(1f))
-                CardFoot(memory, colors, deck, spec.body, spec.label, spec.excerptLines)
+                if (memory.excerpt != null || memory.songs.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    CardFoot(memory, colors, deck, spec.body, spec.label, spec.excerptLines)
+                }
             }
-        }
-        if (memory.scoreKind != GrooveKind.Unrated) {
-            GrooveEmblem(
-                model = GrooveModel(memory.scoreKind, memory.score?.toDouble(), memory.trackRated, art.palette),
-                size = spec.emblem,
-                surface = GrooveSurface.Cover,
-                modifier = Modifier.offset(
-                    x = width - spec.pad - spec.emblem - 14.dp,
-                    y = spec.pad + cover - spec.emblem * 0.6f,
-                ),
-            )
         }
     }
 }
