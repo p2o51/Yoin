@@ -303,7 +303,7 @@ class HomeEchoesUiTest {
                 val handle = EditHomeTags.handle(HomeSection.RecentlyPlayed.id)
                 onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { moveTo(center); press() }
                 frames(100)
-                val step = 92f * SCALE / 8f // a shown row: 92 dp (its size and width keys under the words)
+                val step = 72f * SCALE / 8f // a shown row: 72 dp (its size and width keys under the words)
                 repeat(16) {
                     onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { moveBy(androidx.compose.ui.geometry.Offset(0f, step)) }
                     frames(50)

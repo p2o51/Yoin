@@ -56,21 +56,15 @@ import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.signin_note_win
 import com.gpo.yoin.desktop.res.signin_err_keychain_win
-import com.gpo.yoin.desktop.res.settings_keychain_note_win
 import com.gpo.yoin.desktop.res.settings_error_log
-import com.gpo.yoin.desktop.res.settings_stream_quality_note_win
 import com.gpo.yoin.desktop.res.signout_body_win
 import com.gpo.yoin.desktop.res.apple_unavailable_win
-import com.gpo.yoin.desktop.res.settings_player_real_win
 import com.gpo.yoin.desktop.res.settings_player_fake_win
-import com.gpo.yoin.desktop.res.settings_about_win
 import com.gpo.yoin.desktop.res.apple_denied
 import com.gpo.yoin.desktop.res.apple_unavailable
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.settings
-import com.gpo.yoin.desktop.res.settings_about_mac
 import com.gpo.yoin.desktop.res.app_about_version
 import com.gpo.yoin.desktop.res.settings_about_yoin
 import com.gpo.yoin.desktop.res.settings_licenses
@@ -82,14 +76,11 @@ import com.gpo.yoin.desktop.res.settings_add_subsonic
 import com.gpo.yoin.desktop.res.spotify_plan_premium_required
 import com.gpo.yoin.desktop.res.spotify_reconnect_body
 import com.gpo.yoin.desktop.res.spotify_sign_in_again
-import com.gpo.yoin.desktop.res.settings_spotify_background_body
 import com.gpo.yoin.desktop.res.settings_spotify_background_missing
 import com.gpo.yoin.desktop.res.settings_spotify_background_title
 import com.gpo.yoin.desktop.res.settings_spotify_get
-import com.gpo.yoin.desktop.res.settings_keychain_note
 import com.gpo.yoin.desktop.res.settings_no_accounts
 import com.gpo.yoin.desktop.res.settings_player_fake
-import com.gpo.yoin.desktop.res.settings_player_real
 import com.gpo.yoin.desktop.res.settings_reload
 import com.gpo.yoin.desktop.res.settings_sign_out
 import com.gpo.yoin.desktop.res.signout_title
@@ -100,12 +91,9 @@ import com.gpo.yoin.desktop.res.settings_playback
 import com.gpo.yoin.desktop.res.settings_stream_quality
 import com.gpo.yoin.desktop.res.settings_lyrics
 import com.gpo.yoin.desktop.res.settings_translation_language
-import com.gpo.yoin.desktop.res.settings_translation_note
 import com.gpo.yoin.desktop.res.settings_stream_quality_kbps
-import com.gpo.yoin.desktop.res.settings_stream_quality_note
 import com.gpo.yoin.desktop.res.settings_volume_leveling
 import com.gpo.yoin.desktop.res.settings_volume_leveling_album
-import com.gpo.yoin.desktop.res.settings_volume_leveling_note
 import com.gpo.yoin.desktop.res.settings_volume_leveling_off
 import com.gpo.yoin.desktop.res.settings_volume_leveling_track
 import com.gpo.yoin.desktop.res.settings_stream_quality_original
@@ -114,12 +102,10 @@ import com.gpo.yoin.desktop.res.signin_button
 import com.gpo.yoin.desktop.res.signin_err_credentials
 import com.gpo.yoin.desktop.res.signin_err_keychain
 import com.gpo.yoin.desktop.res.signin_err_unreachable
-import com.gpo.yoin.desktop.res.signin_note
 import com.gpo.yoin.desktop.res.signin_password
 import com.gpo.yoin.desktop.res.signin_server
 import com.gpo.yoin.desktop.res.signin_title
 import com.gpo.yoin.desktop.res.signin_user
-import com.gpo.yoin.desktop.res.sync_lead
 import com.gpo.yoin.desktop.res.sync_open
 import com.gpo.yoin.desktop.res.sync_title
 import com.gpo.yoin.desktop.res.theme_dark
@@ -164,12 +150,13 @@ fun SettingsPage(app: YoinApp) {
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(a.label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                         val detail = when {
-                            a.kind != AccountKind.SPOTIFY -> a.serverUrl ?: "MusicKit"
+                            a.kind == AccountKind.APPLE_MUSIC -> null
+                            a.kind != AccountKind.SPOTIFY -> a.serverUrl
                             a.needsReconnect -> stringResource(Res.string.spotify_reconnect_body)
                             a.plan != null && a.plan != "premium" -> stringResource(Res.string.spotify_plan_premium_required)
                             else -> "Spotify Connect"
                         }
-                        Text(detail, style = MaterialTheme.typography.bodySmall, color = if (a.needsReconnect) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (a.needsReconnect) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     if (a.kind == AccountKind.SPOTIFY && a.needsReconnect) {
                         TextButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify(reuseId = a.id) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.spotify_sign_in_again)) }
@@ -189,7 +176,7 @@ fun SettingsPage(app: YoinApp) {
                             app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
                                 title = signOutTitle, body = signOutBody, confirm = signOutLabel, cancel = cancelLabel,
                                 icon = com.gpo.yoin.symbols.YoinSymbols.Logout, objectTitle = a.label,
-                                objectSubtitle = a.serverUrl ?: if (a.kind == AccountKind.SPOTIFY) "Spotify Connect" else "MusicKit",
+                                objectSubtitle = a.serverUrl ?: if (a.kind == AccountKind.SPOTIFY) "Spotify Connect" else null,
                                 onConfirm = { app.signOut(a.id) },
                             )
                         },
@@ -223,7 +210,6 @@ fun SettingsPage(app: YoinApp) {
                 TextButton(onClick = { app.reload() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_reload)) }
             }
             appleMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.settings_keychain_note, Res.string.settings_keychain_note_win)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             app.cloudSync?.let { sync ->
                 Spacer(Modifier.height(16.dp))
@@ -237,10 +223,12 @@ fun SettingsPage(app: YoinApp) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     androidx.compose.material3.Icon(YoinSymbols.Cloud, null, tint = MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(stringResource(Res.string.sync_lead), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-                        Text(com.gpo.yoin.desktop.shell.cloudSyncSummary(syncState, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(
+                        com.gpo.yoin.desktop.shell.cloudSyncSummary(syncState, now),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f).padding(start = 14.dp),
+                    )
                     YoinTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.sync_open)) }
                 }
             }
@@ -282,7 +270,6 @@ fun SettingsPage(app: YoinApp) {
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(stringResource(if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.settings_about_mac else Res.string.settings_about_win), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 YoinOutlinedButton(onClick = { app.windows.showAbout() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_about_yoin)) }
                 YoinOutlinedButton(onClick = { app.windows.showLicenses() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_licenses)) }
@@ -291,10 +278,12 @@ fun SettingsPage(app: YoinApp) {
                     YoinOutlinedButton(onClick = { app.windows.showLogs() }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.settings_error_log)) }
                 }
             }
-            Text(
-                stringResource(if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_fake, Res.string.settings_player_fake_win) else com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_real, Res.string.settings_player_real_win)),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) {
+                Text(
+                    stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.settings_player_fake, Res.string.settings_player_fake_win)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     PageScrollbar(pageScroll)
@@ -330,11 +319,11 @@ private fun SpotifyBackgroundSetting(app: YoinApp, background: com.gpo.yoin.desk
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(stringResource(Res.string.settings_spotify_background_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(if (installed) Res.string.settings_spotify_background_body else Res.string.settings_spotify_background_missing),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             if (!installed) {
+                Text(
+                    stringResource(Res.string.settings_spotify_background_missing),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(onClick = { app.getSpotify() }, modifier = Modifier.offset(x = (-12).dp).handCursor().testTag(SettingsTags.SPOTIFY_BACKGROUND_GET)) {
                     Text(stringResource(Res.string.settings_spotify_get))
                 }
@@ -366,10 +355,6 @@ private fun TranslationLanguageSetting(app: YoinApp, current: String) {
                 }
             }
         }
-        Text(
-            com.gpo.yoin.desktop.shell.platformText(stringResource(Res.string.settings_translation_note)), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-        )
     }
 }
 
@@ -390,10 +375,6 @@ private fun StreamQualitySetting(app: YoinApp, current: String) {
                 }
             }
         }
-        Text(
-            stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.settings_stream_quality_note, Res.string.settings_stream_quality_note_win)), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-        )
     }
 }
 
@@ -420,10 +401,6 @@ private fun VolumeLevelingSetting(app: YoinApp, current: String) {
                 }
             }
         }
-        Text(
-            stringResource(Res.string.settings_volume_leveling_note), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
-        )
     }
 }
 
@@ -478,7 +455,6 @@ fun SignInPage(app: YoinApp) {
                 YoinButton(onClick = ::submit, enabled = !busy && server.isNotBlank() && user.isNotBlank(), modifier = Modifier.handCursor(!busy && server.isNotBlank() && user.isNotBlank())) { Text(stringResource(Res.string.signin_button)) }
                 if (busy) LoadingIndicator(Modifier.padding(start = 12.dp).size(32.dp))
             }
-            Text(stringResource(com.gpo.yoin.desktop.shell.osRes(Res.string.signin_note, Res.string.signin_note_win)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

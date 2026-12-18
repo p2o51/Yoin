@@ -110,22 +110,18 @@ import com.gpo.yoin.desktop.res.inbox_bigbang_close
 import com.gpo.yoin.desktop.res.inbox_bigbang_copy
 import com.gpo.yoin.desktop.res.inbox_bigbang_empty
 import com.gpo.yoin.desktop.res.inbox_bigbang_field
-import com.gpo.yoin.desktop.res.inbox_bigbang_hint
 import com.gpo.yoin.desktop.res.inbox_bigbang_none
 import com.gpo.yoin.desktop.res.inbox_day_count
 import com.gpo.yoin.desktop.res.inbox_day_pattern
 import com.gpo.yoin.desktop.res.inbox_day_pattern_year
 import com.gpo.yoin.desktop.res.inbox_day_today
 import com.gpo.yoin.desktop.res.inbox_day_yesterday
-import com.gpo.yoin.desktop.res.inbox_drop_body
 import com.gpo.yoin.desktop.res.inbox_drop_release
 import com.gpo.yoin.desktop.res.inbox_drop_title
 import com.gpo.yoin.desktop.res.inbox_image_clear
-import com.gpo.yoin.desktop.res.inbox_image_cleared_body
 import com.gpo.yoin.desktop.res.inbox_image_confirm
 import com.gpo.yoin.desktop.res.inbox_image_copy_text
 import com.gpo.yoin.desktop.res.inbox_image_elsewhere
-import com.gpo.yoin.desktop.res.inbox_image_empty_body
 import com.gpo.yoin.desktop.res.inbox_image_failed_body
 import com.gpo.yoin.desktop.res.inbox_image_found
 import com.gpo.yoin.desktop.res.inbox_image_google_search
@@ -133,12 +129,9 @@ import com.gpo.yoin.desktop.res.inbox_image_look_again
 import com.gpo.yoin.desktop.res.inbox_image_looking
 import com.gpo.yoin.desktop.res.inbox_image_more_songs
 import com.gpo.yoin.desktop.res.inbox_image_no_account
-import com.gpo.yoin.desktop.res.inbox_image_no_text_body
-import com.gpo.yoin.desktop.res.inbox_image_none_body
 import com.gpo.yoin.desktop.res.inbox_image_open
 import com.gpo.yoin.desktop.res.inbox_image_open_file
 import com.gpo.yoin.desktop.res.inbox_image_photo
-import com.gpo.yoin.desktop.res.inbox_image_privacy
 import com.gpo.yoin.desktop.res.inbox_image_reading
 import com.gpo.yoin.desktop.res.inbox_image_reread
 import com.gpo.yoin.desktop.res.inbox_image_save
@@ -146,13 +139,11 @@ import com.gpo.yoin.desktop.res.inbox_image_saved
 import com.gpo.yoin.desktop.res.inbox_image_screenshot
 import com.gpo.yoin.desktop.res.inbox_image_search_hint
 import com.gpo.yoin.desktop.res.inbox_image_search_none
-import com.gpo.yoin.desktop.res.inbox_image_search_prompt
 import com.gpo.yoin.desktop.res.inbox_image_search_this
 import com.gpo.yoin.desktop.res.inbox_image_add_all
 import com.gpo.yoin.desktop.res.inbox_image_section_found
 import com.gpo.yoin.desktop.res.inbox_image_section_not_found
 import com.gpo.yoin.desktop.res.inbox_image_section_review
-import com.gpo.yoin.desktop.res.inbox_image_section_review_body
 import com.gpo.yoin.desktop.res.inbox_image_tear_off
 import com.gpo.yoin.desktop.res.inbox_image_tools_words
 import com.gpo.yoin.desktop.res.inbox_piece_fold
@@ -331,15 +322,11 @@ internal fun InboxDropArea(
             .testTag(InboxTags.DROP)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(if (dragging) Res.string.inbox_drop_release else Res.string.inbox_drop_title),
-                    style = MaterialTheme.typography.titleMedium, color = c.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(stringResource(Res.string.inbox_drop_body), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (dragging) Res.string.inbox_drop_release else Res.string.inbox_drop_title),
+                style = MaterialTheme.typography.titleMedium, color = c.onSurface, modifier = Modifier.weight(1f),
+            )
             count()
         }
         Spacer(Modifier.height(12.dp))
@@ -492,22 +479,25 @@ private fun ImageCaption(app: YoinApp, e: InboxEntryRecord, image: InboxImageRec
         Spacer(Modifier.width(6.dp))
         Text(inboxAge(e.listedAt, app.clock()), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.75f), maxLines = 1)
     }
+    val reading = e.id in app.inboxReadingIds
+    val looking = e.id in app.inboxLookingIds
     val stuck = image.stuck.size
     val toCheck = image.songs.count { it.verdict == ImageVerdict.Review && !it.dismissed }
     val found = stuck > 0
-    Text(
-        when {
-            e.id in app.inboxReadingIds -> stringResource(Res.string.inbox_image_reading)
-            e.id in app.inboxLookingIds -> stringResource(Res.string.inbox_image_looking)
-            found -> pluralStringResource(Res.plurals.inbox_image_found, stuck, stuck)
-            toCheck > 0 -> stringResource(Res.string.inbox_image_section_review)
-            else -> stringResource(Res.string.inbox_image_search_prompt)
-        },
-        style = MaterialTheme.typography.labelSmall,
-        color = if (found || toCheck > 0) c.primary else c.onSurfaceVariant.copy(alpha = 0.75f),
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 2.dp, top = 2.dp),
-    )
+    if (reading || looking || found || toCheck > 0) {
+        Text(
+            when {
+                reading -> stringResource(Res.string.inbox_image_reading)
+                looking -> stringResource(Res.string.inbox_image_looking)
+                found -> pluralStringResource(Res.plurals.inbox_image_found, stuck, stuck)
+                else -> stringResource(Res.string.inbox_image_section_review)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (found || toCheck > 0) c.primary else c.onSurfaceVariant.copy(alpha = 0.75f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+        )
+    }
 }
 
 /** The cover of a song stuck on a picture: its account's when that's the one in use, else a public one. */
@@ -606,23 +596,25 @@ internal fun InboxPicturePanel(app: YoinApp, e: InboxEntryRecord, image: InboxIm
             val stuck = image.stuck
             val review = image.songs.filter { it.verdict == ImageVerdict.Review && !it.dismissed }
             val notFound = image.songs.filter { it.verdict == ImageVerdict.NotFound && !it.dismissed }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { PictureSection(stringResource(Res.string.inbox_image_section_found)) }
-                // 全部收进歌单 (YOI-97): only with songs found, and where the account in use's playlists take songs. As tall
-                // as the title's line (40), so its coming never moves the rows below.
-                if (stuck.isNotEmpty() && app.playlistWritesHere) {
-                    val subtitle = pluralStringResource(Res.plurals.inbox_image_found, stuck.size, stuck.size)
-                    TonalPill(
-                        stringResource(Res.string.inbox_image_add_all), YoinSymbols.Playlist,
-                        Modifier.popAnchor(app, Anchors.INBOX_PICTURE_ADD_ALL).testTag(InboxTags.pictureAddAll(e.id)),
-                    ) { app.inboxImageAddAll(e, name, subtitle, Anchors.INBOX_PICTURE_ADD_ALL) }
+            if (stuck.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) { PictureSection(stringResource(Res.string.inbox_image_section_found)) }
+                    // 全部收进歌单 (YOI-97): only with songs found, and where the account in use's playlists take songs. As tall
+                    // as the title's line (40), so its coming never moves the rows below.
+                    if (app.playlistWritesHere) {
+                        val subtitle = pluralStringResource(Res.plurals.inbox_image_found, stuck.size, stuck.size)
+                        TonalPill(
+                            stringResource(Res.string.inbox_image_add_all), YoinSymbols.Playlist,
+                            Modifier.popAnchor(app, Anchors.INBOX_PICTURE_ADD_ALL).testTag(InboxTags.pictureAddAll(e.id)),
+                        ) { app.inboxImageAddAll(e, name, subtitle, Anchors.INBOX_PICTURE_ADD_ALL) }
+                    }
                 }
+                stuck.forEach { song -> PictureSongRow(app, e, song) }
+            } else if (!reading && !looking && image.textState == InboxImageRecord.TEXT_FAILED) {
+                PictureNote(stringResource(Res.string.inbox_image_failed_body))
             }
-            if (stuck.isEmpty()) PictureNote(pictureEmptyNote(app, image, reading || looking))
-            stuck.forEach { song -> PictureSongRow(app, e, song) }
             if (review.isNotEmpty()) {
                 PictureSection(stringResource(Res.string.inbox_image_section_review))
-                PictureNote(stringResource(Res.string.inbox_image_section_review_body))
                 review.forEach { song -> PictureSongRow(app, e, song) }
             }
             if (notFound.isNotEmpty()) {
@@ -699,43 +691,19 @@ private fun PictureHeader(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
     }
 }
 
-/** Reading the words / Looking for songs while it works, then (on a Mac) where the words were read. */
+/** Reading the words / Looking for songs while it works. */
 @Composable
 private fun PictureStatus(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, reading: Boolean, looking: Boolean) {
-    if (!app.readsPictures) return
+    if (!app.readsPictures || (!reading && !looking)) return
     val c = MaterialTheme.colorScheme
     Row(Modifier.padding(top = 6.dp).testTag(InboxTags.pictureStatus(e.id)), verticalAlignment = Alignment.CenterVertically) {
-        if (reading || looking) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-        } else {
-            Icon(YoinSymbols.Lock, null, Modifier.size(14.dp), tint = c.onSurfaceVariant)
-        }
+        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
         Text(
-            stringResource(
-                when {
-                    reading -> Res.string.inbox_image_reading
-                    looking -> Res.string.inbox_image_looking
-                    else -> Res.string.inbox_image_privacy
-                },
-            ),
+            stringResource(if (reading) Res.string.inbox_image_reading else Res.string.inbox_image_looking),
             style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp),
         )
     }
 }
-
-/** Why there are no songs yet: still working, no words, not read, cleared, no names in the words, or search for them. */
-@Composable
-private fun pictureEmptyNote(app: YoinApp, image: InboxImageRecord, working: Boolean): String = stringResource(
-    when {
-        !app.readsPictures -> Res.string.inbox_image_empty_body
-        working -> Res.string.inbox_image_looking
-        image.textState == InboxImageRecord.TEXT_NONE -> Res.string.inbox_image_no_text_body
-        image.textState == InboxImageRecord.TEXT_FAILED -> Res.string.inbox_image_failed_body
-        image.textState == InboxImageRecord.TEXT_CLEARED -> Res.string.inbox_image_cleared_body
-        image.songsChecked && image.songs.none { it.verdict != ImageVerdict.Found } -> Res.string.inbox_image_none_body
-        else -> Res.string.inbox_image_empty_body
-    },
-)
 
 @Composable
 private fun PictureSection(title: String) {
@@ -811,15 +779,14 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
         search.query = WordTiles.join(text, tiles, next)
     }
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer).padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.inbox_bigbang_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
-            RoundKey(YoinSymbols.Close, stringResource(Res.string.inbox_bigbang_close), onClose, size = 32.dp, iconSize = 16.dp)
-        }
         if (tiles.isEmpty()) {
-            PictureNote(stringResource(Res.string.inbox_bigbang_empty))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { PictureNote(stringResource(Res.string.inbox_bigbang_empty)) }
+                RoundKey(YoinSymbols.Close, stringResource(Res.string.inbox_bigbang_close), onClose, size = 32.dp, iconSize = 16.dp)
+            }
             return@Column
         }
-        FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             tiles.forEach { tile ->
                 val on = tile.index in picked
                 Box(
@@ -841,7 +808,7 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
                 }
             }
         }
-        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             TonalPill(
                 stringResource(Res.string.inbox_bigbang_characters), null, Modifier.testTag(InboxTags.tilesCharacters(e.id)),
                 container = if (characters) c.secondaryContainer else c.surfaceContainerHigh,
@@ -857,6 +824,7 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
             TonalPill(stringResource(Res.string.inbox_bigbang_copy), YoinSymbols.Copy, container = c.surfaceContainerHigh, content = c.onSurface) {
                 if (query.isNotBlank()) copyToClipboard(query)
             }
+            RoundKey(YoinSymbols.Close, stringResource(Res.string.inbox_bigbang_close), onClose, size = 32.dp, iconSize = 16.dp)
         }
         Row(
             Modifier.padding(top = 10.dp).fillMaxWidth().height(44.dp).clip(YoinShapeTokens.Full).background(c.surfaceContainerHigh).padding(start = 16.dp, end = 4.dp),

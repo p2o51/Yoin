@@ -149,10 +149,10 @@ class LyricToolsUiTest {
                 test.frames(1_200)
                 test.shot("lyrics-tools-$mode")
 
-                // ✓: select mode — the bar reads the hint, clicks pick instead of seeking.
+                // ✓: select mode — the bar reads the count, clicks pick instead of seeking.
                 test.tap(LyricsToolTags.SELECT)
                 test.until("select mode") { app.lyricTools.selecting && test.exists(LyricsToolTags.DONE) }
-                assertEquals("Click lines to pick them", test.text(LyricsToolTags.COUNT))
+                assertEquals("0 / 15", test.text(LyricsToolTags.COUNT))
                 test.tap(LyricsTags.line(1))
                 test.shiftTap(LyricsTags.line(3))
                 test.tap(LyricsTags.line(5))

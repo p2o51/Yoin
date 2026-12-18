@@ -17,8 +17,6 @@
     <!-- 资料库 › 已下载 -->
     <string name="filter_downloaded">已下载</string>
     <string name="downloads_empty_title">还没有下载</string>
-    <string name="downloads_empty_body">在专辑、播放列表或歌曲上辅助点按，选择「下载」。下载的音乐无需联网即可播放。</string>
-    <string name="downloads_empty_body_win">在专辑、播放列表或歌曲上右键点按，选择「下载」。下载的音乐无需联网即可播放。</string>
     <string name="downloads_on_computer">本机已存 %1$s</string>
     <string name="downloads_kind_song">歌曲</string>
     <string name="downloads_waiting">等待下载</string>
@@ -28,7 +26,6 @@
     <!-- 设置 › 下载与存储 -->
     <string name="settings_storage">下载与存储</string>
     <string name="settings_download_quality">下载音质</string>
-    <string name="settings_download_quality_note">只影响之后下载的歌，已下载的保持原来的音质。只有 Navidrome 和 Subsonic 的歌可以下载。</string>
     <string name="settings_downloads">下载</string>
     <string name="settings_downloads_none">还没有下载</string>
     <string name="settings_downloads_where">存在 %1$s</string>
@@ -38,7 +35,6 @@
     <string name="settings_downloads_remove_all_confirm">删除</string>
     <string name="settings_downloads_removed_all">已删除全部下载</string>
     <string name="settings_cache">音频缓存</string>
-    <string name="settings_cache_note">播放过的歌曲会缓存在此，下次起播更快，也更省流量。存满后，最早播放的歌曲会先被清理。</string>
     <string name="settings_cache_used">已用 %1$s，上限 %2$s</string>
     <string name="settings_cache_size">缓存上限</string>
     <string name="settings_cache_clear">清除缓存</string>

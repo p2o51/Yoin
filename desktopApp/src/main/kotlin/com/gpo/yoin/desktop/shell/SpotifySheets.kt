@@ -50,43 +50,18 @@ import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.signin_err_keychain_win
-import com.gpo.yoin.desktop.res.devices_current
-import com.gpo.yoin.desktop.res.devices_refresh
-import com.gpo.yoin.desktop.res.devices_spotify_empty
-import com.gpo.yoin.desktop.res.devices_spotify_subtitle
-import com.gpo.yoin.desktop.res.devices_this_mac
-import com.gpo.yoin.desktop.res.devices_title
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.signin_err_keychain
-import com.gpo.yoin.desktop.res.spotify_busy
+import com.gpo.yoin.desktop.res.signin_err_keychain_win
 import com.gpo.yoin.desktop.res.spotify_cancel
 import com.gpo.yoin.desktop.res.spotify_client_help
 import com.gpo.yoin.desktop.res.spotify_client_id
 import com.gpo.yoin.desktop.res.spotify_continue
 import com.gpo.yoin.desktop.res.spotify_copied
 import com.gpo.yoin.desktop.res.spotify_copy
-import com.gpo.yoin.desktop.res.spotify_devices_permission
-import com.gpo.yoin.desktop.res.spotify_intro_connect_body
-import com.gpo.yoin.desktop.res.spotify_intro_connect_title
-import com.gpo.yoin.desktop.res.spotify_intro_extras_body
-import com.gpo.yoin.desktop.res.spotify_intro_extras_title
-import com.gpo.yoin.desktop.res.spotify_intro_hearts_body
-import com.gpo.yoin.desktop.res.spotify_intro_hearts_title
-import com.gpo.yoin.desktop.res.spotify_intro_library_body
-import com.gpo.yoin.desktop.res.spotify_intro_library_title
-import com.gpo.yoin.desktop.res.spotify_need_client
 import com.gpo.yoin.desktop.res.spotify_needs
-import com.gpo.yoin.desktop.res.spotify_open
-import com.gpo.yoin.desktop.res.spotify_premium_required
-import com.gpo.yoin.desktop.res.spotify_reconnect
-import com.gpo.yoin.desktop.res.spotify_tagline
-import com.gpo.yoin.desktop.res.spotify_unavailable
 import com.gpo.yoin.desktop.res.spotify_waiting
 import com.gpo.yoin.desktop.spotify.SpotifyAuthConfig
-import com.gpo.yoin.desktop.spotify.SpotifyConnectPlayer
-import com.gpo.yoin.desktop.spotify.SpotifyDevice
-import com.gpo.yoin.desktop.spotify.SpotifyEvent
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,7 +76,6 @@ object SpotifyTags {
     const val CANCEL = "spotify-cancel"
     const val WAITING = "spotify-waiting"
     const val ERROR = "spotify-error"
-    const val NEED_CLIENT = "spotify-need-client"
     const val DEVICES = "spotify-devices"
     const val DEVICES_EMPTY = "spotify-devices-empty"
     const val DEVICES_ERROR = "spotify-devices-error"
@@ -159,19 +133,8 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(com.gpo.yoin.desktop.data.Account("spotify", com.gpo.yoin.desktop.data.AccountKind.SPOTIFY, "Spotify · S"), Modifier.size(40.dp))
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text("Spotify", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(Res.string.spotify_tagline), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text("Spotify", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 14.dp))
                 RoundKey(YoinSymbols.Close, stringResource(Res.string.done), { app.spotifySignIn.cancel(); app.overlay = null }, keys = "Esc")
-            }
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = 6.dp),
-            ) {
-                IntroRow(YoinSymbols.Library, Res.string.spotify_intro_library_title, Res.string.spotify_intro_library_body)
-                IntroRow(YoinSymbols.FavoriteFilled, Res.string.spotify_intro_hearts_title, Res.string.spotify_intro_hearts_body)
-                IntroRow(YoinSymbols.Devices, Res.string.spotify_intro_connect_title, Res.string.spotify_intro_connect_body)
-                IntroRow(YoinSymbols.EditNote, Res.string.spotify_intro_extras_title, Res.string.spotify_intro_extras_body)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(YoinSymbols.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
@@ -203,9 +166,6 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                     modifier = Modifier.testTag(SpotifyTags.COPY), size = 36.dp, iconSize = 18.dp,
                 )
             }
-            AnimatedVisibility(clientId.isBlank(), enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
-                Text(stringResource(Res.string.spotify_need_client), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(SpotifyTags.NEED_CLIENT))
-            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(SpotifyTags.ERROR)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 YoinButton(onClick = ::submit, enabled = !busy && clientId.isNotBlank(), modifier = Modifier.handCursor(!busy && clientId.isNotBlank()).testTag(SpotifyTags.CONTINUE)) {
@@ -220,17 +180,6 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                     TextButton(onClick = { app.spotifySignIn.cancel() }, modifier = Modifier.handCursor().testTag(SpotifyTags.CANCEL)) { Text(stringResource(Res.string.spotify_cancel)) }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun IntroRow(icon: ImageVector, title: org.jetbrains.compose.resources.StringResource, body: org.jetbrains.compose.resources.StringResource) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.padding(start = 14.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Text(stringResource(body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

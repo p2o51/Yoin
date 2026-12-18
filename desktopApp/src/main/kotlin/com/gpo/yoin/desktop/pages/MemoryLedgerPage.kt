@@ -89,17 +89,13 @@ import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.mem_switch_body_album
 import com.gpo.yoin.desktop.res.mem_switch_confirm_album
 import com.gpo.yoin.desktop.res.mem_switch_title
-import com.gpo.yoin.desktop.res.memory_ledger_album_score
 import com.gpo.yoin.desktop.res.memory_ledger_clear_range
 import com.gpo.yoin.desktop.res.memory_ledger_empty_title
 import com.gpo.yoin.desktop.res.memory_ledger_from
-import com.gpo.yoin.desktop.res.memory_ledger_kind_song_note
-import com.gpo.yoin.desktop.res.memory_ledger_kind_track_rating
 import com.gpo.yoin.desktop.res.memory_ledger_month_count
 import com.gpo.yoin.desktop.res.memory_ledger_quiet_one
 import com.gpo.yoin.desktop.res.memory_ledger_quiet_range
 import com.gpo.yoin.desktop.res.memory_ledger_range_empty
-import com.gpo.yoin.desktop.res.memory_ledger_since
 import com.gpo.yoin.desktop.res.memory_ledger_sort_name
 import com.gpo.yoin.desktop.res.memory_ledger_sort_recent
 import com.gpo.yoin.desktop.res.memory_ledger_sort_score
@@ -239,15 +235,6 @@ fun MemoryLedgerPage(app: YoinApp) {
                     val collator = java.text.Collator.getInstance()
                     val items = memoryLedgerItems(shown).sortedFor(sort, collator)
                     items(items, key = { "list:" + it.key }) { LedgerRow(app, store, it, ::from) }
-                }
-            }
-            all.minOfOrNull { it.at }?.let { first ->
-                item(key = "since") {
-                    Text(
-                        stringResource(Res.string.memory_ledger_since, memoryDay(first, app)),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 32.dp),
-                    )
                 }
             }
         }
@@ -472,10 +459,12 @@ private fun TimelineRow(app: YoinApp, store: StoreData, row: MemoryTimelineRow, 
         )
         is MemoryTimelineRow.Album -> TimelineAlbum(app, store, row.item, row.end, from)
         is MemoryTimelineRow.Note -> TimelineNote(app, row.entry, from)
-        is MemoryTimelineRow.Scores -> Column(Modifier.padding(vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surfaceContainer).padding(18.dp)) {
-            Text(stringResource(Res.string.memory_ledger_kind_track_rating), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+        is MemoryTimelineRow.Scores -> Column(
+            Modifier.padding(vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surfaceContainer).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             row.entries.forEach { e ->
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(e.trackTitle ?: stringResource(Res.string.memory_ledger_unknown_song), style = MaterialTheme.typography.bodyLarge, color = c.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(memoryDay(e.at, app), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
                     e.score?.let { ScoreCookie(it, size = 30.dp) }
@@ -500,10 +489,12 @@ private fun TimelineAlbum(app: YoinApp, store: StoreData, item: MemoryLedgerItem
                 Text("  ${item.album.artist}", style = MaterialTheme.typography.titleSmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             item.score?.let { s ->
-                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(ratingLabel(s).orEmpty(), style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = c.primary)
-                    Text("  " + stringResource(Res.string.memory_ledger_album_score), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                Text(
+                    ratingLabel(s).orEmpty(),
+                    style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                    color = c.primary,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
             }
             item.review?.let {
                 Text(com.gpo.yoin.shared.notes.NoteMarkup.plainText(it), style = TextStyle(fontFamily = serif, fontSize = 17.sp, lineHeight = 27.sp), color = c.onSurface, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
@@ -533,10 +524,7 @@ private fun TimelineNote(app: YoinApp, e: MemoryLedgerEntry, from: (String) -> S
             .then(if (e.album != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { openLedgerAlbum(app, e.album!!) } else Modifier)
             .padding(18.dp),
     ) {
-        Row {
-            Text(stringResource(Res.string.memory_ledger_kind_song_note), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(memoryDay(e.at, app), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-        }
+        Text(memoryDay(e.at, app), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         Text(com.gpo.yoin.shared.notes.NoteMarkup.plainText(e.text.orEmpty()), style = TextStyle(fontFamily = serif, fontSize = 19.sp, lineHeight = 29.sp), color = c.onSurface, maxLines = 10, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Text(
             listOfNotNull(e.trackTitle, e.positionMs?.let(MemoryExcerpt::anchorTime)).joinToString("  "),

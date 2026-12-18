@@ -2,7 +2,6 @@
 <!-- 桌面版收件箱拼贴手账（YOI-97，Android strings_inbox_image.xml）：投放区、按天分组、图片。 -->
 <resources>
     <string name="inbox_drop_title">什么都可以丢进来</string>
-    <string name="inbox_drop_body">截图、照片、链接、歌单文字和音频文件，拖进来或者粘贴都行。</string>
     <string name="inbox_drop_release">松手就收下</string>
     <string name="inbox_drop_paste">粘贴</string>
     <string name="inbox_drop_pick">选图片</string>
@@ -15,8 +14,6 @@
     <plurals name="inbox_day_count">
         <item quantity="other">%1$d 样</item>
     </plurals>
-    <string name="inbox_kind_image">图片</string>
-    <string name="inbox_source_pasted">粘贴的</string>
     <string name="inbox_image_screenshot">截图</string>
     <string name="inbox_image_photo">照片</string>
     <string name="inbox_image_open">打开图片</string>
@@ -24,11 +21,9 @@
     <plurals name="inbox_image_found">
         <item quantity="other">找到 %1$d 首</item>
     </plurals>
-    <string name="inbox_image_search_prompt">搜一搜图里的歌</string>
     <string name="inbox_image_not_image">Yoin 打不开这张图片</string>
     <string name="inbox_image_too_large">这张图片太大了（最多 40 MB）</string>
     <string name="inbox_image_section_found">图里的歌</string>
-    <string name="inbox_image_empty_body">还没有歌。看看图里写了什么，搜一下。</string>
     <string name="inbox_image_save">收进资料库</string>
     <string name="inbox_image_saved">已收进资料库</string>
     <string name="inbox_image_save_failed">没能收进资料库。</string>
@@ -45,16 +40,11 @@
     <!-- The words read off a picture on a Mac (Vision) and 选词. -->
     <string name="inbox_image_reading">正在读图里的字</string>
     <string name="inbox_image_looking">正在找歌</string>
-    <string name="inbox_image_privacy">文字在这台 Mac 上识别，不上传</string>
     <string name="inbox_image_section_review">待确认</string>
-    <string name="inbox_image_section_review_body">名字对上了，但可能是同名的另一首。</string>
     <string name="inbox_image_section_not_found">没找到</string>
     <string name="inbox_image_search_this">搜一下</string>
     <string name="inbox_image_tools_words">选词</string>
-    <string name="inbox_image_no_text_body">这张图里没有字。可以在下面搜它的歌。</string>
     <string name="inbox_image_failed_body">没读出来。可以在 ⋯ 里重新识别。</string>
-    <string name="inbox_image_cleared_body">识别结果已清除。</string>
-    <string name="inbox_image_none_body">字里没找到歌名。</string>
     <string name="inbox_image_reread">重新识别</string>
     <string name="inbox_image_clear">清除识别结果</string>
     <string name="inbox_image_copy_text">复制文字</string>
@@ -62,7 +52,6 @@
     <string name="inbox_image_look_again">再找一次</string>
     <string name="inbox_image_unsupported">这里打不开这种图片。存成 PNG 或 JPEG 再试。</string>
     <string name="inbox_bigbang_characters">逐字</string>
-    <string name="inbox_bigbang_hint">点选词语；按住 Shift 点选，会选上中间所有的词。</string>
     <string name="inbox_bigbang_all">全选</string>
     <string name="inbox_bigbang_none">清空</string>
     <string name="inbox_bigbang_copy">复制</string>

@@ -84,7 +84,6 @@ import com.gpo.yoin.desktop.res.kind_artist
 import com.gpo.yoin.desktop.res.n_albums
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.search_best
-import com.gpo.yoin.desktop.res.search_empty
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_no_results
 import com.gpo.yoin.desktop.res.search_notes
@@ -154,7 +153,6 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                 Spacer(Modifier.width(12.dp))
                 CoverImage(a.artist.coverUrl, Modifier.size(120.dp), CircleShape, requestSize = 240.dp, fallbackIcon = YoinSymbols.Artist)
                 Column(Modifier.padding(start = 20.dp).weight(1f)) {
-                    Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         a.artist.title, color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
@@ -494,12 +492,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         }
-        if (trimmed.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(Res.string.search_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            return@Column
-        }
+        if (trimmed.isEmpty()) return@Column
         SearchFilterChips(filters, filter, Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp)) { filter = it }
         val (remoteLoad, retry) = rememberStaleLoad(app.libraryEpoch, debounced) {
             if (debounced.isEmpty()) Pair("", SearchHits()) else Pair(debounced, app.library.value?.search(debounced) ?: SearchHits())

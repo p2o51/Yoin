@@ -73,7 +73,6 @@ import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.inbox_tab
 import com.gpo.yoin.desktop.res.kind_artist
-import com.gpo.yoin.desktop.res.kind_album
 import com.gpo.yoin.desktop.res.kind_playlist
 import com.gpo.yoin.desktop.res.library_collapse
 import com.gpo.yoin.desktop.res.library_full_screen
@@ -282,9 +281,7 @@ private fun LibraryList(app: YoinApp, items: List<LibraryItem>, expanded: Boolea
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Wide (Spotify's wider library): each row says what it is at its end.
-        val wide = expanded && maxWidth >= 400.dp
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(), state = list, contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(if (expanded) 2.dp else 8.dp),
@@ -294,7 +291,7 @@ private fun LibraryList(app: YoinApp, items: List<LibraryItem>, expanded: Boolea
                 val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
                 val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                 RailItem(
-                    app, item, expanded, now, score, wide = wide,
+                    app, item, expanded, now, score,
                     modifier = itemPlacement().latencyTarget("rail:" + item.key)
                         .then(if (expanded) Modifier.testTag(LibraryPanelTags.row(item.key)) else Modifier)
                         .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
@@ -354,7 +351,6 @@ private fun RailItem(
     score: Float?,
     modifier: Modifier,
     onPlay: () -> Unit,
-    wide: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val open = when (val r = app.nav.current) {
@@ -433,19 +429,6 @@ private fun RailItem(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (wide) {
-                    Text(
-                        stringResource(
-                            when (item.kind) {
-                                ItemKind.PLAYLIST -> Res.string.kind_playlist
-                                ItemKind.ARTIST -> Res.string.kind_artist
-                                else -> Res.string.kind_album
-                            },
-                        ),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                    )
                 }
             }
         }

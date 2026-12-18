@@ -120,8 +120,6 @@ import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
-import com.gpo.yoin.desktop.res.bar_heart_menu_hint
-import com.gpo.yoin.desktop.res.bar_heart_menu_hint_win
 import com.gpo.yoin.desktop.res.bar_like
 import com.gpo.yoin.desktop.res.bar_unlike
 import com.gpo.yoin.desktop.res.bar_library_add
@@ -150,9 +148,6 @@ import com.gpo.yoin.desktop.res.bar_unmute
 import com.gpo.yoin.desktop.res.bar_volume
 import com.gpo.yoin.desktop.res.bar_volume_apple_music
 import com.gpo.yoin.desktop.res.nothing_playing
-import com.gpo.yoin.desktop.res.rate_drag_up
-import com.gpo.yoin.desktop.res.rate_release
-import com.gpo.yoin.desktop.res.rate_release_clear
 import com.gpo.yoin.desktop.res.snack_rating_cleared
 import com.gpo.yoin.desktop.res.snack_rating_restored
 import com.gpo.yoin.desktop.res.snack_undo
@@ -218,7 +213,6 @@ object BarTags {
     const val HEART = "bar.heart"
     const val RING = "bar.ring"
     const val RATE_BAR = "bar.rateBar"
-    const val RATE_LABEL = "bar.rateLabel"
     const val COVER = "bar.cover"
     const val TITLE = "bar.title"
 }
@@ -682,7 +676,7 @@ fun RateStack(
                 HoldRing(score, hold, { armed }, { over }, onRingClick, onRelease, onSetScore)
             }
             HeartKey(
-                heart, onToggleLike, addsToPlaylist = heartMenu != null, heartLit,
+                heart, onToggleLike, heartLit,
                 if (heartMenu != null) heartModifier.contextMenu(onOpenMenu, heartMenu) else heartModifier,
             )
         }
@@ -711,25 +705,6 @@ fun RateStack(
                         value, Modifier.fillMaxHeight(), labelRidesFill = true,
                         labelStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         trackColor = if (LocalYoinDark.current) lerp(c.onPrimary, c.surfaceContainerLowest, 0.38f) else c.primaryContainer,
-                    )
-                }
-                val label = stringResource(
-                    when {
-                        hit.clear -> Res.string.rate_release_clear
-                        hit.inBar -> Res.string.rate_release
-                        else -> Res.string.rate_drag_up
-                    },
-                )
-                Box(
-                    Modifier.testTag(BarTags.RATE_LABEL).floatAbove((RateGeometry.BAR_GAP + RateGeometry.BAR_HEIGHT + 6f).dp)
-                        .graphicsLayer { alpha = shown.coerceIn(0f, 1f) }
-                        .semantics { contentDescription = label }
-                        .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.inverseSurface)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        label, color = MaterialTheme.colorScheme.inverseOnSurface, maxLines = 1, softWrap = false,
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                     )
                 }
             }
@@ -901,7 +876,7 @@ private class ClearMorphShape(private val armed: () -> Float, private val over: 
  * library / pending).
  */
 @Composable
-private fun HeartKey(heart: Heart, onToggle: () -> Unit, addsToPlaylist: Boolean, lit: Boolean = false, modifier: Modifier = Modifier) {
+private fun HeartKey(heart: Heart, onToggle: () -> Unit, lit: Boolean = false, modifier: Modifier = Modifier) {
     val liked = heart.on
     val c = MaterialTheme.colorScheme
     // Liked: the vivid tertiary (prototype --vivid: tertiary in dark, the bright tertiaryContainer in light).
@@ -932,17 +907,14 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, addsToPlaylist: Boolean
             else -> if (liked) Res.string.bar_unlike else Res.string.bar_like
         },
     )
-    // YOI-141: two lines, as Android's desktop heart (Like / the menu's gesture), no " · ".
-    val menuHint = stringResource(osRes(Res.string.bar_heart_menu_hint, Res.string.bar_heart_menu_hint_win))
-    val label = if (heart !is Heart.Library && addsToPlaylist) "$action\n$menuHint" else action
-    Tip(label, if (heart is Heart.Favorite) "$CMD D" else null, above = true) {
+    Tip(action, if (heart is Heart.Favorite) "$CMD D" else null, above = true) {
         Box(
             modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)
                 // While its popover is open the heart keeps a primary halo (the popover's anchor, no scrim).
                 .then(if (lit) Modifier.drawBehind { drawCircle(c.primary.copy(alpha = 0.55f), radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier)
                 .clip(CircleShape).background(bg)
-                .desktopClickable(onClickLabel = label, onClick = onToggle)
-                .semantics { contentDescription = label },
+                .desktopClickable(onClickLabel = action, onClick = onToggle)
+                .semantics { contentDescription = action },
             contentAlignment = Alignment.Center,
         ) {
             when {

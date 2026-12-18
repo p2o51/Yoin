@@ -435,9 +435,6 @@ class YoinApp(
     /** A confirm dialog over everything (clear album scores, sign out, cloud sync's start fresh). */
     var dialog by mutableStateOf<ConfirmSpec?>(null)
 
-    /** The first-run tip, anchored to what it explains. */
-    var tip by mutableStateOf<RichTipSpec?>(null)
-
     /** Toasts, oldest first; at most three show (newest at the bottom). */
     val toasts = androidx.compose.runtime.mutableStateListOf<Snack>()
 

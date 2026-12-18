@@ -5,8 +5,6 @@
     <string name="share_copy_link">复制链接</string>
     <string name="share_copy_song_link">复制 song.link 链接</string>
     <string name="share_copy_album_link">复制 album.link 链接</string>
-    <string name="share_song_link_sub">朋友会在自己的音乐 App 里打开</string>
-    <string name="share_as_image">分享图片</string>
     <string name="share_tab_about">关于</string>
     <string name="share_tab_note">笔记</string>
     <string name="share_tab_review">评论</string>
@@ -22,7 +20,6 @@
     <string name="share_image_copied">已复制图片</string>
     <string name="share_image_saved">图片已保存</string>
     <string name="share_image_failed">无法生成图片</string>
-    <string name="share_no_image">暂无可生成图片的内容。写一条笔记、为专辑评分，或在手机上生成「关于」。</string>
     <string name="share_card_brand">Yoin</string>
     <string name="share_card_about_eyebrow">关于这张专辑</string>
     <string name="share_card_from_service">来自 %1$s</string>
@@ -32,7 +29,6 @@
     <string name="share_about_creation_time">创作时间</string>
     <string name="share_about_creation_location">创作地点</string>
     <string name="share_about_review">关于</string>
-    <string name="share_about_from_phone">来自手机</string>
     <string name="album_link_hint">另一个版本里有你的记录：%1$s</string>
     <plurals name="album_link_notes">
         <item quantity="other">%1$d 条笔记</item>
@@ -54,7 +50,6 @@
     <string name="album_link_done">已链接</string>
     <string name="album_unlink_done">已取消链接</string>
     <string name="album_link_picker_title">链接到另一个版本</string>
-    <string name="album_link_picker_body">选一张你留过笔记、评分或播放记录的专辑。原来的记录不会移动。</string>
     <string name="album_link_picker_search">搜索专辑或艺术家</string>
     <string name="album_link_picker_likely">可能是同一张</string>
     <string name="album_link_picker_others">其他专辑</string>
