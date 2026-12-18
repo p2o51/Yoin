@@ -6,9 +6,12 @@
 /// (认出的歌 / 待确认 / 没找到), each with play, 收进资料库, ✕ and 改; 选词
 /// (the picture's words as tiles, then 「Google 搜索」 or 「Yoin 搜索」) and a
 /// round button that hands the picture to another app (HarmonyOS has no Google
-/// Lens: the system share sheet); a light search field at the bottom. All
-/// reading happened on the device ([InboxImages]); a search goes to the
-/// listener's own accounts only on their tap.
+/// Lens: the system share sheet); a light search field at the bottom. The
+/// Inbox has no search of its own: 「Yoin 搜索」 and the field hand their words
+/// to Yoin's one search (Library's, [_searchElsewhere]), already searching,
+/// and the page goes; only 改 searches here, to pick the song for a name
+/// read. All reading happened on the device ([InboxImages]); a search goes to
+/// the listener's own accounts only on their tap.
 library;
 
 import 'dart:async';
@@ -23,7 +26,6 @@ import '../../app/providers.dart';
 import '../../data/inbox/image/image_song_finder.dart';
 import '../../data/inbox/image/image_text.dart';
 import '../../data/inbox/image/inbox_image_models.dart';
-import '../../data/inbox/image/song_candidates.dart';
 import '../../data/inbox/image/song_name_models.dart';
 import '../../data/inbox/image/word_tiles.dart';
 import '../../data/inbox/inbox_models.dart';
@@ -101,7 +103,7 @@ List<ImageVersionTag> imageVersionTags(Set<String> tags) => [
   if (tags.any((t) => t.contains('remix') || t.contains('mix'))) ImageVersionTag.remix,
 ];
 
-/// A search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in.
+/// 改's search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in.
 @immutable
 final class _Search {
   const _Search({this.query = '', this.running = false, this.searched = false, this.hits = const [], this.noAccount = false});
@@ -134,18 +136,14 @@ class InboxImagePage extends ConsumerStatefulWidget {
 
 class _InboxImagePageState extends ConsumerState<InboxImagePage> {
   static const _highlightFor = Duration(milliseconds: 1800);
-  static const _maxHits = 3;
   static const _fixHits = 8;
 
   String? _highlight;
   Timer? _highlightTimer;
-  _Search _search = const _Search();
   _BigBang? _bigBang;
   Map<String, List<String>> _segments = const {};
-  final _savedHits = <String>{};
   final _dockField = TextEditingController();
   final _pickField = TextEditingController();
-  int _searchRun = 0;
 
   late final ChromeBackEntry _pickerBack = ChromeBackEntry(
     () => scheduleMicrotask(_closeBigBang),
@@ -260,17 +258,20 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     );
   }
 
-  /// Library search holding [query]; the page goes.
+  /// Yoin's one search (Library's) holding [query] and already searching it; the page goes. 「Yoin 搜索」, the
+  /// field at the bottom and a name not found all come here: the Inbox has no search of its own. Blank words do nothing.
   Future<void> _searchElsewhere(String query) async {
+    final words = query.trim();
+    if (words.isEmpty) return;
     final container = ProviderScope.containerOf(context, listen: false);
     Navigator.of(context).popUntil((route) => route.isFirst);
     await WidgetsBinding.instance.endOfFrame;
     container.read(librarySearchProvider);
-    container.read(librarySearchProvider.notifier).openWith(query.trim());
+    container.read(librarySearchProvider.notifier).openWith(words);
     openLibrarySearchShortcut(container);
   }
 
-  // ── search (the dock, 选词, 改) ────────────────────────────────────────────
+  // ── 改's search ───────────────────────────────────────────────────────────
 
   Future<_Search> _find(String query, int limit) async {
     List<ImageSongChoice> found;
@@ -287,36 +288,6 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     final sorted = [...found.where((c) => c.profileId == active), ...found.where((c) => c.profileId != active)];
     return _Search(query: query, searched: true, hits: sorted.take(limit).toList());
   }
-
-  /// Searches [query] in the listener's accounts: the top few, in place.
-  Future<void> _runSearch(String query) async {
-    final words = query.trim();
-    if (words.isEmpty) return;
-    final run = ++_searchRun;
-    setState(() => _search = _Search(query: words, running: true));
-    final found = await _find(words, _maxHits);
-    if (mounted && run == _searchRun) setState(() => _search = found);
-  }
-
-  /// A song found by hand, saved: into the library, and onto the picture as found (it shows on the wall).
-  Future<void> _saveHit(ImageSongChoice choice) async {
-    final s = InboxImageStrings.of(context);
-    final query = _bigBang != null && _pickField.text.trim().isNotEmpty ? _pickField.text.trim() : _search.query;
-    try {
-      await ref.read(inboxLibraryWriterProvider)(choice.profileId, InboxKind.song, choice.track.id);
-    } catch (_) {
-      _say(s.saveFailed);
-      return;
-    }
-    if (mounted) setState(() => _savedHits.add(_hitKey(choice)));
-    final key = 'hand|${ImageNoise.fold(choice.track.title ?? '')}';
-    await ref.read(inboxImagesProvider).updateSong(_id, key, (existing) {
-      final song = existing ?? ImageSong(key: key, candidateTitle: query, state: ImageSong.found);
-      return _into(choice, song).copyWith(saved: true);
-    });
-  }
-
-  static String _hitKey(ImageSongChoice c) => '${c.profileId}|${c.track.id}';
 
   /// The candidate becomes [choice], found by hand.
   static ImageSong _into(ImageSongChoice choice, ImageSong song) => ImageSong(
@@ -568,8 +539,8 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
                   ),
                 ),
         ),
-        // While picking words, the picker's own field and results stand in for the dock.
-        if (_bigBang == null) _searchDock(context, s, profiles, source),
+        // While picking words, the picker's own field stands in for the dock.
+        if (_bigBang == null) _searchDock(context, s),
       ],
     );
   }
@@ -619,7 +590,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
       open: _bigBang != null,
       onOpen: _openBigBang,
       onLens: () => unawaited(_lens()),
-      picker: _bigBang == null ? null : _pickerOpen(context, s, profiles, source),
+      picker: _bigBang == null ? null : _pickerOpen(context, s),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -670,7 +641,8 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     );
   }
 
-  Widget _pickerOpen(BuildContext context, InboxImageStrings s, (List<Profile>, String?) profiles, MusicSource? source) {
+  /// 选词 open. 「Yoin 搜索」 (or the search key in its field) hands the words to Yoin's one search.
+  Widget _pickerOpen(BuildContext context, InboxImageStrings s) {
     final bang = _bigBang!;
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -721,7 +693,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
           _LightField(
             controller: _pickField,
             hint: s.field,
-            onSearch: () => unawaited(_runSearch(_pickField.text)),
+            onSearch: () => unawaited(_searchElsewhere(_pickField.text)),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
@@ -747,23 +719,20 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
               Expanded(
                 child: FilledButton(
                   key: const ValueKey('inbox-image-yoin-search'),
-                  onPressed: _pickField.text.trim().isEmpty ? null : () => unawaited(_runSearch(_pickField.text)),
+                  onPressed: _pickField.text.trim().isEmpty ? null : () => unawaited(_searchElsewhere(_pickField.text)),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                   child: Text(s.yoinSearch, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: _results(context, s, _search, profiles, source),
-          ),
         ],
       ),
     );
   }
 
-  Widget _searchDock(BuildContext context, InboxImageStrings s, (List<Profile>, String?) profiles, MusicSource? source) {
+  /// The light field at the bottom: what's typed goes to Yoin's one search, no results here.
+  Widget _searchDock(BuildContext context, InboxImageStrings s) {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: colors.surfaceContainerLow,
@@ -771,69 +740,15 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _results(context, s, _search, profiles, source),
-              _LightField(
-                controller: _dockField,
-                hint: s.searchHint,
-                onSearch: () => unawaited(_runSearch(_dockField.text)),
-                send: true,
-                sendLabel: s.search,
-              ),
-            ],
+          child: _LightField(
+            key: const ValueKey('inbox-image-search-dock'),
+            controller: _dockField,
+            hint: s.searchHint,
+            onSearch: () => unawaited(_searchElsewhere(_dockField.text)),
+            send: true,
+            sendLabel: s.search,
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _results(
-    BuildContext context,
-    InboxImageStrings s,
-    _Search search,
-    (List<Profile>, String?) profiles,
-    MusicSource? source,
-  ) {
-    if (!search.running && !search.searched) return const SizedBox.shrink();
-    final many = profiles.$1.length > 1;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: switch (search) {
-          _Search(running: true) => const SizedBox(height: 56, child: Center(child: YoinLoadingIndicator(size: 28))),
-          _Search(noAccount: true) => _QuietLine(s.noAccount),
-          _Search(hits: []) => Row(
-            children: [
-              Expanded(child: _QuietLine(s.searchNone)),
-              _SmallAction(label: s.elsewhere, onTap: () => unawaited(_searchElsewhere(search.query))),
-            ],
-          ),
-          _ => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final hit in search.hits)
-                _HitRow(
-                  choice: hit,
-                  coverUrl: inboxImageCoverUrl(hit.track.coverArt?.storageKey, hit.profileId, profiles.$2, source, size: 128),
-                  accountName: many
-                      ? profiles.$1.where((p) => p.id == hit.profileId).map((p) => p.displayName).firstOrNull
-                      : null,
-                  saved: _savedHits.contains(_hitKey(hit)),
-                  onPlay: () => unawaited(_playIn(hit.profileId, hit.track)),
-                  onSave: () => unawaited(_saveHit(hit)),
-                ),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: _SmallAction(label: s.elsewhere, onTap: () => unawaited(_searchElsewhere(search.query))),
-              ),
-            ],
-          ),
-        },
       ),
     );
   }
@@ -1328,25 +1243,13 @@ class _QuietLine extends StatelessWidget {
   );
 }
 
-/// A song a search turned up: its cover plays, 收进资料库 beside it; [onPick] instead for 改.
+/// A song 改's search turned up: a tap picks it for the name read.
 class _HitRow extends StatelessWidget {
-  const _HitRow({
-    required this.choice,
-    required this.coverUrl,
-    required this.accountName,
-    this.saved = false,
-    this.onPlay,
-    this.onSave,
-    this.onPick,
-  });
+  const _HitRow({required this.choice, required this.coverUrl, required this.onPick});
 
   final ImageSongChoice choice;
   final String? coverUrl;
-  final String? accountName;
-  final bool saved;
-  final VoidCallback? onPlay;
-  final VoidCallback? onSave;
-  final VoidCallback? onPick;
+  final VoidCallback onPick;
 
   @override
   Widget build(BuildContext context) {
@@ -1355,23 +1258,16 @@ class _HitRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final track = choice.track;
     final tags = imageVersionTags(choice.versionTags);
-    final line = [?track.artist, ?track.album, if (accountName != null) s.inAccount(accountName!)];
+    final line = [?track.artist, ?track.album];
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 56),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            Semantics(
-              button: onPlay != null,
-              label: onPlay != null ? s.play : null,
-              child: GestureDetector(
-                onTap: onPlay,
-                child: SizedBox.square(
-                  dimension: 44,
-                  child: MediaArtwork(url: coverUrl, fallbackIcon: YoinSymbols.musicNote, radius: 22, circle: true),
-                ),
-              ),
+            SizedBox.square(
+              dimension: 44,
+              child: MediaArtwork(url: coverUrl, fallbackIcon: YoinSymbols.musicNote, radius: 22, circle: true),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1412,18 +1308,18 @@ class _HitRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (onPick == null && onSave != null) _SaveButton(saved: saved, onSave: onSave!),
           ],
         ),
       ),
     );
-    return onPick == null ? row : InkWell(onTap: onPick, child: row);
+    return InkWell(onTap: onPick, child: row);
   }
 }
 
 /// The search fields: one line, a search key on the keyboard (and beside it on the dock).
 class _LightField extends StatelessWidget {
   const _LightField({
+    super.key,
     required this.controller,
     required this.hint,
     required this.onSearch,
@@ -1537,12 +1433,7 @@ class _FixSheetState extends State<_FixSheet> {
                 _ => Column(
                   children: [
                     for (final hit in _search.hits)
-                      _HitRow(
-                        choice: hit,
-                        coverUrl: widget.cover(hit),
-                        accountName: null,
-                        onPick: () => Navigator.of(context).pop(hit),
-                      ),
+                      _HitRow(choice: hit, coverUrl: widget.cover(hit), onPick: () => Navigator.of(context).pop(hit)),
                   ],
                 ),
               },

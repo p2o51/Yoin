@@ -93,7 +93,6 @@ class InboxImageStrings {
   String get copied => zh ? '已复制' : 'Copied'; // inbox_image_copied
   String get searchHint => zh ? '搜一首歌' : 'Search for a song'; // inbox_image_search_hint
   String get search => zh ? '搜索' : 'Search'; // inbox_image_search
-  String get searchNone => zh ? '没搜到歌' : 'No songs found'; // inbox_image_search_none
   String get noAccount => zh ? '添加音乐账号后才能搜。' : 'Add a music account to search.'; // inbox_image_no_account
   String get lookAgain => zh ? '再找一次' : 'Look again'; // inbox_image_look_again
   String get more => zh ? '更多' : 'More'; // inbox_image_more
