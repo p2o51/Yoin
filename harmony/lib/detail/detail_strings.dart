@@ -190,7 +190,7 @@ class DetailStrings {
   String get scrapNewTitleHint =>
       zh ? '写个标题，比如：这首歌在讲什么' : 'A title, like: what is this song about'; // detail_scrap_new_title_hint
   String get scrapNewTextHint => zh ? '写下你知道的…' : 'Write what you know…'; // detail_scrap_new_text_hint
-  String get scrapWrite => zh ? '输入' : 'Write'; // detail_scrap_write
+  String get scrapWrite => zh ? '写笔记' : 'Write'; // detail_scrap_write
   String get scrapSave => zh ? '保存' : 'Save'; // detail_scrap_save
   String get scrapExpandLyrics => zh ? '展开全部歌词' : 'All lyrics'; // detail_scrap_expand_lyrics
   String get scrapCollapseLyrics => zh ? '只看笔记' : 'Notes only'; // detail_scrap_collapse_lyrics
