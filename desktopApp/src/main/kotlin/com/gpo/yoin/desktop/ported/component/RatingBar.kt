@@ -4,7 +4,7 @@
  * Changes: the bar is split into the drawing ([RatingColumnBar], driven by a fraction) and a
  * vertical pointer slider ([RatingSlider]); the bottom bar's hold-the-heart gesture drives the
  * drawing directly. No haptics, no clear drop zone. Accessibility: [ratingSemantics] (YOI-140), Android's
- * progress range / state plus a setter and the Mac's increment / decrement.
+ * progress range / state plus a setter, and on the Mac a slider VoiceOver steps and reads as the exact score.
  */
 package com.gpo.yoin.desktop.ported.component
 
@@ -53,11 +53,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -66,8 +65,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.MacSliderValues
 import com.gpo.yoin.desktop.ScreenReader
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.sliderSteps
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
@@ -105,36 +106,42 @@ fun ratingStepped(rating: Float?, direction: Int): Float {
 }
 
 /**
- * Screen readers (YOI-140): a score control as an adjustable 0–10 in tenths, named [name], read as [state] ("8.5",
- * the bar's own number, or "Not rated"); setting it, VoiceOver's increment / decrement ([onRate] with the snapped or
- * stepped score) and the pointer commit through the same path. [rating] null: unrated, at 0.
+ * Screen readers (YOI-140): a score control as an adjustable 0–10 in tenths, read as [state] ("8.5", the bar's own
+ * number, or "Not rated"); setting it, increment / decrement ([onRate] with the snapped or stepped score) and the
+ * pointer commit through the same path. [rating] null: unrated, at 0. A leaf: the number drawn inside isn't a node of
+ * its own.
  *
- * What each platform gets (see `sliderSemantics` in shell/Common.kt for the Mac mapping): Android-style range, state and
- * setProgress for tests and TalkBack parity; on the Mac, the increment / decrement JBR performs as the node's first and
- * second actions (Compose desktop: click, long click) step a tenth. VoiceOver speaks the value as a number its own way
- * (8.5 as "8") and Compose doesn't hand it [state], so [name] should carry the exact score too, and every change from a
- * screen reader is spoken exactly ("8.6") through [ScreenReader]. On Windows the value reaches the reader as the exact
- * number (Java Access Bridge's text of the Float). [spoken]: the words for a new score (an album's 0.0 is its clear).
+ * On the Mac: an AXSlider whose AXIncrement / AXDecrement step a tenth ([sliderSteps]; no press, so VO-Space does
+ * nothing) and whose value VoiceOver reads as [state] through [MacSliderValues] (else it says "73%" for 7.3), named
+ * [name]. Without that hook (another JBR, Windows, tests) it's named [nameWithValue] instead, carrying the score, and
+ * each change from a screen reader is spoken ([spoken]: the words for a new score) through [ScreenReader]. Android-style
+ * range, state and setProgress serve tests and Windows (Java Access Bridge hands NVDA the exact number). [more]: the
+ * node's other semantics (it clears the rest of its node's and its children's).
  */
 fun Modifier.ratingSemantics(
     name: String,
+    nameWithValue: String,
     rating: Float?,
     state: String,
     spoken: (Float) -> String? = ::ratingLabel,
+    more: SemanticsPropertyReceiver.() -> Unit = {},
     onRate: (Float) -> Unit,
-): Modifier = this.semantics {
+): Modifier = this.clearAndSetSemantics {
+    val wordsHooked = MacSliderValues.active
     fun rate(v: Float): Boolean {
         onRate(v)
-        spoken(v)?.let(ScreenReader::announce)
+        // With the hook VoiceOver reads the new value's words itself (on Compose's value change); otherwise say them.
+        if (!wordsHooked) spoken(v)?.let(ScreenReader::announce)
         return true
     }
-    contentDescription = name
+    if (wordsHooked) MacSliderValues.set(name, state)
+    contentDescription = if (wordsHooked) name else nameWithValue
     // 0.1-step control: 99 discrete values between the endpoints (Android RatingSlider).
     progressBarRangeInfo = ProgressBarRangeInfo((rating ?: 0f).coerceIn(0f, 10f), 0f..10f, steps = 99)
     stateDescription = state
     setProgress { v -> rate(ratingSnapped(v)) }
-    onClick { rate(ratingStepped(rating, +1)) }
-    onLongClick { rate(ratingStepped(rating, -1)) }
+    sliderSteps { d -> rate(ratingStepped(rating, d)) }
+    more()
 }
 
 val ColumnBarThickness = 48.dp
@@ -255,7 +262,7 @@ fun RatingSliderHorizontal(
         modifier.fillMaxWidth().height(thickness).clip(YoinShapeTokens.Full).background(trackColor)
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             // The caller's 0 is unrated (the album's clear): spoken as such.
-            .ratingSemantics(a11yName, rating, state, spoken = { v -> if (v > 0f) ratingLabel(v) else notRated }) { v ->
+            .ratingSemantics(name, a11yName, rating, state, spoken = { v -> if (v > 0f) ratingLabel(v) else notRated }) { v ->
                 interaction(true)
                 try {
                     change(v)

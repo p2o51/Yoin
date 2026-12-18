@@ -104,6 +104,8 @@ fun main(args: Array<String>) {
             exitProcess(1)
         }
     }
+    // VoiceOver reads Yoin's scores as their words ("7.3"), not a percentage of the slider (YOI-140); macOS only.
+    MacSliderValues.install()
     // Headless MusicKit check from inside the packaged app: -Dyoin.musickitSelfTest=<catalog song id>.
     com.gpo.yoin.desktop.musickit.AppleMusicBridge.setting("yoin.musickitSelfTest")?.let { songId ->
         Thread { com.gpo.yoin.desktop.musickit.AppleMusicBridge.selfTest(songId) }.start()

@@ -18,6 +18,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.SliderDecrement
+import com.gpo.yoin.desktop.SliderIncrement
+import com.gpo.yoin.desktop.MacSliderValues
 import com.gpo.yoin.desktop.ScreenReader
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
@@ -27,11 +30,14 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import javax.accessibility.AccessibleAction
 
 /**
- * YOI-140: the score bar for screen readers — read as the exact score ("8.5", not "8"), adjustable 0–10 in tenths, and
- * set / incremented / decremented through the same commit as the pointer (a press and release of its own), clamped at
- * the ends; each change spoken exactly (VoiceOver gets no stateDescription from Compose desktop).
+ * YOI-140: the score bar for screen readers — read as the exact score ("8.5", not "8" or "85%"), adjustable 0–10 in
+ * tenths, and set / incremented / decremented through the same commit as the pointer (a press and release of its own),
+ * clamped at the ends; on the Mac an AXSlider with increment / decrement and no press, whose value's words come from
+ * [MacSliderValues] (or, without that hook, from the name and an announcement per change).
  */
 @OptIn(ExperimentalTestApi::class)
 class RatingSemanticsUiTest {
@@ -46,6 +52,7 @@ class RatingSemanticsUiTest {
 
     @AfterTest
     fun tearDown() {
+        MacSliderValues.active = false
         ScreenReader.sink = null
         Locale.setDefault(savedLocale)
     }
@@ -121,11 +128,11 @@ class RatingSemanticsUiTest {
         assertEquals(false, album.pressed)
         assertEquals("7.0", node().getOrNull(SemanticsProperties.StateDescription))
 
-        // VoiceOver's increment / decrement: JBR performs the node's first and second actions (click, long click).
-        act { it[SemanticsActions.OnClick].action!!() }
+        // VoiceOver's increment / decrement (AXIncrement / AXDecrement, see sliderSteps).
+        act { it[SliderIncrement].action!!() }
         assertEquals(7.1f, album.live)
-        act { it[SemanticsActions.OnLongClick].action!!() }
-        act { it[SemanticsActions.OnLongClick].action!!() }
+        act { it[SliderDecrement].action!!() }
+        act { it[SliderDecrement].action!!() }
         assertEquals(6.9f, album.live)
         assertEquals(listOf(7.0f, 7.1f, 7.0f, 6.9f), album.commits)
         assertEquals(ProgressBarRangeInfo(6.9f, 0f..10f, steps = 99), node().getOrNull(SemanticsProperties.ProgressBarRangeInfo))
@@ -135,7 +142,7 @@ class RatingSemanticsUiTest {
         // Held at the top.
         act { it[SemanticsActions.SetProgress].action!!(9.95f) }
         assertEquals(10f, album.live)
-        act { it[SemanticsActions.OnClick].action!!() }
+        act { it[SliderIncrement].action!!() }
         assertEquals(10f, album.live)
         assertEquals("10", node().getOrNull(SemanticsProperties.StateDescription))
     }
@@ -147,14 +154,56 @@ class RatingSemanticsUiTest {
         waitForIdle()
         assertEquals("Not rated", node().getOrNull(SemanticsProperties.StateDescription))
         assertEquals(listOf("Album score, Not rated"), node().getOrNull(SemanticsProperties.ContentDescription))
-        act { it[SemanticsActions.OnClick].action!!() }
+        act { it[SliderIncrement].action!!() }
         assertEquals(0.1f, album.live)
         assertEquals("0.1", node().getOrNull(SemanticsProperties.StateDescription))
         // Back to 0: the album's clear, spoken as such.
-        act { it[SemanticsActions.OnLongClick].action!!() }
+        act { it[SliderDecrement].action!!() }
         assertEquals(0f, album.live)
         assertEquals("Not rated", node().getOrNull(SemanticsProperties.StateDescription))
         assertEquals(listOf("0.1", "Not rated"), synchronized(spoken) { spoken.toList() })
+    }
+
+    /**
+     * The AccessibleAction list Compose desktop (1.13, ComposeAccessible.updateAccessibleActions) builds from a node:
+     * these five actions in this order, OnClick always described "click", the others by their labels (none: left out).
+     * JBR offers AXIncrement / AXDecrement for "increment" / "decrement" and performs them as actions 0 and 1.
+     */
+    private fun awtActions(c: SemanticsConfiguration): List<String> = buildList {
+        c.getOrNull(SemanticsActions.OnClick)?.let { add(AccessibleAction.CLICK) }
+        listOf(SemanticsActions.OnLongClick, SemanticsActions.Expand, SemanticsActions.Collapse, SemanticsActions.Dismiss)
+            .forEach { key -> c.getOrNull(key)?.label?.let(::add) }
+    }
+
+    @Test
+    fun should_offerIncrementThenDecrementAndNoPress_when_seenByTheMac() = runDesktopComposeUiTest(400, 120) {
+        val album = AlbumLike()
+        bar(album)
+        waitForIdle()
+        assertEquals(listOf(AccessibleAction.INCREMENT, AccessibleAction.DECREMENT), awtActions(node()))
+        // A slider (Compose desktop: a range plus SetProgress), not a button.
+        assertEquals(null, node().getOrNull(SemanticsProperties.Role))
+        assertTrue(node().contains(SemanticsActions.SetProgress))
+        // A leaf: the number drawn inside isn't an unnamed child VoiceOver would step into.
+        assertEquals(emptyList(), onNodeWithTag(BAR).fetchSemanticsNode().children)
+    }
+
+    @Test
+    fun should_giveVoiceOverTheScoresWords_when_theMacHookIsIn() = runDesktopComposeUiTest(400, 120) {
+        MacSliderValues.active = true
+        val album = AlbumLike()
+        bar(album)
+        waitForIdle()
+        // Named without the number (VoiceOver reads the value's words beside it), the words the exact score.
+        assertEquals(listOf("Album score"), node().getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals("8.5", MacSliderValues.wordsFor("Album score"))
+        act { it[SliderIncrement].action!!() }
+        assertEquals(8.6f, album.live)
+        assertEquals("8.6", MacSliderValues.wordsFor("Album score"))
+        act { it[SemanticsActions.SetProgress].action!!(0f) }
+        assertEquals("Not rated", MacSliderValues.wordsFor("Album score"))
+        // VoiceOver reads the new words itself: nothing announced over it.
+        assertEquals(emptyList(), synchronized(spoken) { spoken.toList() })
     }
 
     @Test

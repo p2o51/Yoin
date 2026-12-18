@@ -27,6 +27,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import com.gpo.yoin.desktop.SliderDecrement
+import com.gpo.yoin.desktop.SliderIncrement
+import com.gpo.yoin.desktop.MacSliderValues
 import com.gpo.yoin.desktop.ScreenReader
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Account
@@ -44,10 +47,12 @@ import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import com.gpo.yoin.desktop.theme.YoinVioletSeed
 import java.util.Locale
+import javax.accessibility.AccessibleAction
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -70,6 +75,7 @@ class AccessibilityUiTest {
 
     @AfterTest
     fun tearDown() {
+        MacSliderValues.active = false
         ScreenReader.sink = null
         Locale.setDefault(savedLocale)
     }
@@ -140,14 +146,17 @@ class AccessibilityUiTest {
         assertEquals(ProgressBarRangeInfo(8.5f, 0f..10f, steps = 99), ring().getOrNull(SemanticsProperties.ProgressBarRangeInfo))
         assertEquals("8.5", ring().getOrNull(SemanticsProperties.StateDescription))
         assertTrue("8.5" in ring()[SemanticsProperties.ContentDescription].first(), "${ring()}")
-        // VoiceOver's increment / decrement (JBR's actions 0 / 1: click, long click) step the score a tenth.
-        runOnUiThread { ring().act(SemanticsActions.OnClick) }
+        // VoiceOver's increment / decrement (AXIncrement / AXDecrement, see sliderSteps) step the score a tenth; no press.
+        assertEquals(AccessibleAction.INCREMENT, ring()[SliderIncrement].label)
+        assertEquals(AccessibleAction.DECREMENT, ring()[SliderDecrement].label)
+        assertFalse(ring().contains(SemanticsActions.OnClick), "a slider, not a button: ${ring()}")
+        runOnUiThread { ring().act(SliderIncrement) }
         mainClock.advanceTimeBy(400)
         assertEquals(8.6f, app.ratingOf(item))
         assertEquals("8.6", ring().getOrNull(SemanticsProperties.StateDescription))
-        runOnUiThread { ring().act(SemanticsActions.OnLongClick) }
+        runOnUiThread { ring().act(SliderDecrement) }
         mainClock.advanceTimeBy(400)
-        runOnUiThread { ring().act(SemanticsActions.OnLongClick) }
+        runOnUiThread { ring().act(SliderDecrement) }
         mainClock.advanceTimeBy(400)
         assertEquals(8.4f, app.ratingOf(item))
         // A set value lands on the tenths, inside 0..10.
@@ -164,6 +173,25 @@ class AccessibilityUiTest {
         runOnUiThread { actions.single().action() }
         mainClock.advanceTimeBy(400)
         assertEquals(null, app.ratingOf(item))
+    }
+
+    @Test
+    fun should_nameTheRingWithoutItsNumber_when_theMacReadsItsWords() = runDesktopComposeUiTest(1280, 300) {
+        MacSliderValues.active = true
+        mainClock.autoAdvance = false
+        val (app, item) = app()
+        setContent { Bar(app) }
+        mainClock.advanceTimeBy(400)
+        val ring = onNodeWithTag(BarTags.RING)
+        fun name() = ring.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertEquals("Your score · long-press to rate", name())
+        assertEquals("Not rated", MacSliderValues.wordsFor(name()))
+        runOnUiThread { ring.fetchSemanticsNode().config.act(SliderIncrement) }
+        mainClock.advanceTimeBy(400)
+        assertEquals(0.1f, app.ratingOf(item))
+        assertEquals("Your score · long-press to rate or clear", name())
+        assertEquals("0.1", MacSliderValues.wordsFor(name()))
+        assertEquals(emptyList(), synchronized(spoken) { spoken.toList() })
     }
 
     private fun SemanticsNodeInteractionsProvider.sliders() =
@@ -205,13 +233,13 @@ class AccessibilityUiTest {
         mainClock.advanceTimeBy(400)
         assertEquals(0.3f, app.playback.value.volume, 0.001f)
         assertEquals("30%", slider("Volume").getOrNull(SemanticsProperties.StateDescription))
-        // VoiceOver's increment / decrement (JBR performs the first and second actions: click, long click): 5 % a step.
-        runOnUiThread { slider("Volume").act(SemanticsActions.OnClick) }
+        // VoiceOver's increment / decrement (AXIncrement / AXDecrement, see sliderSteps): 5 % a step.
+        runOnUiThread { slider("Volume").act(SliderIncrement) }
         mainClock.advanceTimeBy(400)
         assertEquals(0.35f, app.playback.value.volume, 0.001f)
-        runOnUiThread { slider("Volume").act(SemanticsActions.OnLongClick) }
+        runOnUiThread { slider("Volume").act(SliderDecrement) }
         mainClock.advanceTimeBy(400)
-        runOnUiThread { slider("Volume").act(SemanticsActions.OnLongClick) }
+        runOnUiThread { slider("Volume").act(SliderDecrement) }
         mainClock.advanceTimeBy(400)
         assertEquals(0.25f, app.playback.value.volume, 0.001f)
 
@@ -220,12 +248,12 @@ class AccessibilityUiTest {
         assertEquals(123_500L, app.playback.value.positionMs)
         assertEquals("2:03 of 4:07", slider("Song position").getOrNull(SemanticsProperties.StateDescription))
         // 5 s a step.
-        runOnUiThread { slider("Song position").act(SemanticsActions.OnClick) }
+        runOnUiThread { slider("Song position").act(SliderIncrement) }
         mainClock.advanceTimeBy(400)
         assertEquals(128_500L, app.playback.value.positionMs)
-        runOnUiThread { slider("Song position").act(SemanticsActions.OnLongClick) }
+        runOnUiThread { slider("Song position").act(SliderDecrement) }
         mainClock.advanceTimeBy(400)
-        runOnUiThread { slider("Song position").act(SemanticsActions.OnLongClick) }
+        runOnUiThread { slider("Song position").act(SliderDecrement) }
         mainClock.advanceTimeBy(400)
         assertEquals(118_500L, app.playback.value.positionMs)
     }
