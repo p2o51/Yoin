@@ -30,7 +30,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Downloads and the audio cache against a Subsonic `stream` double on 127.0.0.1 (never a real server): what is kept and
@@ -103,8 +103,9 @@ class DesktopDownloadsTest {
     private fun DesktopDownloads.attachTo(account: () -> String?, user: String = "demo") =
         attach(account) { _, songId -> server.url(songId, user, token = "fresh") }
 
+    /** Fails naming [what] if [cond] doesn't hold within 10 s. */
     private fun waitFor(what: String, cond: () -> Boolean) = runBlocking {
-        withTimeout(10_000) { while (!cond()) delay(20) }
+        withTimeoutOrNull(10_000) { while (!cond()) delay(20) }
         assertTrue(cond(), what)
     }
 
@@ -227,10 +228,13 @@ class DesktopDownloadsTest {
         waitFor("s2 under way") { d.index.value.songs.any { it.songId == "s2" && it.state == DownloadState.DOWNLOADING } }
         // Quit mid-song: the index is written as it was.
         d.close()
+        // The cut-off request ends in the old (cancelled) run at once, though the server still holds the answer: it
+        // deletes its part file and queues s2 again. Wait for that, not for "no part file" (none is written yet): a
+        // run still going would write and delete the same part file the relaunch below downloads into.
+        waitFor("the cut-off download stopped") { d.index.value.songs.single { it.songId == "s2" }.state != DownloadState.DOWNLOADING }
         server.gate = null
         gate.countDown()
-        // The cut-off request ends in the old (cancelled) run, which leaves nothing behind.
-        waitFor("no half file") { dir.resolve("Downloads").listDirectoryEntries().none { it.name.endsWith(".part") } }
+        assertTrue(dir.resolve("Downloads").listDirectoryEntries().none { it.name.endsWith(".part") }, "no half file")
         // A new launch reads the index: s1 is kept, s2 is queued again.
         val again = DesktopDownloads(dir.resolve("Downloads"), null, saveDelayMs = 0)
         val states = again.index.value.songs.associate { it.songId to it.state }
@@ -239,6 +243,7 @@ class DesktopDownloadsTest {
         assertNotNull(again.downloadedFile(song("s1").track))
         again.attachTo({ "nav" })
         waitFor("s2 finished after the relaunch") { again.libraryOf("nav").isDownloaded("s2") }
+        again.close()
     }
 
     @Test

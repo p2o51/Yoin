@@ -51,6 +51,46 @@ class OcrMergeTest {
     }
 
     @Test
+    fun should_neverLetHangulReplaceALineTheOthersReadAsChinese_evenWhenAsSure() {
+        // ML Kit's confidences tie (or are missing): the Korean model's Hangul for Han is made up ("1커 - 몸☆1").
+        val zh = listOf(OcrLine("在晴天 - 周杰伦", 40, 100, 600, 160), OcrLine("夜曲黄昏 -周杰伦", 40, 200, 600, 260))
+        val ja = listOf(OcrLine("在晴天 - 周杰伦", 40, 100, 600, 160), OcrLine("夜曲黄昏 -周杰伦", 40, 200, 600, 260))
+        val ko = listOf(OcrLine("1커 - 몸☆1", 40, 100, 600, 160), OcrLine("야곡황혼 주걸륜", 40, 200, 600, 260))
+        assertEquals(listOf("在晴天 - 周杰伦", "夜曲黄昏 -周杰伦"), OcrMerge.merge(zh, ja, ko).map { it.text })
+        // Even surer: both other recognizers read the line in their own script.
+        val surer = ko.map { it.copy(confidence = 1f) }
+        val unsure = zh.map { it.copy(confidence = 0.5f) }
+        assertEquals(listOf("在晴天 - 周杰伦", "夜曲黄昏 -周杰伦"), OcrMerge.merge(unsure, unsure, surer).map { it.text })
+        // Only the Chinese model there: the same.
+        assertEquals(listOf("在晴天 - 周杰伦", "夜曲黄昏 -周杰伦"), OcrMerge.merge(zh, emptyList(), ko).map { it.text })
+    }
+
+    @Test
+    fun should_keepTheOtherReading_when_theKoreanOneIsHangulGluedToDigitsOrSymbols() {
+        val zh = listOf(OcrLine("Bl2iP 卫OFO|", 40, 100, 600, 160, confidence = 0.4f))
+        val ko = listOf(OcrLine("1커 몸☆1", 40, 100, 600, 160, confidence = 0.9f))
+        assertEquals(listOf("Bl2iP 卫OFO|"), OcrMerge.merge(zh, emptyList(), ko).map { it.text })
+    }
+
+    @Test
+    fun should_needTheKoreanModelSurer_overALineWithHan_andAsSure_overLatinShapes() {
+        val han = listOf(OcrLine("Bl2iP 卫OFO|", 40, 100, 600, 160, confidence = 0.6f))
+        val latin = listOf(OcrLine("Bl2iP OFO|", 40, 100, 600, 160, confidence = 0.6f))
+        val ko = listOf(OcrLine("빌려온 고양이", 40, 100, 600, 160, confidence = 0.6f))
+        assertEquals(listOf("Bl2iP 卫OFO|"), OcrMerge.merge(han, emptyList(), ko).map { it.text })
+        assertEquals(listOf("빌려온 고양이"), OcrMerge.merge(latin, emptyList(), ko).map { it.text })
+    }
+
+    @Test
+    fun should_tellLinesMostlyHanOrKana() {
+        assertEquals(true, OcrMerge.mostlyHanOrKana("在晴天 - 周杰伦"))
+        assertEquals(true, OcrMerge.mostlyHanOrKana("花火とカセット－米津玄師"))
+        assertEquals(false, OcrMerge.mostlyHanOrKana("Bl2iP 卫OFO|"))
+        assertEquals(false, OcrMerge.mostlyHanOrKana("빌려온 고양이"))
+        assertEquals(false, OcrMerge.mostlyHanOrKana("123 - !"))
+    }
+
+    @Test
     fun should_keepLinesOnlyOneModelSaw_when_merging() {
         val zh = listOf(OcrLine("微博正文", 300, 40, 600, 80))
         val ja = listOf(OcrLine("いいね", 40, 900, 200, 940))

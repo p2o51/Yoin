@@ -146,12 +146,6 @@ internal fun InboxDropArea(
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Text(stringResource(R.string.inbox_drop_title), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            stringResource(R.string.inbox_drop_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DropPill(YoinSymbols.Copy, stringResource(R.string.inbox_drop_paste), primary = true) {
@@ -434,12 +428,13 @@ private fun ImageStickers(image: InboxImageUi, modifier: Modifier = Modifier) {
 private fun ImageCaption(row: InboxRowUi, image: InboxImageUi, now: Long) {
     val scheme = MaterialTheme.colorScheme
     val state = when (image.reading) {
-        InboxImageReading.Working -> stringResource(
-            if (image.stickers.isEmpty() && image.reviewCount == 0) R.string.inbox_image_reading else R.string.inbox_image_looking,
-        )
+        InboxImageReading.Reading -> stringResource(R.string.inbox_image_reading)
+        InboxImageReading.Looking -> stringResource(R.string.inbox_image_looking)
         InboxImageReading.Downloading -> stringResource(R.string.inbox_image_downloading)
         InboxImageReading.NoText -> stringResource(R.string.inbox_image_no_text)
         InboxImageReading.NotRead -> stringResource(R.string.inbox_image_not_read)
+        // The names read, not looked for yet (no account could be asked): the page has them and Look again.
+        InboxImageReading.Unreached -> image.names.joinToString(" · ").ifEmpty { stringResource(R.string.inbox_image_no_song) }
         InboxImageReading.Done -> when {
             image.stickers.isNotEmpty() -> pluralStringResource(R.plurals.inbox_image_found, image.stickers.size, image.stickers.size)
             image.reviewCount > 0 -> pluralStringResource(R.plurals.inbox_image_review_count, image.reviewCount, image.reviewCount)

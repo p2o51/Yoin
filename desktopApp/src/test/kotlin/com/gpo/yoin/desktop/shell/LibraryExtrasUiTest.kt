@@ -219,12 +219,7 @@ class LibraryExtrasUiTest {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, dark) { LibraryPage(app) } }
                 until("the albums") { exists(LibraryTags.cell(cellKey("al-0001"))) }
-                until("the one-time tip") { exists(TipTags.CARD) }
-                frames(900)
-                shot("library-tip-$mode", this)
-                click(TipTags.GOT_IT)
                 frames(500)
-                assertTrue(app.store.data.value.settings.libraryTipShown)
 
                 // The grid: the EP's word and the explicit album's E beside the artist.
                 val grid = texts(LibraryTags.cell(cellKey("al-0001")))
@@ -253,7 +248,6 @@ class LibraryExtrasUiTest {
                 // The Inbox: search the account in use, add a song, the row; Add to Library stars it; Archive with Undo.
                 click(LibraryTags.chip(LibraryFilter.INBOX))
                 until("the Inbox") { exists(InboxTags.FIELD) }
-                assertTrue(hasText("Any song you want to hear can wait here"))
                 onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextInput("Night Ferry")
                 until("the hits") { exists(InboxTags.add("song:subsonic:al-0000-2")) }
                 frames(500)

@@ -10,7 +10,7 @@
     <string name="menu_remove_from_library">从资料库移除</string>
     <string name="menu_add_to_inbox">加入收件箱</string>
 
-    <string name="sync_what_language">歌词翻译成哪种语言</string>
+    <string name="sync_what_language">歌词翻译目标语言</string>
     <string name="sync_remove_from_cloud">从云端移除…</string>
     <string name="sync_remove_title">从云端移除 %1$s？</string>
     <string name="sync_remove_body">从你的 Google Drive 删除这个账号同步的笔记、评分和首页布局。这台电脑上的数据会保留，但这个账号不再同步。登录了它的其他设备也不再上传它的数据。</string>
@@ -21,14 +21,12 @@
     <string name="sync_remove_device_body">删除这台设备在云端的副本。如果它还在同步，下次会重新上传。</string>
     <string name="sync_device_removed">已移除 %1$s 的副本</string>
     <string name="sync_delete_title">删除云端数据…</string>
-    <string name="sync_delete_summary">删除你 Google Drive 里所有设备的 Yoin 数据</string>
     <string name="sync_delete_dialog_title">删除云端数据？</string>
     <string name="sync_delete_dialog_body">从你的 Google Drive 删除所有设备的 Yoin 数据，并关闭它们的同步。这台电脑上的数据会保留。</string>
     <string name="sync_delete_confirm">删除</string>
     <string name="sync_deleted">已从你的 Google Drive 删除 Yoin 数据</string>
 
     <string name="inbox_field_hint">歌名、专辑或艺术家，也可以粘贴链接或歌单文本</string>
-    <string name="inbox_paste">粘贴链接</string>
     <string name="inbox_paste_add_link">把这个链接加入收件箱</string>
     <string name="inbox_paste_add_share">把这个 Navidrome 分享加入收件箱</string>
     <string name="inbox_paste_split">把这段文本拆成歌单</string>
@@ -50,7 +48,6 @@
     <string name="inbox_source_text">来自文本</string>
     <string name="inbox_source_added">在 Yoin 中添加</string>
     <string name="inbox_source_file">来自这台电脑</string>
-    <string name="inbox_kind_song">歌曲</string>
     <string name="inbox_kind_playlist">歌单</string>
     <string name="inbox_kind_artist">艺人</string>
     <string name="inbox_link_unread">还没读出来</string>
@@ -62,7 +59,6 @@
     <string name="inbox_match_found">已找到</string>
     <string name="inbox_match_not_looked">还没找过</string>
     <string name="inbox_match_look">找一找</string>
-    <string name="inbox_artist_other_account">这位艺术家在另一个账号里，切换过去就能打开。</string>
     <string name="inbox_text_list_title">拆成歌单</string>
     <string name="inbox_text_list_name">歌单名</string>
     <string name="inbox_text_list_default_name">文本歌单（%1$s）</string>
@@ -75,7 +71,5 @@
     <string name="inbox_text_list_save">存入收件箱</string>
     <string name="inbox_unarchive">移回收件箱</string>
     <string name="inbox_unarchived">已移回收件箱</string>
-    <string name="inbox_archived_search">搜索已归档</string>
-    <string name="inbox_archived_empty">没有符合的已归档内容</string>
     <string name="inbox_footnote_count_unlimited">收件箱里有 %1$d 项</string>
 </resources>
