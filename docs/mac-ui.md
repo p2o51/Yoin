@@ -1266,7 +1266,7 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   unmodified jar; no tags → the file's name is the title; the copy and its cover are swept 30 s after the entry leaves). Song, album and artist menus have **Add to
   Inbox** ("Added in Yoin"). A row's chevron shows **In your accounts**: the entry looked for in every account (another
   account's library opened for the search and closed after; Apple Music only on a Mac), Found / Not found / In Library,
-  and Add to Library in that account. The **unlimited Inbox** (no cap, Archived with its search and Back to Inbox) is what a
+  and Add to Library in that account. The **unlimited Inbox** (no cap, Archived — found by Search, no field of its own — and Back to Inbox) is what a
   debug build of the phone switches to; here `-Pyoin.dev.inboxUnlimited=1`. Released builds keep the free Inbox of ten.
 - **The Inbox as a scrapbook** (YOI-97 on desktop, 2026-12-16; Android `InboxScrapbook.kt`, `data/inbox/image/`; code
   `pages/InboxScrapbook.kt`, `pages/InboxPane.kt`, `data/InboxImages.kt`, `app/InboxActions.kt`): the field and its keys sit
@@ -1298,23 +1298,26 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   0.8 has no AI), so the rules alone, as on a phone without one. **Opened**: the picture large; **Songs in it** (Play where
   found in the account in use, Save to library — Subsonic star, Spotify Liked Songs, Apple Music library — then a tick, ✕
   Not this one with Undo, kept as torn off so a new look-up doesn't stick it back); **Check these** (That's it, ✕); **Not
-  found** (Search for it, into the search); **Pick words** (选词: the words read as tiles cut by macOS's ICU tokenizer
+  found** (Search for it: the account in use's songs searched under it, That's it sticking the pick, as the phone's 改); **Pick words** (选词: the words read as tiles cut by macOS's ICU tokenizer
   `CFStringTokenizer` — Android's `BreakIterator` — click to pick, Shift-click for every word in between (the phone's
   slide), One by one, Select all / Clear, Copy, the joined words editable, Search; while it is open its field is the
-  search's field, with Search Google and Open in Library search under it, so there is one field as on the phone); the
-  search of the account in use's songs with **That's it**, **Search Google** and **Open in Library search**; ⋯ has Open picture file, Copy text, Read
+  page's field, with Search Google under it, so there is one field as on the phone); the field's words (Return, or the
+  picker's Search) go to **Search** (`searchFromInbox`: Route.Search, searched at once) — the page has no search results
+  of its own (YOI-97, 2026-12-18: one search); ⋯ has Open picture file, Copy text, Read
   again, Clear what was read, Look again and Archive. **Windows** has no text reader (no hook wired yet: `PictureTextReader`
   is where `Windows.Media.Ocr` would go), so there a picture's songs are found by the search, as before. **Not on
   desktop**: names by Gemini Nano / the AI service (no AI in 0.8), Google Lens (left out), the faint underlines on the
-  picture, 改's version-tagged picker (search and That's it instead).
-- **Inbox search, Add all, junk names** (YOI-97 next, 2026-12-17; Android `InboxPane`, `InboxImageViewModel`; code
-  `data/Inbox.kt` `InboxEntries.search` / `snippet`, `app/InboxPictureAddAll.kt`): what's typed in the field (not a link
-  or a list) also **narrows the scrapbook** to the entries that hold it — title, artist, album, where it came from, the
-  songs on a picture, and **the words read in a picture** (`:shared` `InboxWords`, the same reading as Android's full-text
-  index: Chinese / Japanese / Korean by the character, other words from their start) — with the line that holds them
-  under the picture, the words lit (the line cut on a word's edge in spaced scripts); "Nothing in your Inbox has “…”"
-  when none does, or one "Nothing found for “…”" in place of the search card when the library has nothing either; the archive's search reads the words
-  too. An opened picture with songs found has **Add all to a playlist** (全部收进歌单) by Songs in it, where the account in
+  picture, 改's version-tagged picker (Search for it and That's it instead).
+- **Inbox in Search, Add all, junk names** (YOI-97 next, 2026-12-17/18; Android `LibrarySearchTiles` Inbox section,
+  `InboxImageViewModel`; code `data/Inbox.kt` `InboxEntries.search` / `snippet`, `pages/SearchInbox.kt`,
+  `app/InboxPictureAddAll.kt`): the Inbox has **no search of its own** — **Search** finds Inbox entries (title, artist,
+  album, where it came from, the songs on a picture, and **the words read in a picture**: `:shared` `InboxWords`, the same
+  reading as Android's full-text index, Chinese / Japanese / Korean by the character, other words from their start) in an
+  **Inbox** section of All, after songs (six, then Show all; archived ones too when the Inbox is unlimited): a picture
+  found by its words shows, as a song row does, its name and under it the line holding them, the words lit (cut on a word's edge in spaced
+  scripts); a click shows it in the Inbox (`revealInInbox`: Library full screen on Inbox, a listed picture opened, an
+  archived entry's archive opened and scrolled to). The Inbox's field stays the add-by-search card (Android's add sheet)
+  and no longer narrows the scrapbook. An opened picture with songs found has **Add all to a playlist** (全部收进歌单) by Songs in it, where the account in
   use's playlists take songs: the Add to playlist popover with them all, each taken as the account in use has it (a song
   found in another account looked for here by name, the picture's judge deciding); what isn't there is left out and a
   line under the popover's header says how many. The rules drop **junk names** (`:shared` `ImageNoise.isJunk`: keyboard rows like qwerty / asdf,

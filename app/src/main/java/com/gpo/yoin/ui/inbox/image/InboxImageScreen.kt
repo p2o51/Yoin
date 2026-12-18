@@ -108,9 +108,7 @@ interface InboxImageActions {
     fun pickFix(hit: ImageHitUi) {}
     fun searchElsewhere(query: String) {}
     fun setQuery(query: String) {}
-    fun search(query: String? = null) {}
     fun playHit(hit: ImageHitUi) {}
-    fun saveHit(hit: ImageHitUi) {}
     fun openBigBang() {}
     fun closeBigBang() {}
     fun setCharacters(characters: Boolean) {}
@@ -118,7 +116,6 @@ interface InboxImageActions {
     fun pickRange(from: Int, to: Int, adding: Boolean) {}
     fun pickAll() {}
     fun setBigBangQuery(query: String) {}
-    fun searchBigBang() {}
     fun dismissClipboard() {}
     fun clearReading() {}
     fun reread() {}
@@ -200,9 +197,9 @@ private fun Workbench(
                 Spacer(Modifier.height(24.dp))
             }
         }
-        // While picking words, the picker's own field and results stand in for the dock.
+        // While picking words, the picker's own field stands in for the dock.
         if (state.bigBang == null) {
-            SearchDock(state.search, actions, modifier = Modifier.imePadding().navigationBarsPadding())
+            SearchDock(state.query, actions, modifier = Modifier.imePadding().navigationBarsPadding())
         } else {
             Spacer(Modifier.imePadding().navigationBarsPadding())
         }
@@ -356,7 +353,7 @@ private fun ColumnScope.Panel(state: InboxImageScreenState, actions: InboxImageA
     StatusLine(state)
     state.clipboardPrompt?.let { words ->
         Spacer(Modifier.height(10.dp))
-        ClipboardPrompt(words, onSearch = { actions.search(words) }, onDismiss = actions::dismissClipboard)
+        ClipboardPrompt(words, onSearch = { actions.searchElsewhere(words) }, onDismiss = actions::dismissClipboard)
     }
     val wordsFirst = !state.modelRead
     if (wordsFirst) {
@@ -770,10 +767,11 @@ private fun ClipboardPrompt(words: String, onSearch: () -> Unit, onDismiss: () -
     }
 }
 
-// ---- Search: the light field at the bottom, and what it finds in place ----
+// ---- Search: the light field at the bottom (Yoin's one search, YOI-97), and 改's in place ----
 
+/** The light field: its words go to Library search, as every search in Yoin does, and the page goes. */
 @Composable
-private fun SearchDock(search: ImageSearchUi, actions: InboxImageActions, modifier: Modifier = Modifier) {
+private fun SearchDock(query: String, actions: InboxImageActions, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
@@ -781,19 +779,18 @@ private fun SearchDock(search: ImageSearchUi, actions: InboxImageActions, modifi
             .background(scheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        SearchResults(search, actions, onPick = null)
         LightField(
-            value = search.query,
+            value = query,
             onValueChange = actions::setQuery,
             placeholder = stringResource(R.string.inbox_image_search_hint),
-            onSearch = { actions.search() },
+            onSearch = { actions.searchElsewhere(query) },
         )
     }
 }
 
-/** The top few songs a search found, each with play (its cover) and 收进资料库; [onPick] instead for 改. */
+/** 改's songs: the top few found for the words, each with play (its cover); a tap picks it ([onPick]). */
 @Composable
-private fun SearchResults(search: ImageSearchUi, actions: InboxImageActions, onPick: ((ImageHitUi) -> Unit)?) {
+private fun FixResults(search: ImageSearchUi, actions: InboxImageActions, onPick: (ImageHitUi) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     AnimatedVisibility(
         visible = search.running || search.searched,
@@ -805,20 +802,10 @@ private fun SearchResults(search: ImageSearchUi, actions: InboxImageActions, onP
                 search.running -> Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) { YoinLoadingIndicator(size = 28.dp) }
                 search.noAccount -> QuietLine(stringResource(R.string.inbox_image_no_account))
                 search.hits.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        QuietLine(stringResource(if (onPick != null) R.string.inbox_image_fix_none else R.string.inbox_image_search_none))
-                    }
+                    Box(Modifier.weight(1f)) { QuietLine(stringResource(R.string.inbox_image_fix_none)) }
                     SmallAction(stringResource(R.string.inbox_image_elsewhere)) { actions.searchElsewhere(search.query) }
                 }
-                else -> {
-                    search.hits.forEach { hit -> HitRow(hit, actions, onPick) }
-                    if (onPick == null) {
-                        Row {
-                            Spacer(Modifier.weight(1f))
-                            SmallAction(stringResource(R.string.inbox_image_elsewhere)) { actions.searchElsewhere(search.query) }
-                        }
-                    }
-                }
+                else -> search.hits.forEach { hit -> HitRow(hit, actions, onPick) }
             }
         }
     }
@@ -835,14 +822,14 @@ private fun QuietLine(text: String) {
 }
 
 @Composable
-private fun HitRow(hit: ImageHitUi, actions: InboxImageActions, onPick: ((ImageHitUi) -> Unit)?) {
+private fun HitRow(hit: ImageHitUi, actions: InboxImageActions, onPick: (ImageHitUi) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberYoinHaptics()
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(if (onPick != null) Modifier.squeezeClick { onPick(hit) } else Modifier)
+            .squeezeClick { onPick(hit) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -887,12 +874,6 @@ private fun HitRow(hit: ImageHitUi, actions: InboxImageActions, onPick: ((ImageH
             }
             val line = listOfNotNull(hit.artist, hit.album, hit.accountName?.let { stringResource(R.string.inbox_image_in_account, it) })
             Text(line.joinToString("  "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (onPick == null) {
-            SaveButton(saved = hit.saved, onSave = {
-                haptics.performConfirm()
-                actions.saveHit(hit)
-            })
         }
     }
 }
@@ -980,7 +961,7 @@ private fun FixPanel(fix: ImageFixUi, actions: InboxImageActions) {
             )
             Spacer(Modifier.height(8.dp))
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                SearchResults(fix.search, actions, onPick = actions::pickFix)
+                FixResults(fix.search, actions, onPick = actions::pickFix)
             }
         }
     }
@@ -992,7 +973,7 @@ private fun FixPanel(fix: ImageFixUi, actions: InboxImageActions) {
  * 选词: a wide pill that grows, in place, into the word picker (the container itself morphs: its size on the
  * spatial spring, its colour and corners with it). Open: the picture's words as tiles (noise left out; 逐字 makes
  * every character one), tap to pick, slide across to pick the run; the words picked joined in an editable field;
- * then 「Google 搜索」 (a web search, out of the app) or 「Yoin 搜索」 (the top songs, shown right here).
+ * then 「Google 搜索」 (a web search, out of the app) or 「Yoin 搜索」 (Yoin's one search: Library search, YOI-97).
  */
 @Composable
 private fun WordPicker(
@@ -1050,13 +1031,13 @@ private fun WordPicker(
                 Text(stringResource(R.string.inbox_image_tools_words), style = MaterialTheme.typography.titleMedium, color = content)
             }
         } else {
-            WordPickerOpen(state, bang, actions, tools)
+            WordPickerOpen(bang, actions, tools)
         }
     }
 }
 
 @Composable
-private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, actions: InboxImageActions, tools: ImageTools) {
+private fun WordPickerOpen(bang: BigBangUi, actions: InboxImageActions, tools: ImageTools) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1090,7 +1071,7 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
                 value = bang.query,
                 onValueChange = actions::setBigBangQuery,
                 placeholder = stringResource(R.string.inbox_bigbang_field),
-                onSearch = actions::searchBigBang,
+                onSearch = { actions.searchElsewhere(bang.query) },
                 send = false,
             )
         }
@@ -1122,11 +1103,7 @@ private fun WordPickerOpen(state: InboxImageScreenState, bang: BigBangUi, action
                 primary = true,
                 enabled = ready,
                 modifier = Modifier.weight(1f),
-                onClick = actions::searchBigBang,
-            )
-        }
-        Box(Modifier.padding(end = 8.dp, top = 6.dp)) {
-            SearchResults(state.search, actions, onPick = null)
+            ) { actions.searchElsewhere(bang.query) }
         }
     }
 }

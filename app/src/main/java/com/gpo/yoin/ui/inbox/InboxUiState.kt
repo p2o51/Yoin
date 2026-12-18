@@ -283,8 +283,6 @@ data class InboxUiState(
     val archived: List<InboxRowUi> = emptyList(),
     /** The free Inbox's one-time note after a first archive: archived items aren't kept. */
     val archiveNote: Boolean = false,
-    /** The Inbox's search while something is typed in it: the list and the archive narrow to what it found. */
-    val search: InboxSearchUi? = null,
 ) {
     /** Nothing listed and nothing archived: the empty doodle. */
     val isEmpty: Boolean get() = rows.isEmpty() && archived.isEmpty()
@@ -563,15 +561,19 @@ private fun playStateOf(item: InboxItem, activeProfileId: String?, nowPlaying: I
 }
 
 /**
- * The Inbox's search (YOI-97): [query] as typed, the entries it found ([ids], listed and archived), and for a picture
- * found by its words the line they were on ([snippets], the words lit).
+ * What Library search found in the Inbox (YOI-97: the Inbox has no search of its own; its entries are searched with
+ * everything else): for [query], the entries that hold it ([rows], listed first, then archived ones, [archivedIds]),
+ * and for a picture found by its words the line they were on ([snippets], the words lit).
  */
 @Immutable
-data class InboxSearchUi(
+data class InboxFoundUi(
     val query: String,
-    val ids: Set<String> = emptySet(),
+    val rows: List<InboxRowUi> = emptyList(),
+    val archivedIds: Set<String> = emptySet(),
     val snippets: Map<String, SearchFragment> = emptyMap(),
-)
+) {
+    val isEmpty: Boolean get() = rows.isEmpty()
+}
 
 /**
  * What [query] finds among [rows] and [archived]: an entry whose title, artist, album, source or picture's app (and
@@ -583,10 +585,12 @@ internal fun inboxSearch(
     rows: List<InboxRowUi>,
     archived: List<InboxRowUi>,
     textHits: Map<String, String?>,
-): InboxSearchUi? {
+): InboxFoundUi? {
     if (query.isBlank()) return null
-    val ids = LinkedHashSet<String>()
+    val found = ArrayList<InboxRowUi>()
+    val archivedIds = HashSet<String>()
     val snippets = HashMap<String, SearchFragment>()
+    val listedIds = rows.mapTo(HashSet()) { it.id }
     (rows + archived).forEach { row ->
         val image = row.image
         val fields = buildList {
@@ -598,8 +602,11 @@ internal fun inboxSearch(
             image?.stickers?.forEach { add(it.title); add(it.artist) }
         }
         val byText = row.id in textHits
-        if (byText || InboxWords.matchesAny(query, *fields.toTypedArray())) ids += row.id
+        if (!byText && !InboxWords.matchesAny(query, *fields.toTypedArray())) return@forEach
+        if (found.any { it.id == row.id }) return@forEach
+        found += row
+        if (row.id !in listedIds) archivedIds += row.id
         if (byText) InboxWords.snippet(query, textHits[row.id])?.let { snippets[row.id] = it }
     }
-    return InboxSearchUi(query, ids, snippets)
+    return InboxFoundUi(query.trim(), found, archivedIds, snippets)
 }
