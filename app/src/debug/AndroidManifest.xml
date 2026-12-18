@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application>
+        <!-- YOI-96: All Memories' month decks on sample data, no account (MemoryDecksLiveActivity.kt). -->
+        <activity android:name=".debug.MemoryDecksLiveActivity" android:exported="true"
+            android:permission="android.permission.DUMP" android:theme="@style/Theme.Yoin" />
         <!-- Sing model probe (shell via DUMP): checks AI Pack delivery without an account. -->
         <receiver android:name=".player.sing.SingModelProbeReceiver" android:exported="true"
             android:permission="android.permission.DUMP">

@@ -34,6 +34,7 @@ class UiAndCopyGuardrailTest {
         "app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/LandingBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoriesBackHandler.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoryDeckBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/pane/DetailPaneHost.kt",
         "app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingOverlayHost.kt",
     )

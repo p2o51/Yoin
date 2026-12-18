@@ -263,7 +263,7 @@ class InboxPhase2UiTest {
                 frames(400)
                 shot("inbox-phase2-$mode", this)
 
-                // The unlimited Inbox keeps what's archived, under Archived, searchable, Back to Inbox.
+                // The unlimited Inbox keeps what's archived, under Archived (Search finds it, YOI-97), Back to Inbox.
                 onNodeWithTag(InboxTags.row(link.id), useUnmergedTree = true).performMouseInput { moveTo(center) }
                 until("Archive on hover") { exists(InboxTags.archive(link.id)) }
                 click(InboxTags.archive(link.id))
@@ -271,10 +271,6 @@ class InboxPhase2UiTest {
                 assertEquals(link.id, InboxEntries.archived(app.store.data.value.inbox).single().id)
                 frames(600)
                 shot("inbox-archived-$mode", this)
-                onNodeWithTag(InboxTags.ARCHIVED_SEARCH, useUnmergedTree = true).performTextInput("coldplay")
-                until("nothing archived matches") { hasText("Nothing archived matches") }
-                onNodeWithTag(InboxTags.ARCHIVED_SEARCH, useUnmergedTree = true).performTextClearance()
-                until("back") { exists(InboxTags.unarchive(link.id)) }
                 click(InboxTags.unarchive(link.id))
                 until("listed again") { InboxEntries.listed(app.store.data.value.inbox).any { it.id == link.id } }
             }

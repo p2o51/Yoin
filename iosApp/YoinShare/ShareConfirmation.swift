@@ -11,6 +11,8 @@ struct ShareConfirmation: View {
         case saved(OpenInInbox.Glance)
         /// An audio file kept for the Inbox (Inbox phase 2): its format ("FLAC").
         case savedFile(String)
+        /// Screenshots or photos kept for the Inbox (YOI-97): how many.
+        case savedImages(Int)
         /// Text with no music link: nothing kept.
         case noLink
         /// A link or file kept back, and why (Inbox phase 2, Android share_inbox_* refusals).
@@ -26,7 +28,7 @@ struct ShareConfirmation: View {
     private var keptNothing: Bool {
         switch outcome {
         case .noLink, .refused: true
-        case .saved, .savedFile: false
+        case .saved, .savedFile, .savedImages: false
         }
     }
 
@@ -80,6 +82,17 @@ struct ShareConfirmation: View {
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        Text("Find it in Library › Inbox", tableName: "Share")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    case .savedImages(let count):
+                        Text("\(count) pictures kept", tableName: "Share",
+                             comment: "Share extension: screenshots or photos kept for the Inbox (Android share_inbox_images_kept).")
+                            .font(.title3.weight(.semibold))
+                        Text("Words in it are read on this device.", tableName: "Share",
+                             comment: "Share extension: the pictures' text is read on the device (Android share_inbox_image_body).")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                         Text("Find it in Library › Inbox", tableName: "Share")
                             .font(.body)
                             .foregroundStyle(.secondary)

@@ -213,6 +213,22 @@ class AiService {
     );
     final parsed = parseLineTranslations(raw, lines.length);
     if (parsed.isEmpty) throw const AiException('No usable lyric translations in AI response');
+    // The model sometimes skips lines or stops early: ask once more for just the
+    // lines it left out, so the song doesn't stay half translated (the result is
+    // cached as it is; Android translateLyricLines).
+    final missing = missingLyricLines(lines, parsed);
+    if (missing.isEmpty) return parsed;
+    try {
+      final retryRaw = await _client.generate(
+        ai,
+        lyricsTranslationPrompt(title, artist, [for (final i in missing) lines[i]], targetLanguage),
+        temperature: 0.8,
+        useSearch: false,
+      );
+      parseLineTranslations(retryRaw, missing.length).forEach((i, text) => parsed[missing[i]] = text);
+    } on Object {
+      // Keep the first answer: a failed retry is no reason to lose it.
+    }
     return parsed;
   }
 
@@ -594,6 +610,12 @@ String cleanAskTitle(String rawText, String fallbackQuestion) {
 }
 
 /// The tagged `[Ln]…[/Ln]` blocks; failing those, plain lines when there are exactly as many (parseLineTranslations).
+/// Indices of [lines] with words in them that [translated] has no translation for.
+List<int> missingLyricLines(List<String> lines, Map<int, String> translated) => [
+  for (var i = 0; i < lines.length; i++)
+    if (lines[i].trim().isNotEmpty && (translated[i]?.trim().isEmpty ?? true)) i,
+];
+
 Map<int, String> parseLineTranslations(String rawText, int lineCount) {
   final tagged = <int, String>{};
   for (final m in _lineTranslation.allMatches(rawText)) {

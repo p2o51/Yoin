@@ -72,7 +72,6 @@ import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.queue_clear
 import com.gpo.yoin.desktop.res.queue_empty
-import com.gpo.yoin.desktop.res.queue_hint_shuffle
 import com.gpo.yoin.desktop.res.queue_move
 import com.gpo.yoin.desktop.res.queue_next_from
 import com.gpo.yoin.desktop.res.queue_next_up
@@ -187,12 +186,6 @@ fun QueueCard(app: YoinApp) {
                     stringResource(Res.string.queue_title), color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                )
-            }
-            AnimatedVisibility(slice.queueEditable && !canMove && (sections.queued.size + sections.next.size) > 1, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
-                Text(
-                    stringResource(Res.string.queue_hint_shuffle), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 18.dp),
                 )
             }
             if (slice.queue.isEmpty()) {

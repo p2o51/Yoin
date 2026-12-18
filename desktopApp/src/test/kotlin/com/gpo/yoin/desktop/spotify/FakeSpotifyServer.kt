@@ -32,6 +32,9 @@ class FakeSpotifyServer : AutoCloseable {
     @Volatile var premium = true
     val rateLimitNext = AtomicInteger(0)
     @Volatile var retryAfterSeconds = 1
+
+    /** When set (path after /v1/), [rateLimitNext] counts only requests to it; the others answer as usual. */
+    @Volatile var rateLimitPath: String? = null
     @Volatile var revoked = false
 
     /** The redirect_uri of the last code exchange (it must be the one the authorize request named). */
@@ -118,7 +121,7 @@ class FakeSpotifyServer : AutoCloseable {
         if (!path.startsWith("/v1/")) return send(ex, 404, "")
         // Decide the 429 before recording, so a test can tell which request was limited (not by its time: a request
         // already on its way when the knob is set shares that millisecond and isn't limited).
-        val limited = rateLimitNext.get() > 0 && rateLimitNext.decrementAndGet() >= 0
+        val limited = rateLimitPath.let { it == null || path == "/v1/$it" } && rateLimitNext.get() > 0 && rateLimitNext.decrementAndGet() >= 0
         requests += Req(ex.requestMethod, path, query, body, System.currentTimeMillis(), limited)
         if (limited) {
             ex.responseHeaders.add("Retry-After", retryAfterSeconds.toString())

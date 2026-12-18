@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import Yoin
 
@@ -211,5 +212,50 @@ final class WidgetSnapshotTests: XCTestCase {
             s.version = version
             XCTAssertNil(WidgetStore.decode(try! WidgetStore.encode(s)))
         }
+    }
+
+    @MainActor
+    func test_should_clampHomeScrollState_pastArrowZone() {
+        let scroll = HomeScrollState()
+        scroll.update(0)
+        XCTAssertEqual(scroll.arrowScrolled, 0)
+        XCTAssertFalse(scroll.pastArrowZone)
+
+        scroll.update(24)
+        XCTAssertEqual(scroll.arrowScrolled, 24)
+        XCTAssertFalse(scroll.pastArrowZone)
+
+        scroll.update(48)
+        XCTAssertEqual(scroll.arrowScrolled, 48)
+        XCTAssertFalse(scroll.pastArrowZone)
+
+        scroll.update(49)
+        XCTAssertEqual(scroll.arrowScrolled, BubbleMetrics.arrowScrollFade + 1)
+        XCTAssertTrue(scroll.pastArrowZone)
+
+        // Scrolling far down Home keeps observed arrowScrolled pinned (zero overlay churn).
+        let observedChanges = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = scroll.arrowScrolled
+            _ = scroll.pastArrowZone
+        } onChange: {
+            observedChanges.withLock { $0 += 1 }
+        }
+        scroll.update(120)
+        scroll.update(900)
+        scroll.update(2400)
+        XCTAssertEqual(observedChanges.withLock { $0 }, 0)
+        XCTAssertEqual(scroll.rawScrolled, 2400)
+    }
+
+    @MainActor
+    func test_should_renderEmblemCGImageAndPNG_withCoalescedObserveWindow() {
+        XCTAssertGreaterThanOrEqual(WidgetPublisher.observeCoalesce, .milliseconds(150))
+        let emblem = WidgetPublisher.Emblem(score: 8.5, kind: .album, rated: [true, false, true], onCover: true)
+        let cg = WidgetPublisher.emblemCGImage(emblem, palette: .placeholder("w"), dark: false)
+        XCTAssertNotNil(cg)
+        let png = WidgetPublisher.emblemPNG(emblem, palette: .placeholder("w"), dark: false)
+        XCTAssertNotNil(png)
+        XCTAssertGreaterThan(png?.count ?? 0, 100)
     }
 }

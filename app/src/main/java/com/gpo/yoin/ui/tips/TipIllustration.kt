@@ -60,6 +60,7 @@ internal fun TipIllustration(
     ) {
         when (tip) {
             HomeBubbleTip.Inbox -> InboxDemo(playing)
+            HomeBubbleTip.DesktopAlbumClicks -> DesktopAlbumClicksDemo(playing)
             HomeBubbleTip.MagicSharing -> MagicSharingDemo(playing)
             HomeBubbleTip.LibraryCollection -> LibraryCollectionDemo(playing)
             HomeBubbleTip.SearchByLink -> SearchByLinkDemo(playing)

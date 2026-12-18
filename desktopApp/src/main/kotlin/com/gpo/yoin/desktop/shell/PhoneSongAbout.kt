@@ -6,17 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -33,11 +30,8 @@ import com.gpo.yoin.desktop.res.about_lyricist
 import com.gpo.yoin.desktop.res.about_producer
 import com.gpo.yoin.desktop.res.share_about_creation_location
 import com.gpo.yoin.desktop.res.share_about_creation_time
-import com.gpo.yoin.desktop.res.share_about_from_phone
-import com.gpo.yoin.desktop.res.share_about_review
 import com.gpo.yoin.desktop.share.shareBold
 import com.gpo.yoin.shared.share.YoinShareCards
-import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
 
 object PhoneSongAboutTags {
@@ -63,7 +57,6 @@ fun PhoneSongAbout(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier)
         YoinShareCards.CANON_CREATION_TIME to stringResource(Res.string.share_about_creation_time),
         YoinShareCards.CANON_CREATION_LOCATION to stringResource(Res.string.share_about_creation_location),
     )
-    val reviewHeading = stringResource(Res.string.share_about_review)
     val canonical = rows.filter { it.kind == YoinShareCards.KIND_CANONICAL }
     val facts = canonical.filter { it.entryKey in labels }.sortedBy { labels.keys.indexOf(it.entryKey) }
     val review = canonical.firstOrNull { it.entryKey == YoinShareCards.CANON_REVIEW }
@@ -74,20 +67,13 @@ fun PhoneSongAbout(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier)
             .padding(16.dp).testTag(PhoneSongAboutTags.SECTION),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(YoinSymbols.Sparkle, null, tint = c.onTertiaryContainer, modifier = Modifier.size(16.dp))
-            Text(
-                stringResource(Res.string.share_about_from_phone), style = MaterialTheme.typography.labelLarge, color = c.onTertiaryContainer,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
         facts.forEach { r ->
             Row {
                 Text(labels.getValue(r.entryKey), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.width(96.dp))
                 Text(shareBold(r.answerText.trim()), style = MaterialTheme.typography.bodySmall, color = c.onSurface, modifier = Modifier.weight(1f))
             }
         }
-        review?.let { Entry(reviewHeading, it) }
+        review?.let { Entry("", it) }
         asks.forEach { Entry(it.titleText?.takeIf(String::isNotBlank) ?: it.promptText.orEmpty(), it) }
     }
 }
@@ -98,6 +84,11 @@ private fun Entry(heading: String, row: SongAboutRecord) {
         if (heading.isNotBlank()) {
             Text(heading, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
         }
-        Text(shareBold(row.answerText.trim()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp))
+        Text(
+            shareBold(row.answerText.trim()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = if (heading.isNotBlank()) Modifier.padding(top = 2.dp) else Modifier,
+        )
     }
 }

@@ -44,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,7 +125,7 @@ fun BackupSheet(app: YoinApp, flow: BackupFlow, maxHeight: Dp = 720.dp) {
         when (val s = state) {
             BackupStep.Idle -> Busy()
             is BackupStep.Exporting -> {
-                Headline(stringResource(Res.string.port_export_running), stringResource(if (s.fromCloud) Res.string.port_export_running_summary else Res.string.port_export_running_summary_local))
+                Headline(stringResource(Res.string.port_export_running), null)
                 Busy()
             }
             is BackupStep.Exported -> ExportedContent(s)
@@ -188,19 +187,6 @@ private fun ColumnScope.ExportedContent(state: BackupStep.Exported) {
             pluralStringResource(Res.plurals.port_count_items, items, items),
         ).joinToString(" · "),
     )
-    Group(stringResource(Res.string.port_export_contents)) {
-        TreeRow(BackupFormat.MANIFEST_PATH, stringResource(Res.string.port_export_manifest), 0)
-        TreeRow(BackupFormat.SNAPSHOT_PATH, stringResource(Res.string.port_export_data), 0)
-        TreeRow(BackupFormat.READABLE_DIR, stringResource(Res.string.port_export_readable), 0, folder = true)
-        manifest.accounts.mapNotNull { it.readableDir }.distinct().forEach { dir ->
-            TreeRow(dir.removePrefix(BackupFormat.READABLE_DIR).trimEnd('/') + "/", null, 1, folder = true)
-        }
-    }
-    Group(stringResource(Res.string.port_export_about)) {
-        Line(YoinSymbols.CheckCircle, stringResource(Res.string.port_export_lossless), stringResource(Res.string.port_export_lossless_summary))
-        Line(YoinSymbols.Article, stringResource(Res.string.port_export_offline), stringResource(Res.string.port_export_offline_summary))
-        Line(YoinSymbols.Lock, stringResource(Res.string.port_export_private), stringResource(Res.string.port_export_private_summary))
-    }
     if (state.summary.readFailures.isNotEmpty()) {
         Note(YoinSymbols.Info, stringResource(Res.string.port_export_read_failures, kindLabels(state.summary.readFailures)))
     }
@@ -211,17 +197,6 @@ internal fun sizeText(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)
     bytes >= 1_000 -> "%d KB".format(bytes / 1_000)
     else -> "$bytes B"
-}
-
-@Composable
-private fun TreeRow(name: String, note: String?, depth: Int, folder: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp + 24.dp * depth, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (folder) YoinSymbols.Folder else YoinSymbols.Article, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurface)
-            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-    }
 }
 
 /** Kinds as the person knows them ("Notes, Ratings"). */
@@ -257,7 +232,7 @@ private fun ColumnScope.ImportReview(state: BackupStep.Review, flow: BackupFlow)
             ),
             manifest.source.deviceName,
         )
-        Line(YoinSymbols.CheckCircle, stringResource(Res.string.port_import_verified), stringResource(Res.string.port_import_verified_summary))
+        Line(YoinSymbols.CheckCircle, stringResource(Res.string.port_import_verified), null)
     }
     Group(mergeTarget(state.intoCloud)) {
         state.plan.accounts.forEach { account ->
@@ -275,11 +250,6 @@ private fun ColumnScope.ImportReview(state: BackupStep.Review, flow: BackupFlow)
                 ).joinToString(" · "),
             )
         }
-    }
-    Group(stringResource(Res.string.port_import_rules)) {
-        Line(YoinSymbols.Note, stringResource(Res.string.port_import_rule_add), stringResource(Res.string.port_import_rule_add_summary))
-        Line(YoinSymbols.Star, stringResource(Res.string.port_import_rule_rating), stringResource(Res.string.port_import_rule_rating_summary))
-        Line(YoinSymbols.Reviews, stringResource(Res.string.port_import_rule_review), stringResource(Res.string.port_import_rule_review_summary))
     }
 }
 
@@ -315,14 +285,12 @@ private fun ImportAccountRow(plan: ImportAccountPlan, choice: ImportTarget, onCh
                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val counts = accountCounts(plan.counts)
                 Text(counts.ifEmpty { stringResource(Res.string.port_no_data) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (counts.isEmpty()) 0.6f else 1f))
-                Text(
-                    when {
-                        plan.sameAccount && choice != ImportTarget.Skip -> stringResource(Res.string.port_import_same_account)
-                        choice == ImportTarget.CloudOnly -> stringResource(Res.string.port_import_cloud_only_note)
-                        else -> stringResource(Res.string.port_import_choose)
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
+                if (choice == ImportTarget.CloudOnly) {
+                    Text(
+                        stringResource(Res.string.port_import_cloud_only_note),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
             }
         }
         FlowRow(Modifier.padding(start = 32.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,7 +323,7 @@ private fun ColumnScope.ImportedContent(state: BackupStep.Imported) {
     Outcome(
         YoinSymbols.Check,
         stringResource(Res.string.port_import_done),
-        if (state.review.intoCloud) stringResource(Res.string.port_import_done_summary, stringResource(Res.string.port_google_drive)) else stringResource(Res.string.port_import_done_summary_local),
+        null,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             CountTile(written, stringResource(Res.string.port_import_written), c.primaryContainer, c.onPrimaryContainer)
@@ -515,7 +483,7 @@ private fun StepBar(state: TransferState) {
 @Composable
 private fun ColumnScope.SourceStep(state: TransferState, flow: TransferFlow) {
     Headline(stringResource(Res.string.port_xfer_head_source), null)
-    Group(stringResource(Res.string.port_xfer_source_group)) {
+    Group(null) {
         state.accounts.forEach { a -> AccountPick(a, state.sourceKey == a.key, onClick = { flow.pickSource(a.key) }) }
     }
 }
@@ -536,12 +504,13 @@ private fun ColumnScope.TargetStep(state: TransferState, flow: TransferFlow) {
         }
         Text(stringResource(Res.string.port_xfer_change), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
-    Group(stringResource(Res.string.port_xfer_target_group)) {
-        state.targets.forEach { a -> AccountPick(a, state.targetKey == a.key, onClick = { flow.pickTarget(a.key) }, badge = transferKindOf(source.account, a.account)) }
-        Line(YoinSymbols.Person, stringResource(Res.string.port_xfer_add_account_summary), null, muted = true)
+    if (state.targets.isNotEmpty()) {
+        Group(null) {
+            state.targets.forEach { a -> AccountPick(a, state.targetKey == a.key, onClick = { flow.pickTarget(a.key) }, badge = transferKindOf(source.account, a.account)) }
+        }
+    } else {
+        Note(YoinSymbols.Info, stringResource(Res.string.port_xfer_no_targets))
     }
-    if (state.targets.isEmpty()) Note(YoinSymbols.Info, stringResource(Res.string.port_xfer_no_targets))
-    if (source.cloudOnly) Note(YoinSymbols.Info, stringResource(Res.string.port_xfer_cloud_note, source.account.displayName))
 }
 
 /** A radio row for an account: icon, name (Cloud only / the pair's badge), service line, counts. */
@@ -623,7 +592,9 @@ private fun ColumnScope.SummaryStep(state: TransferState) {
             Icon(YoinSymbols.History, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Column(Modifier.padding(start = 12.dp)) {
                 Text(stringResource(Res.string.port_xfer_skip_title, "%,d".format(draft.previouslyCopied)), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                Text(stringResource(if (state.remainingItems > 0) Res.string.port_xfer_skip_some else Res.string.port_xfer_skip_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                if (state.remainingItems == 0) {
+                    Text(stringResource(Res.string.port_xfer_skip_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
             }
         }
     }
@@ -633,36 +604,27 @@ private fun ColumnScope.SummaryStep(state: TransferState) {
         CountRow(YoinSymbols.Reviews, stringResource(Res.string.port_xfer_row_albums), (items.albumRatings.map { it.album } + items.albumReviews.map { it.album }).toSet().size, Res.plurals.port_unit_count)
         CountRow(YoinSymbols.Edit, stringResource(Res.string.port_xfer_row_custom_titles), items.albumTitles.size, Res.plurals.port_unit_titles)
         CountRow(YoinSymbols.Sparkle, stringResource(Res.string.port_xfer_row_ai_titles), maxOf(items.memoryTitles.size, items.memoryCopies.size), Res.plurals.port_unit_titles)
-        CountRow(YoinSymbols.Album, stringResource(Res.string.port_xfer_row_links), items.tracks.size, Res.plurals.port_unit_songs, stringResource(Res.string.port_xfer_row_links_summary))
+        CountRow(YoinSymbols.Album, stringResource(Res.string.port_xfer_row_links), items.tracks.size, Res.plurals.port_unit_songs)
     }
     Group(stringResource(Res.string.port_xfer_matching)) {
         when (kind) {
-            TransferKind.Direct -> Line(YoinSymbols.CheckCircle, stringResource(Res.string.port_xfer_method_direct), stringResource(Res.string.port_xfer_method_direct_summary, serviceName(source.account.provider) ?: source.account.displayName))
+            TransferKind.Direct -> Line(YoinSymbols.CheckCircle, stringResource(Res.string.port_xfer_method_direct), null)
             TransferKind.Partial -> Line(
                 YoinSymbols.CheckCircle,
                 stringResource(Res.string.port_xfer_method_partial),
                 stringResource(Res.string.port_xfer_direct_songs, "%,d".format(state.directSongs)) + " · " +
-                    stringResource(Res.string.port_xfer_match_songs, "%,d".format(draft.tracksToMatch.size)) + "\n" + stringResource(Res.string.port_xfer_method_partial_summary),
+                    stringResource(Res.string.port_xfer_match_songs, "%,d".format(draft.tracksToMatch.size)),
             )
-            TransferKind.Match -> Line(YoinSymbols.Search, stringResource(Res.string.port_xfer_method_match), stringResource(Res.string.port_xfer_method_match_summary, source.account.displayName))
+            TransferKind.Match -> Line(YoinSymbols.Search, stringResource(Res.string.port_xfer_method_match), null)
         }
     }
-    Group(stringResource(Res.string.port_xfer_duplicates)) {
-        Line(YoinSymbols.Note, stringResource(Res.string.port_xfer_dup_notes), stringResource(Res.string.port_xfer_dup_notes_summary))
-        Line(YoinSymbols.Star, stringResource(Res.string.port_xfer_dup_ratings), null)
-        Line(YoinSymbols.Reviews, stringResource(Res.string.port_xfer_dup_reviews), stringResource(Res.string.port_xfer_dup_reviews_summary, source.account.displayName))
-    }
-    Note(YoinSymbols.Info, stringResource(Res.string.port_xfer_copy_only, source.account.displayName))
 }
 
 @Composable
-private fun CountRow(icon: ImageVector, title: String, count: Int, unit: PluralStringResource, summary: String? = null) {
+private fun CountRow(icon: ImageVector, title: String, count: Int, unit: PluralStringResource) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            summary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(start = 12.dp))
         Text(pluralStringResource(unit, count, count), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -716,7 +678,7 @@ private fun ColumnScope.ReviewStep(state: TransferState, flow: TransferFlow) {
         if (state.directSongs > 0 && source.account.provider == target.account.provider) {
             stringResource(Res.string.port_xfer_review_partial_lead, state.directSongs, rows.size)
         } else {
-            stringResource(Res.string.port_xfer_review_lead, source.account.displayName, rows.size, serviceName(target.account.provider) ?: target.account.displayName)
+            null
         },
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -737,7 +699,6 @@ private fun ColumnScope.ReviewStep(state: TransferState, flow: TransferFlow) {
         val matched = state.albums.count { it.status == MatchStatus.Matched || it.status == MatchStatus.Picked }
         Note(YoinSymbols.Album, stringResource(Res.string.port_xfer_albums_note, state.albums.size, matched, state.albums.size - matched, source.account.displayName))
     }
-    Note(YoinSymbols.Info, stringResource(Res.string.port_xfer_left_note, source.account.displayName))
 }
 
 /** One song of the review: its mark, the song, what the target offers (candidates open under an unsure one). */
@@ -830,7 +791,7 @@ private fun ColumnScope.DoneStep(state: TransferState, flow: TransferFlow, onCle
     Outcome(
         YoinSymbols.Check,
         stringResource(Res.string.port_xfer_done_title, target.account.displayName),
-        stringResource(Res.string.port_xfer_done_kept, source.account.displayName),
+        null,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             CountTile(result.copied.total + result.updated.total, stringResource(Res.string.port_xfer_tile_copied), c.primaryContainer, c.onPrimaryContainer)
@@ -861,10 +822,12 @@ private fun ColumnScope.DoneStep(state: TransferState, flow: TransferFlow, onCle
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(YoinSymbols.DeleteSweep, null, Modifier.size(20.dp), tint = c.error)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(stringResource(Res.string.port_xfer_clean), style = MaterialTheme.typography.bodyLarge, color = c.error)
-                        Text(stringResource(Res.string.port_xfer_clean_summary, target.account.displayName, source.account.displayName), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                    }
+                    Text(
+                        stringResource(Res.string.port_xfer_clean),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.error,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                    )
                     Icon(YoinSymbols.ChevronRight, null, Modifier.size(20.dp), tint = c.onSurfaceVariant)
                 }
             }
@@ -981,22 +944,28 @@ private fun RowScope.CountTile(count: Int, label: String, container: Color, cont
 }
 
 @Composable
-private fun Group(title: String, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun Group(title: String?, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            trailing?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (title != null || trailing != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (title != null) {
+                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                trailing?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = 6.dp), content = content)
     }
 }
 
 @Composable
-private fun Line(icon: ImageVector, title: String, summary: String?, muted: Boolean = false) {
+private fun Line(icon: ImageVector, title: String, summary: String?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, style = if (muted) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             summary?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }

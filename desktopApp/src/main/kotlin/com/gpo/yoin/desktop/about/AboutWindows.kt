@@ -61,12 +61,9 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.app_about_commit
 import com.gpo.yoin.desktop.res.app_about_copyright
 import com.gpo.yoin.desktop.res.app_about_licenses
-import com.gpo.yoin.desktop.res.app_about_runtime
 import com.gpo.yoin.desktop.res.app_about_source
-import com.gpo.yoin.desktop.res.app_about_tagline
 import com.gpo.yoin.desktop.res.app_about_version
 import com.gpo.yoin.desktop.res.app_about_website
-import com.gpo.yoin.desktop.res.licenses_intro
 import com.gpo.yoin.desktop.res.licenses_missing
 import com.gpo.yoin.desktop.res.licenses_modules
 import com.gpo.yoin.desktop.res.licenses_project
@@ -125,13 +122,6 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
         if (BuildInfo.commit.isNotBlank()) {
             Text(stringResource(Res.string.app_about_commit, BuildInfo.commit), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.7f))
         }
-        Text(
-            stringResource(Res.string.app_about_tagline),
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp),
-        )
         Spacer(Modifier.height(20.dp))
         YoinTonalButton(onClick = openLicenses, modifier = Modifier.handCursor().testTag(AboutTags.LICENSES)) { Text(stringResource(Res.string.app_about_licenses)) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -144,13 +134,6 @@ fun AboutContent(openLicenses: () -> Unit, openUrl: (String) -> Unit, modifier: 
             style = MaterialTheme.typography.labelSmall,
             color = c.onSurfaceVariant,
             textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(Res.string.app_about_runtime, BuildInfo.runtime),
-            style = MaterialTheme.typography.labelSmall,
-            color = c.onSurfaceVariant.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
@@ -180,13 +163,7 @@ fun LicensesContent(components: List<OssComponent>, openUrl: (String) -> Unit, m
                     stringResource(Res.string.licenses_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
                     color = c.onSurface,
-                    modifier = Modifier.padding(start = 12.dp).semantics { heading() },
-                )
-                Text(
-                    stringResource(Res.string.licenses_intro),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 8.dp, end = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).semantics { heading() },
                 )
             }
             components.groupBy { it.section }.toSortedMap().forEach { (section, list) ->

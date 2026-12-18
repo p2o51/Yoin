@@ -336,6 +336,9 @@ class SpotifyBackgroundTest {
         val p = player()
         p.play(album1, 0, 0, PlayContext.Album("alb1"))
         until("launched") { app.launches.get() == 1 }
+        // A device read gets the 429. Not just the next request: that can be the player's own `GET /me/player`, with a
+        // device read already past the gate and on its way, which rightly arrives a millisecond later.
+        server.rateLimitPath = "me/player/devices"
         server.rateLimitNext.set(1)
         until("start", timeoutMs = 5_000) { server.calls("me/player/play", "PUT").isNotEmpty() }
         // The request that got the 429 (marked by the server, not picked by time: one already on its way can share

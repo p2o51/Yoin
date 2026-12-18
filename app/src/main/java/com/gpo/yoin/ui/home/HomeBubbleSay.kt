@@ -51,6 +51,9 @@ internal enum class HomeBubbleTip(
 ) {
     // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
     Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
+    // 2026-12-17 (D8): the desktop layout's album page, the one-time hint's words (owner's copy). After the Inbox:
+    // a phone's bubble shouldn't lead with a desktop-only tip.
+    DesktopAlbumClicks(R.string.desktop_album_hint_tip_title, R.string.desktop_album_hint, day(2026, 12, 17), { YoinSymbols.Computer }),
     // 2026-12-03: the Library redo (#436) and Magic sharing (#438); their copy is a draft pending review.
     MagicSharing(R.string.home_tip_magic_sharing_title, R.string.home_tip_magic_sharing, day(2026, 12, 3), { YoinSymbols.Share }),
     LibraryCollection(R.string.home_tip_library_collection_title, R.string.home_tip_library_collection, day(2026, 12, 3), { YoinSymbols.Library }),

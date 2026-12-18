@@ -73,7 +73,6 @@ import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.inbox_tab
 import com.gpo.yoin.desktop.res.kind_artist
-import com.gpo.yoin.desktop.res.kind_album
 import com.gpo.yoin.desktop.res.kind_playlist
 import com.gpo.yoin.desktop.res.library_collapse
 import com.gpo.yoin.desktop.res.library_full_screen
@@ -252,11 +251,11 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(Modifier.testTag(LibraryPanelTags.INBOX)) { Chip(stringResource(Res.string.inbox_tab), false, app::showInbox) }
+            Box(Modifier.testTag(LibraryPanelTags.INBOX)) { TabChip(stringResource(Res.string.inbox_tab), false, app::showInbox) }
             listOf(
                 PanelFilter.ALL to Res.string.filter_all, PanelFilter.PLAYLISTS to Res.string.filter_playlists,
                 PanelFilter.ALBUMS to Res.string.filter_albums, PanelFilter.ARTISTS to Res.string.filter_artists,
-            ).forEach { (f, r) -> Box(Modifier.testTag(LibraryPanelTags.chip(f))) { Chip(stringResource(r), filter == f) { filter = f } } }
+            ).forEach { (f, r) -> Box(Modifier.testTag(LibraryPanelTags.chip(f))) { TabChip(stringResource(r), filter == f) { filter = f } } }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (items.isEmpty() && (query.isNotBlank() || c != null)) {
@@ -282,9 +281,7 @@ private fun LibraryList(app: YoinApp, items: List<LibraryItem>, expanded: Boolea
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Wide (Spotify's wider library): each row says what it is at its end.
-        val wide = expanded && maxWidth >= 400.dp
+    Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(), state = list, contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(if (expanded) 2.dp else 8.dp),
@@ -294,7 +291,7 @@ private fun LibraryList(app: YoinApp, items: List<LibraryItem>, expanded: Boolea
                 val score = shownAlbumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
                 val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                 RailItem(
-                    app, item, expanded, now, score, wide = wide,
+                    app, item, expanded, now, score,
                     modifier = itemPlacement().latencyTarget("rail:" + item.key)
                         .then(if (expanded) Modifier.testTag(LibraryPanelTags.row(item.key)) else Modifier)
                         .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
@@ -337,6 +334,27 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * A view tab (Library's and Search's filters, the Library panel's), Android's `LibraryTabChip`: a filled pill with no
+ * edge and no check — surfaceContainerHigh, the one in use primary. [Chip] stays for choices inside a setting.
+ */
+@Composable
+fun TabChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (selected) scheme.primary else scheme.surfaceContainerHigh, YoinMotion.fastEffectsSpec())
+    val ink by animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, YoinMotion.fastEffectsSpec())
+    Box(
+        Modifier.height(32.dp).clip(YoinShapeTokens.Full).background(bg)
+            // YOI-61: a choice takes effect on the press.
+            .desktopClickable(role = androidx.compose.ui.semantics.Role.Tab, focusShape = YoinShapeTokens.Full, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    }
+}
+
 
 /**
  * One rail entry. The open page's entry is marked by the accent bar on the rail's edge only (YOI-43: no
@@ -354,7 +372,6 @@ private fun RailItem(
     score: Float?,
     modifier: Modifier,
     onPlay: () -> Unit,
-    wide: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val open = when (val r = app.nav.current) {
@@ -433,19 +450,6 @@ private fun RailItem(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (wide) {
-                    Text(
-                        stringResource(
-                            when (item.kind) {
-                                ItemKind.PLAYLIST -> Res.string.kind_playlist
-                                ItemKind.ARTIST -> Res.string.kind_artist
-                                else -> Res.string.kind_album
-                            },
-                        ),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                    )
                 }
             }
         }

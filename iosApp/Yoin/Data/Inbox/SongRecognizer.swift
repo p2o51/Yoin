@@ -70,16 +70,21 @@ final class ShazamKitRecognizer: SongRecognizer {
     private let log = Logger(subsystem: "com.gpo.yoin", category: "recognize")
 
     func listen() -> AsyncStream<RecognitionEvent> {
-        AsyncStream { continuation in
-            let task = Task { @MainActor in
-                await self.run(continuation)
+        let log = log
+        return AsyncStream { continuation in
+            let task = Task {
+                await Self.run(continuation, log: log)
                 continuation.finish()
             }
             continuation.onTermination = { _ in task.cancel() }
         }
     }
 
-    private func run(_ out: AsyncStream<RecognitionEvent>.Continuation) async {
+    /// Runs microphone capture and ShazamKit matching off `@MainActor`. `AVAudioNodeTapBlock` is
+    /// `NS_SWIFT_NONSENDABLE`, so a tap closure formed inside a `@MainActor` method inherits main-actor isolation
+    /// and traps in `_swift_task_checkIsolatedSwift` when `AVFAudio` delivers buffers on
+    /// `RealtimeMessenger.mServiceQueue`.
+    private nonisolated static func run(_ out: AsyncStream<RecognitionEvent>.Continuation, log: Logger) async {
         guard AVAudioApplication.shared.recordPermission == .granted else { out.yield(.failure(.permissionMissing)); return }
         let audio = AVAudioSession.sharedInstance()
         let before = (audio.category, audio.mode, audio.categoryOptions)
@@ -96,33 +101,32 @@ final class ShazamKitRecognizer: SongRecognizer {
 
         let engine = AVAudioEngine()
         let session = SHSession()
+        let results = session.results
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { out.yield(.failure(.microphone)); return }
         let levels = AsyncStream<Float>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, time in
-            session.matchStreamingBuffer(buffer, at: time)
-            levels.continuation.yield(Self.rms(buffer))
-        }
+        let tapBlock = makeAudioTapBlock(session: session, levels: levels.continuation)
+        input.installTap(onBus: 0, bufferSize: 2048, format: format, block: tapBlock)
         defer {
             input.removeTap(onBus: 0)
             engine.stop()
             levels.continuation.finish()
         }
         // Listening for the session's answers before the first buffer reaches it, so none is missed.
-        let answerTask = Task { @MainActor in await Self.firstAnswer(session) }
+        let answerTask = Task { await Self.firstAnswer(results) }
         do { try engine.start() } catch {
             answerTask.cancel()
             log.error("engine: \(error.localizedDescription, privacy: .public)")
             out.yield(.failure(.microphone))
             return
         }
-        let levelTask = Task { @MainActor in
+        let levelTask = Task {
             for await rms in levels.stream { out.yield(.level(SongRecognition.level(rms: rms))) }
         }
         defer { levelTask.cancel() }
         // The first match or error, or no match after [maxListen].
-        let timer = Task { @MainActor in
+        let timer = Task {
             try? await Task.sleep(for: SongRecognition.maxListen)
             answerTask.cancel()
         }
@@ -135,9 +139,21 @@ final class ShazamKitRecognizer: SongRecognizer {
         if !Task.isCancelled { out.yield(answer) }
     }
 
+    /// Builds the `AVAudioNodeTapBlock` outside `@MainActor` so `AVFAudio` can invoke it on
+    /// `RealtimeMessenger.mServiceQueue` without tripping a Swift 6 actor-isolation trap.
+    nonisolated static func makeAudioTapBlock(
+        session: SHSession,
+        levels: AsyncStream<Float>.Continuation
+    ) -> AVAudioNodeTapBlock {
+        { buffer, time in
+            session.matchStreamingBuffer(buffer, at: time)
+            levels.yield(Self.rms(buffer))
+        }
+    }
+
     /// The session's first match, or its first error that isn't "no match yet".
-    private static func firstAnswer(_ session: SHSession) async -> RecognitionEvent? {
-        for await result in session.results {
+    private nonisolated static func firstAnswer(_ results: SHSession.Results) async -> RecognitionEvent? {
+        for await result in results {
             switch result {
             case .match(let match):
                 guard let item = match.mediaItems.first else { continue }

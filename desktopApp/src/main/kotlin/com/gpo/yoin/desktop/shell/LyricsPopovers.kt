@@ -64,9 +64,7 @@ import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.lyrics_apply
 import com.gpo.yoin.desktop.res.lyrics_edit
-import com.gpo.yoin.desktop.res.lyrics_edit_hint
 import com.gpo.yoin.desktop.res.lyrics_find
-import com.gpo.yoin.desktop.res.lyrics_find_footer
 import com.gpo.yoin.desktop.res.lyrics_find_hint
 import com.gpo.yoin.desktop.res.lyrics_in_use
 import com.gpo.yoin.desktop.res.lyrics_no_results
@@ -273,15 +271,12 @@ private fun FindLyricsContent(app: YoinApp, state: FindLyricsState, close: () ->
             }
             FittedScrollbar(listState)
         }
-        // How it works, and the way to lyrics no service has.
+        // The way to lyrics no service has.
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                stringResource(Res.string.lyrics_find_footer), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
             PopTextButton(stringResource(Res.string.lyrics_paste_more), Modifier.testTag(FindLyricsTags.PASTE)) {
                 app.popover = Popover.EditLyrics(state.item, (app.popover as? Popover.FindLyrics)?.anchor ?: Anchors.LYRICS_TOOLS_PANEL)
             }
@@ -390,7 +385,6 @@ fun EditLyricsPopover(app: YoinApp, p: Popover.EditLyrics, anchor: Rect, visible
                     .then(if (focused) Modifier.border(2.dp, c.primary, YoinShapeTokens.Medium) else Modifier)
                     .verticalScroll(scroll).padding(12.dp),
             ) {
-                if (text.isEmpty()) Text(stringResource(Res.string.lyrics_edit_hint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 BasicTextField(
                     text, { text = it },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
@@ -403,14 +397,6 @@ fun EditLyricsPopover(app: YoinApp, p: Popover.EditLyrics, anchor: Rect, visible
                 Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (text.isNotEmpty()) {
-                    Text(
-                        stringResource(Res.string.lyrics_edit_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
                 PopFilledButton(stringResource(Res.string.dialog_cancel), Modifier.testTag(EditLyricsTags.CANCEL), container = c.secondaryContainer, content = c.onSecondaryContainer) { close() }
                 val can = text.isNotBlank() && !busy
                 Tip(stringResource(Res.string.lyrics_apply), "$CMD $RETURN_KEY") {

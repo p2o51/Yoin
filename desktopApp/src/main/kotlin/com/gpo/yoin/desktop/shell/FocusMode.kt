@@ -197,6 +197,8 @@ private fun CoverMeta(url: String?, artist: String, title: String, size: Float, 
         Text(
             title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            // Centred under a centred cover with its artist (no lyrics), else it sat flush left under a centred artist.
+            textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null,
             modifier = Modifier.width(size.dp),
         )
         androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))

@@ -431,12 +431,14 @@ struct NowPlayingMorph: View {
                     surface(shape: shape, rect: rect, screen: screen, q: q)
 
                     // The pill's own content (artist + progress wash) rides the shape's bottom edge
-                    // and fades as the page takes over; `washLive` stays false above `q = 0.25` so
-                    // 4 Hz ticks and the wave timeline stay off while the page is open, then hand
-                    // off seamlessly to the bar's `PillWash` on settle.
+                    // and fades as the page takes over; `washLive` stays false whenever the morph is
+                    // hidden-resident (`!np.mounted`) or above `q = 0.25` so 4 Hz ticks and the wave
+                    // timeline stay off while closed or open, then hand off seamlessly on settle.
                     if !fromPanel {
+                        let pillLive = np.mounted && q < 0.25
                         PillContent(showCover: false, showTitle: false, showWash: true,
-                                    inMorph: true, washLive: q < 0.25)
+                                    inMorph: true, washLive: pillLive)
+                            .environment(\.marqueePaused, !pillLive)
                             .frame(width: pill.width, height: pill.height)
                             .offset(x: 0, y: rect.height - pill.height)
                             .opacity(q < 0.22 ? 1 - smooth(0, 0.22, q) : 0)
@@ -515,6 +517,7 @@ struct NowPlayingMorph: View {
             .equatable()
             .environment(\.npMorph, model.np)
             .environment(\.npKeyboardRise, keyboardRise)
+            .environment(\.marqueePaused, !model.np.mounted)
             .safeAreaPadding(insets)
             .frame(width: screen.width, height: screen.height)
             .coordinateSpace(.named(nowPlayingPageSpace))

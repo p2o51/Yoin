@@ -275,7 +275,9 @@ class BottomBarUiTest {
             assertEquals(9.2f, sc.app.ratingOf(sc.item), "nothing written until release")
             releaseHeld()
             assertEquals(8.6f, sc.app.ratingOf(sc.item))
-            assertTrue(sc.app.snack?.text?.contains("8.6") == true, "snack: ${sc.app.snack}")
+            // D8: the toast is the score badge and the title, no "Rated".
+            assertEquals(com.gpo.yoin.desktop.app.ScoreBadge(8.6f), sc.app.snack?.badge, "snack: ${sc.app.snack}")
+            assertEquals(sc.item.track.title, sc.app.snack?.text)
             assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a hold doesn't toggle the heart")
             eventually("the score reached the server") { subsonic.ratings[sc.item.track.id] == 4 }
             assertTrue(subsonic.writes.none { it.endpoint == "star" || it.endpoint == "unstar" }, "no heart write: ${subsonic.writes}")

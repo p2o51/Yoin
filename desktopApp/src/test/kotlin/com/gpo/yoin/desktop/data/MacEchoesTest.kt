@@ -69,7 +69,7 @@ class MacEchoesTest {
         assertEquals(EchoesHomeMode.Cards, copy.mode(0))
 
         val (ferryCard, lowTide) = copy.cards
-        assertEquals("2 years ago today · you wrote", ferryCard.eyebrow)
+        assertEquals("2 years ago today, you wrote", ferryCard.eyebrow)
         assertEquals("Night Ferry", ferryCard.title)
         assertEquals("Kiri Ono · Harbor Lights", ferryCard.byline)
         assertEquals("The lanterns come in on the second verse", ferryCard.words)
@@ -82,7 +82,7 @@ class MacEchoesTest {
         assertEquals("t1", ferryCard.songId)
         assertNull(ferryCard.openable("other"))
 
-        assertEquals("3 years ago today · you wrote", lowTide.eyebrow)
+        assertEquals("3 years ago today, you wrote", lowTide.eyebrow)
         assertEquals("Low Tide", lowTide.title)
         assertEquals("Kiri Ono", lowTide.byline)
         assertEquals("Note · 2023", lowTide.footer)

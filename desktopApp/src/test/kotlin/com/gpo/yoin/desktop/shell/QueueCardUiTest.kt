@@ -299,7 +299,6 @@ class QueueCardUiTest {
         run {
             setContent { Harness(sc.app, dark = false) }
             frames(1200)
-            onNodeWithText("Shuffle is on: turn it off to reorder songs.").assertExists()
             val before = sc.ids
             val second = sc.player.state.value.entryIds[2]
             drag(second, 1f)

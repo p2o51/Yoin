@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- DLNA 投播（Android 设备面板的 Subsonic 部分：cmp_devices_*、np_device_*、player_dlna_*），以及“播放到”弹层的 Windows 用词。 -->
+    <!-- DLNA 投播（Android 设备面板的 Subsonic 部分：cmp_devices_*、np_device_*、player_dlna_*），以及「播放到」弹层的 Windows 用词。 -->
     <string name="devices_dlna_section">同一网络中的音响</string>
     <string name="devices_dlna_casting">正在投播</string>
     <string name="devices_dlna_empty">未找到设备。</string>
     <string name="devices_switch_back">切回这台 Mac</string>
     <string name="devices_switch_back_win">切回这台电脑</string>
-    <string name="devices_this_mac_sub_win">Windows 声音输出</string>
     <string name="devices_play_here_win">在这台电脑上播放</string>
     <string name="dlna_error_discovery">无法发现音响。请连接同一 Wi-Fi 网络后重试。</string>
     <string name="dlna_error_group">无法连接 Sonos 分组。请检查音响连接后重试。</string>

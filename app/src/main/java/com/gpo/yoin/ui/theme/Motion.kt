@@ -361,6 +361,17 @@ object YoinMotion {
 
     private const val AboutRevealStiffness = 100f
 
+    /**
+     * All Memories' fold hint arming (YOI-96): a kick on a loose spatial spring that overshoots once and
+     * settles, so the hint pops as the pull crosses the point where letting go folds the deck.
+     */
+    fun memoryFoldHintPopSpring(): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = MemoryFoldHintPopDamping,
+        stiffness = Spring.StiffnessMedium,
+    )
+
+    private const val MemoryFoldHintPopDamping = 0.6f
+
     /** Lyric row translation unrolling downward from the line above it. */
     fun translationEnter(): EnterTransition = composeExpandVertically(
         animationSpec = translationUnrollSpring(),

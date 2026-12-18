@@ -1004,6 +1004,9 @@ struct NowPlayingView: View, Equatable {
         .statusBarLight(focusInkMounted && focusInk.ownsCover && focusInk.lightStatusBar && colorScheme == .light)
         .onChange(of: focusIdle) { _, _ in reportFocusInkControls() }
         .onChange(of: inkFocus) { _, _ in reportFocusInkControls() }
+        .onAppear {
+            if demo == nil { FocusInkRendererStore.shared.ensureLoaded() }
+        }
     }
 
     // MARK: Focus v15 glue
@@ -2856,7 +2859,7 @@ struct NowPlayingView: View, Equatable {
                 detailPager { pg in
                     expandedPage(p, page: pg, height: clear)
                 }
-                .transition(.opacity)
+                .transition(Self.windowPageSwap)
             case .focus where preview && !solo:
                 lyricPreview(p)
                     .frame(height: clear)
@@ -2878,9 +2881,17 @@ struct NowPlayingView: View, Equatable {
                     compactPage(p, page: pg, clear: clear, under: under, anchor: anchor,
                                 fadeTop: fadeTop, wraps: true, solo: false)
                 }
-                .transition(.opacity)
+                .transition(Self.windowPageSwap)
             }
         }
+    }
+
+    /// YOI-144: the small window ⇄ the page. The leaving one goes quickly and the arriving one comes in a beat
+    /// later: on the stage's shared fade both sets of lines (14 pt in the window, 24 pt on the page, at different
+    /// places) showed at once for most of the reshape and read as the lyrics doubling up.
+    @MainActor static var windowPageSwap: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(Yoin.effects.delay(0.06 / LaunchConfig.animationSpeed)),
+                    removal: .opacity.animation(.easeOut(duration: 0.1).speed(LaunchConfig.animationSpeed)))
     }
 
     // MARK: Detail pager (Android HorizontalPager over Lyrics / About / Note)
@@ -3170,10 +3181,14 @@ struct NowPlayingView: View, Equatable {
                 // derived per tick and the lines re-render when it moves.
                 lyricWindow(clear: clear, under: under, fadeTop: fadeTop) {
                     PlaybackPosition(live: npMorph?.mounted != false) { position, duration in
-                        LyricLinesView(lines: loaded.lines, active: loaded.activeIndex(positionSec: position),
+                        let active = loaded.activeIndex(positionSec: position)
+                        LyricLinesView(lines: loaded.lines, active: active,
                                        anchor: anchor, primary: scheme.primary,
                                        onSurfaceVariant: scheme.onSurfaceVariant, wraps: wraps, solo: solo,
-                                       outro: lyricsOutro(loaded, positionSec: position, durationSec: duration))
+                                       outro: lyricsOutro(loaded, positionSec: position, durationSec: duration),
+                                       // YOI-144: a progress-bar drag glides the lines with the finger.
+                                       scrub: scrubPreview.holdsTime
+                                           ? loaded.scrubFraction(active: active, positionSec: position) : nil)
                             .equatable()
                     }
                 }

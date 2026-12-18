@@ -190,6 +190,17 @@ final class LibraryCollectionModelTests: XCTestCase {
         XCTAssertEqual(LibraryCollection.listColumns(width: 1194, compact: false), 3)
         XCTAssertEqual(LibraryCollection.listColumns(width: 300, compact: false), 1)
     }
+
+    func test_should_computeStableGroupSignature_thatChangesOnReorder() {
+        let p = CoverPalette.placeholder("s")
+        let a = LibraryCell.album(LibraryItemFactory.album("a", .album, p))
+        let b = LibraryCell.album(LibraryItemFactory.album("b", .album, p))
+        let g1 = LibraryCollection.groups([.head, a, b])
+        let g2 = LibraryCollection.groups([.head, a, b])
+        let g3 = LibraryCollection.groups([.head, b, a])
+        XCTAssertEqual(g1.signature, g2.signature)
+        XCTAssertNotEqual(g1.signature, g3.signature)
+    }
 }
 
 /// `LibraryItem` is ambiguous with YoinShared's as a type name in tests: built by inference.

@@ -55,13 +55,11 @@ import com.gpo.yoin.desktop.res.lyrics_done
 import com.gpo.yoin.desktop.res.lyrics_edit
 import com.gpo.yoin.desktop.res.lyrics_find
 import com.gpo.yoin.desktop.res.lyrics_none
-import com.gpo.yoin.desktop.res.lyrics_none_actions
 import com.gpo.yoin.desktop.res.lyrics_paste
 import com.gpo.yoin.desktop.res.lyrics_play_from_here
 import com.gpo.yoin.desktop.res.lyrics_recenter
 import com.gpo.yoin.desktop.res.lyrics_select
 import com.gpo.yoin.desktop.res.lyrics_select_count
-import com.gpo.yoin.desktop.res.lyrics_select_hint
 import com.gpo.yoin.desktop.res.lyrics_select_line
 import com.gpo.yoin.desktop.res.lyrics_share_image
 import com.gpo.yoin.desktop.res.lyrics_tools
@@ -176,11 +174,11 @@ private fun PickBar(app: YoinApp, item: TrackItem, anchorId: String, keySize: Dp
             }
         }
         Text(
-            when {
-                tools.hitLimit || count >= MAX_SELECTED_LYRIC_LINES -> stringResource(Res.string.lyrics_select_count, MAX_SELECTED_LYRIC_LINES, MAX_SELECTED_LYRIC_LINES)
-                count == 0 -> stringResource(Res.string.lyrics_select_hint)
-                else -> stringResource(Res.string.lyrics_select_count, count, MAX_SELECTED_LYRIC_LINES)
-            },
+            stringResource(
+                Res.string.lyrics_select_count,
+                if (tools.hitLimit || count >= MAX_SELECTED_LYRIC_LINES) MAX_SELECTED_LYRIC_LINES else count,
+                MAX_SELECTED_LYRIC_LINES,
+            ),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
             color = if (tools.hitLimit) c.error else c.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -208,12 +206,8 @@ private fun PickBar(app: YoinApp, item: TrackItem, anchorId: String, keySize: Dp
 @Composable
 fun NoLyrics(app: YoinApp, anchorId: String, modifier: Modifier = Modifier, ink: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(Res.string.lyrics_none), style = MaterialTheme.typography.titleSmall, color = ink, textAlign = TextAlign.Center)
-            Text(
-                stringResource(Res.string.lyrics_none_actions), style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.popAnchor(app, anchorId)) {
                 YoinTonalButton({ app.findLyrics(anchorId) }, Modifier.testTag(LyricsToolTags.EMPTY_FIND)) { Text(stringResource(Res.string.lyrics_find)) }
                 YoinOutlinedButton({ app.editLyrics(anchorId) }, Modifier.testTag(LyricsToolTags.EMPTY_PASTE)) { Text(stringResource(Res.string.lyrics_paste)) }

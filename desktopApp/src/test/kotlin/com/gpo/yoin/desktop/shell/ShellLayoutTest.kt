@@ -14,7 +14,6 @@ class ShellLayoutTest {
         assertEquals(ShellLayout.PANEL_WIDE, m.panelWidth)
         assertTrue(m.mainWidth >= ShellLayout.MIN_MAIN)
         assertEquals(ShellLayout.Search.FIELD, m.search)
-        assertTrue(m.showGreeting)
         assertEquals(1440f, 8f + m.libraryWidth + 8f + m.mainWidth + 8f + m.panelWidth + 8f, 0.01f)
     }
 
@@ -127,15 +126,12 @@ class ShellLayoutTest {
                 ShellLayout.Search.COMPACT -> (44f + 8f + 240f) / 2
                 ShellLayout.Search.ICON -> (44f + 8f + 44f) / 2
             }
-            val end = ShellLayout.TITLE_END_KEYS + (if (m.showGreeting) ShellLayout.TITLE_GREETING else 0f) + caption
-            assertTrue(w / 2 - half >= end, "end group fits beside the search at $w (${m.search}, greeting ${m.showGreeting})")
+            val end = ShellLayout.TITLE_END_KEYS + caption
+            assertTrue(w / 2 - half >= end, "end group fits beside the search at $w (${m.search})")
         }
         // The Mac (no inset) keeps its thresholds.
         assertEquals(ShellLayout.Search.FIELD, ShellLayout.compute(1180f, false, false).search)
-        assertTrue(ShellLayout.compute(1120f, false, false).showGreeting)
-        // Windows keeps the full search field on a 1280 window, the greeting only once there's room.
+        // Windows keeps the full search field on a 1280 window.
         assertEquals(ShellLayout.Search.FIELD, ShellLayout.compute(1280f, false, false, titleEndInset = caption).search)
-        assertTrue(ShellLayout.compute(1280f, false, false, titleEndInset = caption).showGreeting)
-        assertTrue(!ShellLayout.compute(1180f, false, false, titleEndInset = caption).showGreeting)
     }
 }

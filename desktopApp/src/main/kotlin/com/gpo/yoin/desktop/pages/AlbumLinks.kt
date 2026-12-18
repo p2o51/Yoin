@@ -62,7 +62,6 @@ import com.gpo.yoin.desktop.res.album_link_hint
 import com.gpo.yoin.desktop.res.album_link_list
 import com.gpo.yoin.desktop.res.album_link_menu
 import com.gpo.yoin.desktop.res.album_link_notes
-import com.gpo.yoin.desktop.res.album_link_picker_body
 import com.gpo.yoin.desktop.res.album_link_picker_empty
 import com.gpo.yoin.desktop.res.album_link_picker_likely
 import com.gpo.yoin.desktop.res.album_link_picker_no_match
@@ -306,7 +305,6 @@ private fun LinkPicker(
                 modifier = Modifier.size(28.dp).clip(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClose).padding(5.dp),
             )
         }
-        Text(stringResource(Res.string.album_link_picker_body), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Box(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(YoinShapeTokens.Full).background(c.surfaceContainerHighest)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
