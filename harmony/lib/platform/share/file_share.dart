@@ -12,6 +12,10 @@ import 'image_share.dart';
 enum SharedFileKind {
   /// Plain text (`general.plain-text`): a log.
   text,
+
+  /// A picture (`general.jpeg` / `general.png` / `general.image`): an Inbox
+  /// picture handed to an app that can look at it (YOI-97's Lens button).
+  image,
 }
 
 abstract interface class FileShare {

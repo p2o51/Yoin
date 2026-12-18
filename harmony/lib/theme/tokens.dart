@@ -1946,6 +1946,34 @@ abstract final class DesktopInputTokens {
   static const int seekStepMs = 5000;
 }
 
+/// The desktop shell's context menu (desktopApp shell/ContextMenu.kt, the popup spec's Menu): [width] wide,
+/// [rowHeight] rows radius [rowCorner] inside a [padding] inset on a [corner] surface; the head's cover.
+abstract final class DesktopMenuTokens {
+  static const double width = 248;
+  static const double padding = 6;
+  static const double corner = 16;
+  static const double rowHeight = 32;
+  static const double rowCorner = 10;
+  static const double rowPaddingH = 10;
+  static const double icon = 18;
+  static const double iconGap = 12;
+  static const double headCover = 40;
+  static const double headGap = 10;
+  static const double dividerInsetH = 10;
+  static const double dividerInsetV = 4;
+  static const double dividerAlpha = 0.7;
+  static const double hairlineAlpha = 0.5;
+  static const double elevation = 6;
+
+  /// From the window's edges: a menu that would cross one flips to the pointer's other side, then clamps.
+  static const double margin = 8;
+
+  /// Opening: a fade and a [scaleFrom] → 1 scale from the pointer's corner; closing a little faster.
+  static const double scaleFrom = 0.94;
+  static const Duration open = Duration(milliseconds: 150);
+  static const Duration close = Duration(milliseconds: 100);
+}
+
 /// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,
 /// DesktopRail.kt, AlbumDesktopOverview.kt, HomeMemoryDeck.kt; prototype V1 "tinted rooms", owner
 /// 2026-12-03): the title row, three rounded rooms over a full-width playback bar, and full-window Focus.
@@ -1965,10 +1993,63 @@ abstract final class DesktopShellTokens {
   /// The rooms start this far below the title row.
   static const double roomsGap = 6;
 
+  /// The Library panel collapsed: the rail of covers.
   static const double railWidth = 76;
 
-  /// The rail opened into a list (Ctrl+B): covers with their names.
-  static const double railExpandedWidth = 280;
+  /// The Library panel open (YOI-93, the Mac's ShellLayout): its least width (the head and the chips fit), its
+  /// first width, and its most, this share of the window. Dragged narrower than half way between the rail and
+  /// [libraryMinOpen] it snaps to the rail.
+  static const double libraryMinOpen = 264;
+  static const double libraryDefaultWidth = 320;
+  static const double libraryMaxShare = 0.45;
+
+  /// From this width the panel's rows say what each item is at their end.
+  static const double libraryKindMinWidth = 400;
+
+  /// The rail and the panel cross-fade as the Library's edge moves: the rail is gone [railFadeSpan] past its
+  /// width; the panel shows from [panelFadeFrom], fully [panelFadeSpan] later.
+  static const double railFadeSpan = 70;
+  static const double panelFadeFrom = 130;
+  static const double panelFadeSpan = 90;
+
+  /// The open panel's head (title and keys), its keys, the search field and the chips.
+  static const double libraryHeadStart = 16;
+  static const double libraryHeadEnd = 8;
+  static const double libraryHeadTop = 10;
+  static const double libraryKey = 36;
+  static const double libraryKeyIcon = 20;
+  static const double librarySearchHeight = 36;
+  static const double librarySearchInset = 12;
+  static const double librarySearchIcon = 16;
+  static const double librarySearchIconGap = 8;
+  static const double libraryChipsTop = 10;
+  static const double libraryChipsBottom = 4;
+  static const double libraryChipHeight = 32;
+  static const double libraryChipGap = 6;
+  static const double libraryChipPadding = 12;
+  static const double libraryChipCheckPadding = 8;
+  static const double libraryChipCheck = 18;
+  static const double libraryChipCheckGap = 6;
+  static const double libraryKindGap = 12;
+  static const double libraryEmptyPadding = 20;
+
+  /// The rail's handle at its foot (it opens the panel).
+  static const double railHandle = 32;
+  static const double railHandleIcon = 18;
+  static const double railHandleBottom = 8;
+  static const double railHandleRoom = 52;
+
+  /// The gutter between the Library and the page: the hairline drawn on it while hovered or dragged.
+  static const double gutterLine = 2;
+  static const double gutterLineInset = 24;
+
+  /// The full-screen Library's head: its height and the title's start.
+  static const double libraryPageHead = 56;
+  static const double libraryPageTitleStart = 24;
+
+  /// Home in the desktop shell lays out in two columns from this page width (the Mac's homeTwoColumns: 1000
+  /// of content and its 32 margins), so beside an open Library it is the phone's one column.
+  static const double homeTwoColumnMinWidth = 1064;
   static const double panelWidth = 360;
   static const double panelMinWidth = 280;
 

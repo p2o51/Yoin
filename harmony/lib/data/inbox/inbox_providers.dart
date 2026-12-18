@@ -13,11 +13,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../inbox/inbox_strings.dart';
 import '../../offline/offline_providers.dart';
+import '../../platform/inbox/inbox_host.dart';
+import '../ai/ai_client.dart';
+import '../ai/ai_settings.dart';
 import '../model/model.dart';
 import '../openin/open_in_coordinator.dart';
 import '../openin/open_in_settings.dart';
 import '../profile/profile.dart';
 import '../source/music_source.dart';
+import 'image/image_song_finder.dart';
+import 'image/inbox_images.dart';
+import 'image/song_name_models.dart';
 import 'inbox_audio_files.dart';
 import 'inbox_coordinator.dart';
 import 'inbox_matcher.dart';
@@ -119,6 +125,11 @@ Future<void> _writeToLibrary(Ref ref, String profileId, InboxKind kind, MediaId 
   if (done != true) throw StateError('No source for $profileId');
 }
 
+/// 加入资料库 for one account, as the rows do it: what an Inbox picture's song page saves a song with (YOI-97).
+final inboxLibraryWriterProvider = Provider<Future<void> Function(String profileId, InboxKind kind, MediaId id)>(
+  (ref) => (profileId, kind, id) => _writeToLibrary(ref, profileId, kind, id),
+);
+
 final inboxCoordinatorProvider = Provider<InboxCoordinator>((ref) {
   final coordinator = InboxCoordinator(
     repository: ref.watch(inboxRepositoryProvider),
@@ -166,6 +177,56 @@ final inboxAudioFilesProvider = Provider<InboxAudioFiles>((ref) {
   );
   ref.onDispose(files.dispose);
   return files;
+});
+
+/// `<filesDir>/inbox/images`, where the ArkTS intake copies pictures to (YOI-97).
+Future<Directory?> _imageDirectory(Ref ref) async {
+  final root = await ref.read(appFilesHostProvider).filesDirectory();
+  if (root == null) return null;
+  final sep = Platform.pathSeparator;
+  return Directory('${root.path}${sep}inbox${sep}images');
+}
+
+/// How long the AI service set up in Settings has to name a picture's songs.
+const _imageNamesTimeout = Duration(seconds: 30);
+
+/// The Inbox's pictures (YOI-97): their text read on the device, the names
+/// in it picked out by the AI service set up in Settings (the text only, when
+/// one is ready; else the rules; HarmonyOS gives apps no on-device model) and
+/// looked for in the listener's accounts.
+final inboxImagesProvider = Provider<InboxImages>((ref) {
+  final images = InboxImages(
+    repository: ref.watch(inboxRepositoryProvider),
+    reader: HostTextReader(ref.watch(inboxHostProvider)),
+    finder: ImageSongFinder(ref.watch(inboxAccountsProvider)),
+    directory: () => _imageDirectory(ref),
+    names: ImageNameReader(
+      device: () async => null,
+      cloud: () async {
+        final ai = await ref.read(aiSettingsProvider.future);
+        if (!ai.isReady) return null;
+        final client = ref.read(aiClientProvider);
+        return CloudSongNameModel(
+          (prompt) => client.generate(
+            ai,
+            prompt,
+            temperature: SongNamePrompt.temperature,
+            useSearch: false,
+            timeout: _imageNamesTimeout,
+          ),
+        );
+      },
+      cloudTimeout: _imageNamesTimeout,
+    ),
+  );
+  ref.onDispose(images.dispose);
+  return images;
+});
+
+/// Whether a picture's names go to the AI service set up in Settings (its privacy line says so).
+final inboxImageNamesInCloudProvider = FutureProvider<bool>((ref) async {
+  final ai = await ref.watch(aiSettingsProvider.future);
+  return ai.isReady;
 });
 
 /// The strings the data layer writes into entries (a share's artist line), in the system's language.
@@ -219,6 +280,11 @@ final inboxBackgroundProvider = Provider<void>((ref) {
     ref.read(inboxAudioFilesProvider).watch();
   } catch (e) {
     debugPrint('inbox: sweep not started (${e.runtimeType})');
+  }
+  try {
+    ref.read(inboxImagesProvider).start();
+  } catch (e) {
+    debugPrint('inbox: pictures not started (${e.runtimeType})');
   }
   ref.listen(activeSourceProvider, (_, next) {
     if (next.hasValue) unawaited(ref.read(inboxCoordinatorProvider).pruneProfiles().catchError((Object _) {}));

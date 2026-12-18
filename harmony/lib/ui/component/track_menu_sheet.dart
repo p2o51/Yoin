@@ -31,6 +31,7 @@ import '../../theme/tokens.dart';
 import 'audio_format_tags.dart';
 import 'component_strings.dart';
 import 'cover_art.dart';
+import 'desktop_context_menu.dart';
 import 'expressive/expressive_shapes.dart';
 import 'expressive/expressive_surface_button.dart';
 import 'track_menu_record_row.dart';
@@ -158,6 +159,26 @@ Future<void> showTrackMenuSheet(
   VoidCallback? onRemoveFromPlaylist,
   required ValueChanged<String> onMessage,
 }) {
+  // A right click in the desktop shell: the same actions as a compact menu at the pointer (YOI-93).
+  if (desktopContextMenuAnchor(context) case final at?) {
+    final navigator = Navigator.maybeOf(context);
+    return showDesktopContextMenu(
+      context,
+      position: at,
+      builder: (_) => TrackMenuSheet(
+        track: track,
+        nowPlaying: nowPlaying,
+        desktop: true,
+        navigator: navigator,
+        onGoToAlbum: onGoToAlbum,
+        onGoToArtist: onGoToArtist,
+        onViewInScrapbook: onViewInScrapbook,
+        onAddToPlaylist: onAddToPlaylist,
+        onRemoveFromPlaylist: onRemoveFromPlaylist,
+        onMessage: onMessage,
+      ),
+    );
+  }
   YoinHaptics.longPress();
   return showModalBottomSheet<void>(
     context: context,
@@ -193,10 +214,19 @@ class TrackMenuSheet extends ConsumerStatefulWidget {
     this.onViewInScrapbook,
     this.onAddToPlaylist,
     this.onRemoveFromPlaylist,
+    this.desktop = false,
+    this.navigator,
   });
 
   final Track track;
   final bool nowPlaying;
+
+  /// The desktop shell's right-click menu ([DesktopMenu]) instead of the sheet's body; a row closes the
+  /// menu itself.
+  final bool desktop;
+
+  /// The Navigator the menu was opened over (the desktop menu sits above it): Share from another app's panel.
+  final NavigatorState? navigator;
   final ValueChanged<MediaId>? onGoToAlbum;
   final ValueChanged<MediaId>? onGoToArtist;
 
@@ -312,16 +342,7 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
       localRatingsProvider.select((m) => LinkedSongRatings.scoreOf(track.id, linked, (id) => m[id]?.rating)),
     );
     final ratings = ref.read(localRatingsProvider.notifier);
-    // The song's cards on its album's second page: in place on the album page, or the album opened at page 2 from
-    // anywhere else. Was the "View in Scrapbook" row; now the note button at the record row's end.
-    final VoidCallback? openScrapbook = switch ((widget.onViewInScrapbook, widget.onGoToAlbum, track.albumId)) {
-      (final view?, _, _) => () => view(track.id),
-      (null, final go?, final id?) => () {
-        ScrapbookFocusRequest.request(container, track.id);
-        go(id);
-      },
-      _ => null,
-    };
+    final openScrapbook = _openScrapbook(container);
     return TrackMenuRecord(
       songId: track.id.toString(),
       notes: counts.notes,
@@ -337,6 +358,20 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         },
       },
     );
+  }
+
+  /// The song's cards on its album's second page: in place on the album page, or the album opened at page 2 from
+  /// anywhere else. Was the "View in Scrapbook" row; now the note button at the record row's end.
+  VoidCallback? _openScrapbook(ProviderContainer container) {
+    final track = _track;
+    return switch ((widget.onViewInScrapbook, widget.onGoToAlbum, track.albumId)) {
+      (final view?, _, _) => () => view(track.id),
+      (null, final go?, final id?) => () {
+        ScrapbookFocusRequest.request(container, track.id);
+        go(id);
+      },
+      _ => null,
+    };
   }
 
   @override
@@ -447,6 +482,16 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
       if (widget.onRemoveFromPlaylist case final remove?)
         TrackMenuRow(strings.removeFromPlaylist, YoinSymbols.delete, remove),
     ];
+    if (widget.desktop) {
+      return _desktopMenu(
+        strings: strings,
+        container: container,
+        link: link,
+        favorite: canFavorite ? favorite : null,
+        offline: offline != null && !keptByCollection ? offline : null,
+        goRows: goRows,
+      );
+    }
     // The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live. It
     // starts at nothing so the row is there as the sheet rises; the counts and the fill arrive on their springs.
     final record = _track.id.rawId.trim().isEmpty ? null : _record(container);
@@ -473,9 +518,98 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     );
   }
 
+  /// The desktop shell's right-click menu (desktopApp Menus.kt trackMenu): play next / add to queue; add to
+  /// playlist, favorite, download; the scrapbook, album, artists, Open in, Share and Share from another app;
+  /// Keep screen on for the playing song; Remove from playlist alone, last, in the error colour. Every row
+  /// closes the menu, then acts (a favorite toggles once, as the bar's heart does).
+  Widget _desktopMenu({
+    required ComponentStrings strings,
+    required ProviderContainer container,
+    required String? link,
+    required bool? favorite,
+    required OfflineToggle? offline,
+    required List<TrackMenuRow> goRows,
+  }) {
+    final track = _track;
+    final detailStrings = DetailStrings.of(context);
+    final shareElsewhere = ShareElsewhereStrings.of(context);
+    final artist = track.artist?.trim();
+    final album = track.album?.trim();
+    final scrapbook = _openScrapbook(container);
+    DesktopMenuAction row(TrackMenuRow r) => DesktopMenuAction(label: r.label, icon: r.icon, onTap: r.onTap);
+    final keepOn = widget.nowPlaying ? ref.watch(keepScreenOnPreferenceProvider) : null;
+    return DesktopMenu(
+      header: DesktopMenuHeader(
+        title: track.title ?? '',
+        subtitle: [?(artist?.isEmpty ?? true ? null : artist), ?(album?.isEmpty ?? true ? null : album)].join(' · '),
+        cover: track.coverArt,
+        fallbackIcon: YoinSymbols.musicNote,
+      ),
+      groups: [
+        if (!widget.nowPlaying)
+          [
+            DesktopMenuAction(label: strings.playNext, icon: YoinSymbols.skipNext, onTap: () => _queue(next: true)),
+            DesktopMenuAction(label: strings.addToQueue, icon: YoinSymbols.queue, onTap: () => _queue(next: false)),
+          ],
+        [
+          if (widget.onAddToPlaylist case final add?)
+            DesktopMenuAction(label: strings.addToPlaylist, icon: YoinSymbols.playlist, onTap: () => add([track])),
+          if (favorite case final on?)
+            DesktopMenuAction(
+              label: on ? NowPlayingStrings.of(context).cdRemoveFavorite : strings.favorite,
+              icon: on ? YoinSymbols.favoriteFilled : YoinSymbols.favorite,
+              onTap: () => _toggleFavorite(on),
+            ),
+          if (offline != null) DesktopMenuAction(label: offline.label, icon: offline.icon, onTap: offline.onTap),
+        ],
+        [
+          if (scrapbook != null)
+            DesktopMenuAction(label: strings.viewInScrapbook, icon: YoinSymbols.note, onTap: scrapbook),
+          ...goRows.map(row),
+          DesktopMenuAction(
+            label: strings.share,
+            icon: YoinSymbols.share,
+            onTap: () => DetailShare.share(
+              container,
+              kind: WebLinkKind.track,
+              id: track.id,
+              title: trackShareTitle(track),
+              webLink: link,
+              linkFailedMessage: detailStrings.shareLinkFailed,
+            ),
+          ),
+          if ((track.title?.trim().isNotEmpty ?? false) && widget.navigator != null)
+            DesktopMenuAction(
+              label: shareElsewhere.entry,
+              icon: YoinSymbols.share,
+              onTap: () => _shareElsewhere(container, link),
+            ),
+        ],
+        if (keepOn != null)
+          [
+            DesktopMenuAction(
+              label: strings.keepScreenOn,
+              icon: YoinSymbols.lightMode,
+              checked: keepOn,
+              onTap: () => container.read(keepScreenOnPreferenceProvider.notifier).set(!keepOn),
+            ),
+          ],
+        if (widget.onRemoveFromPlaylist case final remove?)
+          [
+            DesktopMenuAction(
+              label: strings.removeFromPlaylist,
+              icon: YoinSymbols.delete,
+              destructive: true,
+              onTap: remove,
+            ),
+          ],
+      ],
+    );
+  }
+
   /// Share's hold: the sheet goes down and the panel rises over the same navigator.
   void _shareElsewhere(ProviderContainer container, String? link) {
-    final navigator = Navigator.of(context);
+    final navigator = widget.navigator ?? Navigator.of(context);
     final track = _track;
     final source = ref.read(activeSourceProvider).value;
     final cover = switch (track.coverArt) {

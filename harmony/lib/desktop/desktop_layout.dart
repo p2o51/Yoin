@@ -90,9 +90,10 @@ bool useDesktopShell({
   };
 }
 
-/// Where the stage starts with a rail of [railWidth]: the rail and the gaps either side of it.
-double desktopStageStart([double railWidth = DesktopShellTokens.railWidth]) =>
-    DesktopShellTokens.gap + railWidth + DesktopShellTokens.gap;
+/// Where the stage starts with a Library [railWidth] wide: the window's gap, the Library and the gutter.
+/// [fullScreen] (0…1): the Library filling the content area — its room and its gutter give way to the stage.
+double desktopStageStart([double railWidth = DesktopShellTokens.railWidth, double fullScreen = 0]) =>
+    DesktopShellTokens.gap + (railWidth + DesktopShellTokens.gap) * (1 - fullScreen.clamp(0.0, 1.0));
 
 /// The Now Playing panel's width in a window of [windowWidth]: 360, narrowing so the stage keeps
 /// [DesktopShellTokens.stageMinWidth], never below [DesktopShellTokens.panelMinWidth] (a 960 window: 292).
@@ -101,22 +102,61 @@ double desktopPanelWidth(double windowWidth) {
   return room.clamp(DesktopShellTokens.panelMinWidth, DesktopShellTokens.panelWidth);
 }
 
-/// The stage's width in a window of [windowWidth] with the panel [panelFraction] of the way open and a
-/// rail of [railWidth].
-double desktopStageWidth(double windowWidth, double panelFraction, {double railWidth = DesktopShellTokens.railWidth}) {
+/// The stage's width in a window of [windowWidth] with the panel [panelFraction] of the way open, a Library
+/// [railWidth] wide and [fullScreen] of the way to the full-screen Library.
+double desktopStageWidth(
+  double windowWidth,
+  double panelFraction, {
+  double railWidth = DesktopShellTokens.railWidth,
+  double fullScreen = 0,
+}) {
   final panel = (desktopPanelWidth(windowWidth) + DesktopShellTokens.gap) * panelFraction.clamp(0.0, 1.0);
-  return math.max(0, windowWidth - desktopStageStart(railWidth) - DesktopShellTokens.gap - panel);
+  return math.max(0, windowWidth - desktopStageStart(railWidth, fullScreen) - DesktopShellTokens.gap - panel);
 }
 
-/// The rail's width: open into a list when asked and the stage keeps [DesktopShellTokens.stageMinWidth]
-/// beside it (with the panel as it will be), else the column of covers.
-double desktopRailWidth(double windowWidth, {required bool expanded, required bool panelOpen}) {
-  if (!expanded) return DesktopShellTokens.railWidth;
-  final stage = desktopStageWidth(windowWidth, panelOpen ? 1 : 0, railWidth: DesktopShellTokens.railExpandedWidth);
-  return stage >= DesktopShellTokens.stageMinWidth
-      ? DesktopShellTokens.railExpandedWidth
-      : DesktopShellTokens.railWidth;
+/// The Library panel in a window (YOI-93, the Mac's ShellLayout.compute): its [width], whether it is [open]
+/// (names, chips, its search) rather than the rail, and the most it may be dragged to ([maxWidth]).
+typedef DesktopLibraryLayout = ({double width, bool open, double maxWidth});
+
+/// The Library panel in a window of [windowWidth]: the rail unless [open] is wanted; open, [wantedWidth] held
+/// between [DesktopShellTokens.libraryMinOpen] and [desktopLibraryMaxShare] of the window. The stage keeps
+/// [DesktopShellTokens.stageMinWidth] beside it and the Now Playing panel: as the window narrows the open
+/// Library narrows first, down to its least, then folds to the rail (the panel narrows after, on its own).
+DesktopLibraryLayout desktopLibraryLayout(
+  double windowWidth, {
+  required bool open,
+  required bool panelOpen,
+  double wantedWidth = DesktopShellTokens.libraryDefaultWidth,
+}) {
+  double stage(double library) => desktopStageWidth(windowWidth, panelOpen ? 1 : 0, railWidth: library);
+  const rail = DesktopShellTokens.railWidth;
+  const least = DesktopShellTokens.libraryMinOpen;
+  const stageMin = DesktopShellTokens.stageMinWidth;
+  double library = open ? wantedWidth.clamp(least, math.max(least, desktopLibraryMaxShare(windowWidth))) : rail;
+  if (library > rail && stage(library) < stageMin) {
+    library = math.max(least, library - (stageMin - stage(library)));
+    if (stage(library) < stageMin) library = rail;
+  }
+  // What leaves the stage its least beside the panel, never more than the window's share.
+  final room = stage(0) - stageMin;
+  final max = math.max(rail, math.min(desktopLibraryMaxShare(windowWidth), room));
+  return (width: library, open: library > rail, maxWidth: max);
 }
+
+/// The open Library's most in a window [windowWidth] wide.
+double desktopLibraryMaxShare(double windowWidth) => windowWidth * DesktopShellTokens.libraryMaxShare;
+
+/// Dragged narrower than this, the Library snaps to its rail: half way between the rail and its least open width.
+const double desktopLibrarySnap = (DesktopShellTokens.railWidth + DesktopShellTokens.libraryMinOpen) / 2;
+
+/// The gutter dragged to [raw]: under [desktopLibrarySnap] the rail, else held within the open range up to [max].
+double desktopLibraryDragWidth(double raw, double max) => raw < desktopLibrarySnap
+    ? DesktopShellTokens.railWidth
+    : raw.clamp(DesktopShellTokens.libraryMinOpen, math.max(DesktopShellTokens.libraryMinOpen, max));
+
+/// Home lays out in two columns in a stage [stageWidth] wide (the Mac's homeTwoColumns): beside the rail on a
+/// 1280 window, never beside an open Library there — one column is the phone's Home.
+bool desktopHomeTwoColumns(double stageWidth) => stageWidth >= DesktopShellTokens.homeTwoColumnMinWidth;
 
 /// Where the title row sits: in a caption strip of [captionHeight], centred on the window buttons' centre
 /// line [buttonsCentre] (default the strip's middle) — the row is 2 × that tall, so its keys and the

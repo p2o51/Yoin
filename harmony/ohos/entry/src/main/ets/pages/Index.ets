@@ -25,6 +25,13 @@ struct Index {
   @StorageLink('yoinPasteHeight') pasteHeight: number = 40;
   @StorageLink('yoinPasteBackground') pasteBackground: number = 0xFF000000;
   @StorageLink('yoinPasteForeground') pasteForeground: number = 0xFFFFFFFF;
+  // The Inbox drop area's 粘贴 (YOI-97): its own PasteButton, over the drop area's slot (OpenInHost.showInboxPaste).
+  @StorageLink('yoinInboxPasteActive') inboxPasteActive: boolean = false;
+  @StorageLink('yoinInboxPasteX') inboxPasteX: number = 0;
+  @StorageLink('yoinInboxPasteY') inboxPasteY: number = 0;
+  @StorageLink('yoinInboxPasteHeight') inboxPasteHeight: number = 48;
+  @StorageLink('yoinInboxPasteBackground') inboxPasteBackground: number = 0xFF000000;
+  @StorageLink('yoinInboxPasteForeground') inboxPasteForeground: number = 0xFFFFFFFF;
 
   private authOverlayTransition(): TransitionEffect {
     if (this.reducedMotion) {
@@ -57,6 +64,18 @@ struct Index {
           .iconColor(this.pasteForeground)
           .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
             OpenInHost.onPasteClick(result)
+          })
+      }
+      if (this.inboxPasteActive && !this.pasteActive && !this.amAuthActive) {
+        // Pictures (or text) from the pasteboard into the Inbox, read on the user's tap without READ_PASTEBOARD.
+        PasteButton({ icon: PasteIconStyle.LINES, text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
+          .position({ x: this.inboxPasteX, y: this.inboxPasteY })
+          .height(this.inboxPasteHeight)
+          .backgroundColor(this.inboxPasteBackground)
+          .fontColor(this.inboxPasteForeground)
+          .iconColor(this.inboxPasteForeground)
+          .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
+            OpenInHost.onInboxPasteClick(result)
           })
       }
       if (this.amAuthActive) {

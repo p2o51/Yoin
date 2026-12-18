@@ -6,10 +6,15 @@
 /// 正在搜索…) and, for an entry with audio of its own, 播原件 / 改名 / 打开原链接.
 /// 加入资料库 by the row's button or a pull toward the start; 归档 by a pull
 /// toward the end (38 % or a fling) with Undo. The footnote `7/10` opens the
-/// capacity page; the "+" opens the add sheet.
+/// capacity page. YOI-97's scrapbook: the drop area on top (什么都可以丢进来)
+/// in place of the "+" (its 粘贴 the system Paste button: a picture kept, else
+/// the text into the sheet), each day's entries as pieces in lanes (Android's
+/// staggered grid): screenshots and photos taped down with their found songs
+/// stuck on them, songs and albums as stickers that open into their full row.
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -28,9 +33,16 @@ import '../platform/browser/url_opener.dart';
 import '../settings/account_identity.dart';
 import '../library/library_views.dart';
 import '../theme/motion.dart';
-import '../theme/tokens.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/navigation/yoin_push_route.dart';
+import '../data/inbox/image/inbox_image_models.dart';
+import '../data/source/music_source.dart';
+import '../platform/inbox/inbox_host.dart';
+import '../platform/openin/open_in_host.dart' show InboxPaste;
+import 'image/inbox_image_keep.dart';
+import 'image/inbox_image_page.dart';
+import 'image/inbox_image_strings.dart';
+import 'image/inbox_scrapbook.dart';
 import 'inbox_actions.dart';
 import 'inbox_add_sheet.dart';
 import 'inbox_capacity_page.dart';
@@ -115,6 +127,9 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   /// The unlimited Inbox's 已归档 opened, by its header or the tools line.
   bool _archiveOpen = false;
 
+  /// The sticker opened as its full row (one at a time, as on Android).
+  String? _openedId;
+
   /// The tools line's 已归档: the archive opens and the list goes to its end, where it is.
   void _showArchive() {
     setState(() => _archiveOpen = true);
@@ -170,14 +185,31 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     final text = Theme.of(context).textTheme;
     // Clear of the shell's bottom group, as the collection's own end and its New playlist button are.
     final bottom = libraryBottomPadding(context);
+    final images = repository.listedImages;
+    final source = ref.watch(activeSourceProvider).value;
+    final host = ref.watch(inboxHostProvider);
+    final imageStrings = InboxImageStrings.of(context);
+    final today = DateTime.fromMillisecondsSinceEpoch(now);
+    // 什么都可以丢进来 (YOI-97): the way in, on top, in place of the "+".
+    final drop = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: InboxDropArea(
+        onPaste: () => showInboxAddSheet(context),
+        onPick: host.canPickImages ? () => unawaited(pickInboxImages(ref, context)) : null,
+        onMore: () => showInboxAddSheet(context),
+        onPasted: (paste) => unawaited(_pasted(paste)),
+      ),
+    );
     return Stack(
       children: [
         if (allItems.isEmpty && allArchived.isEmpty)
           ListView(
             // Pull to refresh still reaches it.
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(bottom: bottom + 24),
             children: [
-              const SizedBox(height: 120),
+              drop,
+              const SizedBox(height: 72),
               Icon(YoinSymbols.watchLater, size: 40, color: colors.onSurfaceVariant),
               const SizedBox(height: 16),
               Padding(
@@ -199,14 +231,17 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
             children: [
               // The tools line every view of Library has under its chips (YOI-92): the Inbox's is its archive.
               if (archived.isNotEmpty) _ToolsRow(label: strings.archived, onTap: _showArchive),
-              for (final item in items)
-                InboxRow(
-                  key: ValueKey(item.entry.id),
-                  item: item,
-                  profiles: profiles.$1,
-                  activeProfileId: profiles.$2,
-                  nowMs: now,
+              drop,
+              // Each day a loose collage under its header (YOI-97's scrapbook): pictures as taped pieces, two to a
+              // line; songs, albums and the rest as their rows.
+              for (final day in inboxDays(items)) ...[
+                InboxDayHeader(
+                  key: ValueKey('inbox-day-${day.day.millisecondsSinceEpoch}'),
+                  label: inboxDayLabel(imageStrings, day.day, today),
+                  count: day.items.length,
                 ),
+                ..._dayLines(day.items, images, profiles, now, source),
+              ],
               if (limit != null) _Footnote(count: allItems.length, limit: limit),
               if (archived.isNotEmpty)
                 _ArchivedSection(
@@ -216,22 +251,85 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                 ),
             ],
           ),
-        PositionedDirectional(
-          end: PlaylistFabTokens.endMargin,
-          bottom: bottom,
-          child: FloatingActionButton(
-            heroTag: 'inbox-add',
-            tooltip: strings.addFab,
-            onPressed: () => showInboxAddSheet(context),
-            child: const Icon(YoinSymbols.add),
-          ),
-        ),
       ],
     );
   }
+
+  /// A day's entries as the scrapbook's pieces in lanes (Android's staggered grid): pictures taped down, songs,
+  /// albums and the rest as stickers; the one opened spans the lanes as its full row, the lanes going on under it.
+  List<Widget> _dayLines(
+    List<InboxItem> items,
+    Map<String, InboxImage> images,
+    (List<Profile>, String?) profiles,
+    int now,
+    MusicSource? source,
+  ) {
+    final lines = <Widget>[];
+    var lane = <Widget>[];
+    var laneKey = '';
+    void flush() {
+      if (lane.isEmpty) return;
+      lines.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: ScrapLanes(key: ValueKey('inbox-pieces-$laneKey'), children: lane),
+        ),
+      );
+      lane = [];
+    }
+
+    for (final (index, item) in items.indexed) {
+      final id = item.entry.id;
+      // Pieces tuck under the one above, never the first two of a day (they sit under the header).
+      final first = index < 2;
+      final image = item.entry.kind == InboxKind.image ? images[id] : null;
+      final opened = image == null && id == _openedId;
+      final piece = image != null
+          ? InboxImagePiece(
+              key: ValueKey(id),
+              entry: item.entry,
+              image: image,
+              nowMs: now,
+              activeProfileId: profiles.$2,
+              source: source,
+              first: first,
+              onOpen: () => openInboxImage(context, id),
+              onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, id)),
+            )
+          : InboxRow(
+              key: ValueKey(id),
+              item: item,
+              profiles: profiles.$1,
+              activeProfileId: profiles.$2,
+              nowMs: now,
+              sticker: true,
+              first: first,
+              open: opened,
+              onToggle: () => setState(() => _openedId = _openedId == id ? null : id),
+            );
+      if (opened) {
+        flush();
+        lines.add(Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: piece));
+        continue;
+      }
+      if (lane.isEmpty) laneKey = id;
+      lane.add(piece);
+    }
+    flush();
+    return lines;
+  }
+
+  /// What the drop area's system Paste button read: pictures kept (their receipt), else the text into the sheet.
+  Future<void> _pasted(InboxPaste paste) async {
+    if (paste.images.isNotEmpty) {
+      final result = await keepInboxImages(ref.read(inboxImagesProvider), paste.images, origin: InboxOrigin.pasted);
+      if (mounted) showImagesKept(ref, context, result);
+      return;
+    }
+    if (mounted) await showInboxAddSheet(context, text: paste.text);
+  }
 }
 
-/// The tiny footnote at the end of the list: count / capacity, and a link to the capacity page.
 class _Footnote extends StatelessWidget {
   const _Footnote({required this.count, required this.limit});
 
@@ -320,7 +418,11 @@ class _ArchivedSection extends ConsumerWidget {
                   children: [
                     for (final e in entries)
                       ListTile(
-                        title: Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          e.kind == InboxKind.image ? strings.kindImage : e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         subtitle: Text(e.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
                         trailing: TextButton(
                           onPressed: () => unawaited(ref.read(inboxCoordinatorProvider).unarchive(e.id)),
@@ -344,12 +446,27 @@ class InboxRow extends ConsumerStatefulWidget {
     required this.profiles,
     required this.activeProfileId,
     required this.nowMs,
+    this.sticker = false,
+    this.first = false,
+    this.open,
+    this.onToggle,
   });
 
   final InboxItem item;
   final List<Profile> profiles;
   final String? activeProfileId;
   final int nowMs;
+
+  /// The scrapbook's piece (YOI-97, Android InboxSongSticker): the cover on its shape, a small label under it; a
+  /// tap opens it as the full row across the lanes ([open], [onToggle] kept by the list).
+  final bool sticker;
+
+  /// One of its day's first two pieces (a sticker tucks under nothing).
+  final bool first;
+
+  /// Opened, when the list keeps it (with [onToggle]); else the row keeps its own.
+  final bool? open;
+  final VoidCallback? onToggle;
 
   @override
   ConsumerState<InboxRow> createState() => _InboxRowState();
@@ -365,6 +482,16 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
   static const _flingVelocity = 900.0;
 
   InboxEntry get _entry => widget.item.entry;
+
+  bool get _isOpen => widget.onToggle != null ? (widget.open ?? false) : _open;
+
+  void _toggle() {
+    if (widget.onToggle case final onToggle?) {
+      onToggle();
+    } else {
+      setState(() => _open = !_open);
+    }
+  }
 
   InboxMatch? get _activeMatch => widget.activeProfileId == null ? null : widget.item.matches[widget.activeProfileId];
 
@@ -448,21 +575,26 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
                   ],
                 );
               },
-              child: Material(
-                color: colors.surface.withValues(alpha: 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    InkWell(onTap: () => setState(() => _open = !_open), child: _mainLine(context, strings)),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: _open ? _OpenedLines(row: widget) : const SizedBox(width: double.infinity),
+              child: widget.sticker && !_isOpen
+                  ? _sticker(context, strings)
+                  : _framed(
+                      context,
+                      Material(
+                        color: colors.surface.withValues(alpha: 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            InkWell(onTap: _toggle, child: _mainLine(context, strings)),
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.topCenter,
+                              child: _isOpen ? _OpenedLines(row: widget) : const SizedBox(width: double.infinity),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ],
-                ),
-              ),
             ),
           ),
         );
@@ -470,9 +602,20 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     );
   }
 
-  Widget _mainLine(BuildContext context, InboxStrings strings) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
+  /// A sticker opened spans the lanes as the full row, on a card (Android: inset, surfaceContainerLow).
+  Widget _framed(BuildContext context, Widget row) {
+    if (!widget.sticker) return row;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerLow, child: row),
+      ),
+    );
+  }
+
+  /// The row's words: its title, byline, the origin · age line, and whether its own audio plays.
+  ({String title, String byline, String meta, bool playable}) _facts(InboxStrings strings) {
     final openIn = OpenInStrings.of(context);
     final repository = ref.read(inboxRepositoryProvider);
     final entry = _entry;
@@ -486,27 +629,142 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
       InboxKind.artist => strings.kindArtist,
       InboxKind.album => [strings.kindAlbum, if (entry.artist.isNotEmpty) entry.artist].join(' · '),
       InboxKind.song => entry.artist,
+      InboxKind.image => strings.kindImage,
     };
     final meta = [
       inboxOriginLabel(strings, openIn, entry),
       if (original != null) original.expired ? strings.originalExpired : strings.originalPlays,
       inboxAge(strings, entry.listedAt, widget.nowMs),
     ].join(' · ');
-    final cover = SizedBox.square(
-      dimension: 56,
-      child: MediaArtwork(
-        url: entry.artworkUrl,
-        fallbackIcon: switch (entry.kind) {
-          InboxKind.song => YoinSymbols.musicNote,
-          InboxKind.album => YoinSymbols.album,
-          InboxKind.playlist => YoinSymbols.playlist,
-          InboxKind.artist => YoinSymbols.artist,
-        },
-        circle: entry.kind == InboxKind.song || entry.kind == InboxKind.artist,
-        radius: 12,
-        decodeWidth: 168,
+    return (title: title, byline: byline, meta: meta, playable: playable);
+  }
+
+  Widget _cover({required double radius, required int decodeWidth}) => MediaArtwork(
+    url: _entry.artworkUrl,
+    fallbackIcon: switch (_entry.kind) {
+      InboxKind.song => YoinSymbols.musicNote,
+      InboxKind.album => YoinSymbols.album,
+      InboxKind.playlist => YoinSymbols.playlist,
+      InboxKind.artist => YoinSymbols.artist,
+      InboxKind.image => YoinSymbols.image,
+    },
+    circle: _entry.kind == InboxKind.song || _entry.kind == InboxKind.artist,
+    radius: radius,
+    decodeWidth: decodeWidth,
+  );
+
+  /// The glyphs of the accounts that found it.
+  List<Widget> _glyphs(ColorScheme colors) => [
+    for (final p in widget.profiles)
+      if (widget.item.matches[p.id]?.found == true)
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 6),
+          child: ServiceGlyphIcon(ServiceIdentity.forProvider(p.provider).glyph, size: 12, color: colors.onSurfaceVariant),
+        ),
+  ];
+
+  /// The scrapbook's sticker (Android InboxSongSticker): the cover on its shape (it plays the entry's own audio, else
+  /// opens it), and a small label under it with the title, the byline, the origin · age line and the row's button.
+  Widget _sticker(BuildContext context, InboxStrings strings) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final (:title, :byline, :meta, :playable) = _facts(strings);
+    final lean = ScrapLean.of(_entry.id, first: widget.first);
+    final cover = AspectRatio(aspectRatio: 1, child: _cover(radius: 20, decodeWidth: 256));
+    return Transform.translate(
+      offset: Offset(0, -lean.tuck),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 12, 6, 8),
+        child: Transform.rotate(
+          angle: lean.tiltDegrees * math.pi / 180,
+          child: Column(
+            children: [
+              FractionallySizedBox(
+                widthFactor: 0.86,
+                child: Semantics(
+                  button: true,
+                  label: playable ? strings.play : title,
+                  child: GestureDetector(
+                    onTap: playable ? () => unawaited(InboxActions.of(context, ref).playOriginal(_entry.id)) : _toggle,
+                    child: playable
+                        ? Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              cover,
+                              DecoratedBox(
+                                decoration: BoxDecoration(color: colors.scrim.withValues(alpha: 0.35), shape: BoxShape.circle),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(10),
+                                  child: Icon(YoinSymbols.playFilled, size: 28, color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          )
+                        : cover,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Material(
+                color: colors.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _toggle,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 8),
+                          child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                        ),
+                        if (byline.isNotEmpty)
+                          Text(
+                            byline,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      meta,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+                                    ),
+                                  ),
+                                  ..._glyphs(colors),
+                                ],
+                              ),
+                            ),
+                            _primaryAction(context, strings, _entry, playable, compact: true),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
+  }
+
+  Widget _mainLine(BuildContext context, InboxStrings strings) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final entry = _entry;
+    final (:title, :byline, :meta, :playable) = _facts(strings);
+    final cover = SizedBox.square(dimension: 56, child: _cover(radius: 12, decodeWidth: 168));
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
       child: Row(
@@ -563,16 +821,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
                         style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
                       ),
                     ),
-                    for (final p in widget.profiles)
-                      if (widget.item.matches[p.id]?.found == true)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 6),
-                          child: ServiceGlyphIcon(
-                            ServiceIdentity.forProvider(p.provider).glyph,
-                            size: 12,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
+                    ..._glyphs(colors),
                   ],
                 ),
               ],
@@ -586,7 +835,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
   }
 
   /// One primary button: 加入资料库, else the songs page, else the link opened.
-  Widget _primaryAction(BuildContext context, InboxStrings strings, InboxEntry entry, bool playable) {
+  Widget _primaryAction(BuildContext context, InboxStrings strings, InboxEntry entry, bool playable, {bool compact = false}) {
     if (_canAdd) {
       return ValueListenableBuilder<Set<String>>(
         valueListenable: ref.read(inboxCoordinatorProvider).adding,
@@ -619,7 +868,7 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     if (match != null && match.found && match.inLibrary) {
       return Tooltip(message: strings.matchInLibrary, child: const Icon(YoinSymbols.libraryAdded));
     }
-    return const SizedBox(width: 48);
+    return SizedBox(width: compact ? 0 : 48, height: compact ? 40 : null);
   }
 }
 

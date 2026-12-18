@@ -34,6 +34,10 @@ struct LibraryView: View {
     @State private var inboxWay: WidgetLink.InboxWay?
     @State private var inboxSheetSerial = 0
     @State private var inboxCapacity = false
+    /// True only during the brief grid ↔ list morph transition so settled scrolling uses fast native stacks.
+    @State private var morphingLayout = false
+    @State private var morphSettleTask: Task<Void, Never>?
+    @State private var marqueeScrollGate = MarqueeScrollGate()
 
     /// Filter, sorts and positions outlive the page (Android keeps them in
     /// its ViewModel): Home → Library comes back to the same view.
@@ -196,7 +200,7 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, 16)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { leadingHeight = $0 }
-                collectionGrid(laid.groups)
+                collectionGrid(laid)
                     .id(LibraryCollection.layoutMorph && !reduceMotion ? "collection" : layout.rawValue)
                     .transition(.opacity)
                 ForEach(laid.trailing) { wideCell($0, ordered: ordered) }
@@ -212,6 +216,24 @@ struct LibraryView: View {
         .offeredWidth { width = $0 }
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .scrollPosition($position)
+        .environment(\.marqueeScrollGate, marqueeScrollGate)
+        .onScrollPhaseChange { _, phase in
+            marqueeScrollGate.setScrolling(phase == .interacting || phase == .decelerating)
+        }
+        .onScrollGeometryChange(for: ScrollMetrics.self) {
+            ScrollMetrics(offset: $0.contentOffset.y + $0.contentInsets.top, content: $0.contentSize.height,
+                          viewport: $0.containerSize.height, insets: $0.contentInsets.top + $0.contentInsets.bottom)
+        } action: { old, m in
+            scrollState.update(m)
+            let visible = m.viewport - m.insets - Tokens.library.GRID_TOP_PADDING.cg
+            if abs(visible - gridViewport) > 0.5 { gridViewport = visible }
+            memory.offsets[tab] = m.offset
+            if abs(m.offset - old.offset) > 0.5 {
+                marqueeScrollGate.noteScrollActivity()
+            }
+            scrollState.wake()
+        }
         .task(id: LoadKey(generation: model.store.generation, filter: filter)) {
             await model.store.loadLibrary(filter)
         }
@@ -255,17 +277,6 @@ struct LibraryView: View {
             }
             }
             .topEdgeBlur(scheme.surfaceContainer)
-        }
-        .scrollPosition($position)
-        .onScrollGeometryChange(for: ScrollMetrics.self) {
-            ScrollMetrics(offset: $0.contentOffset.y + $0.contentInsets.top, content: $0.contentSize.height,
-                          viewport: $0.containerSize.height, insets: $0.contentInsets.top + $0.contentInsets.bottom)
-        } action: { _, m in
-            scrollState.update(m)
-            let visible = m.viewport - m.insets - Tokens.library.GRID_TOP_PADDING.cg
-            if abs(visible - gridViewport) > 0.5 { gridViewport = visible }
-            memory.offsets[tab] = m.offset
-            scrollState.wake()
         }
         .overlay {
             // All, Artists, Albums and Playlists (a handle only), past three screens; not Songs nor Favorites.
@@ -340,7 +351,13 @@ struct LibraryView: View {
             }
         }
         #endif
-        .onDisappear { scrollState.cancelSleep() }
+        .onDisappear {
+            scrollState.cancelSleep()
+            morphSettleTask?.cancel()
+            morphSettleTask = nil
+            morphingLayout = false
+            marqueeScrollGate.scrolling = false
+        }
         .onChange(of: model.store.generation) { _, _ in memory.offsets = [:] }
         // The sorts are the account's own, kept across launches.
         .onChange(of: model.store.homeScope, initial: true) { _, scope in memory.scope = scope }
@@ -604,9 +621,37 @@ struct LibraryView: View {
             target = leadingHeight + CGFloat(first / max(1, to.columns)) * to.line
         }
         let morph = LibraryCollection.layoutMorph && !reduceMotion
-        withAnimation(morph ? Yoin.spatial : Yoin.effects) {
-            memory.layout = next
-            if let target { position.scrollTo(y: target) }
+        if morph {
+            morphSettleTask?.cancel()
+            if !morphingLayout {
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { morphingLayout = true }
+                // Let `LibraryMorphLayout` mount at the starting `progress` before animating to `next`.
+                Task { @MainActor in
+                    withAnimation(Yoin.spatial) {
+                        memory.layout = next
+                        if let target { position.scrollTo(y: target) }
+                    }
+                }
+            } else {
+                withAnimation(Yoin.spatial) {
+                    memory.layout = next
+                    if let target { position.scrollTo(y: target) }
+                }
+            }
+            morphSettleTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(650))
+                guard !Task.isCancelled else { return }
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { morphingLayout = false }
+            }
+        } else {
+            withAnimation(Yoin.effects) {
+                memory.layout = next
+                if let target { position.scrollTo(y: target) }
+            }
         }
     }
 
@@ -618,18 +663,20 @@ struct LibraryView: View {
 
     /// The items, in the grid's columns or the list's, Favorites' groups under their titles. One grid for
     /// every view: a cell the next view lists too glides to its new place, the rest fade.
-    private func collectionGrid(_ groups: [LibraryCollection.Groups.Group]) -> some View {
+    private func collectionGrid(_ laid: LibraryCollection.Groups) -> some View {
+        let groups = laid.groups
         let count = groups.reduce(0) { $0 + $1.cells.count }
         let n = activeColumns(count)
         let side = LibraryGrid.cell(width: width, columns: columns(count))
         let gutter = Tokens.library.GRID_GUTTER_H.cg
+        let currentScheme = scheme
         let item = GridItem(.fixed(listMode ? rowWidth : side), spacing: gutter, alignment: .top)
         return LazyVGrid(columns: Array(repeating: item, count: n), alignment: .leading,
                          spacing: listMode ? LibraryCollection.listRowGap : Tokens.library.GRID_GUTTER_V.cg) {
             ForEach(groups) { group in
                 Section {
                     ForEach(group.cells) { c in
-                        itemCell(c, side: side)
+                        itemCell(c, side: side, scheme: currentScheme)
                             .transition(.opacity.animation(Yoin.effects))
                     }
                 } header: {
@@ -640,7 +687,7 @@ struct LibraryView: View {
         .padding(.horizontal, 16)
         // Android animateItem: arrivals, removals and a new order move on the
         // spatial spring and fade on the effects one.
-        .animation(Yoin.spatial, value: groups.map { $0.cells.map(\.key) })
+        .animation(Yoin.spatial, value: laid.signature)
     }
 
     @ViewBuilder
@@ -706,45 +753,48 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
-    private func itemCell(_ c: LibraryCell, side: CGFloat) -> some View {
+    private func itemCell(_ c: LibraryCell, side: CGFloat, scheme: CoverScheme) -> some View {
         switch c {
         case .artist(let item), .album(let item), .playlist(let item):
-            entityCell(item, side: side)
+            entityCell(item, side: side, scheme: scheme)
         case .song(let e, let index, let favorite, _):
-            songCell(e, index: index, favorite: favorite, key: c.key, side: side)
+            songCell(e, index: index, favorite: favorite, key: c.key, side: side, scheme: scheme)
         default:
             EmptyView()
         }
     }
 
     /// An artist (round, Android ArtistCell), an album or a playlist: a card in the grid, a row in the list.
-    private func entityCell(_ item: LibraryItem, side: CGFloat) -> some View {
+    @ViewBuilder
+    private func entityCell(_ item: LibraryItem, side: CGFloat, scheme: CoverScheme) -> some View {
         let inAll = tab == .all
         let entity: EntityBackdrop.Entity = switch item.kind {
         case .artist: .artist
         case .album: .album
         case .playlist: .playlist
         }
-        return SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) }, holdOpensMenu: true,
-                                     onPrimaryTap: { open(item) }) {
+        let button = SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) }, holdOpensMenu: true,
+                                           onPrimaryTap: { open(item) }) {
             LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth,
-                             centered: item.kind == .artist) {
-                LibraryCover(entity: entity, palette: item.palette, seed: item.id.rawId.count, stroke: scheme.primary)
+                             centered: item.kind == .artist, morphing: morphingLayout) {
+                LibraryCover(entity: entity, palette: item.palette, seed: item.id.rawId.count, stroke: scheme.primary,
+                             settledSide: morphingLayout ? nil : (listMode ? LibraryMorph.listThumb : side),
+                             maxPixel: listMode ? 192 : CoverArtwork.gridMaxPixel)
                     .zoomSource(item.id, zoomNS, tile: "library")
             } title: {
                 if let album = item.album, item.kind == .album {
                     AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
-                                      plainTag: true) { name in cellTitle(name, marquee: !listMode) }
+                                      plainTag: true) { name in cellTitle(name, scheme: scheme, marquee: !listMode) }
                 } else {
-                    cellTitle(item.title)
+                    cellTitle(item.title, scheme: scheme)
                 }
             } gridSubtitle: {
-                if let text = gridSubtitle(item) { cellSubtitle(text) }
+                if let text = gridSubtitle(item) { cellSubtitle(text, scheme: scheme) }
             } listSubtitle: {
                 if item.kind == .playlist && !inAll {
                     PlaylistMetaLine(item: item, scheme: scheme)
                 } else if let text = listSubtitle(item, inAll: inAll) {
-                    cellSubtitle(text)
+                    cellSubtitle(text, scheme: scheme)
                 }
             } trailing: {
                 // The kind at the row's end; All's line already names it.
@@ -755,20 +805,27 @@ struct LibraryView: View {
             .contentShape(.rect)
         }
         .buttonStyle(PressScale())
-        .modifier(GridCellDrag(item: item, ink: scheme.primary))
+        if YoinDrag.available {
+            button.modifier(GridCellDrag(item: item, ink: scheme.primary))
+        } else {
+            button
+        }
     }
 
     /// A song (Android SongCell): the one playing says so (its title in the accent, the equalizer before
     /// it); one Apple won't stream is dimmed, and a tap says why in place of its line.
-    private func songCell(_ e: PlaylistEntry, index: Int, favorite: Bool, key: String, side: CGFloat) -> some View {
+    private func songCell(_ e: PlaylistEntry, index: Int, favorite: Bool, key: String, side: CGFloat, scheme: CoverScheme) -> some View {
         let current = model.playback.track.id == e.track.id
         let reasonShown = notStreamedReasons.contains(key)
         let explain = { withAnimation(Yoin.spatial) { NotStreamedRow.toggle(key, in: &notStreamedReasons) } }
         let reason = String(localized: "Apple Music doesn't stream this song in your region yet.")
         let artist = e.track.artist ?? e.album.artist
-        return LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth) {
+        return LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth,
+                                morphing: morphingLayout) {
             LibraryCover(entity: .song, palette: e.album.palette, seed: e.album.seed, stroke: scheme.primary,
-                         current: current)
+                         current: current,
+                         settledSide: morphingLayout ? nil : (listMode ? LibraryMorph.listThumb : side),
+                         maxPixel: listMode ? 192 : CoverArtwork.gridMaxPixel)
                 // Android SongListItem: the "?" on the cover's bottom-left corner.
                 .overlay(alignment: .bottomLeading) {
                     if e.track.notStreamed { NotStreamedBadge(scheme: scheme, action: explain) }
@@ -776,10 +833,10 @@ struct LibraryView: View {
         } title: {
             songTitle(e.track, current: current)
         } gridSubtitle: {
-            cellSubtitle(reasonShown ? reason : artist)
+            cellSubtitle(reasonShown ? reason : artist, scheme: scheme)
         } listSubtitle: {
             if reasonShown {
-                cellSubtitle(reason)
+                cellSubtitle(reason, scheme: scheme)
             } else {
                 // The song's own artist, else the album's (a compilation's rows).
                 LibraryMetaLine(parts: [(artist, false), (e.album.title, true)], scheme: scheme)
@@ -832,7 +889,7 @@ struct LibraryView: View {
 
     /// [marquee]: a grid album's title scrolls when it doesn't fit (Android AlbumCard's MarqueeText); list rows cut.
     @ViewBuilder
-    private func cellTitle(_ text: String, marquee: Bool = false) -> some View {
+    private func cellTitle(_ text: String, scheme: CoverScheme, marquee: Bool = false) -> some View {
         if marquee {
             MarqueeText.card(text, font: .gsf(Tokens.type.titleSmall.size.cg, Font.Weight(gsf: Tokens.type.titleSmall.weight)),
                              color: scheme.onSurface)
@@ -843,7 +900,7 @@ struct LibraryView: View {
         }
     }
 
-    private func cellSubtitle(_ text: String) -> some View {
+    private func cellSubtitle(_ text: String, scheme: CoverScheme) -> some View {
         Text(text).lineLimit(1).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
     }
 
@@ -2475,7 +2532,6 @@ struct SecondaryEntityButton<Label: View>: View {
     @State private var menuOpen = false
     /// The hold opened the menu: the release that follows isn't a tap.
     @State private var held = false
-    @State private var holds = 0
 
     private var holdsMenu: Bool {
         guard holdOpensMenu, !YoinDrag.available else { return false }
@@ -2498,16 +2554,20 @@ struct SecondaryEntityButton<Label: View>: View {
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: HoldReleaseRecognizer.hold).onEnded { _ in
             held = true
-            holds += 1
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             menuOpen = true
         }, isEnabled: holdsMenu)
-        .sensoryFeedback(.impact(weight: .medium), trigger: holds)
-        .onChange(of: menuOpen) { _, open in
-            // The menu went without the hold's release reaching the button (the popover took the touch).
-            if !open { held = false }
-        }
-        .popover(isPresented: $menuOpen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-            SecondaryEntityMenuContent(target: target, open: $menuOpen, onOpen: onOpen)
+        .overlay {
+            // Defer popover presentation host creation until this cell's menu actually opens,
+            // avoiding per-cell UIPopoverPresentationController graph nodes during LazyVGrid scroll.
+            if menuOpen {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .popover(isPresented: $menuOpen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                        SecondaryEntityMenuContent(target: target, open: $menuOpen, onOpen: onOpen)
+                    }
+                    .onDisappear { held = false }
+            }
         }
     }
 }

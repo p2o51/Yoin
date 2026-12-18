@@ -20,9 +20,17 @@ enum YoinCJKScript: String, Hashable, Sendable {
     case traditionalChinese
     case japanese
 
+    /// Cached resolved default script for the current process (iOS restarts the app on language change).
+    private static let cachedAppDefault: YoinCJKScript = resolvedAppDefault()
+
+    /// Fast 0-argument resolution using the process-lifetime cached app default (avoids per-cell ObjC array bridging).
+    func resolved() -> YoinCJKScript {
+        self == .appDefault ? Self.cachedAppDefault : self
+    }
+
     /// Resolves `.appDefault` to a concrete CJK script.
     func resolved(
-        bundleLocalizations: [String] = Bundle.main.preferredLocalizations,
+        bundleLocalizations: [String],
         preferredLanguages: [String] = Locale.preferredLanguages
     ) -> YoinCJKScript {
         guard self == .appDefault else { return self }
@@ -56,11 +64,71 @@ enum YoinCJKScript: String, Hashable, Sendable {
         return nil
     }
 
-    /// Detects the best CJK script for song lyrics, translations, or metadata.
+    private struct ShortDetectKey: Hashable, Sendable {
+        let lines: [String]
+        let resolvedFallback: YoinCJKScript
+        let nonJapaneseFallback: YoinCJKScript
+    }
+
+    private struct DetectCacheState: Sendable {
+        var shortEntries: [ShortDetectKey: YoinCJKScript] = [:]
+        /// Maps a Han sample string to +1 (simplified), -1 (traditional), or 0 (tie).
+        var hanTransformEntries: [String: Int8] = [:]
+    }
+
+    private static let detectCache = OSAllocatedUnfairLock<DetectCacheState>(initialState: DetectCacheState())
+    private static let maxDetectCacheEntries = 512
+    private static let maxShortCacheUTF8Bytes = 512
+
+    /// Clears internal `detect` caches (for unit tests).
+    static func clearDetectCache() {
+        detectCache.withLock {
+            $0.shortEntries.removeAll(keepingCapacity: false)
+            $0.hanTransformEntries.removeAll(keepingCapacity: false)
+        }
+    }
+
+    /// Current entry counts of the internal `detect` caches (for unit tests).
+    static func detectCacheCounts() -> (short: Int, hanTransform: Int) {
+        detectCache.withLock { ($0.shortEntries.count, $0.hanTransformEntries.count) }
+    }
+
+    private static func resolveNonJapaneseFallback(preferredLanguages: [String]) -> YoinCJKScript {
+        for lang in preferredLanguages {
+            if let matched = script(forLanguageTag: lang), matched != .japanese {
+                return matched
+            }
+        }
+        return .simplifiedChinese
+    }
+
+    private static let cachedNonJapaneseFallback: YoinCJKScript = resolveNonJapaneseFallback(
+        preferredLanguages: Locale.preferredLanguages
+    )
+
+    /// Detects the best CJK script for song lyrics, translations, or metadata (fast path with default locale).
+    static func detect(
+        for text: String,
+        fallback: YoinCJKScript = .appDefault
+    ) -> YoinCJKScript {
+        detectCore(forLines: [text], resolvedFallback: fallback.resolved(),
+                   nonJapaneseFallback: cachedNonJapaneseFallback)
+    }
+
+    /// Detects the best CJK script across multiple lines (fast path with default locale).
+    static func detect(
+        forLines lines: [String],
+        fallback: YoinCJKScript = .appDefault
+    ) -> YoinCJKScript {
+        detectCore(forLines: lines, resolvedFallback: fallback.resolved(),
+                   nonJapaneseFallback: cachedNonJapaneseFallback)
+    }
+
+    /// Detects the best CJK script for song lyrics, translations, or metadata (explicit locale override).
     static func detect(
         for text: String,
         fallback: YoinCJKScript = .appDefault,
-        bundleLocalizations: [String] = Bundle.main.preferredLocalizations,
+        bundleLocalizations: [String],
         preferredLanguages: [String] = Locale.preferredLanguages
     ) -> YoinCJKScript {
         detect(forLines: [text], fallback: fallback,
@@ -68,15 +136,54 @@ enum YoinCJKScript: String, Hashable, Sendable {
                preferredLanguages: preferredLanguages)
     }
 
-    /// Detects the best CJK script across multiple lines (e.g. a full lyric sheet).
+    /// Detects the best CJK script across multiple lines (e.g. a full lyric sheet, explicit locale override).
     static func detect(
         forLines lines: [String],
         fallback: YoinCJKScript = .appDefault,
-        bundleLocalizations: [String] = Bundle.main.preferredLocalizations,
+        bundleLocalizations: [String],
         preferredLanguages: [String] = Locale.preferredLanguages
     ) -> YoinCJKScript {
         let resolvedFallback = fallback.resolved(bundleLocalizations: bundleLocalizations,
                                                  preferredLanguages: preferredLanguages)
+        let nonJa = resolveNonJapaneseFallback(preferredLanguages: preferredLanguages)
+        return detectCore(forLines: lines, resolvedFallback: resolvedFallback, nonJapaneseFallback: nonJa)
+    }
+
+    private static func detectCore(
+        forLines lines: [String],
+        resolvedFallback: YoinCJKScript,
+        nonJapaneseFallback: YoinCJKScript
+    ) -> YoinCJKScript {
+        var totalUTF8 = 0
+        for line in lines {
+            totalUTF8 += line.utf8.count
+            if totalUTF8 > maxShortCacheUTF8Bytes { break }
+        }
+        let shortKey: ShortDetectKey? = totalUTF8 <= maxShortCacheUTF8Bytes
+            ? ShortDetectKey(lines: lines, resolvedFallback: resolvedFallback, nonJapaneseFallback: nonJapaneseFallback)
+            : nil
+        if let shortKey, let hit = detectCache.withLock({ $0.shortEntries[shortKey] }) {
+            return hit
+        }
+
+        let result = computeDetect(forLines: lines, resolvedFallback: resolvedFallback,
+                                   nonJapaneseFallback: nonJapaneseFallback)
+        if let shortKey {
+            detectCache.withLock { state in
+                if state.shortEntries.count >= maxDetectCacheEntries {
+                    state.shortEntries.removeAll(keepingCapacity: true)
+                }
+                state.shortEntries[shortKey] = result
+            }
+        }
+        return result
+    }
+
+    private static func computeDetect(
+        forLines lines: [String],
+        resolvedFallback: YoinCJKScript,
+        nonJapaneseFallback: YoinCJKScript
+    ) -> YoinCJKScript {
         var kanaCount = 0
         var hanScalars: [Unicode.Scalar] = []
         hanScalars.reserveCapacity(128)
@@ -111,32 +218,42 @@ enum YoinCJKScript: String, Hashable, Sendable {
         guard hanCount > 0 else { return resolvedFallback }
 
         let sample = String(String.UnicodeScalarView(hanScalars))
-        let toSimplified = sample.applyingTransform(StringTransform("Traditional-Simplified"), reverse: false) ?? sample
-        let toTraditional = sample.applyingTransform(StringTransform("Simplified-Traditional"), reverse: false) ?? sample
+        let bias: Int8
+        if let cachedBias = detectCache.withLock({ $0.hanTransformEntries[sample] }) {
+            bias = cachedBias
+        } else {
+            let toSimplified = sample.applyingTransform(StringTransform("Traditional-Simplified"), reverse: false) ?? sample
+            let toTraditional = sample.applyingTransform(StringTransform("Simplified-Traditional"), reverse: false) ?? sample
 
-        var tradOnly = 0
-        var simpOnly = 0
-        let sampleChars = Array(sample)
-        let simpChars = Array(toSimplified)
-        let tradChars = Array(toTraditional)
-        for i in sampleChars.indices {
-            if i < simpChars.count, sampleChars[i] != simpChars[i] { tradOnly += 1 }
-            if i < tradChars.count, sampleChars[i] != tradChars[i] { simpOnly += 1 }
+            var tradOnly = 0
+            var simpOnly = 0
+            let sampleChars = Array(sample)
+            let simpChars = Array(toSimplified)
+            let tradChars = Array(toTraditional)
+            for i in sampleChars.indices {
+                if i < simpChars.count, sampleChars[i] != simpChars[i] { tradOnly += 1 }
+                if i < tradChars.count, sampleChars[i] != tradChars[i] { simpOnly += 1 }
+            }
+            if simpOnly > tradOnly { bias = 1 }
+            else if tradOnly > simpOnly { bias = -1 }
+            else { bias = 0 }
+
+            detectCache.withLock { state in
+                if state.hanTransformEntries.count >= maxDetectCacheEntries {
+                    state.hanTransformEntries.removeAll(keepingCapacity: true)
+                }
+                state.hanTransformEntries[sample] = bias
+            }
         }
 
-        if simpOnly > tradOnly { return .simplifiedChinese }
-        if tradOnly > simpOnly { return .traditionalChinese }
+        if bias > 0 { return .simplifiedChinese }
+        if bias < 0 { return .traditionalChinese }
         if kanaCount > 0 { return .japanese }
 
         // Multi-line Hanzi-only lyrics with zero Kana are Chinese even if fallback was Japanese.
         let nonEmptyLines = lines.reduce(0) { $0 + ($1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 1) }
         if resolvedFallback == .japanese, nonEmptyLines >= 4 {
-            for lang in preferredLanguages {
-                if let matched = script(forLanguageTag: lang), matched != .japanese {
-                    return matched
-                }
-            }
-            return .simplifiedChinese
+            return nonJapaneseFallback
         }
         return resolvedFallback
     }

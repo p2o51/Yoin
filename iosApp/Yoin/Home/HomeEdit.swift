@@ -734,21 +734,28 @@ struct HomeEditBlock<Content: View>: View {
 
 /// Reports a view's frame in [space] for the edit gestures' hit test and the drag's rows: as it changes, again
 /// when the view comes back on screen (its geometry unchanged, `onGeometryChange` stays quiet), and nil while
-/// it is off.
+/// it is off. Keeps the cached rect in a non-observed box so geometry updates never trigger SwiftUI body rebuilds.
 struct EditFrameReport: ViewModifier {
     var space: String
     /// The frame (nil: gone) and this view's own token.
     var report: (CGRect?, UUID) -> Void
-    @State private var last: CGRect?
+    @State private var box = FrameBox()
     @State private var token = UUID()
+
+    private final class FrameBox { var rect: CGRect? }
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: {
-                last = $0
-                report($0, token)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { rect in
+                if let prev = box.rect,
+                   abs(prev.minX - rect.minX) <= 0.5, abs(prev.minY - rect.minY) <= 0.5,
+                   abs(prev.width - rect.width) <= 0.5, abs(prev.height - rect.height) <= 0.5 {
+                    return
+                }
+                box.rect = rect
+                report(rect, token)
             }
-            .onAppear { if let last { report(last, token) } }
+            .onAppear { if let last = box.rect { report(last, token) } }
             .onDisappear { report(nil, token) }
     }
 }

@@ -58,6 +58,7 @@ final class CoverArtwork: @unchecked Sendable {
         var image: UIImage?
         var cardImage: UIImage?
         var colors: Colors?
+        @ObservationIgnored var imageMaxPixel = 0
         @ObservationIgnored var lastUse = Date.distantPast
     }
 
@@ -65,20 +66,48 @@ final class CoverArtwork: @unchecked Sendable {
         let image: UIImage
         let cardImage: UIImage?
         let colors: Colors?
+        let maxPixel: Int
         let fromDisk: Bool
     }
 
+    @MainActor
+    private final class InFlightLoad {
+        let task: Task<Void, Never>
+        var waiters = 0
+        let maxPixel: Int
+        let needCardImage: Bool
+
+        init(task: Task<Void, Never>, maxPixel: Int, needCardImage: Bool) {
+            self.task = task
+            self.maxPixel = maxPixel
+            self.needCardImage = needCardImage
+        }
+    }
+
+    static let gridMaxPixel = 320
+    static let defaultMaxPixel = 640
+
     private let slots = OSAllocatedUnfairLock<[String: Slot]>(initialState: [:])
-    @MainActor private var tasks: [String: Task<Void, Never>] = [:]
+    @MainActor private var tasks: [String: InFlightLoad] = [:]
+    @MainActor private var loadedImageCount = 0
     /// Decoded images kept in memory; older ones drop their image (the colors stay).
-    /// iPad displays 3–5× as many covers simultaneously, so keep a wider working set.
-    @MainActor private static let memoryLimit: Int = UIDevice.current.userInterfaceIdiom == .pad ? 360 : 160
-    private static let trimHysteresis = 32
+    /// Grid thumbnails decode at 320px (~400 KB RGBA each), so 600 on iPhone prevents scroll-back
+    /// eviction/re-decode thrashing while `didReceiveMemoryWarningNotification` trims immediately under pressure.
+    @MainActor private static let memoryLimit: Int = UIDevice.current.userInterfaceIdiom == .pad ? 700 : 600
+    private static let trimHysteresis = 48
     private static let cardImageSize = 48
     private static let cardBlurSigma: Double = 8
     private static let ciContext = CIContext(options: [.cacheIntermediates: false])
-    private static let decodeLimiter = DecodeLimiter(limit: 4)
+    /// Keep background ImageIO concurrency bounded to 2 so P-cores stay free for 120 Hz scroll.
+    private static let decodeLimiter = DecodeLimiter(limit: 2)
     private static let log = Logger(subsystem: "com.gpo.yoin", category: "covers")
+
+    init() {
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.trimMemory(targetLimit: 64) }
+        }
+    }
 
     private actor DecodeLimiter {
         private let limit: Int
@@ -141,20 +170,54 @@ final class CoverArtwork: @unchecked Sendable {
     /// Pre-blurred tiny cover for Home cards once loaded (tracked).
     func cardImage(_ ref: CoverRef) -> UIImage? { slot(ref).cardImage }
 
-    /// Loads the image (disk, else network) and its colors; no-op when it is in memory.
+    /// Loads the image (disk, else network) and its colors; no-op when already in memory at the requested resolution.
+    /// Only generates the pre-blurred Home `cardImage` when `needCardImage` is true so Library grid scrolls skip CoreImage blur.
     @MainActor
-    func load(_ ref: CoverRef) async {
+    func load(_ ref: CoverRef, maxPixel: Int = defaultMaxPixel, needCardImage: Bool = false) async {
+        guard !Task.isCancelled else { return }
         let slot = slot(ref)
         slot.lastUse = .now
-        if slot.image != nil && slot.cardImage != nil { return }
-        if let running = tasks[ref.key] { return await running.value }
-        let task = Task { @MainActor in
+        if let existing = slot.image, slot.imageMaxPixel >= maxPixel {
+            if !needCardImage || slot.cardImage != nil { return }
+            let card = await Task.detached(priority: .userInitiated) {
+                Self.makeCardImage(from: existing)
+            }.value
+            if slot.cardImage == nil { slot.cardImage = card }
+            return
+        }
+        if let running = tasks[ref.key] {
+            running.waiters += 1
+            await withTaskCancellationHandler {
+                await running.task.value
+            } onCancel: {
+                Task { @MainActor in
+                    running.waiters -= 1
+                    if running.waiters <= 0 { running.task.cancel() }
+                }
+            }
+            running.waiters = max(0, running.waiters - 1)
+            // If an earlier lower-res or non-card load finished, upgrade if caller still needs more.
+            if !Task.isCancelled, (slot.image == nil || slot.imageMaxPixel < maxPixel || (needCardImage && slot.cardImage == nil)) {
+                await load(ref, maxPixel: maxPixel, needCardImage: needCardImage)
+            }
+            return
+        }
+        let targetMaxPixel = max(maxPixel, slot.imageMaxPixel)
+        let innerTask = Task { @MainActor in
             defer { tasks[ref.key] = nil }
-            guard let result = await Self.fetch(ref) else { return }
+            guard !Task.isCancelled,
+                  let result = await Self.fetch(ref, maxPixel: targetMaxPixel, needCardImage: needCardImage),
+                  !Task.isCancelled else { return }
+            let hadImage = slot.image != nil
             let hadColors = slot.colors != nil
             let applyImage = {
-                slot.image = result.image
-                slot.cardImage = result.cardImage
+                if slot.image == nil || result.maxPixel >= slot.imageMaxPixel {
+                    slot.image = result.image
+                    slot.imageMaxPixel = result.maxPixel
+                }
+                if let card = result.cardImage {
+                    slot.cardImage = card
+                }
             }
             let applyColors = {
                 if slot.colors != result.colors {
@@ -176,20 +239,40 @@ final class CoverArtwork: @unchecked Sendable {
                     applyColors()
                 }
             }
+            if !hadImage && slot.image != nil {
+                loadedImageCount += 1
+            }
             trimMemory()
         }
-        tasks[ref.key] = task
-        await task.value
+        let entry = InFlightLoad(task: innerTask, maxPixel: targetMaxPixel, needCardImage: needCardImage)
+        entry.waiters = 1
+        tasks[ref.key] = entry
+        await withTaskCancellationHandler {
+            await innerTask.value
+        } onCancel: {
+            Task { @MainActor in
+                entry.waiters -= 1
+                if entry.waiters <= 0 { entry.task.cancel() }
+            }
+        }
+        entry.waiters = max(0, entry.waiters - 1)
     }
 
     @MainActor
-    private func trimMemory() {
+    private func trimMemory(targetLimit: Int? = nil) {
+        let limit = targetLimit ?? Self.memoryLimit
+        let threshold = targetLimit == nil ? limit + Self.trimHysteresis : limit
+        guard loadedImageCount > threshold else { return }
         let loaded = slots.withLock { $0.values.filter { $0.image != nil } }
-        guard loaded.count > Self.memoryLimit + Self.trimHysteresis else { return }
-        for s in loaded.sorted(by: { $0.lastUse < $1.lastUse }).prefix(loaded.count - Self.memoryLimit) {
+        loadedImageCount = loaded.count
+        guard loaded.count > threshold else { return }
+        let dropCount = loaded.count - limit
+        for s in loaded.sorted(by: { $0.lastUse < $1.lastUse }).prefix(dropCount) {
             s.image = nil
             s.cardImage = nil
+            s.imageMaxPixel = 0
         }
+        loadedImageCount = loaded.count - dropCount
     }
 
     // MARK: Fetch + decode (off the main thread)
@@ -215,14 +298,19 @@ final class CoverArtwork: @unchecked Sendable {
         return directory.appendingPathComponent(hash)
     }
 
-    private static func fetch(_ ref: CoverRef) async -> FetchResult? {
+    private static func fetch(_ ref: CoverRef, maxPixel: Int, needCardImage: Bool) async -> FetchResult? {
+        guard !Task.isCancelled else { return nil }
         let file = file(for: ref.key)
         let sidecar = file.appendingPathExtension("colors")
         await decodeLimiter.acquire()
+        if Task.isCancelled {
+            await decodeLimiter.release()
+            return nil
+        }
         let disk = await Task.detached(priority: .userInitiated, operation: { () -> FetchResult? in
             guard let data = try? Data(contentsOf: file),
-                  let image = decode(data, maxPixel: 640) else { return nil }
-            let card = makeCardImage(from: image)
+                  let image = decode(data, maxPixel: maxPixel) else { return nil }
+            let card = needCardImage ? makeCardImage(from: image) : nil
             var loadedColors = CoverColorDiskStore.shared.get(key: ref.key)
                 ?? (try? Data(contentsOf: sidecar)).flatMap(decodeColors)
             if loadedColors == nil, let computed = colors(of: image) {
@@ -232,13 +320,14 @@ final class CoverArtwork: @unchecked Sendable {
             if let loadedColors {
                 CoverColorDiskStore.shared.put(key: ref.key, colors: loadedColors)
             }
-            return FetchResult(image: image, cardImage: card, colors: loadedColors, fromDisk: true)
+            return FetchResult(image: image, cardImage: card, colors: loadedColors, maxPixel: maxPixel, fromDisk: true)
         }).value
         await decodeLimiter.release()
         if let disk {
             return disk
         }
 
+        guard !Task.isCancelled else { return nil }
         let body: Data
         do {
             let (data, response) = try await URLSession.shared.data(from: ref.url)
@@ -249,25 +338,31 @@ final class CoverArtwork: @unchecked Sendable {
             return nil
         }
 
+        guard !Task.isCancelled else { return nil }
         await decodeLimiter.acquire()
+        if Task.isCancelled {
+            await decodeLimiter.release()
+            return nil
+        }
         let decoded = await Task.detached(priority: .userInitiated) { () -> FetchResult? in
-            guard let image = decode(body, maxPixel: 640) else { return nil }
-            let card = makeCardImage(from: image)
+            guard let image = decode(body, maxPixel: maxPixel) else { return nil }
+            let card = needCardImage ? makeCardImage(from: image) : nil
             let computed = colors(of: image)
             try? body.write(to: file, options: .atomic)
             if let computed {
                 CoverColorDiskStore.shared.put(key: ref.key, colors: computed)
                 try? encodeColors(computed).write(to: sidecar, options: .atomic)
             }
-            return FetchResult(image: image, cardImage: card, colors: computed, fromDisk: false)
+            return FetchResult(image: image, cardImage: card, colors: computed, maxPixel: maxPixel, fromDisk: false)
         }.value
         await decodeLimiter.release()
         return decoded
     }
 
-    /// Downsampled decode (ImageIO thumbnail, orientation applied).
+    /// Downsampled decode (ImageIO thumbnail, orientation applied, prepared off-main for GPU display).
     static func decode(_ data: Data, maxPixel: Int) -> UIImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts as CFDictionary) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -275,7 +370,8 @@ final class CoverArtwork: @unchecked Sendable {
             kCGImageSourceThumbnailMaxPixelSize: maxPixel,
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: cg)
+        let img = UIImage(cgImage: cg)
+        return img.preparingForDisplay() ?? img
     }
 
     /// Pre-blurred 48x48 cover texture for Home cards, clamped so edges stay solid.
@@ -378,6 +474,7 @@ final class CoverArtwork: @unchecked Sendable {
 struct RemoteCover: View {
     var ref: CoverRef
     var placeholder: Color
+    var maxPixel: Int = CoverArtwork.defaultMaxPixel
 
     var body: some View {
         let image = CoverArtwork.shared.image(ref)
@@ -392,7 +489,7 @@ struct RemoteCover: View {
                 }
             }
             .clipped()
-        .task(id: ref.key) { await CoverArtwork.shared.load(ref) }
+        .task(id: ref.key) { await CoverArtwork.shared.load(ref, maxPixel: maxPixel) }
     }
 }
 
