@@ -739,6 +739,8 @@ longer rows (`AppleMusicMapper.song`).
   count as the build, `-Pyoin.buildNumber` overrides). **Bundle version**: jpackage refuses a version starting with 0,
   so the app is built as `packageVersion` 1.0.0 and `patchMacInfoPlist` writes `CFBundleShortVersionString` 0.8.0 and
   `CFBundleVersion` before `signMacApp` signs; the DMG path (`scripts/mac/release-dmg.sh`) uses the same task.
+  The same task copies `desktopApp/macos/zh-Hans.lproj/InfoPlist.strings` into the bundle, so the Apple Music and
+  Local Network prompts are in Chinese on a Chinese Mac (YOI-141).
 - **Open-source licenses** (`about/OssCatalog.kt`, the licenses window: components down the left, the chosen one's
   copyright, licenses, Maven modules with versions and every license text in full, selectable). From the dependency
   graph: Gradle `generateOssModules` walks `runtimeClasspath`, reads each module's POM `<licenses>` and writes

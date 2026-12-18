@@ -54,7 +54,6 @@ import com.gpo.yoin.desktop.res.signin_err_keychain_win
 import com.gpo.yoin.desktop.res.devices_current
 import com.gpo.yoin.desktop.res.devices_refresh
 import com.gpo.yoin.desktop.res.devices_spotify_empty
-import com.gpo.yoin.desktop.res.devices_spotify_note
 import com.gpo.yoin.desktop.res.devices_spotify_subtitle
 import com.gpo.yoin.desktop.res.devices_this_mac
 import com.gpo.yoin.desktop.res.devices_title

@@ -71,6 +71,7 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.shortcuts_lead_win
+import com.gpo.yoin.desktop.res.text_with_aside
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.edit_home
@@ -142,7 +143,6 @@ import com.gpo.yoin.desktop.res.kc_double_click
 import com.gpo.yoin.desktop.res.kc_right_click
 import com.gpo.yoin.desktop.res.kc_right_click_win
 import com.gpo.yoin.desktop.res.kc_hold_ring
-import com.gpo.yoin.desktop.res.kc_hold_heart
 import com.gpo.yoin.desktop.res.kc_hover
 import com.gpo.yoin.desktop.res.mouse_cover
 import com.gpo.yoin.desktop.res.mouse_rail_double
@@ -283,7 +283,7 @@ private fun ShortcutsSheet(app: YoinApp) {
         ),
         Res.string.sc_mouse to listOf(
             Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_cover, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win))),
-            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(Res.string.kc_hold_heart)), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
+            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win)) + " ♥"), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
             Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)), Shortcut(Res.string.sc_pick_lyrics, stringResource(Res.string.sc_pick_lyrics_keys)),
         ),
     )
@@ -354,11 +354,16 @@ private fun ShortcutsSheet(app: YoinApp) {
             val small = MaterialTheme.typography.bodySmall
             Text(stringResource(Res.string.shortcuts_footer), style = small, color = c.onSurfaceVariant)
             Kbd("↑"); Kbd("↓")
-            Text(stringResource(Res.string.shortcuts_move) + " ·", style = small, color = c.onSurfaceVariant)
+            // YOI-141: the hints are set apart by space, not " · ".
+            Text(stringResource(Res.string.shortcuts_move), style = small, color = c.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
             Kbd("→")
-            Text(stringResource(Res.string.shortcuts_submenu) + " ·", style = small, color = c.onSurfaceVariant)
+            Text(stringResource(Res.string.shortcuts_submenu), style = small, color = c.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
             Kbd(RETURN_KEY)
-            Text(stringResource(Res.string.shortcuts_choose) + " · " + stringResource(Res.string.shortcuts_type), style = small, color = c.onSurfaceVariant)
+            Text(stringResource(Res.string.shortcuts_choose), style = small, color = c.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(Res.string.shortcuts_type), style = small, color = c.onSurfaceVariant)
         }
     }
 }
@@ -564,7 +569,7 @@ private fun EditHomeSheet(app: YoinApp) {
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(stringResource(sectionTitle(section)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
                 val supporting = stringResource(sectionSupporting(section))
-                val line = if (section in HomeLayouts.DRAWN) supporting else supporting + " · " + stringResource(Res.string.edit_home_phone_only)
+                val line = if (section in HomeLayouts.DRAWN) supporting else stringResource(Res.string.text_with_aside, supporting, stringResource(Res.string.edit_home_phone_only))
                 Text(
                     line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                     maxLines = if (index != null) 1 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

@@ -227,7 +227,7 @@ class HomeEchoesUiTest {
                 frames(1200)
                 val section = texts(EchoesTags.SECTION)
                 assertTrue("December 5" in section, section)
-                assertTrue("2 years ago today · you wrote" in section && "Night Ferry" in section && "Note · 2024" in section, section)
+                assertTrue("2 years ago today, you wrote" in section && "Night Ferry" in section && "Note · 2024" in section, section)
                 assertTrue("Also today" in section && "Paper Boats" in section && "4 years ago" in section && "3 plays that day" in section, section)
                 // The phone's order: 回响 first, then Recently Played; Recently Added is off.
                 onNodeWithText("Recently Played").assertExists()
