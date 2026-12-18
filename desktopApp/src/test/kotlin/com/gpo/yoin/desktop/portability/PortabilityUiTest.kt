@@ -197,36 +197,15 @@ class PortabilityUiTest {
     }
 
     @Test
-    fun settingsSection_showsItsTipOnce() = modes { dark, mode ->
-        val app = app(tipShown = false)
+    fun settingsSection_rendersEntries() = modes { dark, mode ->
+        val app = app()
         runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
             mainClock.autoAdvance = false
             setContent { Harness(app, dark) { SettingsPage(app) } }
             until("the section") { has(PortabilityTags.SETTINGS_SECTION) }
             scrollTo(PortabilityTags.SETTINGS_SECTION)
-            until("the tip") { app.tip?.anchor == Anchors.SETTINGS_BACKUP }
             assertTrue(hasWords("Transfer Memories"))
-            shoot("port-settings-tip-$mode")
-            app.tip!!.onDismiss()
-            app.tip = null
-            frames()
-            assertTrue(app.store.data.value.settings.backupTipShown)
             shoot("port-settings-$mode")
-        }
-    }
-
-    @Test
-    fun tip_waitsUntilTheSectionIsOnScreen() {
-        val app = app(tipShown = false)
-        // A short window: the section starts below the fold.
-        runDesktopComposeUiTest((W * SCALE).toInt(), (SHORT * SCALE).toInt()) {
-            mainClock.autoAdvance = false
-            setContent { Harness(app, dark = false) { SettingsPage(app) } }
-            until("the section") { has(PortabilityTags.SETTINGS_SECTION) }
-            frames(1500)
-            assertNull(app.tip, "no tip while the section is below the fold")
-            scrollTo(PortabilityTags.SETTINGS_SECTION)
-            until("the tip") { app.tip?.anchor == Anchors.SETTINGS_BACKUP }
         }
     }
 

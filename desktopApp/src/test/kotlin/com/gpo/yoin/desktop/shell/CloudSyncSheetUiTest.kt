@@ -157,16 +157,14 @@ class CloudSyncSheetUiTest {
         setContent { Harness(dark = false) { CloudSyncSheet(app, sync) } }
         frames()
         onNodeWithText("Cloud sync").assertExists()
-        onNodeWithText("What you get").assertExists()
         onNodeWithText("Storage and privacy").assertExists()
         onNodeWithTag(CloudSyncTags.TURN_ON).assertExists()
-        // YOI-81: What syncs says what the Mac's adapters sync (MacSyncKinds): album scores, reviews, Home layout and
-        // Memory titles both ways; album About and the Memories' AI lines shown from the phone; the rest kept in Drive.
+        // YOI-81: What syncs says what the Mac's adapters sync (MacSyncKinds): album scores, reviews, Home layout,
+        // Memory titles and translation language both ways.
         onNodeWithText("Song and album ratings, album reviews").assertExists()
         onNodeWithText("Home layout").assertExists()
         onNodeWithText("Titles you give your Memories").assertExists()
-        onNodeWithText("From your phone, shown here").assertExists()
-        onNodeWithText("Lyric translations", substring = true).assertExists()
+        onNodeWithText("The language lyrics are translated into").assertExists()
         assertTrue(onAllNodes(hasText("Album ratings and reviews", substring = true)).fetchSemanticsNodes().isEmpty(), "the old line said they don't sync")
         shoot("sync-off-light")
 
@@ -239,6 +237,7 @@ class CloudSyncSheetUiTest {
         until("the browser opens") { synchronized(opened) { opened.isNotEmpty() } }
         app.handleOpenUri(FakeGoogleServer.follow(synchronized(opened) { opened.removeAt(0) }))
         until("sync on") { sync.state.value.phase == CloudSyncPhase.UpToDate && !sync.working.value }
+        frames()
         google.expireAccess()
         google.revoked = true
         onNodeWithTag(CloudSyncTags.SYNC_NOW).performClick()
@@ -270,7 +269,6 @@ class CloudSyncSheetUiTest {
         app.handleOpenUri(FakeGoogleServer.follow(synchronized(opened) { opened.single() }))
         until("sync on") { sync.state.value.phase == CloudSyncPhase.UpToDate && !sync.working.value }
         frames()
-        onNodeWithText("The language lyrics are translated into").assertExists()
         val tablet = sync.state.value.devices.first { !it.isThisDevice }
         val mac = sync.state.value.devices.first { it.isThisDevice }
         assertTrue(onAllNodes(hasTestTag(CloudSyncTags.removeDevice(mac.deviceId))).fetchSemanticsNodes().isEmpty(), "this device can't be removed")

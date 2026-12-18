@@ -148,7 +148,6 @@ class SpotifySheetsUiTest {
         onNodeWithText("Continue with Spotify").assertExists()
         onNodeWithText(SpotifyAuthConfig.redirectUri).assertExists()
         onNodeWithTag(SpotifyTags.CONTINUE).assertIsNotEnabled()
-        onNodeWithTag(SpotifyTags.NEED_CLIENT).assertExists()
         shoot("spotify-add-empty-light")
         onNodeWithTag(SpotifyTags.CLIENT_ID).performTextInput("client-123")
         frames()
@@ -208,7 +207,7 @@ class SpotifySheetsUiTest {
                 until("devices") { spotify.devices.value.loaded }
                 frames()
                 onNodeWithTag(SpotifyTags.device("dev-mac")).assertExists()
-                onNodeWithText(if (com.gpo.yoin.desktop.DesktopOs.isMac) "This Mac · Current device" else "This PC · Current device").assertExists()
+                onNodeWithText(if (com.gpo.yoin.desktop.DesktopOs.isMac) "This Mac" else "This PC").assertExists()
                 onNodeWithText("Kitchen").assertExists()
                 // The Spotify app on this Mac is there: no Open Spotify.
                 assertTrue(onAllNodes(androidx.compose.ui.test.hasTestTag(SpotifyTags.OPEN_SPOTIFY)).fetchSemanticsNodes().isEmpty())

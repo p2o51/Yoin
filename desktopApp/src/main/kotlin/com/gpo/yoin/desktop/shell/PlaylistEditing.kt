@@ -42,7 +42,6 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
-import com.gpo.yoin.desktop.res.playlist_name_label
 import com.gpo.yoin.desktop.res.playlist_rename_confirm
 import com.gpo.yoin.desktop.res.playlist_rename_title
 import kotlinx.coroutines.delay
@@ -104,7 +103,6 @@ fun RenamePlaylistPopover(app: YoinApp, p: Popover.RenamePlaylist, anchor: Rect,
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text(stringResource(Res.string.playlist_name_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
             var focused by remember { mutableStateOf(false) }
             Box(
                 Modifier.fillMaxWidth().height(44.dp).clip(YoinShapeTokens.Medium).background(c.surfaceContainerHighest)

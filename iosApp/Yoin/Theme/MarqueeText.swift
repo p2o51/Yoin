@@ -1,6 +1,53 @@
 import SwiftUI
 import YoinShared
 
+/// Shared scroll-active gate injected into Home / Library scroll views so overflowing `MarqueeText`
+/// instances pause during active drag/deceleration or programmatic scroll without invalidating the parent view's `body`.
+@MainActor
+@Observable
+final class MarqueeScrollGate {
+    var scrolling = false
+    @ObservationIgnored private var idleTask: Task<Void, Never>?
+
+    func noteScrollActivity() {
+        if !scrolling { scrolling = true }
+        idleTask?.cancel()
+        idleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            self.idleTask = nil
+            if self.scrolling { self.scrolling = false }
+        }
+    }
+
+    func setScrolling(_ active: Bool) {
+        idleTask?.cancel()
+        idleTask = nil
+        if scrolling != active { scrolling = active }
+    }
+}
+
+private struct MarqueePausedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct MarqueeScrollGateKey: EnvironmentKey {
+    static let defaultValue: MarqueeScrollGate? = nil
+}
+
+extension EnvironmentValues {
+    /// Pauses descendant `MarqueeText` timelines while their surface is obscured (Now Playing, Search, sheets).
+    var marqueePaused: Bool {
+        get { self[MarqueePausedKey.self] }
+        set { self[MarqueePausedKey.self] = newValue }
+    }
+
+    var marqueeScrollGate: MarqueeScrollGate? {
+        get { self[MarqueeScrollGateKey.self] }
+        set { self[MarqueeScrollGateKey.self] = newValue }
+    }
+}
+
 /// One line that scrolls when it doesn't fit (Compose basicMarquee, as Android's Now Playing pill sets
 /// it): still for [initialDelay], then it travels left at [velocity] with a copy following a third of
 /// the box behind, rests [repeatDelay] each time the copy arrives, and goes on — forever. Text that fits
@@ -24,53 +71,158 @@ struct MarqueeText: View {
     /// rests between laps), as Compose's `marqueeFade` draws them.
     var easedFade = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var box: CGFloat = 0
-    @State private var natural: CGFloat = 0
-    @State private var start = Date()
+    @Environment(\.marqueePaused) private var envPaused
+    @Environment(\.marqueeScrollGate) private var scrollGate
+    /// Non-observed measurement box so non-overflowing titles (~70% of cells) never trigger
+    /// a second `body` + `AttributeGraph` layout pass after initial geometry measurement.
+    @State private var measure = MeasureBox()
+    @State private var overflowSize: OverflowSize? = nil
+    @State private var isScrollVisible = true
+    @State private var scrollingLap = false
+    @State private var hasMoved = false
+    @State private var lapStart = Date()
+
+    private final class MeasureBox {
+        var box: CGFloat = 0
+        var natural: CGFloat = 0
+    }
+
+    private struct OverflowSize: Equatable {
+        var box: CGFloat
+        var natural: CGFloat
+    }
+
+    private struct CycleKey: Equatable {
+        var active: Bool
+        var text: String
+        var tagCount: Int
+        var boxQ: Int
+        var naturalQ: Int
+    }
+
+    private func syncOverflow() {
+        let b = measure.box, n = measure.natural
+        let next: OverflowSize? = (n > b + 0.5 && b > 0)
+            ? OverflowSize(box: b.rounded(), natural: n.rounded())
+            : nil
+        if next != overflowSize { overflowSize = next }
+    }
 
     var body: some View {
-        let overflow = natural > box + 0.5 && box > 0
+        let overflow = overflowSize != nil
+        let box = overflowSize?.box ?? 0
+        let natural = overflowSize?.natural ?? 0
+        // Only read the scroll gate when this text actually overflows, so non-overflowing titles
+        // never subscribe to scroll phase changes.
+        let scrollActive = overflow ? (scrollGate?.scrolling ?? false) : false
+        let active = Self.isActive(overflow: overflow, reduceMotion: reduceMotion, paused: paused,
+                                   envPaused: envPaused, scrollVisible: isScrollVisible, scrolling: scrollActive)
+        let cycleKey = CycleKey(active: active, text: text, tagCount: tags.count,
+                                boxQ: Int(box), naturalQ: Int(natural))
         // Sized as a one-line Text is (its own width, no more than the room), so a frame read from it is
         // the words' (Now Playing's title morph); the full width is measured behind it.
+        // When not actively running a marquee, this primary `line` renders directly (avoiding a 3rd duplicate Text).
         line
             .lineLimit(1)
-            .hidden()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { box = $0 }
-            .background(alignment: .leading) {
-                line.lineLimit(1).fixedSize().hidden()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
-            }
-            .overlay(alignment: .leading) {
-                if overflow && !reduceMotion && !paused {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
-                        let t = ctx.date.timeIntervalSince(start)
-                        let x = Self.offset(at: t, natural: natural, box: box,
-                                            velocity: velocity, initialDelay: initialDelay, repeatDelay: repeatDelay)
-                        HStack(spacing: Self.spacing(box)) { line.fixedSize(); line.fixedSize() }
-                            .offset(x: x)
-                            .frame(width: box, alignment: .leading)
-                            .clipped()
-                            .mask {
-                                if edgeFade > 0 {
-                                    LinearGradient(
-                                        stops: easedFade
-                                            ? Self.easedEdgeStops(width: box, edgeFade: edgeFade, moving: t > initialDelay)
-                                            : Self.edgeMaskStops(width: box, edgeFade: edgeFade, scrollOffset: x),
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                } else {
-                                    Color.white
-                                }
-                            }
-                    }
-                } else {
-                    line.lineLimit(1).frame(width: box, alignment: .leading)
+            .opacity(active ? 0 : 1)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                if abs(w - measure.box) > 0.5 {
+                    measure.box = w
+                    syncOverflow()
                 }
             }
-            .onChange(of: text) { _, _ in start = Date() }
+            .background(alignment: .leading) {
+                line.lineLimit(1).fixedSize().hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                        if abs(w - measure.natural) > 0.5 {
+                            measure.natural = w
+                            syncOverflow()
+                        }
+                    }
+            }
+            .overlay(alignment: .leading) {
+                if active {
+                    if scrollingLap {
+                        let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
+                        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
+                            let elapsed = max(0, ctx.date.timeIntervalSince(lapStart))
+                            let x = moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0
+                            marqueeStrip(box: box, offset: x, moving: true)
+                        }
+                    } else {
+                        // Resting during initialDelay / repeatDelay: identical faded edge, zero 30 Hz ticks.
+                        marqueeStrip(box: box, offset: 0, moving: hasMoved)
+                    }
+                }
+            }
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if visible != isScrollVisible { isScrollVisible = visible }
+            }
+            .task(id: cycleKey) {
+                scrollingLap = false
+                hasMoved = false
+                guard cycleKey.active else { return }
+                let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
+                guard moving > 0.01 else { return }
+                if initialDelay > 0 {
+                    try? await Task.sleep(for: .seconds(initialDelay))
+                }
+                while !Task.isCancelled {
+                    hasMoved = true
+                    lapStart = Date()
+                    scrollingLap = true
+                    try? await Task.sleep(for: .seconds(moving))
+                    guard !Task.isCancelled else { break }
+                    scrollingLap = false
+                    if repeatDelay > 0 {
+                        try? await Task.sleep(for: .seconds(repeatDelay))
+                    }
+                }
+                scrollingLap = false
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(([text] + tags).joined(separator: ", "))
+    }
+
+    @ViewBuilder
+    private func marqueeStrip(box: CGFloat, offset x: CGFloat, moving: Bool) -> some View {
+        let content = Group {
+            if scrollingLap {
+                HStack(spacing: Self.spacing(box)) { line.fixedSize(); line.fixedSize() }
+                    .offset(x: x)
+            } else {
+                line.fixedSize()
+            }
+        }
+        .frame(width: box, alignment: .leading)
+        .clipped()
+
+        if edgeFade > 0 {
+            content.mask {
+                LinearGradient(
+                    stops: easedFade
+                        ? Self.easedEdgeStops(width: box, edgeFade: edgeFade, moving: moving)
+                        : Self.edgeMaskStops(width: box, edgeFade: edgeFade, scrollOffset: x),
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            }
+        } else {
+            content
+        }
+    }
+
+    /// Whether a marquee should actively run its rest/scroll cycle and edge fade.
+    static func isActive(overflow: Bool, reduceMotion: Bool, paused: Bool,
+                         envPaused: Bool, scrollVisible: Bool, scrolling: Bool) -> Bool {
+        overflow && !reduceMotion && !paused && !envPaused && scrollVisible && !scrolling
+    }
+
+    /// Duration in seconds of one active scroll lap (`travel / velocity`).
+    static func lapDuration(natural: CGFloat, box: CGFloat, velocity: CGFloat) -> Double {
+        let travel = natural + spacing(box)
+        guard travel > 0, velocity > 0 else { return 0 }
+        return Double(travel / velocity)
     }
 
     @ViewBuilder private var line: some View {

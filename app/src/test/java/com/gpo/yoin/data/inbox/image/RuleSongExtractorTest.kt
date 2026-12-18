@@ -144,8 +144,11 @@ class RuleSongExtractorTest {
     }
 
     @Test
-    fun should_sendAtMostFive_when_textNamesMany() {
-        val many = lines(*Array(9) { "《第${"一二三四五六七八九"[it]}首歌》" })
+    fun should_sendEveryName_upToTwelve_when_textNamesMany() {
+        val nine = lines(*Array(9) { "《第${"一二三四五六七八九"[it]}首歌》" })
+        assertEquals(9, RuleSongExtractor.extract(nine).size)
+        val many = lines(*Array(15) { "《Song ${'A' + it}》" })
+        assertEquals(12, CombinedExtractor.MAX_CANDIDATES)
         assertEquals(CombinedExtractor.MAX_CANDIDATES, RuleSongExtractor.extract(many).size)
     }
 

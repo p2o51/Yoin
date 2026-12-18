@@ -84,7 +84,6 @@ import com.gpo.yoin.desktop.res.filter_songs
 import com.gpo.yoin.desktop.res.kind_album
 import com.gpo.yoin.desktop.res.kind_artist
 import com.gpo.yoin.desktop.res.mention_in_account
-import com.gpo.yoin.desktop.res.mention_open
 import com.gpo.yoin.desktop.shell.TIP_DELAY_MS
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteBlock
@@ -413,10 +412,12 @@ fun MentionPeekCard(mention: NoteMention, artworkUrl: String?, account: String?,
             )
             val second = listOfNotNull(if (mention.kind == MentionKind.Track) null else kind, mention.artist?.takeIf { it.isNotBlank() }).joinToString(" · ")
             if (second.isNotEmpty()) Text(second, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (account != null) stringResource(Res.string.mention_in_account, account) else stringResource(Res.string.mention_open, mention.title),
-                style = MaterialTheme.typography.labelSmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            if (account != null) {
+                Text(
+                    stringResource(Res.string.mention_in_account, account),
+                    style = MaterialTheme.typography.labelSmall, color = c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

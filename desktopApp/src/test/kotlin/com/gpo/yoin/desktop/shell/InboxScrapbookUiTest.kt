@@ -21,10 +21,17 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.app.Route
+import com.gpo.yoin.desktop.app.inboxImageSearch
+import com.gpo.yoin.desktop.app.inboxImageStick
+import com.gpo.yoin.desktop.pages.inboxSearchHits
+import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.ClipboardThing
 import com.gpo.yoin.desktop.app.PictureTextReader
 import com.gpo.yoin.desktop.app.YoinApp
@@ -249,7 +256,10 @@ class InboxScrapbookUiTest {
 
     private fun YoinApp.picture() = store.data.value.inbox.single { it.isImage && it.image!!.screenshot }
 
-    /** Off the Mac (Windows): no words read; the picture's search is the way to its songs. */
+    /**
+     * Off the Mac (Windows): no words read. The picture's field is Yoin's one Search (YOI-97): what is typed there opens
+     * the Search page; the songs put on it (here through the API) play, save, go into a playlist and tear off.
+     */
     @Test
     fun scrapbookPicturesAndFindingTheirSongs() {
         for (dark in listOf(false, true)) {
@@ -283,23 +293,37 @@ class InboxScrapbookUiTest {
                 until("its print") { exists(InboxTags.row(picture.id)) }
                 cleanShot("inbox-scrapbook-$mode", app)
 
-                // Opened in place: search the account in use, stick two, save the first, tear off the second.
+                // Opened in place: its field hands the words to Search (no results of its own here).
                 click(InboxTags.expand(picture.id))
                 until("the opened picture") { exists(InboxTags.pictureField(picture.id)) }
                 onNodeWithTag(InboxTags.pictureField(picture.id), useUnmergedTree = true).performTextInput("Night Ferry")
                 click(InboxTags.pictureSearch(picture.id))
-                until("the hits") { exists(InboxTags.pictureStick(picture.id, 1)) }
-                click(InboxTags.pictureStick(picture.id, 0))
-                until("one stuck") { app.picture().image!!.stuck.size == 1 }
-                click(InboxTags.pictureStick(picture.id, 1))
+                until("Search, searching it") { app.nav.current == Route.Search("Night Ferry") && app.searchQuery == "Night Ferry" }
+                assertFalse(exists(InboxTags.pictureStick(picture.id, 0)), "no hits in place")
+                // Two songs on it, save the first, tear off the second.
+                runBlocking { app.inboxImageSearch("Night Ferry")!!.take(2).forEach { app.inboxImageStick(picture.id, it) } }
                 until("two stuck") { app.picture().image!!.stuck.size == 2 }
                 val (first, second) = app.picture().image!!.songs
                 assertEquals("Night Ferry", first.title)
                 assertEquals("nav", first.accountId)
+                until("their rows") { exists(InboxTags.pictureSave(picture.id, first.key)) }
                 click(InboxTags.pictureSave(picture.id, first.key))
                 until("starred on the server") { home.writes.any { it.endpoint == "star" && it.id == first.mediaId } }
                 until("saved") { app.picture().image!!.songs.first().saved }
                 cleanShot("inbox-picture-search-$mode", app)
+                // 全部收进歌单 (YOI-97): the songs found, in the Add to playlist popover under the key.
+                click(InboxTags.pictureAddAll(picture.id))
+                until("the playlist popover") { (app.popover as? Popover.AddToPlaylist)?.anchor == Anchors.INBOX_PICTURE_ADD_ALL }
+                val adding = (app.popover as Popover.AddToPlaylist).target
+                assertEquals(listOf(first.mediaId, second.mediaId), runBlocking { adding.load() }.map { it.track.id })
+                frames(600)
+                assertTrue(!exists(PlaylistTags.NOTE), "nothing left out: no line under the header")
+                shot("inbox-picture-add-all-$mode", this)
+                // Songs left out are said in the popover, under its header (a snack as it opens went unseen).
+                app.popover = Popover.AddToPlaylist(adding.copy(note = "1 song isn't in this account and won't be added"), Anchors.INBOX_PICTURE_ADD_ALL)
+                until("the line under the header") { exists(PlaylistTags.NOTE) }
+                app.popover = null
+                frames(400)
                 click(InboxTags.pictureTear(picture.id, second.key))
                 until("torn off") { app.picture().image!!.stuck.map { it.key } == listOf(first.key) }
                 // The Undo puts it back where it was.
@@ -367,6 +391,14 @@ class InboxScrapbookUiTest {
                 assertEquals("al-0000-2", found.mediaId)
                 cleanShot("inbox-scrapbook-read-$mode", app)
 
+                // Search finds the screenshot by the words read in it (YOI-97), not the photo; the Inbox's own field
+                // doesn't narrow the scrapbook (it is for adding).
+                assertEquals(listOf(picture.id), inboxSearchHits(app.store.data.value.inbox, "late bus").map { it.id })
+                onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextInput("late bus")
+                frames(600)
+                assertTrue(exists(InboxTags.row(photoEntry.id)) && exists(InboxTags.row(picture.id)), "the scrapbook stays whole")
+                onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextClearance()
+
                 // Opened: the three sections; Paper Moon confirmed; Glass Harbor searched for.
                 click(InboxTags.expand(picture.id))
                 until("the opened picture") { exists(InboxTags.pictureWords(picture.id)) }
@@ -376,8 +408,12 @@ class InboxScrapbookUiTest {
                 until("confirmed") { app.picture().image!!.stuck.size == 2 }
                 frames(400) // the section it was in folds away first
                 val unfound = image.songs.single { it.verdict == ImageVerdict.NotFound }
+                // Search for it (the phone's 改): its songs under it, in place, to stick the right one on; none here, so
+                // the words go to Search instead.
                 click(InboxTags.pictureFind(picture.id, unfound.key))
-                until("searched") { exists(InboxTags.pictureField(picture.id)) && onNodeWithText("No songs found").let { runCatching { it.fetchSemanticsNode() }.isSuccess } }
+                until("searched") { exists(InboxTags.pictureLibrary(picture.id)) && onNodeWithText("No songs found").let { runCatching { it.fetchSemanticsNode() }.isSuccess } }
+                click(InboxTags.pictureFind(picture.id, unfound.key))
+                until("closed") { !exists(InboxTags.pictureLibrary(picture.id)) }
 
                 // 选词: two words picked join into the search.
                 frames(300)
@@ -391,14 +427,14 @@ class InboxScrapbookUiTest {
                 frames(100)
                 click(InboxTags.tile(picture.id, moon))
                 until("joined") { runCatching { onNodeWithText("Paper Moon", useUnmergedTree = true).fetchSemanticsNode() }.isSuccess }
-                // One field while picking, as on the phone: the picker's, with the two ways out under it.
+                // One field while picking, as on the phone: the picker's, Search Google under it; its search key is
+                // Yoin's one Search (YOI-97).
                 assertFalse(exists(InboxTags.pictureField(picture.id)))
                 assertEquals(1, onAllNodesWithTag(InboxTags.pictureGoogle(picture.id), useUnmergedTree = true).fetchSemanticsNodes().size)
-                assertEquals(1, onAllNodesWithTag(InboxTags.pictureLibrary(picture.id), useUnmergedTree = true).fetchSemanticsNodes().size)
-                click(InboxTags.tilesSearch(picture.id))
-                // Its hit (already on the picture: a tick, not That's it) under the song's own row.
-                until("its hit") { onAllNodesWithText("Mara Vell · Low Tide", useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+                assertFalse(exists(InboxTags.pictureLibrary(picture.id)))
                 cleanShot("inbox-picture-words-$mode", app)
+                click(InboxTags.tilesSearch(picture.id))
+                until("Search, searching the words") { app.nav.current == Route.Search("Paper Moon") && app.searchQuery == "Paper Moon" }
 
                 // ⋯ › Clear what was read: words and songs go; Read again brings them back.
                 click(InboxTags.pictureMore(picture.id))

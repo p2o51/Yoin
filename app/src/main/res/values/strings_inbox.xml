@@ -24,6 +24,7 @@
     <string name="inbox_source_shared">Shared from %1$s</string>
     <string name="inbox_source_link">%1$s link</string>
 
+    <string name="inbox_time_now">Just now</string>
     <string name="inbox_time_minutes">%1$d min ago</string>
     <string name="inbox_time_hours">%1$d h ago</string>
     <string name="inbox_time_yesterday">Yesterday</string>

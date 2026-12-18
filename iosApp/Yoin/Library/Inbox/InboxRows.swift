@@ -5,7 +5,6 @@ import YoinShared
 enum InboxCopy {
     static var tab: String { String(localized: "inbox.tab", defaultValue: "Inbox") }
     static var empty: String { String(localized: "inbox.empty", defaultValue: "Any song you want to hear can wait here") }
-    static var addFab: String { String(localized: "inbox.add_fab", defaultValue: "Add") }
     static var addToLibrary: String { String(localized: "inbox.add_to_library", defaultValue: "Add to Library") }
     static var addedToLibrary: String { String(localized: "inbox.added_to_library", defaultValue: "Added to Library") }
     static var notFound: String { String(localized: "inbox.match.not_found", defaultValue: "Not found. Tap to search again") }
@@ -29,6 +28,7 @@ enum InboxCopy {
         case .album: albumKind
         case .playlist: playlistKind
         case .artist: artistKind
+        case .image: InboxImageCopy.kind
         }
     }
 
@@ -47,6 +47,8 @@ enum InboxCopy {
         case .added: String(localized: "inbox.source.added", defaultValue: "Added in Yoin")
         case .text: String(localized: "inbox.source.text", defaultValue: "From text")
         case .file: service.map(InboxOriginalCopy.fileFrom) ?? InboxOriginalCopy.file
+        case .picked: InboxImageCopy.picked
+        case .pasted: InboxImageCopy.pasted
         }
     }
 
@@ -61,6 +63,8 @@ enum InboxCopy {
         case .added: "add"
         case .text: "article"
         case .file: "music_note"
+        case .picked: "image"
+        case .pasted: "copy"
         }
     }
 
@@ -385,7 +389,8 @@ enum InboxCovers {
 struct InboxCover: View {
     var kind: InboxKind
     var palette: CoverPalette
-    var size: CGFloat
+    /// Nil: as wide as it is given, square (a scrapbook sticker).
+    var size: CGFloat?
     var stroke: Color
 
     var body: some View {
@@ -393,6 +398,7 @@ struct InboxCover: View {
         let shape = LibraryCoverShape(round: kind == .song || kind == .artist)
         Color.clear
             .frame(width: size, height: size)
+            .aspectRatio(1, contentMode: .fit)
             .overlay { CoverArt(palette: palette, cornerRadius: 0, seed: 0) }
             .clipShape(shape)
             .overlay { shape.strokeBorder(stroke.opacity(0.08), lineWidth: 0.5) }

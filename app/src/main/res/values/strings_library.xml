@@ -52,6 +52,8 @@
     <string name="library_search_section_albums">Albums</string>
     <string name="library_search_section_songs">Songs</string>
     <string name="library_search_section_playlists">Playlists</string>
+    <!-- YOI-97: the Inbox is searched with everything else; its entries a section of All, a picture by its words. -->
+    <string name="library_search_section_inbox">Inbox</string>
     <string name="library_search_filter_all">All</string>
     <string name="library_search_filter_memories">Memories</string>
     <string name="library_search_show_all">Show all</string>

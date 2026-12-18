@@ -65,10 +65,6 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.edit_home
-import com.gpo.yoin.desktop.res.greeting_afternoon
-import com.gpo.yoin.desktop.res.greeting_evening
-import com.gpo.yoin.desktop.res.greeting_morning
-import com.gpo.yoin.desktop.res.greeting_night
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.nav_forward
 import com.gpo.yoin.desktop.res.nav_home
@@ -79,7 +75,6 @@ import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.settings_add_account
 import com.gpo.yoin.desktop.res.shortcuts
 import com.gpo.yoin.symbols.YoinSymbols
-import java.time.LocalTime
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
@@ -120,14 +115,6 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (m.showGreeting) {
-                Text(
-                    greeting(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-            }
             RoundKey(YoinSymbols.Keyboard, stringResource(Res.string.shortcuts), { app.overlay = Overlay.Shortcuts }, keys = "?")
             RoundKey(YoinSymbols.Settings, stringResource(Res.string.settings), { app.nav.go(Route.Settings) }, keys = "$CMD ,", selected = app.nav.current == Route.Settings, fire = ClickFire.Press)
             AccountAvatar(app)
@@ -138,19 +125,6 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
 /** Test tags of the top row. */
 object TitleTags {
     const val HOME = "title.home"
-}
-
-@Composable
-private fun greeting(): String {
-    val h = LocalTime.now().hour
-    return stringResource(
-        when (h) {
-            in 5..11 -> Res.string.greeting_morning
-            in 12..17 -> Res.string.greeting_afternoon
-            in 18..22 -> Res.string.greeting_evening
-            else -> Res.string.greeting_night
-        },
-    )
 }
 
 @Composable

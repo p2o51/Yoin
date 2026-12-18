@@ -27,15 +27,14 @@ object Anchors {
     const val ALBUM_REVIEW = "album.review"
     const val ALBUM_SCRAP_REVIEW = "album.scrap.review"
 
-    /** Library's sort key (its menu hangs under it) and the filter row (the one-time tip rings it). */
+    /** Library's sort key (its menu hangs under it). */
     const val LIBRARY_SORT = "library.sort"
-    const val LIBRARY_CHIPS = "library.chips"
-
-    /** Settings' Backup and migration rows (their one-time tip rings them). */
-    const val SETTINGS_BACKUP = "settings.backup"
 
     /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
     const val INBOX_PICTURE_MORE = "inbox.picture.more"
+
+    /** An opened Inbox picture's Add all to a playlist key (the Add to playlist popover hangs under it). */
+    const val INBOX_PICTURE_ADD_ALL = "inbox.picture.addAll"
 
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
@@ -109,14 +108,16 @@ data class PlaylistTarget(
     val subtitle: String,
     val coverUrl: String?,
     val single: TrackItem?,
+    /** A short line under the header, said by whoever opened it (an Inbox picture's Add all: songs left out). */
+    val note: String? = null,
     val load: suspend () -> List<TrackItem>,
 ) {
     companion object {
         fun of(item: TrackItem) = PlaylistTarget(
             item.track.title,
             listOfNotNull(item.track.title, item.track.artist.ifBlank { null }).joinToString(" · "),
-            item.track.coverUrl, item, { listOf(item) },
-        )
+            item.track.coverUrl, item,
+        ) { listOf(item) }
     }
 }
 
@@ -149,22 +150,14 @@ data class Snack(
     val id: Long = System.nanoTime(),
     /** How long it shows; null = the usual 4 s (6 s with an action). */
     val holdMs: Long? = null,
+    /** A score badge in the cover's place (D8: a rating's toast is the badge and the song's title). */
+    val badge: ScoreBadge? = null,
 ) {
     val showMs: Long get() = holdMs ?: if (action != null) 6_000L else 4_000L
 }
 
-/** A first-run rich tip, anchored to what it explains (a ring on it). */
-data class RichTipSpec(
-    val anchor: String,
-    val eyebrow: String,
-    val title: String,
-    val rows: List<Pair<String, String>>,
-    val footer: String,
-    val gotIt: String,
-    /** The ring's height when the anchor is only the first row (the tip rings the first rows). */
-    val ringRows: Int = 3,
-    val onDismiss: () -> Unit = {},
-)
+/** A toast's score badge: the score cookie with [score]; null draws the empty (unrated) mould. */
+data class ScoreBadge(val score: Float?)
 
 /** A key the open surface may take (from AWT's dispatch, before Compose; [com.gpo.yoin.desktop.shell.handleShortcut]). */
 enum class PopKey { UP, DOWN, LEFT, RIGHT, HOME, END, ENTER, CMD_ENTER, SPACE, ESCAPE, TAB, SHIFT_TAB, CHAR }

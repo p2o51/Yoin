@@ -57,6 +57,7 @@ struct PhoneShell: View {
         ZStack(alignment: .bottom) {
             NavigationStack(path: $model.path) {
                 SectionContent()
+                    .modifier(ShellMarqueePause())
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(for: Route.self) { route in
                         switch route {
@@ -159,6 +160,18 @@ struct PhoneShell: View {
                 npResident = false
                 if model.npExpanded { model.setNowPlaying(expanded: false) }
             }
+        }
+        // Gently pre-warm hidden-resident `NowPlayingMorph` once settled post-launch so even the
+        // very first tap to open Now Playing morphs immediately at 120 Hz without a ~400 ms cold-mount hitch.
+        // Hidden-resident `NowPlayingMorph` pauses all timers/marquees/wash/FocusInk when `!np.mounted`.
+        .task(id: model.isIdle) {
+            guard !model.isIdle, !npResident else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, !model.isIdle, !npResident else { return }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { npResident = true }
+            FocusInkRendererStore.shared.ensureLoaded()
         }
         // The plane behind a receding layer is the app surface, never black
         // (labRecede draws it too): black read as a flash at the corners.
@@ -279,6 +292,17 @@ struct StatusEdgeBand: View {
         }
         .opacity(shown)
         .allowsHitTesting(false)
+    }
+}
+
+/// Pauses Home/Library `MarqueeText` timelines while obscured by Now Playing, Search, Memories,
+/// or a sheet, without invalidating `HomeView` or `LibraryView` bodies.
+struct ShellMarqueePause: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        let paused = model.np.mounted || model.searchActive || model.memories.isOpen || SheetRise.shared.progress > 0.01
+        content.environment(\.marqueePaused, paused)
     }
 }
 

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,16 +28,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.enableYoinEdgeToEdge
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
+import com.gpo.yoin.ui.component.showYoinSnackbar
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerSheet
+import com.gpo.yoin.ui.settings.service.ServiceSetupContract
+import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
+import com.gpo.yoin.ui.settings.service.SetupService
 import java.io.File
 import kotlinx.coroutines.flow.first
 
@@ -63,6 +74,29 @@ class InboxImageActivity : ComponentActivity() {
                 val snackbar = remember { SnackbarHostState() }
                 ShowAppNotices(container.appNotices, snackbar)
                 LaunchedEffect(viewModel) { viewModel.leave.collect { finish() } }
+                // Reconnect that didn't fix the account in use: its own page, as Home's Reconnect opens it. Back here,
+                // the names are looked for again (a renewed sign-in tries the look-ups no account answered).
+                LaunchedEffect(viewModel) {
+                    viewModel.openAccount.collect { profile ->
+                        val service = ProviderKind.fromKey(profile.provider)?.let(SetupService::forProvider) ?: return@collect
+                        runCatching {
+                            startActivity(ServiceSetupContract().createIntent(context, ServiceSetupRequest(service, profileId = profile.id)))
+                        }.onFailure { if (it !is ActivityNotFoundException) throw it }
+                    }
+                }
+                // 全部收进歌单 (YOI-97): the Add to playlist sheet's Done says what it did, with Undo, as everywhere.
+                val undoLabel = stringResource(R.string.np_msg_playlist_undo)
+                LaunchedEffect(viewModel) {
+                    viewModel.playlistNotices.collect { notice ->
+                        val result = snackbar.showYoinSnackbar(
+                            message = notice.text.asString(context),
+                            actionLabel = notice.undo?.let { undoLabel },
+                            icon = YoinSymbols.Playlist,
+                            duration = if (notice.undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) notice.undo?.invoke()
+                    }
+                }
                 // Back from Google Lens: the clipboard read once, when the window has focus again (Android reads it
                 // only then), and what was copied there offered as a search.
                 var awaitingLens by rememberSaveable { mutableStateOf(false) }
@@ -108,6 +142,10 @@ class InboxImageActivity : ComponentActivity() {
                             }
                         },
                     )
+                    val picker by viewModel.playlistPicker.collectAsState()
+                    val pickerActions = viewModel.playlistPickerActions
+                    val pickerState = picker
+                    if (pickerState != null && pickerActions != null) PlaylistPickerSheet(pickerState, pickerActions)
                     YoinSnackbarHost(
                         hostState = snackbar,
                         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),

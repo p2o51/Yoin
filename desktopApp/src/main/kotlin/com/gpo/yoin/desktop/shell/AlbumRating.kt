@@ -84,7 +84,6 @@ import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_edit_comment
-import com.gpo.yoin.desktop.res.album_rate
 import com.gpo.yoin.desktop.res.album_rate_and_comment
 import com.gpo.yoin.desktop.res.album_rated
 import com.gpo.yoin.desktop.res.album_review
@@ -326,15 +325,13 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
         modifier = Modifier.testTag(AlbumRateTags.SURFACE),
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).padding(top = 6.dp).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(Res.string.album_rate), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
-                    Text(
-                        p.album.title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
-                        color = c.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    p.album.title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                    color = c.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
                 ScoreCookie(
                     score.shown, size = 72.dp, average = score.kind == AlbumScoreKind.AVERAGE,
                     modifier = Modifier.graphicsLayer {

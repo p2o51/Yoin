@@ -22,18 +22,22 @@ struct InboxBook: Codable, Hashable, Sendable {
     /// The audio an entry carries itself (Inbox phase 2: a Navidrome public share, a file shared in), by entry id
     /// (Android's `inbox_originals`). It follows its entry by id and goes once the entry leaves the list for good.
     var originals: [String: InboxOriginal] = [:]
+    /// A picture entry's copy, what was read off it and the songs found in it (YOI-97), by entry id. It follows its
+    /// entry by id and goes once the entry leaves the list for good (`InboxImages.sweep`).
+    var images: [String: InboxImage] = [:]
 
     init(entries: [String: InboxEntry] = [:], matches: [String: [String: InboxMatch]] = [:],
          playlists: [String: InboxPlaylist] = [:], playlistMatches: [String: [String: InboxPlaylistMatch]] = [:],
-         originals: [String: InboxOriginal] = [:]) {
+         originals: [String: InboxOriginal] = [:], images: [String: InboxImage] = [:]) {
         self.entries = entries
         self.matches = matches
         self.playlists = playlists
         self.playlistMatches = playlistMatches
         self.originals = originals
+        self.images = images
     }
 
-    /// A file an older build wrote has no playlists or originals: read as none (every key may be missing).
+    /// A file an older build wrote has no playlists, originals or pictures: read as none (every key may be missing).
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         entries = try c.decodeIfPresent([String: InboxEntry].self, forKey: .entries) ?? [:]
@@ -42,6 +46,7 @@ struct InboxBook: Codable, Hashable, Sendable {
         playlistMatches = (try? c.decodeIfPresent([String: [String: InboxPlaylistMatch]].self,
                                                   forKey: .playlistMatches)) ?? [:]
         originals = (try? c.decodeIfPresent([String: InboxOriginal].self, forKey: .originals)) ?? [:]
+        images = (try? c.decodeIfPresent([String: InboxImage].self, forKey: .images)) ?? [:]
     }
 
     // MARK: Reads
@@ -192,7 +197,7 @@ struct InboxBook: Codable, Hashable, Sendable {
     }
 
     /// Rolls the oldest listed entries off until the list fits the cap; returns them as they were.
-    private mutating func evictOverflow(limit: Int?, now: Int64) -> [InboxEntry] {
+    mutating func evictOverflow(limit: Int?, now: Int64) -> [InboxEntry] {
         guard let limit else { return [] }
         let oldestFirst = listed.reversed()
         var load = oldestFirst.reduce(0) { $0 + InboxCapacity.weight($1.kind) }
@@ -219,6 +224,7 @@ struct InboxBook: Codable, Hashable, Sendable {
             playlists[result.entryId] = nil
             playlistMatches[result.entryId] = nil
             originals[result.entryId] = nil
+            images[result.entryId] = nil
             entries[result.entryId] = nil
         } else if let previous = result.previous {
             entries[previous.id] = previous
@@ -233,6 +239,7 @@ struct InboxBook: Codable, Hashable, Sendable {
         playlists[id] = nil
         playlistMatches[id] = nil
         originals[id] = nil
+        images[id] = nil
         entries[id] = nil
     }
 

@@ -56,6 +56,7 @@ class DesktopDownloads(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lock = Any()
+    private val saveLock = Any()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val indexFile = downloadsDir?.resolve(INDEX_FILE)
 
@@ -462,11 +463,15 @@ class DesktopDownloads(
     /** Writes the index now (also on [close]). */
     fun save() {
         val file = indexFile ?: return
-        val text = synchronized(lock) { json.encodeToString(OfflineIndex.serializer(), _index.value) }
-        runCatching {
-            Files.createDirectories(file.parent)
-            AtomicFiles.write(file, text.toByteArray())
-        }.onFailure { CrashLog.warn("downloads", "the download list wasn't saved: ${it.javaClass.simpleName}") }
+        // One write at a time, of the index as it is then: close() can save while a scheduled save is still writing,
+        // and both go through the same temporary file.
+        synchronized(saveLock) {
+            val text = synchronized(lock) { json.encodeToString(OfflineIndex.serializer(), _index.value) }
+            runCatching {
+                Files.createDirectories(file.parent)
+                AtomicFiles.write(file, text.toByteArray())
+            }.onFailure { CrashLog.warn("downloads", "the download list wasn't saved: ${it.javaClass.simpleName}") }
+        }
     }
 
     /**

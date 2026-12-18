@@ -45,6 +45,7 @@ import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import kotlin.coroutines.cancellation.CancellationException
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -56,9 +57,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -228,7 +231,21 @@ class InboxViewModel internal constructor(
 
     private data class Quintuple<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
-    val state: StateFlow<InboxUiState> = combine(
+    /** What is typed in Library search (YOI-97): the Inbox is searched there, with everything else. */
+    private val searchQuery = MutableStateFlow("")
+
+    /** The query and the pictures whose words hold it (the full-text index's answer), a moment after typing stops. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val searchText: Flow<Pair<String, Map<String, String?>>> =
+        // Each picture read or cleared changes what the words find, so a change there asks again.
+        combine(searchQuery, coordinator.repository.images) { query, _ -> query }
+            .mapLatest { query ->
+                if (query.isBlank()) return@mapLatest query to emptyMap()
+                delay(SEARCH_SETTLE_MS)
+                query to (runSuspendCatching { coordinator.repository.searchImageWords(query) }.getOrNull() ?: emptyMap())
+            }
+
+    private val unsearched: Flow<InboxUiState> = combine(
         listed,
         coordinator.repository.archived,
         coordinator.repository.limits,
@@ -241,8 +258,35 @@ class InboxViewModel internal constructor(
             archived = archived.map { archivedRow(it, coverUrl(it, active, source)) },
             archiveNote = note,
         )
-    }.distinctUntilChanged()
+    }
+
+    val state: StateFlow<InboxUiState> = unsearched.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
+
+    /** What Library search's [search] found in the Inbox; null while nothing is searched. */
+    val found: StateFlow<InboxFoundUi?> = combine(unsearched, searchText) { list, (query, text) ->
+        inboxSearch(query, list.rows, list.archived, text)
+    }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Library search's query (YOI-97): what it holds is looked for in the Inbox too ([found]); blank, nothing. */
+    fun search(query: String) {
+        searchQuery.value = query
+    }
+
+    private val _reveal = MutableStateFlow<String?>(null)
+
+    /** An entry Library search found, to be opened in the Inbox (listed: in place; archived: the archive). */
+    val reveal: StateFlow<String?> = _reveal.asStateFlow()
+
+    /** Library search's Inbox hit [id] tapped (not a picture: those open their own page): the Inbox shows it. */
+    fun reveal(id: String) {
+        _reveal.value = id
+    }
+
+    fun onRevealed() {
+        _reveal.value = null
+    }
 
     private val _sheet = MutableStateFlow(InboxSheetState())
     val sheet: StateFlow<InboxSheetState> = combine(_sheet, listedKeys, disabledLinkServices) { sheet, keys, off ->
@@ -862,6 +906,9 @@ class InboxViewModel internal constructor(
 
     internal companion object {
         const val COVER_PX = 256
+
+        /** How long typing rests before the pictures' words are asked. */
+        const val SEARCH_SETTLE_MS = 150L
 
         /** 听不太清: the level counts as near silence below this, for this long (and clears from the next). */
         const val QUIET_LEVEL = .05f

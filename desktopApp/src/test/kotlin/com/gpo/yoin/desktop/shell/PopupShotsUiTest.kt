@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.Popover
-import com.gpo.yoin.desktop.app.RichTipSpec
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.store_restored
@@ -389,17 +388,8 @@ class PopupShotsUiTest {
     }
 
     @Test
-    fun richTipAndTooltip() = shot("tip") { app, _, _ ->
-        app.tip = RichTipSpec(
-            Anchors.ALBUM_ROWS, "Tip", "Songs answer three ways",
-            listOf("Click" to "open its scrapbook page", "Double-click" to "play from here", "Right-click" to "everything else"),
-            "Also in", "Got it",
-        )
-        frames(900)
-        val ring = bounds(TipTags.RING)
-        val card = bounds(TipTags.CARD)
-        assertTrue(card.top >= ring.bottom + 9f, "under the rows it rings: $ring / $card")
-        // A tooltip with its key caps over the bar's Focus key.
+    fun heartTooltip() = shot("tip") { _, _, _ ->
+        frames(300)
         onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center) }
         frames(800)
     }

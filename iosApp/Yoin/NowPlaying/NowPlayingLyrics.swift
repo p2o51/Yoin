@@ -21,6 +21,10 @@ struct LyricLinesView: View, Equatable {
     var solo = false
     /// The song's outro (UpNextTiming), quantized: nil before its window.
     var outro: Outro? = nil
+    /// YOI-144: while the progress bar is dragged, how far the finger's time is through the active line toward the
+    /// next one (0–1, `LyricScrubFollow.fraction`); nil otherwise. The list then follows the finger directly,
+    /// gliding between lines with it, instead of springing a line at a time (each drag tick restarted the spring).
+    var scrub: CGFloat? = nil
 
     /// Android LyricsDisplay's outro: the last line held wide (`stretch`,
     /// focus only), the next song's title and first line rising faintly under
@@ -34,7 +38,7 @@ struct LyricLinesView: View, Equatable {
 
     var body: some View {
         LyricLinesBody(lines: lines, active: active, anchor: anchor, primary: primary,
-                       onSurfaceVariant: onSurfaceVariant, wraps: wraps, solo: solo, outro: outro)
+                       onSurfaceVariant: onSurfaceVariant, wraps: wraps, solo: solo, outro: outro, scrub: scrub)
     }
 }
 
@@ -48,6 +52,7 @@ private struct LyricLinesBody: View {
     var wraps: Bool
     var solo: Bool
     var outro: LyricLinesView.Outro?
+    var scrub: CGFloat?
 
     @Environment(\.npMorph) private var npMorph
     @State private var heights: [Int: CGFloat] = [:]
@@ -71,6 +76,15 @@ private struct LyricLinesBody: View {
         let aboveCount = handing ? lines.count : min(shown, lines.count)
         let above = (0..<aboveCount).reduce(CGFloat(0)) { $0 + (heights[$1] ?? Self.nominalRow) + Self.spacing }
             + (handing ? labelHeight + Self.spacing : 0)
+        // A drag on the progress bar: the list glides with the finger through the active row toward the next
+        // (the next row reaches the anchor exactly as it lights up, so the switch itself never moves it).
+        let following = scrub != nil && !handing && active >= 0 && active < lines.count
+        let lead = following ? LyricScrubFollow.lead(scrub, row: (heights[active] ?? Self.nominalRow) + Self.spacing) : 0
+        let target = anchor - 4 - above - lead
+        // While the finger drives the list, the rows light up at once: springs restarted on every drag tick left
+        // several half-faded lines stacked over each other (YOI-144).
+        let effects: Animation? = following ? nil : Yoin.effects
+        let spatial: Animation? = following ? nil : Yoin.spatial
         // The next song waits out the first half of the window, then surfaces
         // faintly (FastOutSlowIn); at the hand-over it comes to full strength.
         let ease = Self.fastOutSlowIn(min(max(((outro?.reveal ?? 0) - 0.5) / 0.5, 0), 1))
@@ -105,12 +119,12 @@ private struct LyricLinesBody: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
                     // Android: color and alpha on the effects spring, the
                     // scale (the line landing) on the spatial one.
-                    .animation(Yoin.effects) {
+                    .animation(effects) {
                         $0.foregroundStyle(isActive ? primary : onSurfaceVariant)
                             .opacity(solo && !isActive ? 0
                                      : isActive ? 1 : (d <= 1 ? 0.55 : d == 2 ? 0.40 : 0.28))
                     }
-                    .animation(Yoin.spatial) { $0.scaleEffect(isActive ? 1 : 0.94, anchor: .leading) }
+                    .animation(spatial) { $0.scaleEffect(isActive ? 1 : 0.94, anchor: .leading) }
                     .animation(held > 0 ? Yoin.slowSpatial : Yoin.spatial) {
                         $0.scaleEffect(x: 1 + UpNextTiming.lastLineStretchMax * held, y: 1, anchor: .leading)
                     }
@@ -162,14 +176,17 @@ private struct LyricLinesBody: View {
         // body-scoped `.animation(_:body:)` never animated it (measured on the
         // simulator: the list jumped ~34 pt in one frame), and a value-keyed
         // animation on the list also sprang the rows (ghosted letters).
-        .offset(y: scrollY ?? anchor - 4 - above)
-        .onAppear { scrollY = anchor - 4 - above }
-        .onChange(of: anchor - 4 - above) { _, target in
+        //
+        // A progress-bar drag (`scrub`) moves it with the finger, never on a spring; letting go springs it from
+        // there to the line's own seat.
+        .offset(y: scrollY ?? target)
+        .onAppear { scrollY = target }
+        .onChange(of: target) { _, target in
             guard scrollY != nil else { scrollY = target; return }
             // When waking from resident-closed or prewarming at the pill, seat the active line immediately.
             let waking = npMorph?.mounted == false || npMorph?.warming == true
                 || (npMorph?.inFlight == true && (npMorph?.progress ?? 1) < 0.05)
-            if waking {
+            if waking || following {
                 var t = Transaction()
                 t.disablesAnimations = true
                 withTransaction(t) { scrollY = target }
@@ -194,6 +211,32 @@ private struct LyricLinesBody: View {
         }
         let t = (lo + hi) / 2
         return 3 * (1 - t) * t * t * 1 + t * t * t
+    }
+}
+
+/// YOI-144: how the lyrics follow a progress-bar drag. The finger's time moves continuously, so the lists move
+/// with it between lines (by the share of the active line's span it has covered) instead of stepping a line at a
+/// time on a spring that every drag tick restarted.
+enum LyricScrubFollow {
+    /// How far `positionMs` is through line `active` toward the next timed line (0–1). Nil before the first line,
+    /// past the last one's start (nothing to glide toward), or for untimed lyrics.
+    static func fraction(times: [Int64], active: Int, positionMs: Int64) -> CGFloat? {
+        guard active >= 0, active + 1 < times.count else { return nil }
+        let start = times[active], end = times[active + 1]
+        guard end > start else { return 0 }
+        return CGFloat(min(max(Double(positionMs - start) / Double(end - start), 0), 1))
+    }
+
+    /// The scroll's lead past the active row: `fraction` of the row's step (its height plus the spacing).
+    static func lead(_ fraction: CGFloat?, row: CGFloat) -> CGFloat {
+        guard let fraction else { return 0 }
+        return min(max(fraction, 0), 1) * max(row, 0)
+    }
+
+    /// The scroll between two seats (the active line's and the next one's) at `fraction`.
+    static func between(_ from: CGFloat, _ to: CGFloat?, fraction: CGFloat?) -> CGFloat {
+        guard let to, let fraction else { return from }
+        return from + (to - from) * min(max(fraction, 0), 1)
     }
 }
 

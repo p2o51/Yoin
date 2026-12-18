@@ -86,6 +86,23 @@ class NowPlayingPlaylistPickerControllerTest {
     }
 
     @Test
+    fun should_carryTheOpenersNote_underTheTitle_andDropIt_forTheNextSheet() = runTest {
+        val backend = FakePlaylistBackend()
+        backend.playlist("p", "P", songs = emptyList())
+        val controller = controller(backend)
+        val note = UiText.Plural(R.plurals.inbox_image_add_all_left_out, 1, listOf(1))
+
+        controller.requestAddTracksToPlaylist(listOf(song, MediaId.subsonic("t2")), note = note)
+        advanceUntilIdle()
+        assertEquals(note, controller.picker.value!!.note)
+
+        controller.commit()
+        controller.requestAddCurrentToPlaylist()
+        advanceUntilIdle()
+        assertNull(controller.picker.value!!.note)
+    }
+
+    @Test
     fun should_sortSpotifyByNewestAddedSong_onceTheScanHasDatedThem() = runTest {
         val backend = FakePlaylistBackend(provider = MediaId.PROVIDER_SPOTIFY)
         val first = backend.playlist("first", "First in library", snapshot = "a")

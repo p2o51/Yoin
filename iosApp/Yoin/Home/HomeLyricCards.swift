@@ -114,7 +114,7 @@ struct HomeLyricCardsSection: View {
                             .foregroundStyle(s.onSurfaceVariant)
                             .lineLimit(1)
                     }
-                    Text(c.text ?? "")
+                    Text(LyricCardText.shown(c.text))
                         .font(.gsf(spec.maxSize, .medium))
                         .lineSpacing(spec.maxSize * 0.28)
                         .foregroundStyle(s.onSurface)
@@ -163,16 +163,28 @@ struct HomeLyricCardsSection: View {
         .accessibilityHint(Text("Play from this line"))
     }
 
-    private func card(_ c: LyricHighlightRow, _ s: CoverScheme, height: CGFloat? = nil) -> some View {
+    /// One column's card (Android LyricHighlightCard): every card in the shelf one height — the passage's box is
+    /// always `LyricCardText.maxLines` lines tall (a hidden template sets it, so it follows the type), over the song
+    /// row. A longer passage ends in "…". (YOI-144: each card took its passage's height and the shelf took its
+    /// height from the first card, so a four-line passage further along was cut through the artist.)
+    private func card(_ c: LyricHighlightRow, _ s: CoverScheme) -> some View {
         Button { homeTap(edit) { if let demo { demo.onPlay(c) } else { model.playFromLine(c) } } } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(c.text ?? "")
-                    .homeType(Tokens.type.titleMedium, .medium, size: 19, lineHeight: 27)
-                    .foregroundStyle(s.onSurface)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: LyricCardText.gap) {
+                ZStack(alignment: .topLeading) {
+                    Text(LyricCardText.template)
+                        .homeType(Tokens.type.titleMedium, .medium, size: LyricCardText.size, lineHeight: LyricCardText.lineHeight)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .accessibilityHidden(true)
+                    Text(LyricCardText.shown(c.text))
+                        .homeType(Tokens.type.titleMedium, .medium, size: LyricCardText.size, lineHeight: LyricCardText.lineHeight)
+                        .foregroundStyle(s.onSurface)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(LyricCardText.maxLines)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
                     CoverArt(palette: palette(c), cornerRadius: 4).frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 0) {
@@ -192,8 +204,8 @@ struct HomeLyricCardsSection: View {
                     }
                 }
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, minHeight: height ?? 170, maxHeight: height, alignment: .topLeading)
+            .padding(LyricCardText.padding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(s.surfaceContainerLow.mix(with: BackdropColors(palette(c)).base, by: 0.14, in: .perceptual),
                         in: .rect(cornerRadius: 28))
             .contentShape(.rect(cornerRadius: 28))
@@ -284,6 +296,55 @@ struct HomeLyricCardsSection: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(PressScale())
+    }
+}
+
+/// The one-column lyric card's text and numbers (YOI-144).
+enum LyricCardText {
+    /// The passage: 19 / 27, at most four lines (Android LyricHighlightCard's "two to four lines").
+    static let size: CGFloat = 19
+    static let lineHeight: CGFloat = 27
+    static let maxLines = 4
+    static let padding: CGFloat = 18
+    static let gap: CGFloat = 14
+    /// What sets the passage's box: `maxLines` lines in the card's type, Latin and CJK (the taller of the two).
+    static let template = Array(repeating: "Ag国", count: maxLines).joined(separator: "\n")
+
+    /// The passage as the card shows it: trimmed, with quotation marks left unpaired by where the passage starts or
+    /// ends taken out (a pick that starts inside a quote showed only its closing mark; Android shows the words as they
+    /// are, without adding marks of its own, so neither side gets one).
+    static func shown(_ text: String?) -> String {
+        balancedQuotes((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Paired marks (single quotes are left alone: they double as apostrophes).
+    private static let pairs: [(open: Character, close: Character)] = [("“", "”"), ("「", "」"), ("『", "』"), ("«", "»")]
+
+    /// `text` without its unpaired quotation marks. Opening and closing marks are matched in order; a straight
+    /// `"` is paired with the next one, and when their count is odd the one left over goes: the leading one if the
+    /// text opens on it, else the last.
+    static func balancedQuotes(_ text: String) -> String {
+        var chars = Array(text)
+        var drop = Set<Int>()
+        for pair in pairs {
+            var open: [Int] = []
+            for (i, ch) in chars.enumerated() {
+                if ch == pair.open { open.append(i) } else if ch == pair.close {
+                    if open.isEmpty { drop.insert(i) } else { open.removeLast() }
+                }
+            }
+            drop.formUnion(open)
+        }
+        let straight = chars.indices.filter { chars[$0] == "\"" }
+        if straight.count % 2 == 1, let first = straight.first, let last = straight.last {
+            drop.insert(first == 0 ? first : last)
+        }
+        guard !drop.isEmpty else { return text }
+        chars = chars.indices.filter { !drop.contains($0) }.map { chars[$0] }
+        // A mark dropped from a line's edge leaves no stray space there.
+        return String(chars).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n")
     }
 }
 

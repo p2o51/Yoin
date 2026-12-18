@@ -101,8 +101,8 @@ class DlnaPickerUiTest {
         setContent { YoinDesktopTheme(SEED, ThemeMode.LIGHT) { Box(Modifier.width(360.dp).background(MaterialTheme.colorScheme.surfaceContainer)) { MacDevicesCard(app) } } }
         waitUntil(timeoutMillis = 8_000) { exists(DevicesTags.renderer("uuid:kitchen")) }
         onNodeWithText("Speakers on this network").assertExists()
-        onNodeWithText("DLNA UPnP").assertExists()
-        onNodeWithText("macOS sound output", useUnmergedTree = true).let { if (com.gpo.yoin.desktop.DesktopOs.isMac) it.assertExists() else it.assertDoesNotExist() }
+        onNodeWithText("Kitchen", useUnmergedTree = true).assertExists()
+        onNodeWithText(if (com.gpo.yoin.desktop.DesktopOs.isMac) "This Mac" else "This PC", useUnmergedTree = true).assertExists()
 
         onNodeWithTag(DevicesTags.renderer("uuid:kitchen")).performClick()
         waitUntil(timeoutMillis = 8_000) { app.onDlna && kitchen.snapshot().state == "PLAYING" }

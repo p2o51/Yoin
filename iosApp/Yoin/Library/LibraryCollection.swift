@@ -270,10 +270,13 @@ enum LibraryCollection {
         var leading: [LibraryCell] = []
         var groups: [Group] = []
         var trailing: [LibraryCell] = []
+        /// Lightweight order/membership signature for grid animations (avoids allocating `[[String]]` per body pass).
+        var signature: Int = 0
     }
 
     static func groups(_ cells: [LibraryCell]) -> Groups {
         var out = Groups()
+        var hasher = Hasher()
         for cell in cells {
             switch cell {
             case .head:
@@ -281,12 +284,19 @@ enum LibraryCollection {
             case .status, .foot:
                 out.trailing.append(cell)
             case .section(let s):
-                out.groups.append(.init(id: "library-section-\(s.rawValue)", title: s, cells: []))
+                let id = "library-section-\(s.rawValue)"
+                out.groups.append(.init(id: id, title: s, cells: []))
+                hasher.combine(id)
             case .artist, .album, .playlist, .song:
-                if out.groups.isEmpty { out.groups.append(.init(id: "library-items", title: nil, cells: [])) }
+                if out.groups.isEmpty {
+                    out.groups.append(.init(id: "library-items", title: nil, cells: []))
+                    hasher.combine("library-items")
+                }
                 out.groups[out.groups.count - 1].cells.append(cell)
+                hasher.combine(cell.key)
             }
         }
+        out.signature = hasher.finalize()
         return out
     }
 
@@ -440,13 +450,16 @@ struct LibraryMorphFade: ViewModifier, @preconcurrency Animatable {
 }
 
 /// [LibraryMorphLayout] with its parts: the artwork, the title, each layout's subtitle and the row's end
-/// marks. The layout not shown keeps its subtitle drawn (it fades) but out of the accessibility tree.
+/// marks. When settled (`morphing == false`), uses native `VStack` / `HStack` and mounts only the active
+/// layout's subtrees to eliminate custom `Layout` measurement and 4 `Animatable` fade modifiers per scroll cell.
 struct LibraryMorphCell<Art: View, Title: View, GridSub: View, ListSub: View, Trailing: View>: View {
     var progress: CGFloat
     var list: Bool
     var gridSide: CGFloat
     var rowWidth: CGFloat
     var centered = false
+    /// True only during the grid ↔ list morph transition; false while settled (scrolling / idle).
+    var morphing = true
     @ViewBuilder var art: Art
     @ViewBuilder var title: Title
     @ViewBuilder var gridSubtitle: GridSub
@@ -454,24 +467,49 @@ struct LibraryMorphCell<Art: View, Title: View, GridSub: View, ListSub: View, Tr
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        LibraryMorphLayout(progress: progress, list: list, gridSide: gridSide, rowWidth: rowWidth,
-                           centered: centered) {
-            art.layoutValue(key: LibraryMorphPartKey.self, value: .art)
-            title
-                .modifier(LibraryMorphFade(progress: progress, curve: .title))
-                .layoutValue(key: LibraryMorphPartKey.self, value: .title)
-            gridSubtitle
-                .modifier(LibraryMorphFade(progress: progress, curve: .gridOnly))
-                .accessibilityHidden(list)
-                .layoutValue(key: LibraryMorphPartKey.self, value: .gridSubtitle)
-            listSubtitle
-                .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
-                .accessibilityHidden(!list)
-                .layoutValue(key: LibraryMorphPartKey.self, value: .listSubtitle)
-            trailing
-                .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
-                .accessibilityHidden(!list)
-                .layoutValue(key: LibraryMorphPartKey.self, value: .trailing)
+        if !morphing {
+            if list {
+                HStack(spacing: LibraryMorph.listTextGap) {
+                    art.frame(width: LibraryMorph.listThumb, height: LibraryMorph.listThumb)
+                    VStack(alignment: .leading, spacing: 0) {
+                        title
+                        listSubtitle
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing
+                }
+                .frame(width: rowWidth, height: LibraryMorph.listThumb, alignment: .leading)
+            } else {
+                VStack(alignment: centered ? .center : .leading, spacing: LibraryMorph.gridTextGap) {
+                    art.frame(width: gridSide, height: gridSide)
+                    VStack(alignment: centered ? .center : .leading, spacing: 0) {
+                        title
+                        gridSubtitle
+                    }
+                    .frame(width: gridSide, alignment: centered ? .center : .leading)
+                }
+                .frame(width: gridSide, alignment: .topLeading)
+            }
+        } else {
+            LibraryMorphLayout(progress: progress, list: list, gridSide: gridSide, rowWidth: rowWidth,
+                               centered: centered) {
+                art.layoutValue(key: LibraryMorphPartKey.self, value: .art)
+                title
+                    .modifier(LibraryMorphFade(progress: progress, curve: .title))
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .title)
+                gridSubtitle
+                    .modifier(LibraryMorphFade(progress: progress, curve: .gridOnly))
+                    .accessibilityHidden(list)
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .gridSubtitle)
+                listSubtitle
+                    .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
+                    .accessibilityHidden(!list)
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .listSubtitle)
+                trailing
+                    .modifier(LibraryMorphFade(progress: progress, curve: .listOnly))
+                    .accessibilityHidden(!list)
+                    .layoutValue(key: LibraryMorphPartKey.self, value: .trailing)
+            }
         }
     }
 }
@@ -508,11 +546,24 @@ struct LibraryCover: View {
     /// The song playing now (YOI-72): a ring in [stroke] at full strength around the cover, so the
     /// playing cell stands out at a glance (Android turns its circle backdrop into the triangle).
     var current: Bool = false
+    /// Known settled square size: lets CoreAnimation use built-in hardware `RoundedRectangle` / `Circle`
+    /// cornerRadius + shadowPath instead of rasterizing custom `LibraryCoverShape` paths per cell.
+    var settledSide: CGFloat? = nil
+    var maxPixel: Int = CoverArtwork.gridMaxPixel
 
     var body: some View {
-        let shape = LibraryCoverShape(round: entity == .artist)
-        Color.clear
-            .overlay { CoverArt(palette: palette, cornerRadius: 0, seed: seed) }
+        if entity == .artist {
+            coverBody(shape: Circle())
+        } else if let side = settledSide {
+            coverBody(shape: RoundedRectangle(cornerRadius: EntityBackdrop.corner(side), style: .continuous))
+        } else {
+            coverBody(shape: LibraryCoverShape(round: false))
+        }
+    }
+
+    @ViewBuilder
+    private func coverBody<S: InsettableShape>(shape: S) -> some View {
+        let art = CoverArt(palette: palette, cornerRadius: 0, seed: seed, maxPixel: maxPixel)
             .clipShape(shape)
             .overlay {
                 // Not over Spotify artwork (CoverMarks).
@@ -520,17 +571,25 @@ struct LibraryCover: View {
                     shape.strokeBorder(stroke.opacity(0.08), lineWidth: 0.5)
                 }
             }
-            .padding(current ? 4 : 0)
-            .overlay {
-                if current {
-                    LibraryCoverShape(round: entity == .artist).strokeBorder(stroke, lineWidth: 2.5)
-                        .transition(.opacity)
+        if entity == .song {
+            art
+                .padding(current ? 4 : 0)
+                .overlay {
+                    if current {
+                        shape.strokeBorder(stroke, lineWidth: 2.5)
+                            .transition(.opacity)
+                    }
                 }
-            }
-            .animation(Yoin.spatial, value: current)
-            .background {
-                shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
-            }
+                .animation(Yoin.spatial, value: current)
+                .background {
+                    shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                }
+        } else {
+            art
+                .background {
+                    shape.fill(Yoin.surface).shadow(color: palette.a.opacity(0.22), radius: 8, y: 6)
+                }
+        }
     }
 }
 

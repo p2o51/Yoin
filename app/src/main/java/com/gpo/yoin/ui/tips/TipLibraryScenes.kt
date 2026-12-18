@@ -168,6 +168,55 @@ internal fun SongMenuDemo(playing: Boolean) {
 }
 
 /**
+ * The desktop layout's album page (D8): a click selects a song (its scrapbook opens beside the list on the real
+ * page), a double click plays it, a right click — a hold here — opens its menu.
+ */
+@Composable
+internal fun DesktopAlbumClicksDemo(playing: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Int?>(null) }
+    var nowPlaying by remember { mutableStateOf<Int?>(null) }
+    val album = DemoAlbums[1]
+    val cover = demoCoverUrl(album)
+    DemoPhone(playing = playing, script = {
+        open = false
+        selected = null
+        nowPlaying = null
+        delay(300)
+        moveTo("row1", fx = 0.45f)
+        tap { selected = 1 }
+        delay(900)
+        moveTo("row3", fx = 0.45f)
+        tap { selected = 3 }
+        tap { nowPlaying = 3 }
+        delay(1_100)
+        moveTo("row5", fx = 0.45f)
+        hold { open = true }
+        lift()
+        delay(1_800)
+        moveTo("row0", fx = 0.5f)
+        tap { open = false }
+        delay(500)
+    }) {
+        DemoAlbumPage(
+            album = album,
+            cover = cover,
+            onLongPressRow = { open = true },
+            selectedRow = selected,
+            playingRow = nowPlaying,
+        )
+        DemoSongSheet(
+            open = open,
+            onDismiss = { open = false },
+            track = demoTrack(5, album, cover),
+            coverUrl = cover,
+            groups = demoSongSheetRows(withGoToAlbum = false),
+            quickActions = demoSongSheetQuickActions(nowPlaying = false),
+        )
+    }
+}
+
+/**
  * Long-press the mini player in the bar → the playing song's sheet, as Now
  * Playing's cover gives it but without the player group (owner 2026-11-03).
  */
@@ -713,7 +762,13 @@ private fun BoxScope.DemoLibrarySearch(visible: Boolean, onClose: () -> Unit) {
 
 /** The album page with its track list up: the header on the album's band, the rows, the detail bar. */
 @Composable
-internal fun BoxScope.DemoAlbumPage(album: DemoAlbum, cover: String, onLongPressRow: (Int) -> Unit) {
+internal fun BoxScope.DemoAlbumPage(
+    album: DemoAlbum,
+    cover: String,
+    onLongPressRow: (Int) -> Unit,
+    selectedRow: Int? = null,
+    playingRow: Int? = null,
+) {
     val accent = DemoAlbumAccent
     val songs = remember(album) {
         List(7) { i ->
@@ -766,12 +821,14 @@ internal fun BoxScope.DemoAlbumPage(album: DemoAlbum, cover: String, onLongPress
                         index = index,
                         song = song,
                         hasNote = index == 3,
-                        isNowPlaying = false,
+                        isNowPlaying = index == playingRow,
                         accent = accent,
                         onClick = {},
                         onLongClick = { onLongPressRow(index) },
                         onToggleStar = {},
                         showArtist = false,
+                        isPlaying = index == playingRow,
+                        isHighlighted = index == selectedRow,
                         modifier = Modifier.demoTarget("row$index"),
                     )
                 }

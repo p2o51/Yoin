@@ -13,6 +13,7 @@ import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.detail.prefetchDetail
 import com.gpo.yoin.ui.experience.HomeSurface
 import com.gpo.yoin.ui.inbox.InboxLaunch
+import com.gpo.yoin.ui.memories.ledger.MemoryLedgerActivity
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -85,6 +86,21 @@ internal object WidgetRefresher {
 }
 
 /**
+ * Where a Memories widget tap goes: All Memories focused on [ledgerKey] (its deck open at the card), over Home's
+ * Memories at [sessionId]; without a key (an intent from before keys were sent) Home's Memories alone.
+ */
+internal data class WidgetMemoryRoute(val sessionId: Long, val ledgerKey: String?) {
+    companion object {
+        fun of(intent: Intent): WidgetMemoryRoute? {
+            if (intent.action != WidgetIntents.ACTION_OPEN_MEMORY) return null
+            val session = intent.getLongExtra(WidgetIntents.EXTRA_SESSION, Long.MIN_VALUE)
+            if (session == Long.MIN_VALUE) return null
+            return WidgetMemoryRoute(session, intent.getStringExtra(WidgetIntents.EXTRA_LEDGER_KEY)?.takeIf(String::isNotBlank))
+        }
+    }
+}
+
+/**
  * MainActivity's side of [WidgetIntents]: a widget tap lands on the shell, which then shows the target — a
  * detail routed by the resumed shell (a Wide column or a pushed page), Memories at that memory, or Library's
  * Inbox with its sheet opened on the Inbox widget's way in ([com.gpo.yoin.ui.inbox.InboxLaunches]).
@@ -99,12 +115,15 @@ internal object WidgetLaunch {
         intent ?: return false
         when (intent.action) {
             WidgetIntents.ACTION_OPEN_MEMORY -> {
-                val session = intent.getLongExtra(WidgetIntents.EXTRA_SESSION, Long.MIN_VALUE)
-                if (session == Long.MIN_VALUE) return false
+                val route = WidgetMemoryRoute.of(intent) ?: return false
+                // Home's Memories at the memory underneath either way: All Memories is entered from there, and
+                // its back lands there.
                 val store = container.experienceSessionStore
                 store.setSelectedSection(YoinSection.HOME)
-                store.requestMemoriesFocus(session)
+                store.requestMemoriesFocus(route.sessionId)
                 store.setHomeSurface(HomeSurface.Memories)
+                // Owner 2026-12-18 (option A): All Memories with the memory's deck open at its card.
+                route.ledgerKey?.let { key -> activity.startActivity(MemoryLedgerActivity.intent(activity, focus = key)) }
             }
             WidgetIntents.ACTION_OPEN_INBOX -> {
                 val launch = InboxLaunch.parse(intent.getStringExtra(WidgetIntents.EXTRA_INBOX_WAY)) ?: return false

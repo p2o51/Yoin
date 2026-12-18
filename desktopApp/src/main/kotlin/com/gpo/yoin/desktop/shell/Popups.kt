@@ -300,7 +300,6 @@ fun PopupLayer(app: YoinApp) {
         Overlays(app)
         PopoverHost(app)
         com.gpo.yoin.desktop.notes.MentionPickerHost(app)
-        RichTipHost(app)
         MenuHost(app)
         ToastHost(app)
         ConfirmDialogHost(app)

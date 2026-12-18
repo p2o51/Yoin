@@ -54,7 +54,10 @@ import kotlinx.coroutines.delay
  * M3's own host (Short 4s, Long 10s, stretched by the accessibility timeout when the user asked for it).
  */
 
-/** [SnackbarVisuals] with an optional leading [icon]; plain `showSnackbar(message)` shows none. */
+/**
+ * [SnackbarVisuals] with an optional leading [icon], or a [leading] composable in its place (the desktop shell's
+ * rating toast puts the score badge there); plain `showSnackbar(message)` shows neither.
+ */
 @Stable
 class YoinSnackbarVisuals(
     override val message: String,
@@ -62,6 +65,7 @@ class YoinSnackbarVisuals(
     override val duration: SnackbarDuration = SnackbarDuration.Short,
     override val withDismissAction: Boolean = false,
     val icon: ImageVector? = null,
+    val leading: (@Composable () -> Unit)? = null,
 ) : SnackbarVisuals
 
 /** Shows a Yoin snackbar with an [icon]; returns how it ended, like [SnackbarHostState.showSnackbar]. */
@@ -122,6 +126,7 @@ fun YoinSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val visuals = data.visuals
     val icon = (visuals as? YoinSnackbarVisuals)?.icon
+    val leading = (visuals as? YoinSnackbarVisuals)?.leading
     val action = visuals.actionLabel
     val dismissLabel = stringResource(R.string.cmp_snackbar_dismiss)
     Surface(
@@ -144,14 +149,21 @@ fun YoinSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .heightIn(min = 56.dp)
                 .padding(
-                    start = if (icon != null) 18.dp else 24.dp,
+                    start = when {
+                        leading != null -> 12.dp
+                        icon != null -> 18.dp
+                        else -> 24.dp
+                    },
                     end = if (action != null || visuals.withDismissAction) 8.dp else 24.dp,
                     top = 6.dp,
                     bottom = 6.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(12.dp))
+            } else if (icon != null) {
                 Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
             }

@@ -396,6 +396,67 @@ class MacPlayerRobustnessTest {
     }
 
     @Test
+    fun nextPreviousNextAcrossTheWrapOfRepeatAllEndsOnTheLastClick() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(ep, 3)
+        mkState(3, 4_000) // 0:04 into the last song
+        val shown = mutableListOf<String>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            player.state.collect { st -> st.current?.title?.let { if (shown.lastOrNull() != it) shown += it } }
+        }
+        val queues = native.queues.size
+
+        player.next() // wraps to "Pop"
+        mkState(3, 4_500) // a tick from before the click
+        assertEquals(0, s.index)
+        player.previous() // wraps back to the last song
+        mkState(0, 50) // the first request lands only now
+        assertEquals(3, s.index, "a late state for the click before doesn't win")
+        player.next()
+        // The middle request lands last; the song before also runs out as the click goes in.
+        mkState(3, 0)
+        native.emit(MacPlayerEvent.Ended(MacEngine.MUSIC_KIT, gen()))
+        assertEquals(0, s.index)
+        now += 700
+        mkState(0, 300)
+
+        assertEquals("Pop", s.current?.title, "the last click wins across the wrap")
+        assertEquals(
+            listOf("skipTo(MUSIC_KIT,0)", "skipTo(MUSIC_KIT,3)", "skipTo(MUSIC_KIT,0)"),
+            skips(),
+            "each click steps from the one before, wrapping in the loaded queue"
+        )
+        assertEquals(listOf("You're Under Arrest", "Pop", "You're Under Arrest", "Pop"), shown, "no flicker")
+        assertEquals(queues, native.queues.size, "nothing reloaded")
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
+    @Test
+    fun theLastClickWinsOnTheAvEngineToo() {
+        val songs = listOf(nd("a"), nd("b"), nd("c"), nd("d"))
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(songs, 1)
+        state(1, 4_000)
+        val queues = native.queues.size
+
+        player.next()
+        state(1, 4_500) // from before the click
+        player.previous()
+        state(2, 10) // the first click, reported late
+        player.next()
+        state(1, 20) // the second click, reported late
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(2, s.index)
+        now += 300
+        state(2, 300)
+
+        assertEquals("c", s.current?.id)
+        assertEquals(listOf("skipTo(AV,2)", "skipTo(AV,1)", "skipTo(AV,2)"), skips())
+        assertEquals(queues, native.queues.size, "nothing reloaded")
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
+    @Test
     fun skippedAheadAndStaleFailuresAreLoggedWithoutStreamUrls() {
         val lines = mutableListOf<String>()
         player.log = { lines += it }

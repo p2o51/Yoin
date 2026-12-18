@@ -613,7 +613,7 @@ struct PillContent: View {
                 }
             VStack(alignment: .leading, spacing: 1) {
                 // A long title or artist scrolls (Android pill basicMarquee, parity C-U9).
-                let marqueePaused = np?.mounted == true || SheetRise.shared.progress > 0.01
+                let marqueePaused = (inMorph ? !washLive : np?.mounted == true) || SheetRise.shared.progress > 0.01
                 ExplicitTitle(text: s.title, explicit: s.explicit, fontSize: 15,
                               color: GlassLab.solidSurfaces ? scheme.onPrimaryContainer.opacity(0.78) : Yoin.inkVariant) {
                     // Android NowPlayingPill: the title waits 1.5 s, the artist 2.5 s.

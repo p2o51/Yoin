@@ -37,7 +37,11 @@ data class InboxImageRow(
     /** The lines with where they sit and how tall their letters are, as JSON ([com.gpo.yoin.data.inbox.image.OcrLine]). */
     val linesJson: String?,
     val readAt: Long?,
-    /** [SONGS_PENDING] until the names in [text] have been looked for, then [SONGS_CHECKED]. */
+    /**
+     * [SONGS_PENDING] until the names in [text] have been looked for, then [SONGS_CHECKED]; [SONGS_UNREACHED] when
+     * they were picked out but no account could be asked (offline, signed out, none at all, too slow): the names show
+     * ([songsJson], [com.gpo.yoin.data.inbox.image.ImageSong.UNLOOKED]) and are looked for again later.
+     */
     val songsState: String,
     /** Every name looked for and what was found for it, as JSON ([com.gpo.yoin.data.inbox.image.ImageSong]). */
     val songsJson: String?,
@@ -47,6 +51,11 @@ data class InboxImageRow(
      * went to the AI service set up in Settings, "rules"); null until checked.
      */
     val namesBy: String? = null,
+    /**
+     * The names picked out of [text] ([com.gpo.yoin.data.inbox.image.ImageName], JSON) by [namesBy]: kept so they are
+     * looked for again without asking a model again. Null until picked out, and again once the text is read anew.
+     */
+    val namesJson: String? = null,
 ) {
     companion object {
         const val TEXT_PENDING = "pending"
@@ -58,5 +67,6 @@ data class InboxImageRow(
 
         const val SONGS_PENDING = "pending"
         const val SONGS_CHECKED = "checked"
+        const val SONGS_UNREACHED = "unreached"
     }
 }

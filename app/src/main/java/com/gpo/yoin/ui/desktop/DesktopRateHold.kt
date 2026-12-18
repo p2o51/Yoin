@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinSnackbarVisuals
 import com.gpo.yoin.ui.component.showYoinSnackbar
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -159,4 +160,18 @@ internal suspend fun SnackbarHostState.showDesktopUndo(message: String, action: 
         )
     }
     return result == SnackbarResult.ActionPerformed
+}
+
+/**
+ * The bar's rating toast (D8, owner 2026-12-16: 「已评 8.6：歌名」 read oddly): the score badge, then the song's
+ * [title]; a null [score] shows the empty badge. Read aloud as the badge's "Rated 8.6 out of 10" and the title.
+ */
+internal suspend fun SnackbarHostState.showDesktopRated(score: Float?, title: String) {
+    showSnackbar(
+        YoinSnackbarVisuals(
+            message = title,
+            duration = SnackbarDuration.Short,
+            leading = { ScoreRingBadge(score = score, colors = ScoreRingColors.inverse()) },
+        ),
+    )
 }

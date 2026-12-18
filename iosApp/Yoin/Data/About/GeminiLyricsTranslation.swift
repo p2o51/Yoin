@@ -11,9 +11,29 @@ extension GeminiClient {
                                                   targetLanguage: targetLanguage)
         let raw = try await generateText(ai: settings, prompt: prompt, temperature: 0.8,
                                          useSearch: false, timeout: 45, requireNonEmpty: true)
-        let parsed = Self.parseLineTranslations(raw, lineCount: lines.count)
+        var parsed = Self.parseLineTranslations(raw, lineCount: lines.count)
         guard !parsed.isEmpty else { throw Failure(message: "No usable lyric translations in AI response") }
+        // The model sometimes skips lines or stops early: ask once more for just the lines it left out, so the
+        // song doesn't stay half translated (the result is cached as it is; Android translateLyricLines).
+        let missing = Self.missingLyricLines(lines, translated: parsed)
+        guard !missing.isEmpty else { return parsed }
+        let retryPrompt = Self.lyricsTranslationPrompt(title: title, artist: artist, lines: missing.map { lines[$0] },
+                                                       targetLanguage: targetLanguage)
+        if let retryRaw = try? await generateText(ai: settings, prompt: retryPrompt, temperature: 0.8,
+                                                  useSearch: false, timeout: 45, requireNonEmpty: true) {
+            for (i, text) in Self.parseLineTranslations(retryRaw, lineCount: missing.count) {
+                parsed[missing[i]] = text
+            }
+        }
         return parsed
+    }
+
+    /// Indices of [lines] with words in them that [translated] has no translation for.
+    static func missingLyricLines(_ lines: [String], translated: [Int: String]) -> [Int] {
+        lines.indices.filter {
+            !lines[$0].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && (translated[$0]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
     }
 
     /// Android `buildLyricsTranslationPrompt`, word for word.

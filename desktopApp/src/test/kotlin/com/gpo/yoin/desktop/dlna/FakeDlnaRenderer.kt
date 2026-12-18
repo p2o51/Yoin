@@ -71,6 +71,7 @@ class FakeDlnaRenderer(
     private var basePositionMs = 0L
     private var playingSince = 0L
     private var stopAt = 0L
+    private var endUnseen = false
 
     val port: Int get() = server.address.port
     val location: URI get() = URI("http://$host:$port/description.xml")
@@ -127,12 +128,17 @@ class FakeDlnaRenderer(
         if (state == "PAUSED_PLAYBACK" || state == "STOPPED") start()
     }
 
-    /** Jumps the song to [ms] from its end (a test needn't wait a whole song). */
+    /**
+     * Jumps the song to [ms] from its end (a test needn't wait a whole song). The song doesn't end before a
+     * GetPositionInfo has reported where it jumped to: a real song is seen near its end by any poll in its last
+     * seconds, while a 300 ms tail could otherwise run out between two polls on a busy machine.
+     */
     fun jumpToEnd(ms: Long = 300) = synchronized(lock) {
         tick()
         if (durationMs > 0) {
             basePositionMs = (durationMs - ms).coerceAtLeast(0)
             if (state == "PLAYING") playingSince = System.nanoTime()
+            endUnseen = true
         }
     }
 
@@ -164,6 +170,7 @@ class FakeDlnaRenderer(
                     durationMs = Regex("duration=\"([^\"]+)\"").find(lastMetadata)?.groupValues?.get(1)?.let(DlnaProtocol::parseTime) ?: defaultDurationMs
                     basePositionMs = 0
                     state = "STOPPED"
+                    endUnseen = false
                     emptyMap()
                 }
                 "Play" -> {
@@ -192,7 +199,7 @@ class FakeDlnaRenderer(
                     "Track" to "1",
                     "TrackDuration" to DlnaProtocol.formatTime(durationMs),
                     "TrackURI" to uri.orEmpty(),
-                    "RelTime" to DlnaProtocol.formatTime(position()),
+                    "RelTime" to DlnaProtocol.formatTime(minOf(position(), durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE)).also { endUnseen = false },
                     "AbsTime" to "NOT_IMPLEMENTED",
                 )
                 "GetTransportInfo" -> mapOf("CurrentTransportState" to state, "CurrentTransportStatus" to "OK", "CurrentSpeed" to "1")
@@ -222,6 +229,7 @@ class FakeDlnaRenderer(
         state = "STOPPED"
         basePositionMs = 0
         stopAt = 0
+        endUnseen = false
     }
 
     private fun position(): Long = if (state == "PLAYING") {
@@ -233,7 +241,7 @@ class FakeDlnaRenderer(
     /** Applies a lagging Stop, and a song's natural end. */
     private fun tick() {
         if (stopAt != 0L && System.nanoTime() >= stopAt) halt()
-        if (state == "PLAYING" && durationMs > 0 && position() >= durationMs) {
+        if (state == "PLAYING" && durationMs > 0 && position() >= durationMs && !endUnseen) {
             state = "STOPPED"
             basePositionMs = 0
         }

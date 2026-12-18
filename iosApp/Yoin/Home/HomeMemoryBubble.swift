@@ -212,15 +212,16 @@ struct MemoryBubbleOverlay: View {
         extraCovered || !model.path.isEmpty || model.npExpanded || model.np.mounted || model.searchActive
     }
 
-    private var scrolled: CGFloat { scroll.scrolled }
     private var editing: Bool { edit.isEditing }
     private var editProgress: CGFloat { edit.progress }
 
     private var hint: CGFloat { min(max(1 - memories.fraction, 0), 1) }
 
     /// It may only speak where it can be read.
+    /// Reads only the boolean `scroll.pastArrowZone` so scrolling within `0...48pt` or `49...3000pt`
+    /// never invalidates `MemoryBubbleOverlay.body`.
     private var canSpeak: Bool {
-        !covered && !editing && scrolled <= BubbleMetrics.arrowScrollFade && hint <= 0.01 && scenePhase == .active
+        !covered && !editing && !scroll.pastArrowZone && hint <= 0.01 && scenePhase == .active
     }
 
     var body: some View {
@@ -339,11 +340,20 @@ struct MemoryBubbleOverlay: View {
         while !Task.isCancelled {
             // While Home's greeting is still up, about 3 s (owner 2026-11-30).
             let wait = pinned > 0 ? pinned : Double.random(in: BubbleTiming.idleRange(greetingUp: bubble.greetingUp))
-            try? await Task.sleep(for: .milliseconds(200))
-            guard !bubble.speaking, bubble.canSpeak, Date().timeIntervalSince(bubble.idleSince) >= wait else { continue }
-            bubble.cue(.idleElapsed, pill: bubble.pill)
-            // Gone again, the clock starts over.
-            bubble.resetIdle()
+            while !Task.isCancelled {
+                if bubble.speaking || !bubble.canSpeak {
+                    try? await Task.sleep(for: .seconds(0.8))
+                    continue
+                }
+                let remaining = wait - Date().timeIntervalSince(bubble.idleSince)
+                if remaining <= 0 {
+                    bubble.cue(.idleElapsed, pill: bubble.pill)
+                    // Gone again, the clock starts over.
+                    bubble.resetIdle()
+                    break
+                }
+                try? await Task.sleep(for: .seconds(min(max(remaining, 0.2), 1.0)))
+            }
         }
     }
 
@@ -358,7 +368,7 @@ struct MemoryBubbleOverlay: View {
 
     // MARK: Layout
 
-    private struct Placed: Equatable {
+    fileprivate struct Placed: Equatable {
         var arrow: CGPoint
         var geometry: BubbleGeometry
     }
@@ -382,38 +392,17 @@ struct MemoryBubbleOverlay: View {
     // MARK: The arrow
 
     private func arrow(_ p: Placed) -> some View {
-        let fade = min(max(1 - scrolled / BubbleMetrics.arrowScrollFade, 0), 1)
-        let speakingInk = bubble.unroll * (1 - BubbleLayout.arrowHomecoming(bubble.flyAway))
-        let rest = 0.62 + 0.38 * max(hint, min(max(speakingInk, 0), 1))
-        // Flying, it stays in the tail it sat in, then comes home as the flight lands.
-        var at = p.arrow
-        if let f = bubble.flight {
-            let left = CGPoint(x: f.tailX, y: f.tailTop + BubbleMetrics.tipAboveChevron)
-            let h = BubbleLayout.arrowHomecoming(bubble.flyAway)
-            at = CGPoint(x: lerpf(left.x, p.arrow.x, h), y: lerpf(left.y, p.arrow.y, h))
-        }
-        let enabled = fade > 0 && !editing
-        let t = BubbleMetrics.arrowTouch
-        let frame = CGRect(x: at.x - t / 2, y: at.y - t / 2, width: t, height: t)
-        return YoinIcon("chevron_down", size: BubbleMetrics.arrowIcon)
-            .foregroundStyle(scheme.onSurfaceVariant)
-            .offset(y: hint * BubbleMetrics.arrowPullNudge + bubble.islandPush)
-            .opacity(Double(rest * fade * (1 - smoothstep(0, 0.5, editProgress)) * (1 - smoothstep(0, 0.3, bubble.islandT))))
-            .frame(width: t, height: t)
-            .contentShape(.rect)
-            .pointerHighlight()
-            .onTapGesture {
-                guard enabled else { return }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                bubble.cue(.touch, pill: pill)
-                memories.open()
-            }
-            .allowsHitTesting(enabled)
-            .accessibilityLabel("Memories")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHidden(!enabled)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bubble.arrowFrame = $0 }
-            .position(x: frame.midX, y: frame.midY)
+        MemoryBubbleArrowView(
+            placed: p,
+            bubble: bubble,
+            memories: memories,
+            pill: pill,
+            scheme: scheme,
+            scroll: scroll,
+            hint: hint,
+            editing: editing,
+            editProgress: editProgress
+        )
     }
 
     // MARK: The bubble
@@ -486,6 +475,57 @@ struct MemoryBubbleOverlay: View {
         let focus = bubble.say?.albumId ?? pill?.latest?.albumId
         bubble.cue(.touch, pill: pill)
         memories.open(focus: focus)
+    }
+}
+
+/// Leaf arrow view that observes `scroll.arrowScrolled` (clamped to `0...49pt`) so scrolling Home
+/// never invalidates `MemoryBubbleOverlay`, its `GeometryReader`, or `IslandCutout` detection.
+private struct MemoryBubbleArrowView: View {
+    var placed: MemoryBubbleOverlay.Placed
+    var bubble: MemoryBubbleController
+    var memories: MemoriesPresentation
+    var pill: HomeMemoryPill?
+    var scheme: CoverScheme
+    var scroll: HomeScrollState
+    var hint: CGFloat
+    var editing: Bool
+    var editProgress: CGFloat
+
+    var body: some View {
+        let fade = min(max(1 - scroll.arrowScrolled / BubbleMetrics.arrowScrollFade, 0), 1)
+        let speakingInk = bubble.unroll * (1 - BubbleLayout.arrowHomecoming(bubble.flyAway))
+        let rest = 0.62 + 0.38 * max(hint, min(max(speakingInk, 0), 1))
+        var at = placed.arrow
+        if let f = bubble.flight {
+            let left = CGPoint(x: f.tailX, y: f.tailTop + BubbleMetrics.tipAboveChevron)
+            let h = BubbleLayout.arrowHomecoming(bubble.flyAway)
+            at = CGPoint(x: lerpf(left.x, placed.arrow.x, h), y: lerpf(left.y, placed.arrow.y, h))
+        }
+        let enabled = fade > 0 && !editing
+        let t = BubbleMetrics.arrowTouch
+        let frame = CGRect(x: at.x - t / 2, y: at.y - t / 2, width: t, height: t)
+        let editFade: CGFloat = 1 - smoothstep(0, 0.5, editProgress)
+        let islandFade: CGFloat = 1 - smoothstep(0, 0.3, bubble.islandT)
+        let alpha = Double(rest * fade * editFade * islandFade)
+        return YoinIcon("chevron_down", size: BubbleMetrics.arrowIcon)
+            .foregroundStyle(scheme.onSurfaceVariant)
+            .offset(y: hint * BubbleMetrics.arrowPullNudge + bubble.islandPush)
+            .opacity(alpha)
+            .frame(width: t, height: t)
+            .contentShape(.rect)
+            .pointerHighlight()
+            .onTapGesture {
+                guard enabled else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                bubble.cue(.touch, pill: pill)
+                memories.open()
+            }
+            .allowsHitTesting(enabled)
+            .accessibilityLabel("Memories")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHidden(!enabled)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bubble.arrowFrame = $0 }
+            .position(x: frame.midX, y: frame.midY)
     }
 }
 

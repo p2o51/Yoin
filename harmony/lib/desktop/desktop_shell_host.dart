@@ -16,6 +16,8 @@ import '../home/home_strings.dart';
 import '../home/home_ui_state.dart';
 import '../home/home_view_model.dart';
 import '../library/add_to_playlist_flow.dart';
+import '../library/library_search.dart' show librarySearchProvider;
+import '../library/library_search_view.dart' show DesktopLibrarySearchRoute, openDesktopLibrarySearch;
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/devices/devices_sheet.dart';
 import '../nowplaying/note_logic.dart';
@@ -26,7 +28,6 @@ import '../platform/window/window_caption.dart';
 import '../settings/settings_screen.dart';
 import '../shell/bar_edit_pose.dart';
 import '../shell/chrome_back.dart';
-import '../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
 import '../shell/detail_chrome.dart';
 import '../shell/shell_library.dart';
 import '../shell/shell_state.dart';
@@ -34,12 +35,15 @@ import '../shell/yoin_bottom_bar.dart' show BarExtraButton, BarPlaySplit;
 import '../shell/yoin_section.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/desktop_context_menu.dart' show ContextMenuOrigin;
 import '../ui/component/yoin_dialog.dart';
 import 'desktop_history.dart';
+import 'desktop_item_menu.dart';
 import 'desktop_layout.dart';
 import 'desktop_now_playing.dart';
 import 'desktop_player_bar.dart';
 import 'desktop_rail.dart';
+import 'desktop_search.dart';
 import 'desktop_shell_frame.dart';
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
@@ -139,9 +143,16 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
   );
   WindowCaptionScope? _caption;
 
+  /// The title row's search field (Ctrl+K focuses it) and the search page it brought up, while it is up.
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'desktop search field');
+  DesktopLibrarySearchRoute? _searchRoute;
+
   @override
   void initState() {
     super.initState();
+    // Right clicks open the desktop menu at the pointer (YOI-93): the pointer's secondary presses are watched.
+    ContextMenuOrigin.ensureInstalled();
+    DesktopSearch.register(_search);
     _controls.addListener(_syncBack);
     _history.addListener(_syncBack);
     _history.sectionShown(ref.read(shellSectionProvider));
@@ -181,6 +192,15 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
 
   @override
   void dispose() {
+    DesktopSearch.unregister(_search);
+    // The window left the desktop shell: its search page (typed into from the title row) goes with it.
+    final search = _searchRoute;
+    if (search != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (search.isActive) search.navigator?.removeRoute(search);
+      });
+    }
+    _searchFocus.dispose();
     _releaseStrip();
     _controls.removeListener(_syncBack);
     _history.removeListener(_syncBack);
@@ -204,12 +224,48 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     openLibraryFromShell(ref);
   }
 
-  void _search() {
+  /// The search (the title row's field or key, Ctrl+K, Open in Yoin): the results come up in the stage
+  /// under the field, which takes the keyboard unless [focusField] is false (YOI-93; the Mac's search).
+  void _search({bool focusField = true}) {
+    _showSearchPage();
+    if (focusField && _searchFocus.context != null) _searchFocus.requestFocus();
+  }
+
+  /// The search page, once: on top already, back to it from a page opened over it, or pushed — fading
+  /// down from the stage's top edge. Where the window has no room for the field, the page has its own.
+  void _showSearchPage() {
+    final navigator = _navigator;
+    if (navigator == null) return;
+    final open = _searchRoute;
+    if (open != null && open.isActive) {
+      if (!open.isCurrent) navigator.popUntil((route) => route == open);
+      return;
+    }
     _controls.focusOpen = false;
     ref.read(homeEditProvider.notifier).exit();
     final reveal = ref.read(memoriesRevealHandleProvider).controller;
     if (reveal != null && reveal.ownsBack) reveal.close();
-    openLibrarySearchShortcut(ProviderScope.containerOf(context, listen: false));
+    _searchRoute = openDesktopLibrarySearch(
+      navigator,
+      showField: _searchFocus.context == null,
+      tapGroup: desktopSearchTapGroup,
+    );
+  }
+
+  /// Esc in the field (or a press outside with nothing typed): the search page goes, and its query with it.
+  void _closeSearch() {
+    final navigator = _navigator;
+    final open = _searchRoute;
+    _searchRoute = null;
+    if (navigator != null && open != null && open.isActive) {
+      if (open.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(open);
+      }
+    } else {
+      ref.read(librarySearchProvider.notifier).clear();
+    }
   }
 
   void _settings() {
@@ -226,6 +282,33 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
     _controls.focusOpen = false;
     if (_history.detailOnTopId == item.key) return;
     openHomeTarget(navigator, ref, item.target);
+  }
+
+  /// A rail cover's right click: its menu at the pointer (YOI-93).
+  void _railMenu(DesktopRailItem item, Offset at) {
+    final MediaId? artistId = switch (item.target) {
+      HomeOpenAlbum(:final album) => album.artistId,
+      _ => null,
+    };
+    unawaited(
+      showDesktopItemMenu(
+        context,
+        position: at,
+        item: DesktopMenuItem(
+          kind: switch (item.kind) {
+            DesktopRailKind.album => DesktopItemKind.album,
+            DesktopRailKind.playlist => DesktopItemKind.playlist,
+            DesktopRailKind.artist => DesktopItemKind.artist,
+          },
+          id: item.key,
+          title: item.title,
+          subtitle: item.subtitle.isEmpty ? null : item.subtitle,
+          cover: item.cover,
+          artistId: artistId,
+          onOpen: () => _openRail(item),
+        ),
+      ),
+    );
   }
 
   void _queue() {
@@ -281,6 +364,12 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
               onSearch: _search,
               onShortcuts: _shortcuts,
               onSettings: _settings,
+              searchField: (width) => DesktopSearchField(
+                width: width,
+                focusNode: _searchFocus,
+                onOpen: _showSearchPage,
+                onClose: _closeSearch,
+              ),
             ),
           ),
           rail: (context, expanded) => ListenableBuilder(
@@ -289,6 +378,7 @@ class _DesktopShellHostState extends ConsumerState<DesktopShellHost> {
               expanded: expanded,
               openKey: _history.detailOnTopId is MediaId ? _history.detailOnTopId as MediaId : null,
               onOpen: _openRail,
+              onMenu: _railMenu,
               onToggleExpanded: _controls.toggleRail,
             ),
           ),
@@ -323,9 +413,11 @@ class _TitleRow extends ConsumerWidget {
     required this.onSearch,
     required this.onShortcuts,
     required this.onSettings,
+    required this.searchField,
   });
 
   final DesktopHistory history;
+  final Widget Function(double width) searchField;
   final EdgeInsets insets;
   final Widget? dragArea;
   final VoidCallback onBack;
@@ -360,6 +452,7 @@ class _TitleRow extends ConsumerWidget {
       onSearch: onSearch,
       onShortcuts: onShortcuts,
       onSettings: onSettings,
+      searchField: searchField,
       account: accountTitle == null
           ? null
           : HomeAccountButton(
@@ -375,11 +468,18 @@ class _TitleRow extends ConsumerWidget {
 }
 
 class _Rail extends ConsumerWidget {
-  const _Rail({required this.expanded, required this.openKey, required this.onOpen, required this.onToggleExpanded});
+  const _Rail({
+    required this.expanded,
+    required this.openKey,
+    required this.onOpen,
+    required this.onMenu,
+    required this.onToggleExpanded,
+  });
 
   final bool expanded;
   final MediaId? openKey;
   final ValueChanged<DesktopRailItem> onOpen;
+  final void Function(DesktopRailItem item, Offset position) onMenu;
   final VoidCallback onToggleExpanded;
 
   @override
@@ -394,6 +494,7 @@ class _Rail extends ConsumerWidget {
       openKey: openKey,
       playingKey: playing,
       onOpen: onOpen,
+      onMenu: onMenu,
       expanded: expanded,
       onToggleExpanded: onToggleExpanded,
     );

@@ -172,4 +172,27 @@ final class LyricHighlightTests: XCTestCase {
         XCTAssertEqual(HomeLyricCardsSection.label(.rediscover), loc("Been a while"))
         XCTAssertNil(HomeLyricCardsSection.label(.fresh))
     }
+
+    @MainActor
+    func test_should_memoizeTopCardsPerRevision_andRefreshOnNewCard() {
+        let suite = UserDefaults(suiteName: "lyric-highlight-memo-tests")!
+        suite.removePersistentDomain(forName: "lyric-highlight-memo-tests")
+        let store = LyricHighlightStore(fileURL: nil, defaults: suite)
+        func card(_ id: String, shownAt: Int64? = nil) -> LyricHighlightRow {
+            LyricHighlightRow(provider: "subsonic", scope: "s", songId: id, title: "T", artist: "A", album: "Al", albumId: "al",
+                              coverKey: nil, durationMs: 1, text: "line \(id)", startMs: nil, fingerprint: nil, model: "m",
+                              attemptedAt: 1, lastShownAt: shownAt)
+        }
+        store.save(card("b"))
+        store.save(card("a"))
+        let first = store.topCards(provider: "subsonic", scope: "s", limit: 4)
+        XCTAssertEqual(first.map(\.songId), ["a", "b"])
+        // Marking shown does not churn order while Home stays open on the same revision.
+        store.markShown(first[0].id, at: 1000)
+        XCTAssertEqual(store.topCards(provider: "subsonic", scope: "s", limit: 4).map(\.songId), ["a", "b"])
+        // Saving a new passage bumps revision and refreshes the cached sorted order.
+        store.save(card("c"))
+        let refreshed = store.topCards(provider: "subsonic", scope: "s", limit: 4)
+        XCTAssertEqual(refreshed.map(\.songId), ["b", "c", "a"])
+    }
 }

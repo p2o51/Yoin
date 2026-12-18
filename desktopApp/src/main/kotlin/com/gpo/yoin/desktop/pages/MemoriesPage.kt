@@ -89,7 +89,6 @@ import com.gpo.yoin.desktop.data.memories.MacMemory
 import com.gpo.yoin.desktop.data.memories.MemoryDates
 import com.gpo.yoin.desktop.data.memories.MemoryExcerpt
 import com.gpo.yoin.desktop.data.memories.MemoryExcerptCandidate
-import com.gpo.yoin.desktop.data.memories.MemoryExcerptKind
 import com.gpo.yoin.desktop.data.memories.MemoryExcerptSize
 import com.gpo.yoin.desktop.data.memories.MemoryProseLanguage
 import com.gpo.yoin.desktop.data.memories.MemoryTitleKind
@@ -115,7 +114,6 @@ import com.gpo.yoin.desktop.res.mem_cd_edit_title
 import com.gpo.yoin.desktop.res.mem_cd_emblem_album
 import com.gpo.yoin.desktop.res.mem_cd_emblem_average
 import com.gpo.yoin.desktop.res.mem_cd_emblem_unrated
-import com.gpo.yoin.desktop.res.mem_cd_open_diary
 import com.gpo.yoin.desktop.res.mem_cd_page
 import com.gpo.yoin.desktop.res.mem_cd_title_field
 import com.gpo.yoin.desktop.res.mem_emblem_average
@@ -125,14 +123,12 @@ import com.gpo.yoin.desktop.res.mem_error_load
 import com.gpo.yoin.desktop.res.mem_footer_days_since
 import com.gpo.yoin.desktop.res.mem_footer_plays
 import com.gpo.yoin.desktop.res.mem_next_deck
-import com.gpo.yoin.desktop.res.mem_note_yours
 import com.gpo.yoin.desktop.res.mem_other_profile_from
 import com.gpo.yoin.desktop.res.mem_prev_deck
 import com.gpo.yoin.desktop.res.mem_retry
 import com.gpo.yoin.desktop.res.mem_cd_write_review
 import com.gpo.yoin.desktop.res.mem_review_placeholder
 import com.gpo.yoin.desktop.res.mem_review_today
-import com.gpo.yoin.desktop.res.mem_review_yours
 import com.gpo.yoin.desktop.res.mem_switch_body_album
 import com.gpo.yoin.desktop.res.mem_switch_confirm_album
 import com.gpo.yoin.desktop.res.mem_switch_title
@@ -253,9 +249,17 @@ fun MemoriesPage(app: YoinApp, route: Route.Memories) {
             ) { (key, _) ->
                 val m = remember(store, key, state.pool) { state.resolve(store, key, language) } ?: return@AnimatedContent
                 if (spread) {
-                    Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                        Box(Modifier.weight(1f).fillMaxHeight()) { MemoryCard(app, m, spread = true, onDiary = {}) }
-                        Box(Modifier.weight(1f).fillMaxHeight()) { MemoryDiary(app, m, header = false, onClose = {}) }
+                    // Card and diary scroll as one page under one scroll bar (not a bar per column).
+                    val spreadScroll = rememberScrollState()
+                    Box(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxSize().verticalScroll(spreadScroll).padding(start = 32.dp, end = 32.dp, bottom = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(40.dp),
+                        ) {
+                            Box(Modifier.weight(1f)) { MemoryCard(app, m, spread = true, onDiary = {}, ownScroll = false) }
+                            Box(Modifier.weight(1f)) { MemoryDiary(app, m, header = false, onClose = {}, ownScroll = false) }
+                        }
+                        PageScrollbar(spreadScroll)
                     }
                 } else {
                     AnimatedContent(
@@ -394,15 +398,15 @@ fun TonalPill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVect
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () -> Unit) {
+private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () -> Unit, ownScroll: Boolean = true) {
     val cover = app.memories.coverUrl(m)
     val colors = rememberBackdropColors(cover)
     val labels = menuLabels()
     val scope = rememberCoroutineScope()
     val item = app.memories.item(m)
     val pageScroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
+    Box(if (ownScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+    Column(if (ownScroll) Modifier.fillMaxSize().verticalScroll(pageScroll) else Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val side = minOf(maxWidth - 40.dp, if (spread) 340.dp else 300.dp).coerceAtLeast(160.dp)
             Box(Modifier.padding(top = 8.dp, bottom = 22.dp)) {
@@ -440,7 +444,7 @@ private fun MemoryCard(app: YoinApp, m: MacMemory, spread: Boolean, onDiary: () 
         m.otherAccount?.let { FromLine(it, Modifier.padding(top = 10.dp)) }
         Spacer(Modifier.height(24.dp))
     }
-    PageScrollbar(pageScroll)
+    if (ownScroll) PageScrollbar(pageScroll)
     }
 }
 
@@ -580,9 +584,11 @@ private fun MemoryExcerptView(m: MacMemory, capped: Boolean, ink: Color) {
         Column {
             chosen.text?.let {
                 Text(quoteFmt.replace("%s", it), style = excerptStyle(chosen), color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(10.dp))
             }
-            Attribution(chosen, ink)
+            chosen.attribution.detail?.let { detail ->
+                if (chosen.text != null) Spacer(Modifier.height(10.dp))
+                Text(detail, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -591,19 +597,6 @@ private fun excerptStyle(c: MemoryExcerptCandidate): TextStyle = when (c.size) {
     MemoryExcerptSize.SHORT -> TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
     MemoryExcerptSize.MEDIUM -> TextStyle(fontSize = 17.sp, lineHeight = 25.sp)
     MemoryExcerptSize.LONG -> TextStyle(fontSize = 16.sp, lineHeight = 24.sp)
-}
-
-@Composable
-private fun Attribution(c: MemoryExcerptCandidate, ink: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(if (c.attribution.kind == MemoryExcerptKind.REVIEW) Res.string.mem_review_yours else Res.string.mem_note_yours),
-            style = MaterialTheme.typography.labelLarge, color = inkOf(ink),
-        )
-        c.attribution.detail?.let {
-            Text("  $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
 }
 
 /**
@@ -703,13 +696,13 @@ private fun SmallTextKey(label: String, modifier: Modifier = Modifier, onClick: 
  * their notes (a click plays from there) — and the foot: plays and days since you first heard it, Go to album.
  */
 @Composable
-private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: () -> Unit) {
+private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: () -> Unit, ownScroll: Boolean = true) {
     val c = MaterialTheme.colorScheme
     val cover = app.memories.coverUrl(m, 120)
     val colors = rememberBackdropColors(cover)
     val pageScroll = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().testTag(MemoriesTags.DIARY).verticalScroll(pageScroll)) {
+    Box(if (ownScroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+    Column(if (ownScroll) Modifier.fillMaxSize().testTag(MemoriesTags.DIARY).verticalScroll(pageScroll) else Modifier.fillMaxWidth().testTag(MemoriesTags.DIARY)) {
         if (header) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).pointerHoverIcon(PointerIcon.Hand)
@@ -744,7 +737,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
                 Spacer(Modifier.height(22.dp))
             }
         } else {
-            DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), stringResource(Res.string.mem_review_yours), colors.base)
+            DiaryEntryHead(memoryDayWithYear(m.review.writtenAt, app), colors.base)
             val big = m.review.text.length <= 16
             Text(
                 com.gpo.yoin.shared.notes.NoteMarkup.plainText(m.review.text),
@@ -753,13 +746,9 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
             )
             Spacer(Modifier.height(22.dp))
         }
-        val liner = m.diaryAlbumNotes.isNotEmpty() || m.diaryTracks.isNotEmpty()
-        if (liner && (m.review != null || m.paragraph != null)) {
-            Text("•  •  •", style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
-        }
         m.diaryAlbumNotes.forEach { n ->
             Column(Modifier.padding(vertical = 8.dp)) {
-                DiaryEntryHead(memoryDayWithYear(n.writtenAt, app), stringResource(Res.string.mem_note_yours), colors.base)
+                DiaryEntryHead(memoryDayWithYear(n.writtenAt, app), colors.base)
                 Text(com.gpo.yoin.shared.notes.NoteMarkup.plainText(n.text), style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 27.sp), color = c.onSurface)
             }
         }
@@ -803,7 +792,7 @@ private fun MemoryDiary(app: YoinApp, m: MacMemory, header: Boolean, onClose: ()
         }
         Spacer(Modifier.height(32.dp))
     }
-    PageScrollbar(pageScroll)
+    if (ownScroll) PageScrollbar(pageScroll)
     }
 }
 
@@ -833,7 +822,7 @@ private fun DiaryReviewWriter(app: YoinApp, m: MacMemory, ink: Color) {
     DisposableEffect(Unit) { onDispose { if (writing) app.typing = false } }
     val serif = TextStyle(fontFamily = FontFamily.Serif, fontSize = 18.sp, lineHeight = 28.sp)
     Column(Modifier.fillMaxWidth().testTag(MemoriesTags.REVIEW_PAGE)) {
-        DiaryEntryHead(stringResource(Res.string.mem_review_today), "", ink)
+        DiaryEntryHead(stringResource(Res.string.mem_review_today), ink)
         if (!writing) {
             val label = stringResource(Res.string.mem_cd_write_review)
             Text(
@@ -867,11 +856,8 @@ private fun DiaryReviewWriter(app: YoinApp, m: MacMemory, ink: Color) {
 }
 
 @Composable
-private fun DiaryEntryHead(date: String, label: String, ink: Color) {
-    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(date, style = MaterialTheme.typography.labelLarge, color = inkOf(ink))
-        Text("  $label", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-    }
+private fun DiaryEntryHead(date: String, ink: Color) {
+    Text(date, style = MaterialTheme.typography.labelLarge, color = inkOf(ink), modifier = Modifier.padding(bottom = 6.dp))
 }
 
 @Composable

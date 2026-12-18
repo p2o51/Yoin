@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.inbox.image
 
 import com.gpo.yoin.shared.transfer.TrackMatcher
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * What a name read off an Inbox picture comes to in the listener's accounts (YOI-97): Android's verdicts and search
@@ -51,35 +52,46 @@ data class JudgedSong<T>(val verdict: ImageVerdict, val hit: T?, val title: Stri
  * Looks the candidates up in the listener's accounts, the one in use first, with each service's own search, and
  * judges each hit (Rebecca and the recognition research, 2026-12-16):
  *
- * - [ImageVerdict.Found]: the title matches and so does the artist, either the one the text gives or one the
+ * - [ImageVerdict.Found]: the title matches and so does the artist: the one the name carries when it carries one
+ *   (a playlist's row: 花火 by 米津玄師, never the 花火 by another singer the list names further down), else one the
  *   picture names anywhere (a post that says 米津玄師 above 《さよーならまたいつか！》).
- * - [ImageVerdict.Review]: the title matches but nothing in the picture says who sings it (a same-title cover is
- *   likely), or the title only nearly matches.
+ * - [ImageVerdict.Review]: the title matches but not who sings it (a same-title cover is likely), or the title only
+ *   nearly matches.
  * - [ImageVerdict.NotFound]: nothing near.
  */
 class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMatching) {
 
     /**
      * Each candidate's best answer across [accounts] (in order): the first [ImageVerdict.Found] stops the search, a
-     * [ImageVerdict.Review] beats a [ImageVerdict.NotFound]. [judgeIn] judges one candidate in one account (null, or
-     * a throw: that account couldn't be asked). Null for a candidate no account answered; null for the whole list
-     * when no account answered at all (the check is left for later). Throws only on cancellation.
+     * [ImageVerdict.Review] beats a [ImageVerdict.NotFound]. [judgeIn] judges one candidate in one account (null, a
+     * throw, or no answer in [timeoutMs]: that account couldn't be asked; after a null or a timeout it isn't asked
+     * about the rest of the list either). Null for a candidate no account answered; null for the whole list when no
+     * account answered at all (the check is left for later). Throws only on cancellation.
      */
     suspend fun <A, T> find(
         candidates: List<SongCandidate>,
         accounts: List<A>,
+        timeoutMs: Long = ACCOUNT_TIMEOUT_MS,
         judgeIn: suspend (A, SongCandidate) -> JudgedSong<T>?,
     ): List<Pair<A, JudgedSong<T>>?>? {
         if (accounts.isEmpty()) return null
         var answered = false
+        // An account that couldn't be asked (offline, signed out, too slow) isn't waited on again for each name.
+        val down = HashSet<Int>()
         val songs = candidates.map { candidate ->
             var best: Pair<A, JudgedSong<T>>? = null
-            for (account in accounts) {
+            for ((i, account) in accounts.withIndex()) {
+                if (i in down) continue
                 val judged = try {
-                    judgeIn(account, candidate)
+                    // Null: no answer in time, or no account to ask (no source for it): not waited on again.
+                    withTimeoutOrNull(timeoutMs) { judgeIn(account, candidate) } ?: run {
+                        down += i
+                        null
+                    }
                 } catch (c: CancellationException) {
                     throw c
                 } catch (_: Exception) {
+                    // A search that failed (offline fails fast; one odd name may fail alone): this name only.
                     null
                 } ?: continue
                 answered = true
@@ -99,8 +111,10 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
 
     /**
      * [candidate] in one account: a search for title and artist (the other way round too when the text doesn't say
-     * which is which), else for the title alone; the first [ImageVerdict.Found] of the first [SEARCH_DEPTH] songs,
-     * else the first [ImageVerdict.Review]. [readText] is the picture's whole text.
+     * which is which), and when that finds it for no one sure, for the title alone (a service that matches every word
+     * finds nothing for "微光 周杰伦"); the first [ImageVerdict.Found] of the first [SEARCH_DEPTH] songs
+     * ([TITLE_SEARCH_DEPTH] of a title-only search: a common title's song may be well down the list), else the first
+     * [ImageVerdict.Review]. [readText] is the picture's whole text.
      */
     suspend fun <T> judge(
         candidate: SongCandidate,
@@ -116,31 +130,46 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
         var review: JudgedSong<T>? = null
         for ((title, artist) in orders) {
             val query = listOfNotNull(title, artist).joinToString(" ")
-            val hits = search(query).take(SEARCH_DEPTH).ifEmpty {
-                if (artist != null) search(title).take(SEARCH_DEPTH) else emptyList()
+            val searches = buildList {
+                add(suspend { search(query).take(SEARCH_DEPTH) })
+                if (artist != null) add(suspend { search(title).take(TITLE_SEARCH_DEPTH) })
             }
-            for (hit in hits) {
-                when (verdict(title, artist, readText, titleOf(hit), artistOf(hit))) {
-                    ImageVerdict.Found -> return JudgedSong(ImageVerdict.Found, hit, title, artist)
-                    ImageVerdict.Review -> if (review == null) review = JudgedSong(ImageVerdict.Review, hit, title, artist)
-                    ImageVerdict.NotFound -> Unit
+            for (hits in searches) {
+                for (hit in hits()) {
+                    when (verdict(title, artist, readText, titleOf(hit), artistOf(hit))) {
+                        ImageVerdict.Found -> return JudgedSong(ImageVerdict.Found, hit, title, artist)
+                        ImageVerdict.Review -> if (review == null) review = JudgedSong(ImageVerdict.Review, hit, title, artist)
+                        ImageVerdict.NotFound -> Unit
+                    }
                 }
             }
         }
         return review ?: JudgedSong(ImageVerdict.NotFound, null, candidate.title, candidate.artist)
     }
 
-    /** The verdict on a song ([trackTitle] by [trackArtist]) for a candidate [title] by [artist] read off a picture. */
+    /**
+     * The verdict on a song ([trackTitle] by [trackArtist]) for a candidate [title] by [artist] read off a picture.
+     * A name that says who sings it is found only by that artist: the picture naming another one elsewhere (周杰伦 a
+     * few rows down a playlist) says nothing about this row. A name without one is found by an artist the picture
+     * names anywhere.
+     */
     fun verdict(title: String, artist: String?, readText: String, trackTitle: String?, trackArtist: String?): ImageVerdict {
         val titleScore = matching.titleSimilarity(title, trackTitle)
         if (titleScore < TITLE_NEAR) return ImageVerdict.NotFound
-        val artistSaid = artist != null && matching.artistSimilarity(artist, trackArtist) >= ARTIST_SURE
-        val artistInPicture = artistNamedIn(readText, trackArtist)
-        return when {
-            titleScore >= TITLE_SURE && (artistSaid || artistInPicture) -> ImageVerdict.Found
-            else -> ImageVerdict.Review
+        val artistAgrees = if (artist.isNullOrBlank()) {
+            artistNamedIn(readText, trackArtist)
+        } else {
+            matching.artistSimilarity(artist, trackArtist) >= ARTIST_SURE
         }
+        return if (titleScore >= TITLE_SURE && artistAgrees) ImageVerdict.Found else ImageVerdict.Review
     }
+
+    /**
+     * Whether a candidate's answer is shown: a weak one ([SongCandidate.weak]: big letters alone, one Latin word) only
+     * when a search found it (found or to check); a not-found weak one ("qhe" off a keyboard) is left out quietly.
+     */
+    fun keeps(candidate: SongCandidate, verdict: ImageVerdict?): Boolean =
+        !candidate.weak || (verdict != null && verdict != ImageVerdict.NotFound)
 
     /** Whether one of [artist]'s names (a "A & B" line split) is written in [text], however it was cased. */
     fun artistNamedIn(text: String, artist: String?): Boolean {
@@ -153,6 +182,12 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
     companion object {
         /** How many of a search's songs are weighed. */
         const val SEARCH_DEPTH = 8
+
+        /** How many of a title-only search's songs are weighed (one page of a service's answer; no more searches). */
+        const val TITLE_SEARCH_DEPTH = 25
+
+        /** How long one account gets to answer for one name before it counts as not reached. */
+        const val ACCOUNT_TIMEOUT_MS = 15_000L
 
         private const val TITLE_SURE = 0.9
         private const val TITLE_NEAR = 0.75

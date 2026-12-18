@@ -67,7 +67,6 @@ import com.gpo.yoin.desktop.res.link_copied
 import com.gpo.yoin.desktop.res.share_about_creation_location
 import com.gpo.yoin.desktop.res.share_about_creation_time
 import com.gpo.yoin.desktop.res.share_about_review
-import com.gpo.yoin.desktop.res.share_as_image
 import com.gpo.yoin.desktop.res.share_copy_album_link
 import com.gpo.yoin.desktop.res.share_copy_image
 import com.gpo.yoin.desktop.res.share_copy_link
@@ -77,9 +76,7 @@ import com.gpo.yoin.desktop.res.share_format_story
 import com.gpo.yoin.desktop.res.share_image_copied
 import com.gpo.yoin.desktop.res.share_image_failed
 import com.gpo.yoin.desktop.res.share_image_saved
-import com.gpo.yoin.desktop.res.share_no_image
 import com.gpo.yoin.desktop.res.share_save_image
-import com.gpo.yoin.desktop.res.share_song_link_sub
 import com.gpo.yoin.desktop.res.share_tab_about
 import com.gpo.yoin.desktop.res.share_tab_note
 import com.gpo.yoin.desktop.res.share_tab_review
@@ -222,27 +219,20 @@ fun SharePopover(app: YoinApp, p: Popover.Share, anchor: Rect, visible: Boolean,
             songLink?.let { link ->
                 val label = if (subject.kind == ItemKind.SONG) Res.string.share_copy_song_link else Res.string.share_copy_album_link
                 val copied = stringResource(Res.string.link_copied)
-                ShareRow(YoinSymbols.Share, stringResource(label), stringResource(Res.string.share_song_link_sub), Modifier.testTag(ShareTags.SONG_LINK)) {
+                ShareRow(YoinSymbols.Share, stringResource(label), null, Modifier.testTag(ShareTags.SONG_LINK)) {
                     com.gpo.yoin.desktop.app.copyToClipboard(link)
                     app.showSnack(copied)
                     close()
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = c.outlineVariant)
-            Text(
-                stringResource(Res.string.share_as_image), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
-            )
             val l = loaded
-            if (l == null) {
-                Box(Modifier.fillMaxWidth().height(120.dp))
-            } else if (l.kinds.isEmpty()) {
-                Text(
-                    stringResource(Res.string.share_no_image), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            } else {
-                ShareImagePicker(app, subject, l, dark) { close() }
+            if (l == null || l.kinds.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = c.outlineVariant)
+                if (l == null) {
+                    Box(Modifier.fillMaxWidth().height(120.dp))
+                } else {
+                    ShareImagePicker(app, subject, l, dark) { close() }
+                }
             }
         }
     }
