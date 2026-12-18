@@ -45,6 +45,36 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
         Scenario.Nothing -> nothing()
     }
 
+    /**
+     * The everyday song's panel part-way through its searches (YOI-99): the [arrived] services have answered as in
+     * [Scenario.Track] ([notFound] with nothing instead), the rest are still searching, and song.link's page is
+     * read once [linkReady]. [friends]: the listener's friends' apps, first in the slots as the session lays them.
+     */
+    fun filling(
+        arrived: Set<YoinMusicLinkService>,
+        linkReady: Boolean,
+        notFound: YoinMusicLinkService? = null,
+        friends: List<YoinMusicLinkService> = emptyList(),
+    ): ShareElsewhereState {
+        val done = everyday()
+        val order = ShareElsewhereServices.forSubject(done.subject, done.slots.map { it.service }.toSet(), friends)
+        return done.copy(
+            friends = friends.toSet(),
+            slots = order.map { service -> done.slots.first { it.service == service } }.map { slot ->
+                when {
+                    slot.service in done.unsearchable -> slot // A "去平台里搜" row from the first frame.
+                    slot.service !in arrived -> slot.copy(result = ServiceResult.Loading)
+                    slot.service == notFound -> slot.copy(result = ServiceResult.Empty)
+                    else -> slot
+                }
+            },
+            aggregate = if (linkReady) done.aggregate else AggregateState.Loading,
+        )
+    }
+
+    /** The everyday song's services, in the panel's order. */
+    val fillingServices: List<YoinMusicLinkService> get() = everyday().slots.map { it.service }
+
     private fun build(
         subject: ShareSubject,
         aggregate: AggregateState,
@@ -56,13 +86,16 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
             subject = subject,
             query = query,
             slots = services.map { service ->
-                val result = results[service] ?: ServiceResult.SearchOnWeb(ShareElsewhereServices.webSearchUrl(service, query, "jp"))
+                // The services Yoin can't search are never searched: their own search page, as the session gives them.
+                val web = ServiceResult.SearchOnWeb(ShareElsewhereServices.webSearchUrl(service, query, "jp"))
+                val result = if (service in NoSearch) web else results[service] ?: web
                 ServiceSlot(
                     service,
                     if (result is ServiceResult.Found) ServiceResult.Found(ShareElsewhereMatcher.rank(subject, result.candidates)) else result,
                 )
             },
             aggregate = aggregate,
+            unsearchable = services.filterTo(mutableSetOf()) { it in NoSearch },
         )
     }
 
@@ -276,6 +309,9 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
     }
 
     companion object {
+        /** The services [com.gpo.yoin.data.shareelsewhere.NetworkShareElsewhereSearcher] can't search without a Spotify account. */
+        val NoSearch: Set<YoinMusicLinkService> = setOf(Spotify, Tidal, AmazonMusic, Qobuz, LineMusic)
+
         /** Cover key → two gradient colours and a label, drawn by the render harness. */
         val Covers: Map<String, Triple<Long, Long, String>> = mapOf(
             "book" to Triple(0xFFF43F5E, 0xFF7C3AED, "THE BOOK"),

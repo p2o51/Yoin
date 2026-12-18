@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'elsewhere_links_resolver.dart';
 import 'neodb_api.dart';
 import 'neodb_config.dart';
 import 'neodb_models.dart';
@@ -121,6 +122,8 @@ class NeoDbVoicesService {
     final id = NeoDbVoicesParsing.musicBrainzId(url);
     if (id == null) return null;
     final (kind, mbid) = id;
+    // At MusicBrainz's pace: the page's links elsewhere ask it at the same time.
+    await MusicBrainzPace.shared.turn();
     final Object? group = kind == 'release'
         ? (await _getJson(
             'https://musicbrainz.org/ws/2/release/$mbid?inc=release-groups+ratings&fmt=json',

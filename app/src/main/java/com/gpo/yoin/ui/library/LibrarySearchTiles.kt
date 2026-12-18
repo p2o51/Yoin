@@ -4,6 +4,8 @@ package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.albumDisplayName
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -60,6 +62,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import com.gpo.yoin.ui.inbox.InboxFoundUi
+import com.gpo.yoin.ui.inbox.InboxRowUi
+import com.gpo.yoin.ui.inbox.kindLabel
+import com.gpo.yoin.ui.inbox.rowTitle
+import com.gpo.yoin.ui.inbox.shapeKind
+import java.io.File
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
@@ -125,7 +135,10 @@ internal class SearchTileActions(
 private val TileGap = 12.dp
 private val TileRowGap = 16.dp
 
-/** The All page: the best-match card, then each section as rows of tiles, best section first. */
+/**
+ * The All page: the best-match card, what the Inbox holds of the query (YOI-97: one search for everything), then each
+ * section as rows of tiles, best section first.
+ */
 @Composable
 internal fun SearchAllTiles(
     page: SearchPage,
@@ -137,10 +150,16 @@ internal fun SearchAllTiles(
     modifier: Modifier = Modifier,
     columns: Int = 3,
     bottomReserve: Dp = 24.dp,
+    inbox: InboxFoundUi? = null,
+    onInboxOpen: (row: InboxRowUi, archived: Boolean) -> Unit = { _, _ -> },
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // The Inbox's rows past All's first few show on Show all, in place (the Inbox has no chip of its own).
+    var inboxAll by remember(inbox?.query) { mutableStateOf(false) }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val cell = (maxWidth - 32.dp - TileGap * (columns - 1)) / columns
+        val inboxRows = inbox?.rows.orEmpty()
+        val inboxShown = if (inboxAll) inboxRows else inboxRows.take(SEARCH_ALL_INBOX_ROWS)
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -155,6 +174,29 @@ internal fun SearchAllTiles(
                         query = query,
                         actions = actions,
                         coverArtUrlBuilder = coverArtUrlBuilder,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            placementSpec = YoinMotion.spatialSpring(),
+                            fadeOutSpec = YoinMotion.effectsSpring(),
+                        ),
+                    )
+                }
+            }
+            if (inbox != null && inboxRows.isNotEmpty()) {
+                item(key = "head-inbox") {
+                    SearchTileHeader(
+                        title = stringResource(R.string.library_search_section_inbox),
+                        showAll = inboxShown.size < inboxRows.size,
+                        onShowAll = { inboxAll = true },
+                        modifier = Modifier.animateItem(placementSpec = YoinMotion.spatialSpring()),
+                    )
+                }
+                items(items = inboxShown, key = { hit -> "inbox-" + hit.id }) { hit ->
+                    InboxSearchRow(
+                        row = hit,
+                        snippet = inbox.snippets[hit.id],
+                        query = query,
+                        onClick = { onInboxOpen(hit, hit.id in inbox.archivedIds) },
                         modifier = Modifier.animateItem(
                             fadeInSpec = null,
                             placementSpec = YoinMotion.spatialSpring(),
@@ -204,6 +246,92 @@ internal fun SearchAllTiles(
         }
     }
 }
+
+/** All's Inbox section shows this many entries before Show all. */
+internal const val SEARCH_ALL_INBOX_ROWS = 6
+
+/**
+ * One Inbox entry search found (YOI-97), as Search's list rows are: a 48 dp thumbnail (a picture as itself, anything else
+ * its cover in Library's shapes), the title beside it, and under it the line a picture's words were found on, the hit
+ * inked (else the artist or what it is).
+ */
+@Composable
+private fun InboxSearchRow(
+    row: InboxRowUi,
+    snippet: SearchFragment?,
+    query: SearchQuery,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val image = row.image
+    val title = rowTitle(row)
+    val source = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().handPointer(),
+        shape = YoinContainerShapes.ListRow,
+        color = Color.Transparent,
+        interactionSource = source,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (image != null) {
+                AsyncImage(
+                    model = File(image.filePath),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .size(InboxThumb)
+                        .clip(YoinArtworkShapes.Thumb)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            } else {
+                TileArt(
+                    model = row.coverUrl,
+                    kind = row.kind.shapeKind(),
+                    size = InboxThumb,
+                    description = title,
+                    interactionSource = source,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                MarkedText(
+                    text = title,
+                    marks = listOfNotNull(query.match(title).originalRange.takeUnless { it.isEmpty() }),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                if (snippet != null) {
+                    MarkedText(
+                        text = snippet.text,
+                        marks = listOfNotNull(snippet.highlight.takeUnless { it.isEmpty() }),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                } else {
+                    val subtitle = if (image != null) null else row.artist.ifBlank { kindLabel(row.kind) }
+                    if (!subtitle.isNullOrBlank()) {
+                        MarkedText(
+                            text = subtitle,
+                            marks = listOfNotNull(query.match(subtitle).originalRange.takeUnless { it.isEmpty() }),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val InboxThumb = 48.dp
 
 /** The Memories chip: every note and memory the query met, one full-width 1×2 per row. */
 @Composable

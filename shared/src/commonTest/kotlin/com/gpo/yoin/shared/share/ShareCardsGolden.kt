@@ -32,6 +32,7 @@ internal object ShareCardsGolden {
         "isCjk", "content", "layoutStore", "currentLine", "passageStarts", "caption", "cardLineSize", "poster",
         "playerExcerpt", "verticalPlan", "verticalLyrics", "verticalText", "verticalForm", "about", "aiSign", "boldRuns", "note", "time",
         "tones", "toneOffer", "retone", "storyZoom", "storyFits", "exportSize", "fitScale", "fileName",
+        "albumTabs", "albumAboutExcerpt",
     )
 
     /** What the facade answers for one vector's inputs (the vector's own output fields are ignored). */
@@ -165,6 +166,20 @@ internal object ShareCardsGolden {
             "fileTitle" to str(YoinShareCards.fileTitle(v.string("title"))),
             "fileName" to str(YoinShareCards.fileName(v.string("title"), v.long("nowMs"))),
         )
+        "albumTabs" -> {
+            val tabs = YoinShareCards.albumTabs(v.string("aboutParagraph"), v.string("review"), v.bool("hasScore"))
+            val requested = v.string("requested")?.let(AlbumShareTab::valueOf)
+            obj(
+                "tabs" to JsonArray(tabs.map { str(it.name) }),
+                "opens" to str(YoinShareCards.albumOpenTab(tabs, requested)?.name),
+                "tones" to JsonObject(
+                    AlbumShareTab.entries.associate { tab ->
+                        tab.name to str(YoinShareCards.albumTone(tab, v.string("picked")?.let(ShareTone::valueOf)).name)
+                    },
+                ),
+            )
+        }
+        "albumAboutExcerpt" -> obj("excerpt" to str(YoinShareCards.albumAboutExcerpt(v.string("text")!!, v.int("budget"))))
         else -> error("unknown section $section")
     }
 

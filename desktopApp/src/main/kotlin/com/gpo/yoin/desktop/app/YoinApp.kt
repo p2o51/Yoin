@@ -57,9 +57,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.dlna_error_playback
+import com.gpo.yoin.desktop.res.store_show_file_win
 import com.gpo.yoin.desktop.res.store_read_only
 import com.gpo.yoin.desktop.res.store_reset
 import com.gpo.yoin.desktop.res.store_restored
@@ -91,13 +92,6 @@ import com.gpo.yoin.desktop.res.playlist_delete
 import com.gpo.yoin.desktop.res.playlist_deleted
 import com.gpo.yoin.desktop.res.playlist_delete_failed
 import com.gpo.yoin.desktop.res.playlist_remove_failed
-import com.gpo.yoin.desktop.res.lyrics_translated
-import com.gpo.yoin.desktop.res.lyrics_translation_available
-import com.gpo.yoin.desktop.res.lyrics_switch
-import com.gpo.yoin.desktop.res.lyrics_translated_from
-import com.gpo.yoin.desktop.res.lyrics_already_language
-import com.gpo.yoin.desktop.res.lyrics_no_translation
-import com.gpo.yoin.desktop.res.lyrics_translation_failed
 import com.gpo.yoin.desktop.res.playlist_updated_n
 import com.gpo.yoin.desktop.res.snack_undo
 import com.gpo.yoin.desktop.res.note_deleted
@@ -121,13 +115,18 @@ import com.gpo.yoin.desktop.res.spotify_pick_device
 import com.gpo.yoin.desktop.res.spotify_premium_required
 import com.gpo.yoin.desktop.res.spotify_reconnect
 import com.gpo.yoin.desktop.res.spotify_unavailable
+import com.gpo.yoin.desktop.res.spotify_starting_background
+import com.gpo.yoin.desktop.res.spotify_background_failed
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.playback_reconnecting
+import com.gpo.yoin.desktop.res.playback_restricted
 import com.gpo.yoin.desktop.res.playback_skipped
+import com.gpo.yoin.desktop.res.playback_unavailable_region
 import com.gpo.yoin.desktop.res.playback_stopped
 import com.gpo.yoin.desktop.res.playback_stopped_one
 import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.offline.wireDownloads
 import com.gpo.yoin.desktop.player.MacScrobbler
 import com.gpo.yoin.desktop.player.PendingScrobble
 import com.gpo.yoin.desktop.player.PlayerNotice
@@ -161,6 +160,12 @@ sealed interface Overlay {
 
     /** Settings › Cloud sync (Android's Cloud sync page): Google Drive sync with Android. */
     data object CloudSync : Overlay
+
+    /** Settings › Backup and migration: Download all data / Import from backup, after the file dialog. */
+    data class Backup(val flow: com.gpo.yoin.desktop.portability.BackupFlow) : Overlay
+
+    /** Settings › Backup and migration › Transfer Memories. */
+    data class Transfer(val flow: com.gpo.yoin.desktop.portability.TransferFlow) : Overlay
 }
 
 /**
@@ -188,6 +193,8 @@ class YoinApp(
     val cloudSync: com.gpo.yoin.desktop.sync.MacCloudSync? = null,
     /** Shows a file selected in Finder (the store notice's Show in Finder) — only on that click. */
     private val revealFile: (java.nio.file.Path) -> Unit = {},
+    /** Downloads and the audio cache (Navidrome / Subsonic; `offline/`): null folders keep nothing, as in tests. */
+    val downloads: com.gpo.yoin.desktop.offline.DesktopDownloads = com.gpo.yoin.desktop.offline.DesktopDownloads(null, null),
     /** Library's kept lists (memory + a snapshot per account on disk; null dir = memory only, as in tests). */
     private val libraryCache: com.gpo.yoin.desktop.data.LibraryCache = com.gpo.yoin.desktop.data.LibraryCache(null),
     /** The lyrics providers (:shared's registry; tests pass a fake that never reaches the network). */
@@ -196,11 +203,47 @@ class YoinApp(
     private val openExternal: (String) -> Unit = {},
     /** Puts text on the clipboard (Copy link); tests read it back. */
     private val copyText: (String) -> Unit = ::copyToClipboard,
+    /** Reads the clipboard's text (the Inbox's Paste); tests hand it text. */
+    val readClipboard: () -> String? = ::readClipboardText,
+    /** Reads the clipboard's files or picture (the Inbox's Paste, YOI-97), before its text; tests hand one. */
+    val readClipboardThing: () -> ClipboardThing? = ::readSystemClipboardThing,
     /** Now, for what depends on the day (Home's 回响, Rediscover's 90 days); tests fix it. */
     val clock: () -> Long = System::currentTimeMillis,
     /** The time zone days are counted in (回响's "this day in years past"); tests fix it. */
     val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    /** The Inbox's reads of pasted links and Navidrome shares (public pages, no account); tests pass a fake. */
+    val inboxHttp: com.gpo.yoin.desktop.data.InboxHttp = com.gpo.yoin.desktop.data.JdkInboxHttp(),
+    /** Where audio files put in the Inbox are kept (null: none kept, as in tests that don't need it). */
+    inboxAudioDir: java.nio.file.Path? = null,
+    /** Where pictures put in the Inbox are kept (YOI-97; null: none kept). */
+    inboxImageDir: java.nio.file.Path? = null,
+    /** Reads the words in an Inbox picture: Vision on a Mac, none elsewhere (YOI-97); tests hand one. */
+    val pictureText: PictureTextReader? = PictureTextReader.platform(),
+    /** Where 选词 cuts the words read: macOS's tokenizer on a Mac, the JDK's elsewhere. */
+    val wordBreaker: com.gpo.yoin.shared.inbox.image.WordBreaker =
+        com.gpo.yoin.desktop.mac.MacPictures.instance?.wordBreaker ?: com.gpo.yoin.shared.inbox.image.platformWordBreaker,
+    /** Turns a picture Skia can't open (HEIC) into a JPEG: ImageIO on a Mac, none elsewhere. */
+    pictureConverter: ((java.nio.file.Path, java.nio.file.Path) -> Boolean)? =
+        com.gpo.yoin.desktop.mac.MacPictures.instance?.let { mac -> { from, to -> mac.toJpeg(from, to) } },
+    /** Sing (karaoke, `player/sing/`): the Mac's Swift player only; null on Windows, in tests, or without the library. */
+    val sing: com.gpo.yoin.desktop.player.sing.DesktopSingController? = null,
 ) {
+    /** Audio files from this computer kept in the Inbox (Inbox phase 2). */
+    val inboxAudio = com.gpo.yoin.desktop.data.InboxAudioFiles(inboxAudioDir)
+
+    /** Screenshots and photos kept in the Inbox (YOI-97). */
+    val inboxImages = com.gpo.yoin.desktop.data.InboxImageFiles(inboxImageDir, pictureConverter)
+
+    /** Pictures whose words are being read, and whose names are being looked up (YOI-97). */
+    val inboxReadingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+    val inboxLookingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+
+    /** An entry Search found, to be opened in the Inbox ([revealInInbox]); the Inbox clears it once shown. */
+    var inboxReveal by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    /** Pictures whose songs are being gathered for 全部收进歌单 (YOI-97). */
+    val inboxAddingAllIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
     var bringToFront: () -> Unit = {}
@@ -218,6 +261,32 @@ class YoinApp(
     /** Spotify Connect, when the player routes to it ([RoutingDesktopPlayer]); null in tests that use a plain player. */
     val spotifyPlayer: SpotifyConnectPlayer? get() = (player as? RoutingDesktopPlayer)?.spotify
 
+    /** DLNA output for Navidrome / Subsonic songs ([RoutingDesktopPlayer.cast]); null without one (tests, a plain player). */
+    val dlna: com.gpo.yoin.desktop.dlna.DlnaCast? get() = (player as? RoutingDesktopPlayer)?.cast
+
+    /** The account in use when the renderer was chosen ([connectActiveAccount] stops it when that changes). */
+    private var castAccountId: String? = null
+
+    /** A DLNA renderer plays now. */
+    val onDlna: Boolean get() = (player as? RoutingDesktopPlayer)?.onDlna == true
+
+    /**
+     * Play on: [device] takes the queue, the song and its place from this computer (or the renderer in use), as
+     * Android's Devices sheet does; a failure leaves the music where it was and says why in the popover.
+     */
+    fun castTo(device: com.gpo.yoin.shared.dlna.DlnaDevice) {
+        val routing = player as? RoutingDesktopPlayer ?: return
+        val cast = routing.cast ?: return
+        scope.launch { cast.transferTo(device, routing.local) }
+    }
+
+    /** Play on › this Mac / this PC while a renderer plays: it stops (confirmed) and the queue carries on here. */
+    fun playOnThisComputer() {
+        val routing = player as? RoutingDesktopPlayer ?: return
+        val cast = routing.cast ?: return
+        scope.launch { cast.transferFrom(routing.local) }
+    }
+
     /** The Spotify sign-in under way, if any. */
     val spotifySignIn = SpotifySignIn(spotifyHttp, openUrl, spotifyAuthBase, spotifyApiBase)
 
@@ -227,8 +296,27 @@ class YoinApp(
 
     val nav = Navigator()
 
+    /**
+     * Settings › Backup and migration (Download all data, Import from backup, Transfer Memories): :shared's portability over
+     * this computer's store and Cloud sync's replica ([com.gpo.yoin.desktop.portability.DesktopPortability]).
+     */
+    val portability: com.gpo.yoin.desktop.portability.DesktopPortability by lazy {
+        com.gpo.yoin.desktop.portability.DesktopPortability(store, cloudSync, catalogFor = { id -> memoryCatalogFor(id) }, removeAccount = ::signOut)
+    }
+
+    /** A transfer's matching catalog for an account here (its service's search); tests hand a fake one. */
+    internal var memoryCatalogFor: (accountId: String) -> com.gpo.yoin.desktop.portability.MemoryCatalog? = { id ->
+        store.data.value.accounts.firstOrNull { it.id == id }?.let { openLibrary(it) }?.let { com.gpo.yoin.desktop.portability.LibraryMemoryCatalog(it) }
+    }
+
+    /** The scope work that outlives a page runs in (a backup being written, a transfer's copy). */
+    internal val backgroundScope: CoroutineScope get() = scope
+
     /** Inbox entries being looked for in the account in use (Mac 0.8 WP17). */
     val inboxSearchingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+
+    /** A pasted link or share is being read (the Inbox's field shows Reading the link…). */
+    var inboxPasting by mutableStateOf(false)
 
     /** Memories' pool, deck and page (Mac 0.8 WP16). */
     val memories = MemoriesState(this)
@@ -312,8 +400,20 @@ class YoinApp(
         private set
 
     // Window UI state.
-    var railExpanded by mutableStateOf(store.data.value.settings.railExpanded)
+    /** YOI-93: the Library panel is open (names, filters, its search) rather than the rail of covers. Kept in settings. */
+    var libraryOpen by mutableStateOf(store.data.value.settings.railExpanded)
         private set
+
+    /** The open Library panel's width (dp) as last dragged. Kept in settings. */
+    var libraryWidth by mutableStateOf(store.data.value.settings.libraryWidth)
+        private set
+
+    /** The width the gap is being dragged to (null: no drag under way); the shell shows it live, [endLibraryDrag] keeps it. */
+    var libraryDragWidth by mutableStateOf<Float?>(null)
+        private set
+
+    /** The Library fills the content area over the current place (its full screen; a state of the place, YOI-93). */
+    val libraryFullScreen: Boolean get() = nav.libraryFullScreen
     var panelOpen by mutableStateOf(store.data.value.settings.panelOpen)
         private set
     var panelTab by mutableStateOf(runCatching { PanelTab.valueOf(store.data.value.settings.panelTab.uppercase()) }.getOrDefault(PanelTab.LYRICS))
@@ -326,14 +426,14 @@ class YoinApp(
     /** The context / account menu; opening one closes a popover (one transient surface at a time). */
     var menu by mutableStateOf<com.gpo.yoin.desktop.shell.MenuSpec?>(null)
 
+    /** Spotify albums' saved state as last known (album key → saved), for Save / Remove from library ([refreshAlbumSaved]). */
+    val albumSaved = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
     /** The open popover (Add to playlist, Queue, Devices); opening one closes the menu. */
     var popover by mutableStateOf<Popover?>(null)
 
     /** A confirm dialog over everything (clear album scores, sign out, cloud sync's start fresh). */
     var dialog by mutableStateOf<ConfirmSpec?>(null)
-
-    /** The first-run tip, anchored to what it explains. */
-    var tip by mutableStateOf<RichTipSpec?>(null)
 
     /** Toasts, oldest first; at most three show (newest at the bottom). */
     val toasts = androidx.compose.runtime.mutableStateListOf<Snack>()
@@ -341,8 +441,15 @@ class YoinApp(
     /** The newest toast, if any. */
     val snack: Snack? get() = toasts.lastOrNull()
 
-    fun showSnack(text: String, action: String? = null, coverUrl: String? = null, holdMs: Long? = null, onAction: (() -> Unit)? = null) {
-        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs)
+    fun showSnack(
+        text: String,
+        action: String? = null,
+        coverUrl: String? = null,
+        holdMs: Long? = null,
+        badge: ScoreBadge? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs, badge = badge)
         while (toasts.size > MAX_TOASTS) toasts.removeAt(0)
     }
 
@@ -404,21 +511,31 @@ class YoinApp(
     private val lyricsProviders: com.gpo.yoin.desktop.data.LyricsProviders by lazy {
         lyricsProviders ?: com.gpo.yoin.desktop.data.RegistryLyricsProviders()
     }
-    private val lyricsCache = HashMap<String, TrackLyrics>()
-    private val _lyrics = MutableStateFlow<Pair<String, TrackLyrics?>?>(null)
+    /** The playing song's lyrics and the lyric tools ([DesktopLyrics]). */
+    val lyricTools = DesktopLyrics(
+        scope, store, { this.lyricsProviders },
+        serverLyrics = { item -> _library.value?.lyrics(item) },
+        playing = { player.state.value.current },
+        keyOf = ::trackKey,
+        translationLanguage = { translationLanguage },
+        snack = { text, action, holdMs, onAction -> showSnack(text, action, holdMs = holdMs, onAction = onAction) },
+        copyText = { copyText(it) },
+        clock = clock,
+    )
 
     /** (track key, lyrics or null while loading) for the playing track. */
-    val lyrics: StateFlow<Pair<String, TrackLyrics?>?> = _lyrics.asStateFlow()
+    val lyrics: StateFlow<Pair<String, TrackLyrics?>?> get() = lyricTools.lyrics
 
     /**
      * Whether the lyrics show their translation under each line (Android `showLyricsTranslation`): off at every song
      * change; Translate turns it on once it has one, then flips it.
      */
-    var showTranslation by mutableStateOf(false)
+    var showTranslation: Boolean
+        get() = lyricTools.showTranslation
+        set(value) { lyricTools.showTranslation = value }
 
     /** Translate is fetching (the key's symbol turns while it does; a second press waits). */
-    var translating by mutableStateOf(false)
-        private set
+    val translating: Boolean get() = lyricTools.translating
 
 
     /**
@@ -444,17 +561,24 @@ class YoinApp(
         }
         storeNotices()
         connectActiveAccount()
+        wireDownloads()
+        sing?.onFailure = { reason -> launch { showSnack(getString(com.gpo.yoin.desktop.shell.singFailureText(reason))) } }
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
+        // A renderer that stops answering while the popover is closed: a toast says so (the popover says it inline).
+        dlna?.error?.onEach { e ->
+            if (e == com.gpo.yoin.desktop.dlna.DlnaError.Playback && onDlna && popover !is Popover.Devices) {
+                showSnack(getString(Res.string.dlna_error_playback))
+            }
+        }?.launchIn(scope)
         player.notices.onEach(::playerNotice).launchIn(scope)
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
         // Each new current track: a recent play, its lyrics, and pre-warming the next track's cover & palette seed.
         player.state.map { it.current }.distinctUntilChanged().onEach { t ->
             // Android resets the translation on every song change: each song starts with its lines alone.
-            showTranslation = false
+            lyricTools.onSongChanged(t?.let(::itemFor))
             if (t != null) {
                 val item = itemFor(t)
                 store.recordPlay(PlayRecord(item.snapshot(), store.data.value.activeAccount?.id))
-                loadLyrics(item)
                 // The heart from the service as the song starts (it may have changed on the phone).
                 marks.refresh(item)
                 // Pre-warm the next song's cover and theme seed so skipping or auto-advancing paints frame 0.
@@ -462,6 +586,11 @@ class YoinApp(
                 val nextCover = s.queue.getOrNull(s.index + 1)?.coverUrl
                 if (nextCover != null) com.gpo.yoin.desktop.image.CoverImages.prefetch(nextCover, sizePx = 512, withSeed = true)
             }
+        }.launchIn(scope)
+        // YOI-48: the next two songs' lyrics, fetched ahead once the queue holds still.
+        player.state.map { s -> s.queue.drop(s.index + 1).take(2).map(::trackKey) to s.index }.distinctUntilChanged().onEach {
+            val s = player.state.value
+            lyricTools.prefetch(s.queue.drop(s.index + 1).take(2).map(::itemFor))
         }.launchIn(scope)
     }
 
@@ -478,8 +607,30 @@ class YoinApp(
     fun play(items: List<TrackItem>, start: Int = 0, from: PlayContext? = null) {
         if (items.isEmpty()) return
         items.forEach { queueItems[it.key] = it }
+        queueFrom = com.gpo.yoin.desktop.shell.QueueFrom.of(from, items) { queueSourceName(it, items) }
         player.play(items.map { it.track }, start, 0, from)
     }
+
+    /** What the queue was started from (Android `ActivityContext`), for the queue's "Next from: …"; null = no album or playlist. */
+    var queueFrom by mutableStateOf<com.gpo.yoin.desktop.shell.QueueFrom?>(null)
+        private set
+
+    /** The name of the album or playlist [from] names, as the pages read it (a renamed playlist's new name). */
+    private fun queueSourceName(from: PlayContext): String? {
+        val (kind, id) = when (from) {
+            is PlayContext.Album -> com.gpo.yoin.desktop.data.ItemKind.ALBUM to from.id
+            is PlayContext.Playlist -> com.gpo.yoin.desktop.data.ItemKind.PLAYLIST to from.id
+            PlayContext.LikedSongs -> return null
+        }
+        val head = details.peek<com.gpo.yoin.desktop.data.TrackCollection>(com.gpo.yoin.desktop.data.DetailCache.Key(kind, id))?.head
+            ?: library.value?.source?.let { details.item(it, kind, id) }
+            ?: libraryFeed.state.value.contents?.let { c -> (c.playlists + c.albums).firstOrNull { it.kind == kind && it.id == id } }
+        return head?.let { if (kind == com.gpo.yoin.desktop.data.ItemKind.PLAYLIST) shownPlaylist(it).title else it.title }
+    }
+
+    /** [from]'s name: as the pages read it, else (an album) the album its songs name. */
+    private fun queueSourceName(from: PlayContext, items: List<TrackItem>): String? =
+        queueSourceName(from) ?: (from as? PlayContext.Album)?.let { items.firstNotNullOfOrNull { t -> t.track.album?.takeIf(String::isNotBlank) } }
 
     fun togglePlay() = player.togglePlayPause()
 
@@ -509,13 +660,25 @@ class YoinApp(
 
     val streamQuality: StreamQuality get() = StreamQuality.fromKey(store.data.value.settings.streamQuality) ?: StreamQuality.Original
 
-    /** The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. */
+    /**
+     * The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. A
+     * song the Apple account's content restrictions held back names them (Android player_apple_music_content_restricted).
+     */
     private fun playerNotice(notice: PlayerNotice) {
         scope.launch {
             when (notice) {
-                is PlayerNotice.Skipped -> showSnack(getString(Res.string.playback_skipped, notice.track.title), coverUrl = notice.track.coverUrl)
+                is PlayerNotice.Skipped -> showSnack(
+                    when {
+                        notice.unavailableIn != null -> getString(Res.string.playback_unavailable_region, notice.track.title, notice.unavailableIn)
+                        notice.restricted -> getString(Res.string.playback_restricted, notice.track.title)
+                        else -> getString(Res.string.playback_skipped, notice.track.title)
+                    },
+                    coverUrl = notice.track.coverUrl,
+                )
                 is PlayerNotice.Stopped -> showSnack(
-                    if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
+                    if (notice.unavailableIn != null) getString(Res.string.playback_unavailable_region, notice.track.title, notice.unavailableIn)
+                    else if (notice.restricted) getString(Res.string.playback_restricted, notice.track.title)
+                    else if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
                     else getString(Res.string.playback_stopped_one, notice.track.title),
                     coverUrl = notice.track.coverUrl,
                 )
@@ -526,7 +689,8 @@ class YoinApp(
 
     /** What the Subsonic server should hear about now: the playing Subsonic song, under its service's account. */
     private fun scrobbleSnapshot(s: DesktopPlaybackState): ScrobbleSnapshot? {
-        val track = s.current?.takeIf { it.source == DesktopSource.SUBSONIC } ?: return null
+        // An Inbox entry's own audio (a friend's share, a file) is no song of the server's.
+        val track = s.current?.takeIf { it.source == DesktopSource.SUBSONIC && !com.gpo.yoin.desktop.data.InboxAudio.isInbox(it.id) } ?: return null
         if ((player as? RoutingDesktopPlayer)?.onSpotify == true) return null
         val account = store.data.value.accountFor(DesktopSource.SUBSONIC) ?: return null
         val position = s.positionMs + if (s.isPlaying) (System.nanoTime() / 1_000_000 - s.positionSampledAtMs).coerceAtLeast(0) else 0
@@ -553,15 +717,18 @@ class YoinApp(
             } catch (e: com.gpo.yoin.desktop.data.LibraryException) {
                 if (e.reason == com.gpo.yoin.desktop.data.LibraryException.Reason.NOT_FOUND) throw ScrobbleRejectedException(e.message, e) else throw e
             }
+            override suspend fun supportsPlaybackReport() = lib.supportsPlaybackReport()
+            override suspend fun reportPlayback(songId: String, state: com.gpo.yoin.shared.scrobble.PlaybackReportState, positionMs: Long) =
+                lib.reportPlayback(songId, state.wire, positionMs)
         }
     }
 
     /** The bar's volume slider; [persist] once the drag ends. */
     fun setVolume(volume: Float, persist: Boolean = true) {
         player.setVolume(volume)
-        // A Spotify device keeps its own volume; the saved one is this Mac's player's.
-        val onSpotify = (player as? RoutingDesktopPlayer)?.onSpotify == true
-        if (persist && !onSpotify) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
+        // A Spotify device or a DLNA speaker keeps its own volume; the saved one is this Mac's player's.
+        val remote = (player as? RoutingDesktopPlayer)?.let { it.onSpotify || it.onDlna } == true
+        if (persist && !remote) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
     }
 
     /** Playback › Volume Up / Down (⌘↑ ⌘↓): a step of [delta], kept like the slider's. */
@@ -708,6 +875,10 @@ class YoinApp(
             else -> null
         }
         if (shuffle) play(tracks.shuffled()) else play(tracks, 0, from)
+        // An artist's songs: "Next from: <artist>" as on Android (no Spotify context for them).
+        if (item.kind == com.gpo.yoin.desktop.data.ItemKind.ARTIST && tracks.isNotEmpty()) {
+            queueFrom = com.gpo.yoin.desktop.shell.QueueFrom(item.title, tracks.mapTo(HashSet()) { it.track.id })
+        }
     }
 
     /** An album's, playlist's or artist's songs (the menus' Add to playlist ›). */
@@ -741,9 +912,54 @@ class YoinApp(
 
     // --------------------------------------------------------------- the window
 
-    fun toggleRail() {
-        railExpanded = !railExpanded
-        store.settings { it.copy(railExpanded = railExpanded) }
+    /** ⌘B, the panel's collapse key, the rail's handle, a double-click on the gap: the panel opens or folds to the rail. */
+    fun toggleLibrary() {
+        if (nav.libraryFullScreen) {
+            nav.setLibraryFullScreen(false)
+            return
+        }
+        openLibrary(!libraryOpen)
+    }
+
+    fun openLibrary(open: Boolean) {
+        if (libraryOpen == open) return
+        libraryOpen = open
+        store.settings { it.copy(railExpanded = open) }
+    }
+
+    /** The gap is being dragged: the panel follows [width] (already held to the rail or the open range). */
+    fun dragLibrary(width: Float) {
+        libraryDragWidth = width
+    }
+
+    /** The drag ends: under the snap the panel is the rail (its open width kept for next time), else that width, kept. */
+    fun endLibraryDrag() {
+        val w = libraryDragWidth ?: return
+        libraryDragWidth = null
+        if (w <= com.gpo.yoin.desktop.shell.ShellLayout.RAIL_COLLAPSED) {
+            openLibrary(false)
+        } else {
+            libraryWidth = w
+            libraryOpen = true
+            store.settings { it.copy(railExpanded = true, libraryWidth = w) }
+        }
+    }
+
+    /** The panel's full-screen key (and ⌘2): the Library fills the content area, or gives it back. */
+    fun toggleLibraryFullScreen() = nav.setLibraryFullScreen(!nav.libraryFullScreen)
+
+    /** ⌘2, View › Library: the Library full screen (the one Library: there is no Library page). */
+    fun showLibrary() = nav.setLibraryFullScreen(true)
+
+    /** The Library panel's Inbox chip: the Library full screen on its Inbox (the panel is too narrow for the scrapbook). */
+    fun showInbox() {
+        store.settings { it.copy(libraryFilter = com.gpo.yoin.desktop.pages.LibraryFilter.INBOX.name) }
+        nav.setLibraryFullScreen(true)
+    }
+
+    /** ⌘1, the Home key, View › Home: Home — on Home under the full-screen Library, the Library steps back (no new place). */
+    fun showHome() {
+        if (nav.current == Route.Home) nav.setLibraryFullScreen(false) else nav.root(Route.Home)
     }
 
     fun togglePanel(tab: PanelTab? = null) {
@@ -754,6 +970,19 @@ class YoinApp(
         panelOpen = !panelOpen
         if (tab != null) selectTab(tab)
         store.settings { it.copy(panelOpen = panelOpen) }
+    }
+
+    /**
+     * Playback › Sing: on or off for the playing song. Turning it on also brings up the Lyrics tab (Android opens its lyrics
+     * page on Sing), so the capsule — the state and the vocal level — is on screen; Focus already shows it.
+     */
+    fun toggleSing() {
+        val s = sing ?: return
+        if (s.enabled) {
+            s.exit()
+            return
+        }
+        if (s.enter() && !focusMode) openPanel(PanelTab.LYRICS)
     }
 
     fun openPanel(tab: PanelTab) {
@@ -1004,6 +1233,9 @@ class YoinApp(
         }
     }
 
+    /** A service's or a share's web page (an Inbox link entry's Open link), the app when it's there. */
+    fun openWebPage(url: String) = openExternal(url)
+
     /** Open in Spotify / Apple Music: the item's page on the service (the app when it's there). */
     fun openIn(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource) {
         val lib = libraryOf(source) ?: return
@@ -1011,6 +1243,12 @@ class YoinApp(
             val url = runCatching { lib.webUrl(kind, id) }.getOrNull() ?: return@launch
             openExternal(url)
         }
+    }
+
+    /** The item's page on its service (Spotify, Apple Music), or null; song.link is built on it (share/SharePopover). */
+    suspend fun webUrlOf(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource): String? {
+        val lib = libraryOf(source)?.takeIf { it.webService(kind, id) != null } ?: return null
+        return runCatching { lib.webUrl(kind, id) }.getOrNull()
     }
 
     /** Titles renamed this session (the page shows the new name at once; Android's optimistic rename). */
@@ -1084,7 +1322,7 @@ class YoinApp(
      */
     fun deletePlaylist(item: LibraryItem) {
         val lib = libraryOf(item.source) ?: return
-        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Library) }
+        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Home) }
         if (item.id !in hiddenPlaylists) hiddenPlaylists += item.id
         scope.launch {
             suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
@@ -1210,7 +1448,7 @@ class YoinApp(
                 )
                 val file = r.corruptCopy
                 if (file != null) {
-                    showSnack(text, action = getString(Res.string.store_show_file), holdMs = NOTICE_MS) { revealFile(file) }
+                    showSnack(text, action = getString(if (com.gpo.yoin.desktop.DesktopOs.isMac) Res.string.store_show_file else Res.string.store_show_file_win), holdMs = NOTICE_MS) { revealFile(file) }
                 } else {
                     showSnack(text, holdMs = NOTICE_MS)
                 }
@@ -1292,12 +1530,13 @@ class YoinApp(
      */
     fun editNote(ref: NoteRef, text: String, atMs: Long? = null) {
         val change = if (ref.album) store.editAlbumNote(ref.key, ref.id, text) else store.editNote(ref.key, ref.id, text, atMs)
-        if (change?.deleted == true) noteDeleted(ref, change.before)
+        if (change?.deleted == true) noteDeleted(ref.copy(key = change.key ?: ref.key), change.before)
     }
 
     /** A song note re-filed at the playhead's second (Align to now), its words kept. */
     fun alignNoteToNow(ref: NoteRef) {
-        val note = store.data.value.notes[ref.key]?.firstOrNull { it.id == ref.id } ?: return
+        // A linked album copy's note shown here lives under its own song (pages/AlbumLinks.kt).
+        val note = store.data.value.notes.values.asSequence().flatten().firstOrNull { it.id == ref.id } ?: return
         store.editNote(ref.key, ref.id, note.text, atMs = positionNow() / 1_000L * 1_000L)
     }
 
@@ -1305,7 +1544,7 @@ class YoinApp(
     fun deleteNote(ref: NoteRef) {
         val change = if (ref.album) store.deleteAlbumNote(ref.key, ref.id) else store.deleteNote(ref.key, ref.id)
         if (editingNote == ref) editingNote = null
-        change?.let { noteDeleted(ref, it.before) }
+        change?.let { noteDeleted(ref.copy(key = it.key ?: ref.key), it.before) }
     }
 
     private fun noteDeleted(ref: NoteRef, before: Note) {
@@ -1394,6 +1633,26 @@ class YoinApp(
         spotifyPlayer?.wakeSpotify(launchSpotify)
     }
 
+    /** Settings' "Play through Spotify in the background" (Mac only): null on Windows or without the Swift library. */
+    val spotifyBackground: com.gpo.yoin.desktop.spotify.SpotifyBackground?
+        get() = spotifyPlayer?.background?.takeIf { it.supported }
+
+    fun setSpotifyBackground(on: Boolean) {
+        store.settings { it.copy(spotifyBackground = on) }
+        if (!on) spotifyPlayer?.background?.stopHiding()
+    }
+
+    /** Spotify's download page (Settings, when the Spotify app isn't installed) — only on that click. */
+    fun getSpotify() = openUrl(SPOTIFY_DOWNLOAD_URL)
+
+    /**
+     * Devices › This Mac when the Spotify app isn't a device yet: with background playback on, Spotify starts hidden
+     * and plays here; otherwise Open Spotify as before.
+     */
+    fun playOnThisMac() {
+        if (spotifyPlayer?.playOnThisMac() != true) openSpotify()
+    }
+
     private fun spotifyMessage(event: SpotifyEvent) {
         scope.launch {
             suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
@@ -1405,6 +1664,8 @@ class YoinApp(
                 SpotifyEvent.RECONNECT -> showSnack(s(Res.string.spotify_reconnect), s(Res.string.settings)) { nav.go(Route.Settings) }
                 SpotifyEvent.DEVICES_NEED_SCOPE -> showSnack(s(Res.string.spotify_devices_permission))
                 SpotifyEvent.UNAVAILABLE -> showSnack(s(Res.string.spotify_unavailable))
+                SpotifyEvent.STARTING_IN_BACKGROUND -> showSnack(s(Res.string.spotify_starting_background))
+                SpotifyEvent.BACKGROUND_FAILED -> showSnack(s(Res.string.spotify_background_failed), s(Res.string.spotify_open)) { openSpotify() }
             }
         }
     }
@@ -1453,36 +1714,46 @@ class YoinApp(
         libraryEpoch++
     }
 
+
+    /**
+     * A library for [account] as this computer signed in to it (null when its sign-in isn't here): the account in use's,
+     * or another's for a moment (the Inbox's "In your accounts"; the caller closes it).
+     */
+    internal fun openLibrary(account: com.gpo.yoin.desktop.data.Account): MusicLibrary? = when (account.kind) {
+        AccountKind.SUBSONIC -> {
+            val secret = SubsonicSecret.decode(secrets.get(account.id))
+            if (secret != null && account.serverUrl != null && account.username != null) {
+                SubsonicLibrary(SubsonicClient(account.serverUrl, account.username, secret.token, secret.salt), account.label)
+            } else {
+                null
+            }
+        }
+        AccountKind.APPLE_MUSIC -> AppleMusicLibrary(appleTokens, account.label)
+        AccountKind.SPOTIFY -> SpotifyTokens.decode(secrets.get(account.id))?.takeIf { !account.needsReconnect }?.let { tokens ->
+            val accountId = account.id
+            val transport = SpotifyTransport(
+                spotifyHttp, SpotifyAuthService(spotifyHttp, spotifyAuthBase), tokens,
+                // Spotify rotates refresh tokens: each refresh goes back to the Keychain.
+                onTokens = { fresh -> secrets.put(accountId, fresh.encode()) },
+                onRevoked = {
+                    store.update { d -> d.copy(accounts = d.accounts.map { if (it.id == accountId) it.copy(needsReconnect = true) else it }) }
+                    spotifyMessage(SpotifyEvent.RECONNECT)
+                },
+            )
+            SpotifyLibrary(SpotifyApi(transport, spotifyApiBase), account.label)
+        }
+    }
+
     private fun connectActiveAccount() {
+        // Another account: the renderer stops (Android stops DLNA on a profile change); the new account plays here.
+        dlna?.takeIf { it.isCasting && store.data.value.activeAccountId != castAccountId }?.let { cast -> scope.launch { cast.stop() } }
+        castAccountId = store.data.value.activeAccountId
         _library.value?.close()
         connected = null
         marks.clearOnAccountSwitch()
+        albumSaved.clear()
         val account = store.data.value.activeAccount
-        val library = when (account?.kind) {
-            AccountKind.SUBSONIC -> {
-                val secret = SubsonicSecret.decode(secrets.get(account.id))
-                if (secret != null && account.serverUrl != null && account.username != null) {
-                    SubsonicLibrary(SubsonicClient(account.serverUrl, account.username, secret.token, secret.salt), account.label)
-                } else {
-                    null
-                }
-            }
-            AccountKind.APPLE_MUSIC -> AppleMusicLibrary(appleTokens, account.label)
-            AccountKind.SPOTIFY -> SpotifyTokens.decode(secrets.get(account.id))?.takeIf { !account.needsReconnect }?.let { tokens ->
-                val accountId = account.id
-                val transport = SpotifyTransport(
-                    spotifyHttp, SpotifyAuthService(spotifyHttp, spotifyAuthBase), tokens,
-                    // Spotify rotates refresh tokens: each refresh goes back to the Keychain.
-                    onTokens = { fresh -> secrets.put(accountId, fresh.encode()) },
-                    onRevoked = {
-                        store.update { d -> d.copy(accounts = d.accounts.map { if (it.id == accountId) it.copy(needsReconnect = true) else it }) }
-                        spotifyMessage(SpotifyEvent.RECONNECT)
-                    },
-                )
-                SpotifyLibrary(SpotifyApi(transport, spotifyApiBase), account.label)
-            }
-            null -> null
-        }
+        val library = account?.let(::openLibrary)
         val spotify = library as? SpotifyLibrary
         spotifyPlayer?.let { p ->
             p.playlistOffset = { id, i -> spotify?.playlistOffset(id, i) }
@@ -1507,30 +1778,7 @@ class YoinApp(
         libraryEpoch++
     }
 
-    // ------------------------------------------------------------------ lyrics
-
-    private fun loadLyrics(item: TrackItem) {
-        val key = item.key
-        lyricsCache[key]?.let { _lyrics.value = key to it; return }
-        _lyrics.value = key to null
-        scope.launch {
-            val own = runCatching { _library.value?.lyrics(item) }.getOrNull()?.takeIf { it.lines.isNotEmpty() }
-            val found = if (own != null) {
-                TrackLyrics(own, "server")
-            } else {
-                val hit = runCatching {
-                    withContext(Dispatchers.IO) {
-                        lyricsProviders.autoFetch(item.track.title, item.track.artist, item.track.durationMs)
-                    }
-                }.getOrNull()
-                TrackLyrics(hit?.lyrics, hit?.providerName, hit?.providerSongId)
-            }
-            lyricsCache[key] = found
-            if (_lyrics.value?.first == key) _lyrics.value = key to found
-        }
-    }
-
-    // ------------------------------------------------------- lyric translations (Mac 0.8 WP11)
+    // ------------------------------------------------------------------ lyrics ([DesktopLyrics])
 
     /** Settings › Lyrics › Translate lyrics into: the stored choice, else the app language's default. */
     val translationLanguage: String
@@ -1541,69 +1789,41 @@ class YoinApp(
         store.settings { it.copy(translationLanguage = com.gpo.yoin.desktop.data.TranslationLanguages.normalize(language)) }
     }
 
-    /** The playing song's lyrics, when they are in. */
-    private fun currentLyrics(): Pair<String, TrackLyrics>? {
-        val key = player.state.value.current?.let(::trackKey) ?: return null
-        return _lyrics.value?.takeIf { it.first == key }?.second?.let { key to it }
-    }
-
     /** Translate can run: lyrics with lines, nothing fetching. */
-    val canTranslate: Boolean get() = !translating && currentLyrics()?.second?.lyrics?.lines?.isNotEmpty() == true
+    val canTranslate: Boolean get() = lyricTools.canTranslate
 
     /** The playing song's lyrics have their translation in (Translate only shows / hides it). */
-    val lyricsTranslated: Boolean get() = currentLyrics()?.second?.hasTranslation == true
+    val lyricsTranslated: Boolean get() = lyricTools.translated
 
-    /**
-     * The lyrics' Translate key, ⌘T and View › Translate Lyrics (Android `NowPlayingLyricsController.translateLyrics`):
-     * with a translation already in, it shows / hides it; otherwise it asks the provider for one, then shows it with
-     * "Lyrics translated", offers another provider's lyrics + translation in a toast (Switch), or says why there is none.
-     */
-    fun translateLyrics() {
-        val (key, current) = currentLyrics() ?: return
-        if (current.lyrics?.lines.isNullOrEmpty() || translating) return
-        if (current.hasTranslation) {
-            showTranslation = !showTranslation
-            return
-        }
+    /** The lyrics' Translate key, ⌘T and View › Translate Lyrics ([DesktopLyrics.translate]). */
+    fun translateLyrics() = lyricTools.translate()
+
+    /** Find lyrics… for the playing song: the popover on the lyric tools (panel or Focus), or at [anchor]. */
+    fun findLyrics(anchor: String? = null) {
         val t = player.state.value.current ?: return
-        val target = translationLanguage
-        translating = true
-        scope.launch {
-            suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg a: Any) = org.jetbrains.compose.resources.getString(r, *a)
-            val outcome = try {
-                withContext(Dispatchers.IO) { com.gpo.yoin.desktop.data.LyricTranslator.translate(lyricsProviders, current, t.title, t.artist, target) }
-            } finally {
-                translating = false
-            }
-            if (player.state.value.current?.let(::trackKey) != key) return@launch
-            when (outcome) {
-                is com.gpo.yoin.desktop.data.TranslationOutcome.Translated -> {
-                    applyTranslated(key, TrackLyrics(outcome.lyrics, outcome.provider, outcome.providerSongId, outcome.translations))
-                    showSnack(s(Res.string.lyrics_translated))
-                }
-                is com.gpo.yoin.desktop.data.TranslationOutcome.SwitchOffered -> {
-                    val offered = TrackLyrics(outcome.lyrics, outcome.provider, outcome.providerSongId, outcome.translations)
-                    val name = s(providerName(outcome.provider))
-                    // Android's snackbar is SnackbarDuration.Long (10 s): the offer waits for a decision.
-                    showSnack(s(Res.string.lyrics_translation_available, name), s(Res.string.lyrics_switch), holdMs = 10_000L) {
-                        if (player.state.value.current?.let(::trackKey) == key) {
-                            applyTranslated(key, offered)
-                            scope.launch { showSnack(s(Res.string.lyrics_translated_from, name)) }
-                        }
-                    }
-                }
-                is com.gpo.yoin.desktop.data.TranslationOutcome.AlreadyTarget -> showSnack(s(Res.string.lyrics_already_language, s(languageName(outcome.language))))
-                is com.gpo.yoin.desktop.data.TranslationOutcome.Unavailable -> showSnack(s(Res.string.lyrics_no_translation, s(languageName(outcome.language))))
-                com.gpo.yoin.desktop.data.TranslationOutcome.Failed -> showSnack(s(Res.string.lyrics_translation_failed))
-            }
-        }
+        val at = anchor ?: if (focusMode) Anchors.LYRICS_TOOLS_FOCUS else Anchors.LYRICS_TOOLS_PANEL
+        if (!focusMode && anchor == null) openPanel(PanelTab.LYRICS)
+        togglePopover(Popover.FindLyrics(itemFor(t), at))
     }
 
-    /** The song's lyrics become [lyrics] (the provider's, with their translations) and the translation shows. */
-    private fun applyTranslated(key: String, lyrics: TrackLyrics) {
-        lyricsCache[key] = lyrics
-        _lyrics.value = key to lyrics
-        showTranslation = true
+    /** Edit lyrics… for the playing song (paste or fix them by hand). */
+    fun editLyrics(anchor: String? = null) {
+        val t = player.state.value.current ?: return
+        val at = anchor ?: if (focusMode) Anchors.LYRICS_TOOLS_FOCUS else Anchors.LYRICS_TOOLS_PANEL
+        if (!focusMode && anchor == null) openPanel(PanelTab.LYRICS)
+        menu = null
+        popover = Popover.EditLyrics(itemFor(t), at)
+    }
+
+    /** Select Lyrics (the menu bar's): picking lines on, where the lyrics show (the panel's Lyrics tab outside Focus); off again. */
+    fun selectLyrics() {
+        if (lyricTools.selecting) {
+            lyricTools.exitSelect()
+            return
+        }
+        if (lyricTools.currentLines().isEmpty()) return
+        if (!focusMode) openPanel(PanelTab.LYRICS)
+        lyricTools.enterSelect()
     }
 
     companion object {
@@ -1611,10 +1831,21 @@ class YoinApp(
 
         /** How long the store's notices stay (longer than a toast: they explain something that happened to data). */
         const val NOTICE_MS = 12_000L
+
+        /** Spotify's Mac download page (Settings › background playback, when the app isn't installed). */
+        const val SPOTIFY_DOWNLOAD_URL = "https://www.spotify.com/download/mac/"
     }
+
+    /** Shows [path] in Finder / File Explorer (Settings › Downloads and storage) — only on that click. */
+    fun reveal(path: java.nio.file.Path) = revealFile(path)
 
     fun shutdown() {
         store.flush()
+        downloads.close()
+        // Quitting while a speaker plays stops it (best effort, a few seconds at most): nothing plays on without Yoin.
+        dlna?.takeIf { it.isCasting }?.let { cast ->
+            runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000) { cast.stop() } } }
+        }
         player.release()
     }
 }

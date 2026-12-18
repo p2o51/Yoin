@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -75,7 +76,9 @@ import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.pressSqueeze
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.openin.serviceNameRes
@@ -227,6 +230,7 @@ internal fun InboxPlaylistScreen(
                                                 text = metaLine,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.seamFade(),
                                             )
                                         }
                                         Spacer(Modifier.height(14.dp))
@@ -243,8 +247,15 @@ internal fun InboxPlaylistScreen(
                                                     FilterChip(
                                                         selected = tab.profileId == state.selectedAccount?.profileId,
                                                         onClick = { onSelectAccount(tab.profileId) },
-                                                        label = { Text(tab.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                        modifier = Modifier.handPointer().pressSqueeze(chipInteraction),
+                                                        label = {
+                                                            Text(
+                                                                tab.name,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.seamFade(),
+                                                            )
+                                                        },
+                                                        modifier = Modifier.handPointer().pressSqueeze(chipInteraction).seamDissolve(),
                                                         elevation = FilterChipDefaults.filterChipElevation(
                                                             hoveredElevation = 0.dp,
                                                         ),
@@ -261,15 +272,16 @@ internal fun InboxPlaylistScreen(
                                                 text = stringResource(R.string.inbox_playlist_matching_count, active.done, active.total),
                                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                                 color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.seamFade(),
                                             )
                                             Spacer(Modifier.height(8.dp))
                                             if (active.done > 0) {
                                                 LinearWavyProgressIndicator(
                                                     progress = { frac },
-                                                    modifier = Modifier.fillMaxWidth(),
+                                                    modifier = Modifier.fillMaxWidth().seamDissolve(),
                                                 )
                                             } else {
-                                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth().seamDissolve())
                                             }
                                             Spacer(Modifier.height(14.dp))
                                         } else {
@@ -283,6 +295,7 @@ internal fun InboxPlaylistScreen(
                                                     ),
                                                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.seamFade(),
                                                 )
                                                 Spacer(Modifier.height(10.dp))
                                             }
@@ -297,11 +310,11 @@ internal fun InboxPlaylistScreen(
                                                     onPlayAll()
                                                 },
                                                 enabled = state.matched.isNotEmpty(),
-                                                modifier = Modifier.handPointer(),
+                                                modifier = Modifier.handPointer().seamDissolve(),
                                             ) {
                                                 Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(stringResource(R.string.inbox_playlist_play_all))
+                                                Text(stringResource(R.string.inbox_playlist_play_all), modifier = Modifier.seamFade())
                                             }
                                             if (state.selectedAccount?.canSavePlaylist == true) {
                                                 YoinFilledTonalButton(
@@ -310,11 +323,11 @@ internal fun InboxPlaylistScreen(
                                                         onSavePlaylist()
                                                     },
                                                     enabled = state.matched.isNotEmpty() && !state.saving,
-                                                    modifier = Modifier.handPointer(),
+                                                    modifier = Modifier.handPointer().seamDissolve(),
                                                 ) {
                                                     Icon(YoinSymbols.LibraryAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text(stringResource(R.string.inbox_playlist_save))
+                                                    Text(stringResource(R.string.inbox_playlist_save), modifier = Modifier.seamFade())
                                                 }
                                             }
                                         }
@@ -322,9 +335,12 @@ internal fun InboxPlaylistScreen(
                                             Spacer(Modifier.height(10.dp))
                                             YoinFilledTonalButton(
                                                 onClick = onContinueMatching,
-                                                modifier = Modifier.handPointer(),
+                                                modifier = Modifier.handPointer().seamDissolve(),
                                             ) {
-                                                Text(stringResource(R.string.inbox_playlist_continue_match, state.remainingUnchecked))
+                                                Text(
+                                                    stringResource(R.string.inbox_playlist_continue_match, state.remainingUnchecked),
+                                                    modifier = Modifier.seamFade(),
+                                                )
                                             }
                                         }
                                         Spacer(Modifier.height(18.dp))
@@ -353,27 +369,19 @@ internal fun InboxPlaylistScreen(
                                         text = stringResource(R.string.inbox_playlist_matched_section, state.matched.size),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).seamFade(),
                                     )
                                 }
                                 item(key = "matched-group") {
-                                    Surface(
-                                        shape = YoinContainerShapes.Card,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column {
-                                            state.matched.forEachIndexed { idx, row ->
-                                                MatchedTrackRow(
-                                                    index = idx + 1,
-                                                    row = row,
-                                                    onClick = {
-                                                        haptics.performTick()
-                                                        onPlayTrack(row.trackId)
-                                                    },
-                                                )
-                                            }
-                                        }
+                                    RowsCard(state.matched) { idx, row ->
+                                        MatchedTrackRow(
+                                            index = idx + 1,
+                                            row = row,
+                                            onClick = {
+                                                haptics.performTick()
+                                                onPlayTrack(row.trackId)
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -385,27 +393,19 @@ internal fun InboxPlaylistScreen(
                                         text = stringResource(R.string.inbox_playlist_unmatched_section, state.unmatched.size),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp).seamFade(),
                                     )
                                 }
                                 item(key = "unmatched-group") {
-                                    Surface(
-                                        shape = YoinContainerShapes.Card,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column {
-                                            state.unmatched.forEach { row ->
-                                                UnmatchedTrackRow(
-                                                    row = row,
-                                                    onReplace = { onReplaceMissing(row) },
-                                                    onRemove = {
-                                                        haptics.performTick()
-                                                        onRemoveMissing(row.position)
-                                                    },
-                                                )
-                                            }
-                                        }
+                                    RowsCard(state.unmatched) { _, row ->
+                                        UnmatchedTrackRow(
+                                            row = row,
+                                            onReplace = { onReplaceMissing(row) },
+                                            onRemove = {
+                                                haptics.performTick()
+                                                onRemoveMissing(row.position)
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -428,7 +428,8 @@ private fun MatchedTrackRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .handPointer()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -482,7 +483,8 @@ private fun UnmatchedTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -643,61 +645,81 @@ private fun InboxPlaylistOriginalGroup(
                 text = originalSourceLabel(original),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.seamFade(),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = originalStateLabel(original),
                 style = MaterialTheme.typography.labelLarge,
                 color = if (original.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).seamFade(),
             )
             YoinFilledTonalButton(
                 onClick = { onPlay(0) },
                 enabled = original.playable,
-                modifier = Modifier.handPointer(),
+                modifier = Modifier.handPointer().seamDissolve(),
             ) {
                 Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.inbox_original_play))
+                Text(stringResource(R.string.inbox_original_play), modifier = Modifier.seamFade())
             }
         }
-        Surface(
-            shape = YoinContainerShapes.Card,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column {
-                tracks.forEachIndexed { index, track ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = original.playable) { onPlay(index) }
-                            .handPointer()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
+        RowsCard(tracks) { index, track ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = original.playable) { onPlay(index) }
+                    .handPointer()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .seamFade(),
+            ) {
+                Text(
+                    text = (index + 1).toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(28.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val artist = track.artists.joinToString(", ")
+                    if (artist.isNotBlank()) {
                         Text(
-                            text = (index + 1).toString(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            artist,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(28.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val artist = track.artists.joinToString(", ")
-                            if (artist.isNotBlank()) {
-                                Text(
-                                    artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A card of rows painted row by row (YOI-91): each row is its own slice of the card, so under the top bar the rows
+ * break up one at a time, as Settings' segments do, instead of one print the length of the list.
+ */
+@Composable
+private fun <T> RowsCard(items: List<T>, row: @Composable (index: Int, item: T) -> Unit) {
+    val card = YoinContainerShapes.Card
+    val square = CornerSize(0.dp)
+    Column(Modifier.fillMaxWidth()) {
+        items.forEachIndexed { index, item ->
+            val first = index == 0
+            val last = index == items.lastIndex
+            Surface(
+                shape = card.copy(
+                    topStart = if (first) card.topStart else square,
+                    topEnd = if (first) card.topEnd else square,
+                    bottomEnd = if (last) card.bottomEnd else square,
+                    bottomStart = if (last) card.bottomStart else square,
+                ),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().seamDissolve(),
+            ) { row(index, item) }
         }
     }
 }

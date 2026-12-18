@@ -2,8 +2,10 @@ package com.gpo.yoin.data.inbox
 
 import androidx.room.withTransaction
 import com.gpo.yoin.data.local.InboxEntryRow
+import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.shared.inbox.InboxWords
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import java.time.Instant
@@ -98,6 +100,15 @@ class InboxRepository(
             .filter { InboxDedupe.matches(query, it.title, it.artist, it.album) }
             .sortedByDescending { it.updatedAt }
             .map { it.toEntry() }
+    }
+
+    /**
+     * The pictures whose words hold [query] (the Inbox's search, YOI-97), by entry, with the words read off them;
+     * empty for a query with no words. Asked of the full-text index (`inbox_image_words`).
+     */
+    suspend fun searchImageWords(query: String): Map<String, String?> {
+        val match = InboxWords.ftsMatch(query) ?: return emptyMap()
+        return dao.searchImageWords(match).associate { it.entryId to it.text }
     }
 
     suspend fun entry(id: String): InboxEntry? = dao.byId(id)?.toEntry()
@@ -532,6 +543,114 @@ class InboxRepository(
         true
     }
 
+    // ── Screenshots and photos (YOI-97) ─────────────────────────────────────────────────────────────
+
+    /** The listed entries' images, by entry id. */
+    val images: Flow<Map<String, InboxImageRow>> = dao.observeListedImages()
+        .map { rows -> rows.associateBy { it.entryId } }
+        .distinctUntilChanged()
+
+    suspend fun image(entryId: String): InboxImageRow? = dao.image(entryId)
+
+    fun observeImage(entryId: String): Flow<InboxImageRow?> = dao.observeImage(entryId).distinctUntilChanged()
+
+    /**
+     * Keeps a picture whose bytes hash to [hash] as an image entry on top of the list. The same picture again is the
+     * same entry brought to the top; when its copy is still there (it was listed, or left only lately) that copy and
+     * what was read off it stay and [image] isn't used ([InboxImageKept.reusedCopy]). The cap applies as for any add.
+     */
+    suspend fun keepImage(
+        hash: String,
+        origin: InboxOrigin,
+        appName: String?,
+        image: (entryId: String) -> InboxImageRow,
+        copyExists: (InboxImageRow) -> Boolean,
+    ): InboxImageKept = database.withTransaction {
+        val now = clock()
+        val key = "${InboxKind.Image.token}|$hash"
+        val existing = dao.byDedupeKey(key)
+        val id = existing?.id ?: newId()
+        dao.upsert(
+            InboxEntryRow(
+                id = id,
+                kind = InboxKind.Image.token,
+                title = "",
+                artist = "",
+                album = null,
+                artworkUrl = null,
+                coverKey = null,
+                coverProfileId = null,
+                isrc = null,
+                upc = null,
+                durationSec = null,
+                origin = origin.token,
+                originService = appName,
+                originProvider = null,
+                originId = null,
+                dedupeKey = key,
+                state = InboxEntryRow.STATE_INBOX,
+                addedAt = existing?.addedAt ?: now,
+                listedAt = now,
+                updatedAt = now,
+            ),
+        )
+        val before = dao.image(id)
+        val reused = before != null && copyExists(before)
+        if (!reused) dao.upsertImage(image(id))
+        InboxImageKept(
+            result = InboxAddResult(entryId = id, created = existing == null, previous = existing, evicted = evictOverflow(now)),
+            reusedCopy = reused,
+        )
+    }
+
+    suspend fun imagesToWork(): List<InboxImageRow> = dao.listedImagesToWork()
+
+    /** Reads that failed or waited for the text recognizers are tried again. */
+    suspend fun retryFailedImages() = dao.retryFailedImages()
+
+    /** Reads that waited for the text recognizers are tried again (more of them are here now). */
+    suspend fun retryWaitingImages() = dao.retryWaitingImages()
+
+    /** [entryId] read again if its last read failed or waited; true when it will be. */
+    suspend fun retryImage(entryId: String): Boolean = dao.retryImage(entryId) > 0
+
+    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?) =
+        dao.setImageText(entryId, state, text, linesJson, clock())
+
+    suspend fun setImageSongs(entryId: String, songsJson: String?) =
+        dao.setImageSongs(entryId, InboxImageRow.SONGS_CHECKED, songsJson, clock())
+
+    /** The names picked out, not looked for: no account could be asked ([InboxImageRow.SONGS_UNREACHED]). */
+    suspend fun setImageUnreached(entryId: String, songsJson: String?) =
+        dao.setImageSongs(entryId, InboxImageRow.SONGS_UNREACHED, songsJson, clock())
+
+    /**
+     * The names picked out of the text and who did ([com.gpo.yoin.data.inbox.image.NamesBy.code]), kept so a look-up
+     * that failed is tried again without asking a model again.
+     */
+    suspend fun setImageNames(entryId: String, namesBy: String?, namesJson: String?) = dao.setImageNames(entryId, namesBy, namesJson)
+
+    /** Every look-up no account answered, tried again; true when there was one. */
+    suspend fun retryUnreachedImages(): Boolean = dao.retryUnreachedImages() > 0
+
+    /** [entryId]'s look-up, tried again if no account answered it; true when it was. */
+    suspend fun retryUnreachedImage(entryId: String): Boolean = dao.retryUnreachedImage(entryId) > 0
+
+    /** 再找一次: [entryId]'s names looked for again; true when its words are read. */
+    suspend fun lookAgainImage(entryId: String): Boolean = dao.lookAgainImage(entryId) > 0
+
+    /** 清除识别结果: what was read and found goes; it is read again only when asked ([rereadImage]). */
+    suspend fun clearImageReading(entryId: String) = dao.clearImageReading(entryId, InboxImageRow.TEXT_CLEARED)
+
+    /** Read again from the start (重新识别, or a read that failed). */
+    suspend fun rereadImage(entryId: String) = dao.clearImageReading(entryId, InboxImageRow.TEXT_PENDING)
+
+    /** Every image with its entry as it is now (null: the entry is gone), for the file sweep. */
+    suspend fun imagesWithEntries(): List<Pair<InboxImageRow, InboxEntryRow?>> =
+        dao.images().map { it to dao.byId(it.entryId) }
+
+    suspend fun deleteImage(entryId: String) = dao.deleteImage(entryId)
+
     /** Listed entries kept from a link whose title isn't read yet, oldest first. */
     suspend fun pendingLinks(): List<InboxEntry> = dao.listedPendingLinks().map { it.toEntry() }
 
@@ -556,6 +675,7 @@ class InboxRepository(
         if (result.created) {
             dao.deleteMatches(result.entryId)
             dao.deleteOriginal(result.entryId)
+            dao.deleteImage(result.entryId)
             dao.deletePlaylist(result.entryId)
             dao.deletePlaylistMatches(result.entryId)
             dao.delete(result.entryId)

@@ -1,14 +1,15 @@
 package com.gpo.yoin.player.sing
 
-import com.gpo.yoin.player.sing.dsp.ChunkRunner
-import com.gpo.yoin.player.sing.dsp.LiveVocalSeparator
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.CORE_RATE
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.HOP
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec.N_FFT
-import com.gpo.yoin.player.sing.dsp.PolyphaseResampler
-import com.gpo.yoin.player.sing.dsp.SeparationModel
-import com.gpo.yoin.player.sing.dsp.Stft
+import com.gpo.yoin.shared.sing.SingVocalTrack
+import com.gpo.yoin.shared.sing.dsp.ChunkRunner
+import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.CORE_RATE
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.HOP
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec.N_FFT
+import com.gpo.yoin.shared.sing.dsp.PolyphaseResampler
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.Stft
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

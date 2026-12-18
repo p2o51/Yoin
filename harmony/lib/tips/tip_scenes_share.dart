@@ -49,7 +49,7 @@ List<String> magicSharingSteps({required bool zh}) => zh
     ? const [
         '在歌曲菜单里长按「分享」', // tip_magic_sharing_step_1
         '上方是通用链接，下方按各平台分开展示', // tip_magic_sharing_step_2
-        '点卡片上的分享，直接发该平台链接', // tip_magic_sharing_step_3
+        '点卡片上的分享，直接发这个平台的链接', // tip_magic_sharing_step_3
         '没配准时点搜索，手动换一个版本', // tip_magic_sharing_step_4
         '在智慧辅助 › 魔法链接与魔法分享置顶朋友常用应用', // tip_magic_sharing_step_5
         '复制朋友发来的链接，回 Yoin 直接打开', // tip_magic_sharing_step_6
@@ -531,6 +531,12 @@ final class _DemoShareSearch {
       ],
       aggregate: const AggregateReady('https://song.link/demo', 14),
       friends: friends.toSet(),
+      // The apps with no search of their own (HarmonyOS has no Spotify search): 去平台里搜 rows under the tiles,
+      // as the session lays them.
+      unsearchable: {
+        for (final s in services)
+          if (!results.containsKey(s)) s,
+      },
     );
   }
 }
@@ -555,7 +561,6 @@ _DemoShareSearch _demoShareSearch() {
     int cover, {
     String? isrc,
     int seconds = duration,
-    bool via = false,
   }) => ShareCandidate(
     service: service,
     kind: ShareKind.track,
@@ -566,20 +571,15 @@ _DemoShareSearch _demoShareSearch() {
     durationSec: seconds,
     isrc: isrc,
     artworkUrl: DemoArtwork.url(cover),
-    viaAggregate: via,
   );
   ServiceFound found(List<ShareCandidate> candidates) => ServiceFound(ShareElsewhereMatcher.rank(subject, candidates));
   return _DemoShareSearch(subject, {
     MusicLinkService.appleMusic: found([c(MusicLinkService.appleMusic, album.name, 1, isrc: _demoIsrc)]),
-    // No Spotify account on HarmonyOS: its link is song.link's.
-    MusicLinkService.spotify: found([c(MusicLinkService.spotify, album.name, 1, via: true)]),
     MusicLinkService.qqMusic: found([
       c(MusicLinkService.qqMusic, album.name, 1),
       c(MusicLinkService.qqMusic, demoAlbums[5].name, 5, seconds: duration + 2),
     ]),
     MusicLinkService.netEaseMusic: found([c(MusicLinkService.netEaseMusic, album.name, 1)]),
     MusicLinkService.deezer: found([c(MusicLinkService.deezer, album.name, 1, isrc: _demoIsrc)]),
-    MusicLinkService.tidal: found([c(MusicLinkService.tidal, album.name, 1, via: true)]),
-    MusicLinkService.amazonMusic: found([c(MusicLinkService.amazonMusic, album.name, 1, via: true)]),
   });
 }

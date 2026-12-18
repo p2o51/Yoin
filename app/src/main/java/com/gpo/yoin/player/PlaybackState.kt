@@ -82,6 +82,14 @@ data class PlaybackState(
      * Remote) leave it at [isPlaying].
      */
     val playWhenReady: Boolean = isPlaying,
+    /**
+     * Owning profile id of [currentTrack] during cross-account Blend playback so Now Playing
+     * likes, ratings, notes, play history, and scrobbles write back to the track's owning account
+     * without mutating `activeProfileId`. Null during normal single-profile playback.
+     */
+    val currentTrackProfileId: String? = null,
+    /** Pre-resolved cover URLs for cross-account Blend queue entries (keyed by [com.gpo.yoin.data.model.MediaId]). */
+    val trackCoverUrls: Map<com.gpo.yoin.data.model.MediaId, String> = emptyMap(),
 ) {
     /** Compatibility shim: old callers expect `controllerReady: Boolean`. */
     val controllerReady: Boolean

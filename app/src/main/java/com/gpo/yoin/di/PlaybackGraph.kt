@@ -14,6 +14,8 @@ import com.gpo.yoin.player.AudioVisualizerManager
 import com.gpo.yoin.player.CastManager
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.SpatialAudioMonitor
+import com.gpo.yoin.player.blend.AndroidBlendBackendDriver
+import com.gpo.yoin.player.blend.BlendPlaybackCoordinator
 import com.gpo.yoin.player.continueon.ContinueOn
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.player.scrobble.FilePendingScrobbleStore
@@ -74,9 +76,23 @@ internal class PlaybackGraph(
             monotonicMs = SystemClock::elapsedRealtime,
             wallMs = System::currentTimeMillis,
             log = { message, error -> Log.i("YoinScrobble", message, error) },
+            targetForProfile = { profileId, block ->
+                profiles.withSourceFor(profileId) { source ->
+                    val target = SourceScrobbleTarget.of(source) ?: return@withSourceFor false
+                    block(target)
+                    true
+                } ?: false
+            },
         ).also { reporter ->
             scope.launch { profiles.activeSource.collect { reporter.flush() } }
         }
+    }
+
+    /** Production cross-source Blend playback coordinator (Apple Music + Subsonic/Navidrome). */
+    val blendPlaybackCoordinator: BlendPlaybackCoordinator by lazy {
+        BlendPlaybackCoordinator(
+            driver = AndroidBlendBackendDriver(context = context, profileManager = profileManager()),
+        )
     }
 
     val playbackManager: PlaybackManager by lazy {
@@ -88,6 +104,7 @@ internal class PlaybackGraph(
             dlnaManager = dlnaManager,
             spotifyClientIdProvider = spotifyClientId,
             scrobbleReporter = scrobbleReporter,
+            blendCoordinator = blendPlaybackCoordinator,
         ).also { playback ->
             WidgetNowPlaying.attach(context, playback) { repo.currentProfileId() }
         }

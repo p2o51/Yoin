@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,9 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +36,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -46,20 +45,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.PanelTab
 import androidx.compose.foundation.hoverable
@@ -68,7 +67,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.ported.component.NoteInk
-import com.gpo.yoin.desktop.ported.component.noteText
+import com.gpo.yoin.desktop.notes.NoteField
+import com.gpo.yoin.desktop.notes.NoteFieldState
+import com.gpo.yoin.desktop.notes.NoteFormatBar
+import com.gpo.yoin.desktop.notes.NoteMarkupText
+import com.gpo.yoin.desktop.notes.toggleTodo
 import com.gpo.yoin.desktop.res.note_actions
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
@@ -105,9 +108,7 @@ import com.gpo.yoin.desktop.res.about_source
 import com.gpo.yoin.desktop.res.about_track
 import com.gpo.yoin.desktop.res.about_year
 import com.gpo.yoin.desktop.res.lyrics_loading
-import com.gpo.yoin.desktop.res.lyrics_none
 import com.gpo.yoin.desktop.res.lyrics_translate
-import com.gpo.yoin.desktop.res.note_empty
 import com.gpo.yoin.desktop.res.note_placeholder
 import com.gpo.yoin.desktop.res.note_save
 import com.gpo.yoin.desktop.res.nothing_playing
@@ -146,15 +147,6 @@ fun RightPanel(app: YoinApp, width: Float, modifier: Modifier = Modifier) {
                         app.panelTab == tab,
                     ) { app.selectTab(tab) }
                 }
-            }
-            // Translate (Android's lyrics action bar key): on the Lyrics tab once there are lyrics.
-            val ly by app.lyrics.collectAsState()
-            val hasLines = item != null && ly?.takeIf { it.first == item.key }?.second?.lyrics?.lines?.isNotEmpty() == true
-            androidx.compose.animation.AnimatedVisibility(
-                app.panelTab == PanelTab.LYRICS && hasLines,
-                enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec()),
-            ) {
-                TranslateKey(app, size = 36.dp, iconSize = 20.dp)
             }
             RoundKey(YoinSymbols.Close, stringResource(Res.string.panel_close), { app.togglePanel() }, keys = "$CMD ⇧ P", size = 36.dp, iconSize = 20.dp)
         }
@@ -200,28 +192,49 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     // YOI-61 phase 4: drive position directly from the StateFlow inside produceState and read via derivedStateOf so
     // LyricsTab recomposes 0 times on 4 Hz player ticks and only recomposes when the active lyric line changes.
     val pos = rememberPositionState(app.playback)
+    val tools = app.lyricTools
     val mine: TrackLyrics? = ly?.takeIf { it.first == item.key }?.second
     val lines = mine?.lyrics?.lines.orEmpty()
-    val currentLine by remember(mine) { derivedStateOf { mine?.lyrics?.lineIndexAt(pos.value) ?: -1 } }
+    // YOI-70: while the progress bar is dragged, the line at the drag (Android's scrub preview).
+    val currentLine by remember(mine) { derivedStateOf { mine?.lyrics?.lineIndexAt(tools.previewMs ?: pos.value) ?: -1 } }
+    val selection = rememberLyricsSelection(app, mine)
     when {
-        ly?.first == item.key && mine == null -> Hint(stringResource(Res.string.lyrics_loading), modifier)
-        lines.isEmpty() -> Hint(stringResource(Res.string.lyrics_none), modifier)
-        else -> LyricsList(
-            lines = lines,
-            currentIndex = currentLine,
-            onSeek = { app.player.seekTo(it) },
-            modifier = modifier.fillMaxSize(),
-            // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
-            // headlineSmall): the panel is read from a desk, not held in a hand (YOI-43).
-            lineStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 29.sp),
-            anchor = 0.42f,
-            linePadding = 7.dp,
-            fadeTop = 36.dp,
-            fadeBottom = 72.dp,
-            horizontalPadding = 20.dp,
-            translations = mine?.translations.orEmpty(),
-            showTranslation = app.showTranslation,
-        )
+        // No lines, so no tool pill: Sing keeps its own at the foot, where the pill would be.
+        ly?.first == item.key && mine == null -> Box(modifier.fillMaxSize()) {
+            Hint(stringResource(Res.string.lyrics_loading))
+            SingPill(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+        }
+        lines.isEmpty() -> Box(modifier.fillMaxSize()) {
+            NoLyrics(app, Anchors.LYRICS_TOOLS_PANEL)
+            SingPill(app, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+        }
+        else -> Box(modifier.fillMaxSize()) {
+            LyricsList(
+                lines = lines,
+                currentIndex = currentLine,
+                onSeek = { tools.follow(); app.player.seekTo(it) },
+                modifier = Modifier.fillMaxSize(),
+                // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
+                // headlineSmall): the panel is read from a desk, not held in a hand (YOI-43).
+                lineStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 29.sp),
+                anchor = 0.42f,
+                linePadding = 7.dp,
+                fadeTop = 36.dp,
+                // Room under the last line for the tools.
+                fadeBottom = 96.dp,
+                horizontalPadding = 20.dp,
+                translations = mine?.translations.orEmpty(),
+                showTranslation = app.showTranslation,
+                following = tools.following,
+                recenterTick = tools.recenterTick,
+                onUserScroll = tools::userScrolled,
+                selection = selection,
+            )
+            LyricsToolPill(
+                app, item, Anchors.LYRICS_TOOLS_PANEL, hasLines = true, synced = mine?.lyrics?.synced == true,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+            )
+        }
     }
 }
 
@@ -302,6 +315,8 @@ fun AboutTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
         } else {
             AboutReceipt(rows, others, notices, moreFmt, stringResource(Res.string.about_less))
         }
+        // The phone's About for the song (cloud sync, read only): shell/PhoneSongAbout.kt.
+        PhoneSongAbout(app, item)
     }
 }
 
@@ -316,9 +331,6 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     val playingHere = playingId == item.track.id
     Column(modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (notes.isEmpty()) {
-                item { Text(stringResource(Res.string.note_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
             items(notes, key = { it.id }) { n ->
                 val ref = NoteRef(item.key, n.id)
                 if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
@@ -338,18 +350,25 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
                     ) { n.atMs?.let { app.player.seekTo(it) } }
                 }
             }
+            // 被提及: the notes and reviews on this Mac that name this song.
+            item(key = "backlinks") { com.gpo.yoin.desktop.notes.TrackBacklinks(app, item, Modifier.padding(top = 10.dp)) }
         }
         // YOI-61 phase 4: isolate the 5 Hz position tick inside the composer pill so the notes list recomposes 0 times/s.
         NoteComposerRow(app, item)
     }
 }
 
+/**
+ * The composer under the notes: the second it will file at, the note field (mentions with @, Markdown shortcuts; ↩ saves,
+ * ⇧↩ breaks the line) and Send. While it has focus the formatting bar sits above it.
+ */
 @Composable
 private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
     val s by app.playback.collectAsState()
     val pos = rememberPositionMs(s)
-    var text by remember(item.key) { mutableStateOf("") }
+    val field = remember(item.key) { NoteFieldState("") }
     var pinnedAt by remember(item.key) { mutableStateOf<Long?>(null) }
+    var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(app.noteRequestAtMs) {
         app.noteRequestAtMs?.let {
@@ -359,58 +378,68 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
         }
     }
     val at = pinnedAt ?: pos
-    Row(
-        Modifier.fillMaxWidth().padding(12.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(start = 6.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+    // The second is pinned at the first keystroke (the words belong to that moment, not to when Send is pressed).
+    val started = field.text.isNotEmpty()
+    val latestPos by rememberUpdatedState(pos)
+    LaunchedEffect(started) { if (started && pinnedAt == null) pinnedAt = latestPos }
+    fun save() {
+        if (field.text.isBlank()) return
+        app.addNote(item, at, field.text)
+        field.setText("")
+        pinnedAt = null
+    }
+    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+        if (focused || field.text.isNotEmpty()) {
+            NoteFormatBar(field, MaterialTheme.colorScheme.onSurfaceVariant, focus, Modifier.padding(start = 6.dp, bottom = 4.dp))
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(start = 6.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
-        }
-        Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) {
-                Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            fun save() {
-                app.addNote(item, at, text)
-                text = ""
-                pinnedAt = null
-            }
-            BasicTextField(
-                text, { text = it; if (pinnedAt == null) pinnedAt = pos },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                    .onFocusChanged { app.typing = it.isFocused }
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isMetaPressed) {
-                            save(); true
-                        } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
-                            text = ""; pinnedAt = null; false
-                        } else {
-                            false
-                        }
-                    },
-            )
-        }
-        Tip(stringResource(Res.string.note_save), RETURN_KEY, above = true) {
             Box(
-                Modifier.size(36.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.primary)
-                    .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = text.isNotBlank()) {
-                        app.addNote(item, at, text)
-                        text = ""
-                        pinnedAt = null
-                    },
-                contentAlignment = Alignment.Center,
-            ) { Icon(YoinSymbols.Send, stringResource(Res.string.note_save), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
+                Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
+            }
+            Box(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                if (field.text.isEmpty()) {
+                    Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                NoteField(
+                    field,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    ink = NoteInk(MaterialTheme.colorScheme.primary),
+                    quiet = MaterialTheme.colorScheme.onSurfaceVariant,
+                    cursor = MaterialTheme.colorScheme.primary,
+                    onFocus = { focused = it; app.typing = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp).focusRequester(focus).testTag(NoteComposerTags.FIELD)
+                        .onPreviewKeyEvent { e ->
+                            val cmd = if (com.gpo.yoin.desktop.DesktopOs.isMac) e.isMetaPressed else e.isCtrlPressed
+                            if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !cmd && !e.isShiftPressed) {
+                                save(); true
+                            } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                                field.setText(""); pinnedAt = null; false
+                            } else {
+                                false
+                            }
+                        },
+                )
+            }
+            Tip(stringResource(Res.string.note_save), RETURN_KEY, above = true) {
+                Box(
+                    Modifier.size(36.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.primary)
+                        .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = field.text.isNotBlank()) { save() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(YoinSymbols.Send, stringResource(Res.string.note_save), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
+            }
         }
     }
+}
+
+object NoteComposerTags {
+    const val FIELD = "note.composer.field"
 }
 
 /**
@@ -440,9 +469,10 @@ private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels
             color = ink.copy(alpha = 0.7f),
             modifier = Modifier.width(48.dp),
         )
-        Text(
-            noteText(n.text, NoteInk(MaterialTheme.colorScheme.primary)),
-            style = MaterialTheme.typography.bodyMedium, color = ink, modifier = Modifier.weight(1f),
+        NoteMarkupText(
+            n.text,
+            style = MaterialTheme.typography.bodyMedium, color = ink, mentionColor = ink, modifier = Modifier.weight(1f),
+            onToggleChecklist = { line -> app.toggleTodo(ref, n.text, line) },
         )
         Box(
             Modifier.size(28.dp).onGloballyPositioned { c -> keyAt = c.positionInWindow() + androidx.compose.ui.geometry.Offset(0f, c.size.height.toFloat()) }

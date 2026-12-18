@@ -6,6 +6,8 @@ import '../data/ai/ai_settings.dart';
 import '../home/widgets/spring_height.dart';
 import '../nowplaying/haptics.dart';
 import '../theme/motion.dart';
+import '../theme/theme.dart';
+import '../theme/tokens.dart';
 import '../ui/component/expressive_text_field.dart';
 import '../ui/component/keep_in_view_above_keyboard.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
@@ -906,7 +908,7 @@ class _AiTierCardState extends State<AiTierCard> with TickerProviderStateMixin {
                       style: text.headlineMedium!.copyWith(
                         color: Color.lerp(colors.onSurface, colors.onPrimary, c),
                         fontWeight: FontWeight.w700,
-                        fontVariations: const [FontVariation.weight(700)],
+                        fontVariations: gsfVariations(TypeTokens.headlineMedium.size, weight: 700, display: true),
                       ),
                     ),
                   ),

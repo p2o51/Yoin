@@ -70,10 +70,10 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_play
-import com.gpo.yoin.desktop.res.artist_albums
 import com.gpo.yoin.desktop.res.artist_top
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_artists
@@ -84,10 +84,10 @@ import com.gpo.yoin.desktop.res.kind_artist
 import com.gpo.yoin.desktop.res.n_albums
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.search_best
-import com.gpo.yoin.desktop.res.search_empty
 import com.gpo.yoin.desktop.res.search_hint
 import com.gpo.yoin.desktop.res.search_no_results
 import com.gpo.yoin.desktop.res.search_notes
+import com.gpo.yoin.desktop.res.search_inbox
 import com.gpo.yoin.desktop.res.search_no_memories
 import com.gpo.yoin.desktop.res.search_show_all
 import com.gpo.yoin.shared.search.SearchFilter
@@ -104,12 +104,15 @@ import com.gpo.yoin.desktop.shell.menuLabels
 import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.gpo.yoin.desktop.app.latencyMark
 import org.jetbrains.compose.resources.stringResource
 
 object ArtistTags {
     const val FOLLOW = "artist.follow"
+    const val LATEST = "artist.latest"
     fun filter(f: com.gpo.yoin.shared.release.ReleaseKindFilter) = "artist.filter.${f.name}"
 }
 
@@ -126,16 +129,20 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
     val item = remember(route.id) { app.details.item(route.source, ItemKind.ARTIST, route.id) }
     val a = (load as? Load.Ready)?.value ?: item?.let { com.gpo.yoin.desktop.data.ArtistPage(it, emptyList()) }
     if (a == null) {
-        if (load is Load.Failed) FailedState(load.error, retry) else LoadingState()
+        if (load is Load.Failed) DetailFailedState(app, load.error, retry) else LoadingState()
         return
     }
     val pending = load !is Load.Ready
     val lib = app.library.value
     val playScope = androidx.compose.runtime.rememberCoroutineScope()
     var filter by androidx.compose.runtime.saveable.rememberSaveable(route.id) { mutableStateOf(com.gpo.yoin.shared.release.ReleaseKindFilter.All) }
-    val releases = remember(a.albums) {
-        a.albums.sortedWith(compareByDescending<LibraryItem> { it.releaseDate ?: it.year?.toString() ?: "" }.thenBy { it.title.lowercase() })
+    // Newest first, each explicit / clean pair once (Android `explicitTwinsKept`: the edition you rated or played more,
+    // else the explicit one); the newest is tagged Latest.
+    val storeNow by app.store.data.collectAsState()
+    val releases = remember(a.albums, storeNow.plays, storeNow.albumScores, storeNow.albumRatings) {
+        com.gpo.yoin.desktop.data.ArtistReleases.shown(a.albums, com.gpo.yoin.desktop.data.ArtistReleases.engagementIn(storeNow))
     }
+    val latest = com.gpo.yoin.desktop.data.ArtistReleases.latestKey(releases)
     val offered = remember(releases) { com.gpo.yoin.shared.release.YoinReleaseMarks.offeredFilters(releases.mapNotNull { it.releaseKind }) }
     val shown = releases.filter { com.gpo.yoin.shared.release.YoinReleaseMarks.filterAccepts(filter, it.releaseKind) }
     val scroll = rememberScrollState()
@@ -146,15 +153,14 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                 Spacer(Modifier.width(12.dp))
                 CoverImage(a.artist.coverUrl, Modifier.size(120.dp), CircleShape, requestSize = 240.dp, fallbackIcon = YoinSymbols.Artist)
                 Column(Modifier.padding(start = 20.dp).weight(1f)) {
-                    Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         a.artist.title, color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.latencyMark("page.content", a.artist.key),
                     )
                     // While the artist is read the count isn't known yet: the line keeps its place, empty.
                     Text(
-                        if (pending) "" else stringResource(Res.string.n_albums, a.albums.size),
+                        if (pending) "" else stringResource(Res.string.n_albums, releases.size),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -202,7 +208,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                         }
                     }
                 }
-                CoverGrid(app, shown, Modifier.padding(start = 12.dp))
+                CoverGrid(app, shown, Modifier.padding(start = 12.dp), latestKey = latest)
             }
         }
         PageScrollbar(scroll)
@@ -258,14 +264,28 @@ private fun ArtistFollowKey(app: YoinApp, artist: LibraryItem) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier, size: Int = 112) {
+fun CoverGrid(
+    app: YoinApp,
+    items: List<LibraryItem>,
+    modifier: Modifier = Modifier,
+    size: Int = 112,
+    /** The artist page's newest release: "Latest" in the accent before its year (Android `detail_artist_latest`). */
+    latestKey: String? = null,
+) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         items.forEach { a ->
             val hover = remember { MutableInteractionSource() }
             Column(Modifier.width((size + 8).dp).itemGestures(app, a, hover)) {
-                CoverWithPlay(app, a, hover) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
+                CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = size.dp) }
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (latestKey != null && a.key == latestKey) {
+                        Text(
+                            stringResource(Res.string.artist_latest) + " · ",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, modifier = Modifier.testTag(ArtistTags.LATEST),
+                        )
+                    }
                     Text(
                         when (a.kind) {
                             ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
@@ -285,6 +305,9 @@ fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modif
 @Composable
 fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
     val labels = menuLabels()
+    // Songs with a note of yours wear the note mark (Android `hasNote`), read as the set of noted keys only.
+    val noted by remember(app) { app.store.data.map { d -> d.notes.filterValues { it.isNotEmpty() }.keys }.distinctUntilChanged() }
+        .collectAsState(app.store.data.value.notes.filterValues { it.isNotEmpty() }.keys)
     Column {
         songs.forEachIndexed { i, t ->
             Row(
@@ -303,6 +326,14 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
                             Spacer(Modifier.width(6.dp))
                             com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyMedium)
                         }
+                        if (t.key in noted) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                YoinSymbols.Note, stringResource(Res.string.search_noted),
+                                Modifier.size(12.dp).testTag(SearchTags.noted(t.key)),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            )
+                        }
                     }
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -312,15 +343,37 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
     }
 }
 
+/** [text] with the words [q] met lit, folded as :shared search folds them (Björk for "bjork", full-width for plain). */
 @Composable
-private fun highlight(text: String, q: String?) = buildAnnotatedString {
-    val i = if (q.isNullOrBlank()) -1 else text.indexOf(q.trim(), ignoreCase = true)
-    if (i < 0) {
-        append(text)
-    } else {
-        append(text.substring(0, i))
-        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(text.substring(i, i + q!!.trim().length)) }
-        append(text.substring(i + q!!.trim().length))
+internal fun highlight(text: String, q: String?) = buildAnnotatedString {
+    append(text)
+    val range = highlightRange(text, q)
+    if (!range.isEmpty()) addStyle(SpanStyle(color = MaterialTheme.colorScheme.primary), range.first, range.last + 1)
+}
+
+/** Where [q] meets [text] (original indexes), through :shared [SearchQuery]; empty when it doesn't. */
+fun highlightRange(text: String, q: String?): IntRange {
+    if (q.isNullOrBlank()) return IntRange.EMPTY
+    return com.gpo.yoin.shared.search.SearchQuery(q).match(text).originalRange
+}
+
+/**
+ * Library search's matching: :shared search's folding (case, accents, full width, spaces) so "bjork" finds Björk and
+ * "ｙｏａｓｏｂｉ" finds YOASOBI. A plain-ASCII query against a plain-ASCII name skips the fold (YOI-61: the local
+ * hits paint on the next frame).
+ */
+private class LocalMatch(raw: String) {
+    private val s = raw.trim()
+    private val ascii = s.all { it.code < 128 }
+    private val query = com.gpo.yoin.shared.search.SearchQuery(s)
+
+    fun prefix(text: String): Boolean =
+        if (ascii && text.all { it.code < 128 }) text.startsWith(s, ignoreCase = true) else query.match(text).strength >= com.gpo.yoin.shared.search.MatchStrength.Prefix
+
+    fun contains(text: String?): Boolean = when {
+        text == null -> false
+        ascii && text.all { it.code < 128 } -> text.contains(s, ignoreCase = true)
+        else -> query.match(text).strength != com.gpo.yoin.shared.search.MatchStrength.None
     }
 }
 
@@ -334,14 +387,15 @@ const val SEARCH_DEBOUNCE_MS = 120L
 fun localSearch(query: String, contents: LibraryContents?): SearchHits {
     val s = query.trim()
     if (s.isEmpty() || contents == null) return SearchHits()
+    val m = LocalMatch(s)
     fun rankItems(items: List<LibraryItem>, limit: Int): List<LibraryItem> {
         if (items.isEmpty()) return emptyList()
         val prefix = ArrayList<LibraryItem>()
         val contains = ArrayList<LibraryItem>()
         for (it in items) {
             when {
-                it.title.startsWith(s, ignoreCase = true) -> prefix += it
-                it.title.contains(s, ignoreCase = true) || it.subtitle?.contains(s, ignoreCase = true) == true -> contains += it
+                m.prefix(it.title) -> prefix += it
+                m.contains(it.title) || m.contains(it.subtitle) -> contains += it
             }
             if (prefix.size >= limit) break
         }
@@ -354,10 +408,8 @@ fun localSearch(query: String, contents: LibraryContents?): SearchHits {
         for (t in songs) {
             val tr = t.track
             when {
-                tr.title.startsWith(s, ignoreCase = true) -> prefix += t
-                tr.title.contains(s, ignoreCase = true) ||
-                    tr.artist.contains(s, ignoreCase = true) ||
-                    tr.album?.contains(s, ignoreCase = true) == true -> contains += t
+                m.prefix(tr.title) -> prefix += t
+                m.contains(tr.title) || m.contains(tr.artist) || m.contains(tr.album) -> contains += t
             }
             if (prefix.size >= limit) break
         }
@@ -386,7 +438,8 @@ fun mergeSearchHits(local: SearchHits, remote: SearchHits): SearchHits {
 /**
  * Search (prototype dkSearch): the top row's field drives it (or this page's own field when the row only
  * has the round search key); Android's type chips (All, Songs, Albums, Memories, Artists, Playlists), then best match,
- * songs, your notes and memories, albums, artists, playlists.
+ * songs, what the Inbox keeps (YOI-97: the one search, the Inbox has none of its own), your notes and memories, albums,
+ * artists, playlists.
  *
  * YOI-61 phase 4: matches the in-memory [LibraryContents] synchronously at 0 ms on every keystroke, then
  * seamlessly merges server results once the debounced remote search returns. YOI-81: notes and memories are :shared's
@@ -416,6 +469,8 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val ledger = rememberMemoryLedger(app)
     val aiTitles = remember(store.memoryCopies) { memoryAiTitles(store) }
     val activeId = store.activeAccount?.id
+    // The Inbox's entries that hold the query (in memory, at 0 ms like the local library).
+    val inboxHits = remember(trimmed, store.inbox) { inboxSearchHits(store.inbox, trimmed) }
     Column(Modifier.fillMaxSize()) {
         if (m.search == ShellLayout.Search.ICON) {
             val focus = remember { FocusRequester() }
@@ -437,12 +492,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         }
-        if (trimmed.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(Res.string.search_empty), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            return@Column
-        }
+        if (trimmed.isEmpty()) return@Column
         SearchFilterChips(filters, filter, Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp)) { filter = it }
         val (remoteLoad, retry) = rememberStaleLoad(app.libraryEpoch, debounced) {
             if (debounced.isEmpty()) Pair("", SearchHits()) else Pair(debounced, app.library.value?.search(debounced) ?: SearchHits())
@@ -467,7 +517,8 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             searchMemories(trimmed, allRows, ledger.orEmpty(), aiTitles, activeId).memories
         }
         val showMemories = filter == SearchFilter.All || filter == SearchFilter.Memories
-        val hasAny = !r.isEmpty || (showMemories && memoryTiles.isNotEmpty())
+        val showInbox = filter == SearchFilter.All && inboxHits.isNotEmpty()
+        val hasAny = !r.isEmpty || (showMemories && memoryTiles.isNotEmpty()) || showInbox
         val stillLoading = if (filter == SearchFilter.Memories) ledger == null else !remoteSettled
         when {
             !hasAny && filter != SearchFilter.Memories && remoteLoad is Load.Failed -> FailedState(remoteLoad.error, retry)
@@ -483,11 +534,12 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             }
             else -> {
                 val scroll = rememberScrollState()
-                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + if (showMemories) memoryTiles.size else 0
+                val hitCount = r.songs.size + r.albums.size + r.artists.size + r.playlists.size + (if (showMemories) memoryTiles.size else 0) +
+                    (if (showInbox) inboxHits.size else 0)
                 Box(Modifier.fillMaxSize().latencyMark("search.results", "$trimmed:$hitCount")) {
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     when (filter) {
-                        SearchFilter.All -> SearchAll(app, r, trimmed, memoryTiles, allRows, activeId) { filter = SearchFilter.Memories }
+                        SearchFilter.All -> SearchAll(app, r, trimmed, memoryTiles, allRows, activeId, inboxHits) { filter = SearchFilter.Memories }
                         SearchFilter.Songs -> SongRows(app, r.songs, trimmed)
                         SearchFilter.Memories -> MemoryHitRows(app, memoryTiles, allRows, activeId, Modifier.padding(horizontal = 12.dp))
                         SearchFilter.Albums, SearchFilter.Artists, SearchFilter.Playlists ->
@@ -513,6 +565,7 @@ private fun SearchAll(
     memoryTiles: List<com.gpo.yoin.shared.search.SearchPageTile>,
     rows: SearchHits,
     activeId: String?,
+    inboxHits: List<com.gpo.yoin.desktop.data.InboxEntryRecord>,
     onShowAllMemories: () -> Unit,
 ) {
     val best = r.albums.firstOrNull() ?: r.artists.firstOrNull()
@@ -526,7 +579,7 @@ private fun SearchAll(
                         .itemGestures(app, b, hover).padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverWithPlay(app, b, hover) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
+                    CellCover(b) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
@@ -542,6 +595,26 @@ private fun SearchAll(
                 SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
                 SongRows(app, r.songs.take(6), trimmed)
             }
+        }
+    }
+    if (inboxHits.isNotEmpty()) {
+        // The Inbox has no chip: Show all lists the rest here.
+        var inboxAll by remember(trimmed) { mutableStateOf(false) }
+        Column {
+            SectionTitle(
+                stringResource(Res.string.search_inbox), Modifier.padding(start = 12.dp, bottom = 8.dp),
+                trailing = if (!inboxAll && inboxHits.size > SEARCH_ALL_INBOX) {
+                    {
+                        Text(
+                            stringResource(Res.string.search_show_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clip(YoinShapeTokens.Full).testTag(SearchTags.SHOW_ALL_INBOX)
+                                .desktopClickable(role = androidx.compose.ui.semantics.Role.Button, focusShape = YoinShapeTokens.Full) { inboxAll = true }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                } else null,
+            )
+            InboxHitRows(app, if (inboxAll) inboxHits else inboxHits.take(SEARCH_ALL_INBOX), trimmed, Modifier.padding(horizontal = 12.dp))
         }
     }
     if (memoryTiles.isNotEmpty()) {

@@ -1,3 +1,4 @@
+import AVFAudio
 import ShazamKit
 import XCTest
 @testable import Yoin
@@ -122,6 +123,52 @@ final class InboxRecognizeTests: XCTestCase {
         let service = NSError(domain: SHErrorDomain, code: SHError.Code.matchAttemptFailed.rawValue)
         XCTAssertEqual(ShazamKitRecognizer.failure(service), .unavailable)
         XCTAssertEqual(ShazamKitRecognizer.failure(NSError(domain: "other", code: 1)), .unavailable)
+    }
+
+    // MARK: Audio tap isolation (AVFAudio invokes AVAudioNodeTapBlock on RealtimeMessenger.mServiceQueue)
+
+    func test_should_runAudioTapOnBackgroundQueue_withoutMainActorIsolationTrap() async throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2048))
+        buffer.frameLength = 2048
+        let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+        for i in 0..<Int(buffer.frameLength) { channel[i] = 0.25 }
+        let time = AVAudioTime(sampleTime: 0, atRate: 48_000)
+
+        let levels = AsyncStream<Float>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let session = SHSession()
+        let tap = ShazamKitRecognizer.makeAudioTapBlock(session: session, levels: levels.continuation)
+
+        // Transfer the non-Sendable AVAudioNodeTapBlock + buffer to a background serial queue matching
+        // AVFAudio's RealtimeMessenger.mServiceQueue without wrapping it in a @MainActor closure. If
+        // `makeAudioTapBlock` inherited @MainActor, invoking `tap` here would immediately trap in
+        // `_swift_task_checkIsolatedSwift`.
+        final class TapCall: @unchecked Sendable {
+            let tap: AVAudioNodeTapBlock
+            let buffer: AVAudioPCMBuffer
+            let time: AVAudioTime
+            init(tap: @escaping AVAudioNodeTapBlock, buffer: AVAudioPCMBuffer, time: AVAudioTime) {
+                self.tap = tap
+                self.buffer = buffer
+                self.time = time
+            }
+            nonisolated func invoke() { tap(buffer, time) }
+        }
+        let call = TapCall(tap: tap, buffer: buffer, time: time)
+        let audioQueue = DispatchQueue(label: "RealtimeMessenger.mServiceQueue.test")
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            audioQueue.async {
+                XCTAssertFalse(Thread.isMainThread)
+                call.invoke()
+                done.resume()
+            }
+        }
+        levels.continuation.finish()
+
+        var rmsValues: [Float] = []
+        for await rms in levels.stream { rmsValues.append(rms) }
+        XCTAssertEqual(rmsValues.count, 1)
+        XCTAssertEqual(rmsValues[0], 0.25, accuracy: 0.0001)
     }
 
     // MARK: The field (YOI-67: alternating diagonal caustic ribbons with generous negative space)

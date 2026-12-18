@@ -195,6 +195,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.notes.rememberNoteBacklinks
 import com.gpo.yoin.data.notes.BacklinkTarget
 import com.gpo.yoin.data.local.SongNote
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.repository.ActivityContext
@@ -325,13 +326,14 @@ fun NowPlayingScreen(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onBlendClick: ((String) -> Unit)? = null,
     onDismiss: () -> Unit = {},
     dismissFraction: () -> Float = { 0f },
     aboutUiState: AboutUiState = AboutUiState.Idle,
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -776,6 +778,7 @@ fun NowPlayingScreen(
                     onAlbumClick = onAlbumClick,
                     onArtistClick = onArtistClick,
                     onPlaylistClick = onPlaylistClick,
+                    onBlendClick = onBlendClick,
                     onDismiss = onDismiss,
                     dismissFraction = dismissFraction,
                     aboutUiState = aboutUiState,
@@ -1105,6 +1108,7 @@ private data class NowPlayingNavigationActions(
     val onAlbumClick: (String) -> Unit,
     val onArtistClick: (String) -> Unit,
     val onPlaylistClick: (String) -> Unit,
+    val onBlendClick: ((String) -> Unit)? = null,
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -1157,13 +1161,14 @@ private fun PlayingContent(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onBlendClick: ((String) -> Unit)? = null,
     onDismiss: () -> Unit = {},
     dismissFraction: () -> Float = { 0f },
     aboutUiState: AboutUiState = AboutUiState.Idle,
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -1285,6 +1290,7 @@ private fun PlayingContent(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onPlaylistClick = onPlaylistClick,
+            onBlendClick = onBlendClick,
             onDismiss = onDismiss,
             dismissFraction = dismissFraction,
             aboutUiState = aboutUiState,
@@ -1349,6 +1355,7 @@ private fun PlayingContent(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onPlaylistClick = onPlaylistClick,
+            onBlendClick = onBlendClick,
             onDismiss = onDismiss,
             dismissFraction = dismissFraction,
             aboutUiState = aboutUiState,
@@ -1446,13 +1453,14 @@ private fun CompactPlayingContent(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onBlendClick: ((String) -> Unit)? = null,
     onDismiss: () -> Unit = {},
     dismissFraction: () -> Float = { 0f },
     aboutUiState: AboutUiState = AboutUiState.Idle,
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -1521,6 +1529,7 @@ private fun CompactPlayingContent(
         onAlbumClick = onAlbumClick,
         onArtistClick = onArtistClick,
         onPlaylistClick = onPlaylistClick,
+        onBlendClick = onBlendClick,
     )
 
     val resolvedStageProgress = stageProgress ?: rememberNowPlayingStageProgress(stageMode)
@@ -1977,6 +1986,7 @@ private fun CompactPlayingContent(
                 onAlbumClick = navigationActions.onAlbumClick,
                 onArtistClick = navigationActions.onArtistClick,
                 onPlaylistClick = navigationActions.onPlaylistClick,
+                onBlendClick = navigationActions.onBlendClick,
                 trailingAction = topBarAction,
                 endTabs = if (tabsInTopBar) {
                     {
@@ -2646,7 +2656,15 @@ private fun CompactPlayingContent(
                                                 Box(modifier = lead, contentAlignment = Alignment.BottomStart) {
                                                     AskGeminiBar(
                                                         askState = askState,
-                                                        onSubmit = onAskQuestion,
+                                                        onSubmit = { question, attached ->
+                                                            onAskQuestion(
+                                                                question,
+                                                                askContextOf(attached, state.lyrics, notesState, positionMs()),
+                                                            )
+                                                        },
+                                                        attachable = remember(state.lyrics, notesState) {
+                                                            askAttachable(state.lyrics, notesState)
+                                                        },
                                                         onFocus = onAskBarFocused,
                                                         onCollapseRequest = onAskBarCollapseRequested,
                                                         onDismissError = onDismissAskError,
@@ -2836,13 +2854,14 @@ private fun TwoColumnPlayingContent(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onBlendClick: ((String) -> Unit)? = null,
     onDismiss: () -> Unit = {},
     dismissFraction: () -> Float = { 0f },
     aboutUiState: AboutUiState = AboutUiState.Idle,
     onRetryFetchSongInfo: () -> Unit = {},
     askState: AskBarState = AskBarState.Idle,
     onAboutOpened: () -> Unit = {},
-    onAskQuestion: (String) -> Unit = {},
+    onAskQuestion: (String, AskContext) -> Unit = { _, _ -> },
     onAskBarFocused: () -> Unit = {},
     onAskBarCollapseRequested: () -> Unit = {},
     onDismissAskError: () -> Unit = {},
@@ -3385,7 +3404,10 @@ private fun TwoColumnPlayingContent(
                 Box(modifier = lead, contentAlignment = Alignment.BottomStart) {
                     AskGeminiBar(
                         askState = askState,
-                        onSubmit = onAskQuestion,
+                        onSubmit = { question, attached ->
+                            onAskQuestion(question, askContextOf(attached, state.lyrics, notesState, positionMs()))
+                        },
+                        attachable = remember(state.lyrics, notesState) { askAttachable(state.lyrics, notesState) },
                         onFocus = onAskBarFocused,
                         onCollapseRequest = onAskBarCollapseRequested,
                         onDismissError = onDismissAskError,
@@ -3572,6 +3594,7 @@ private fun TwoColumnPlayingContent(
                             onAlbumClick = onAlbumClick,
                             onArtistClick = onArtistClick,
                             onPlaylistClick = onPlaylistClick,
+                            onBlendClick = onBlendClick,
                             // The left page brings the phone's own header (back, docked cover, label).
                             leadingAway = leftPageNow,
                             modifier = Modifier
@@ -3757,6 +3780,7 @@ private fun TwoColumnPlayingContent(
                             onAlbumClick = onAlbumClick,
                             onArtistClick = onArtistClick,
                             onPlaylistClick = onPlaylistClick,
+                            onBlendClick = onBlendClick,
                             albumRoute = albumRoute,
                             artistRoute = artistRoute,
                             actionsHeight = actionsHeight,
@@ -3868,6 +3892,7 @@ private fun TwoColumnPlayingContent(
                                         onAlbumClick = onAlbumClick,
                                         onArtistClick = onArtistClick,
                                         onPlaylistClick = onPlaylistClick,
+                                        onBlendClick = onBlendClick,
                                         nameOnly = true,
                                     )
                                 },
@@ -3919,6 +3944,7 @@ private fun TwoColumnPlayingContent(
                             onAlbumClick = onAlbumClick,
                             onArtistClick = onArtistClick,
                             onPlaylistClick = onPlaylistClick,
+                            onBlendClick = onBlendClick,
                             modifier = Modifier.fillMaxWidth(),
                             trailingAction = topIcons,
                         )
@@ -4216,6 +4242,7 @@ private fun TwoColumnLeftPage(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    onBlendClick: ((String) -> Unit)? = null,
     albumRoute: NowPlayingRouteInteraction?,
     artistRoute: NowPlayingRouteInteraction?,
     actionsHeight: Dp,
@@ -4234,6 +4261,7 @@ private fun TwoColumnLeftPage(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onPlaylistClick = onPlaylistClick,
+            onBlendClick = onBlendClick,
             height = WideTopBarHeight,
             arrowPreview = arrowPreview,
             arrowDock = arrowDock,
@@ -4568,6 +4596,7 @@ private fun WideTopBar(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    onBlendClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     // The panel's corner toggle, mirrored from [StageTopBar]: at the row end
     // after an 8dp gap so Panel ⇄ Full keeps the button in one place.
@@ -4612,6 +4641,7 @@ private fun WideTopBar(
                 onAlbumClick = onAlbumClick,
                 onArtistClick = onArtistClick,
                 onPlaylistClick = onPlaylistClick,
+                onBlendClick = onBlendClick,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -4648,6 +4678,7 @@ internal fun StageTopBar(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    onBlendClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     trailingAction: (@Composable () -> Unit)? = null,
     // The height budget may tighten the bar to its 48dp touch target.
@@ -4740,7 +4771,8 @@ internal fun StageTopBar(
                             scaleX = coverScale
                             scaleY = coverScale
                         }
-                        .pointerPressPreview(backInteraction),
+                        // It squeezes with the back press (elasticPress): no square hover wash over the cover (YOI-97).
+                        .handPointer(),
                 )
             }
         }
@@ -4759,6 +4791,7 @@ internal fun StageTopBar(
                 onAlbumClick = onAlbumClick,
                 onArtistClick = onArtistClick,
                 onPlaylistClick = onPlaylistClick,
+                onBlendClick = onBlendClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = 1f - (trackTitleFraction?.invoke() ?: 0f) },
@@ -6007,6 +6040,7 @@ private fun PlayingFromLabel(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    onBlendClick: ((String) -> Unit)? = null,
     singleLine: Boolean = false,
     modifier: Modifier = Modifier,
     /**
@@ -6041,6 +6075,11 @@ private fun PlayingFromLabel(
             kindLabel = stringResource(R.string.np_from_artist)
             nameLabel = activityContext.artistName
             clickAction = { onArtistClick(activityContext.artistId) }
+        }
+        is ActivityContext.Blend -> {
+            kindLabel = stringResource(R.string.np_from_blend)
+            nameLabel = activityContext.blendName
+            clickAction = onBlendClick?.let { callback -> { callback(activityContext.blendId) } }
         }
         is ActivityContext.LikedSongs,
         ActivityContext.None,

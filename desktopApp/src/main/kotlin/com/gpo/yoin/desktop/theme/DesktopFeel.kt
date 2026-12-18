@@ -12,7 +12,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
@@ -32,7 +37,7 @@ object DesktopStateLayer : IndicationNodeFactory {
     const val HOVER_ALPHA = 0.08f
     const val PRESS_ALPHA = 0.12f
 
-    override fun create(interactionSource: InteractionSource): DelegatableNode = StateLayerNode(interactionSource)
+    override fun create(interactionSource: InteractionSource): DelegatableNode = StateLayerNode(interactionSource, null, 0.dp)
 
     override fun equals(other: Any?): Boolean = other === this
 
@@ -46,7 +51,16 @@ object DesktopStateLayer : IndicationNodeFactory {
     }
 }
 
-private class StateLayerNode(private val source: InteractionSource) :
+/**
+ * The same state layer drawn as [shape] grown by [outset] on every side, over content that is NOT clipped to it (YOI-95):
+ * a cover card's words run to the card's edge, and clipping the card to its rounded hover shape shaved the first letter
+ * of its last line (the owner's "LLIT" for "ILLIT"). The layer may reach past the card into the gap around it.
+ */
+data class ShapedStateLayer(val shape: Shape, val outset: Dp = 0.dp) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = StateLayerNode(interactionSource, shape, outset)
+}
+
+private class StateLayerNode(private val source: InteractionSource, private val shape: Shape?, private val outset: Dp) :
     Modifier.Node(),
     DrawModifierNode,
     CompositionLocalConsumerModifierNode {
@@ -76,7 +90,15 @@ private class StateLayerNode(private val source: InteractionSource) :
     override fun ContentDrawScope.draw() {
         drawContent()
         val a = DesktopStateLayer.alphaFor(hovers.isNotEmpty(), presses.isNotEmpty())
-        if (a > 0f) drawRect(currentValueOf(LocalContentColor).copy(alpha = a))
+        if (a <= 0f) return
+        val color = currentValueOf(LocalContentColor).copy(alpha = a)
+        if (shape == null) {
+            drawRect(color)
+            return
+        }
+        val o = outset.toPx()
+        val outline = shape.createOutline(Size(size.width + 2 * o, size.height + 2 * o), layoutDirection, this)
+        translate(-o, -o) { drawOutline(outline, color) }
     }
 }
 

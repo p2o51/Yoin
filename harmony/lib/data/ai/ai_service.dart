@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../albumabout/album_about_models.dart';
 import '../albumabout/yoin_album_about.dart';
 import 'ai_client.dart';
+import 'ask_context.dart';
 import 'ai_settings.dart';
 
 /// The About fields' keys and their order (Android SongAboutEntry.CANON_*).
@@ -123,11 +124,20 @@ class AiService {
     required String album,
     required String question,
     required String targetLanguage,
+    AskContext context = AskContext.none,
   }) async {
     final searched = await _searchFor(ai, ['$title $artist $question']);
     final prompt =
-        askPrompt(title, artist, album, question, targetLanguage, _searchLead(ai, searched)) + searched.appendix;
-    final rawText = await _client.generate(ai, prompt, temperature: 0.8, useSearch: true);
+        askPrompt(title, artist, album, question, targetLanguage, _searchLead(ai, searched), context: context) +
+        searched.appendix;
+    // Anything attached: this one request thinks hard (owner, YOI-94); nothing attached sends it as before.
+    final rawText = await _client.generate(
+      ai,
+      prompt,
+      temperature: 0.8,
+      useSearch: true,
+      deepThinking: context.wantsDeepThinking,
+    );
     return parseAskResponse(rawText, question);
   }
 
@@ -203,6 +213,22 @@ class AiService {
     );
     final parsed = parseLineTranslations(raw, lines.length);
     if (parsed.isEmpty) throw const AiException('No usable lyric translations in AI response');
+    // The model sometimes skips lines or stops early: ask once more for just the
+    // lines it left out, so the song doesn't stay half translated (the result is
+    // cached as it is; Android translateLyricLines).
+    final missing = missingLyricLines(lines, parsed);
+    if (missing.isEmpty) return parsed;
+    try {
+      final retryRaw = await _client.generate(
+        ai,
+        lyricsTranslationPrompt(title, artist, [for (final i in missing) lines[i]], targetLanguage),
+        temperature: 0.8,
+        useSearch: false,
+      );
+      parseLineTranslations(retryRaw, missing.length).forEach((i, text) => parsed[missing[i]] = text);
+    } on Object {
+      // Keep the first answer: a failed retry is no reason to lose it.
+    }
     return parsed;
   }
 
@@ -321,15 +347,17 @@ A 2-4 sentence analysis of the song including its background, musical characteri
 
 Respond strictly in the tagged format above. Every field must include its corresponding tags.''';
 
-/// GeminiService.buildAskPrompt, word for word.
+/// GeminiService.buildAskPrompt, word for word. [context] is what the listener attached with @ (YOI-94):
+/// its block goes between the format and the question; none leaves the prompt exactly as before.
 String askPrompt(
   String title,
   String artist,
   String album,
   String question,
   String targetLanguage,
-  String searchLead,
-) =>
+  String searchLead, {
+  AskContext context = AskContext.none,
+}) =>
     '''
 Answer the following question about the song "$title" from the album "$album" by $artist.
 $searchLead
@@ -344,8 +372,14 @@ A concise headline that summarises the question — no more than 8 words, no tra
 [ANSWER]
 The detailed answer. No more than 120 words. Plain prose only — no citation markers, headers, or bullet points.
 [/ANSWER]
-
+${_askContextBlock(context)}
 Question: $question''';
+
+/// The attached context's block with a blank line either side, or nothing.
+String _askContextBlock(AskContext context) {
+  final block = AskContextPrompt.render(context);
+  return block.isEmpty ? '' : '\n$block\n';
+}
 
 /// GeminiService.buildAskTitlePrompt, word for word.
 String askTitlePrompt(String title, String artist, String album, String question, String targetLanguage) =>
@@ -576,6 +610,12 @@ String cleanAskTitle(String rawText, String fallbackQuestion) {
 }
 
 /// The tagged `[Ln]…[/Ln]` blocks; failing those, plain lines when there are exactly as many (parseLineTranslations).
+/// Indices of [lines] with words in them that [translated] has no translation for.
+List<int> missingLyricLines(List<String> lines, Map<int, String> translated) => [
+  for (var i = 0; i < lines.length; i++)
+    if (lines[i].trim().isNotEmpty && (translated[i]?.trim().isEmpty ?? true)) i,
+];
+
 Map<int, String> parseLineTranslations(String rawText, int lineCount) {
   final tagged = <int, String>{};
   for (final m in _lineTranslation.allMatches(rawText)) {

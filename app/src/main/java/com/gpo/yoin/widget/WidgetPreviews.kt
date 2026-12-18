@@ -16,37 +16,58 @@ import kotlinx.coroutines.launch
  * The widget picker's previews (decision 5 of the 2026-11 widgets proposal). Android 15+ shows a generated preview
  * drawn from the user's own data ([PlayWidget.providePreview] / [MemoryWidget.providePreview]), pushed with
  * `setWidgetPreviews`; the system rate-limits that call, so it runs at most once per [MIN_INTERVAL_MS] and only
- * after the widgets' data changed ([WidgetRefresher]). Android 12–14 use the static `previewLayout`, older ones
- * `previewImage` (res/xml/widget_*_info.xml).
+ * after the widgets' data changed ([WidgetRefresher]) — or at once when what the previews were drawn with changed
+ * ([signature]): the system keeps the last preview published, drawn in the app's language and theme of the moment,
+ * until the app publishes another. Android 12–14 use the static `previewLayout`, older ones `previewImage`
+ * (res/xml/widget_*_info.xml).
  */
 internal object WidgetPreviews {
     private const val PREFS = "widget_previews"
     private const val KEY_LAST = "last_published"
+    private const val KEY_SIGNATURE = "signature"
     private const val MIN_INTERVAL_MS = 60 * 60 * 1000L
     private const val TAG = "WidgetPreviews"
+
+    /** Bump when the previews' drawing changes, so an update replaces the previews the system kept (YOI-135: 2). */
+    private const val PREVIEW_VERSION = 2
 
     suspend fun publish(context: Context, now: Long = System.currentTimeMillis()) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!due(prefs.getLong(KEY_LAST, 0L), now)) return
+        val signature = signature(context.resources.configuration)
+        if (!due(prefs.getLong(KEY_LAST, 0L), now, changed = prefs.getString(KEY_SIGNATURE, null) != signature)) return
         runCatching {
             val manager = GlanceAppWidgetManager(context)
-            val play = manager.setWidgetPreviews(PlayWidgetReceiver::class)
-            val memory = manager.setWidgetPreviews(MemoryWidgetReceiver::class)
-            // Inbox draws no data; its generated preview only needs publishing once in a while like the others.
-            val inbox = manager.setWidgetPreviews(InboxWidgetReceiver::class)
-            // A rate-limited answer leaves the stamp alone: the next data change tries again.
-            if (play == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS ||
-                memory == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS ||
-                inbox == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS
-            ) {
-                prefs.edit { putLong(KEY_LAST, now) }
+            val results = listOf(
+                manager.setWidgetPreviews(PlayWidgetReceiver::class),
+                manager.setWidgetPreviews(MemoryWidgetReceiver::class),
+                // Inbox draws no data; its generated preview only needs publishing once in a while like the others.
+                manager.setWidgetPreviews(InboxWidgetReceiver::class),
+            )
+            // A rate-limited answer leaves the stamp alone: the next data change tries again. The signature is
+            // kept only once every preview took it, so one the system turned away is tried again too.
+            val published = results.map { it == GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS }
+            if (published.any { it }) {
+                prefs.edit {
+                    putLong(KEY_LAST, now)
+                    if (published.all { it }) putString(KEY_SIGNATURE, signature)
+                }
             }
         }.onFailure { Log.w(TAG, "Widget previews not published", it) }
     }
 
-    /** At most once per [MIN_INTERVAL_MS]; a clock that went back counts as due. */
-    internal fun due(last: Long, now: Long): Boolean = last <= 0L || now < last || now - last >= MIN_INTERVAL_MS
+    /**
+     * At most once per [MIN_INTERVAL_MS]; a clock that went back counts as due, and so does a [changed] signature
+     * (another drawing, language or light / dark: the previews show words and a theme-drawn score emblem).
+     */
+    internal fun due(last: Long, now: Long, changed: Boolean = false): Boolean =
+        changed || last <= 0L || now < last || now - last >= MIN_INTERVAL_MS
+
+    /** What the published previews depend on besides the data: their drawing, the language and light / dark. */
+    internal fun signature(configuration: Configuration): String {
+        val night = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return "$PREVIEW_VERSION|${configuration.locales.toLanguageTags()}|$night"
+    }
 }
 
 /**

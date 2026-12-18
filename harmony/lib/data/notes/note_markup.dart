@@ -8,7 +8,13 @@
 ///     - item               (also "* " and "• ")
 ///     - [ ] to-do / - [x] done
 ///     **bold**, _italic_ (or *italic*)
-///     [@Title](yoin:<kind>/<provider>:<id>?a=<artist>&al=<album>)
+///     [@Title](yoin:<kind>/<provider>:<id>?a=<artist>&al=<album>&acc=<account>)
+///
+/// `acc` (YOI-94, optional) names the music account the id belongs to, as
+/// every device knows it (Android AccountKeys: a sync binding's id, or a
+/// Subsonic server + user fingerprint), so a mention picked from another
+/// account's library resolves to that account. A mention without it reads as
+/// before; unknown parameters are ignored.
 ///
 /// Anything that doesn't parse stays text; nothing is ever dropped, and
 /// reading never rewrites stored text. Offsets are UTF-16 code units, as in
@@ -67,6 +73,8 @@ final class MentionRef {
 /// One mention: the item ([kind], [provider], [id]) and the words it was
 /// written with. [title] is the name shown; [artist] and [album] are the
 /// name-matching fallback when the id means nothing to the account reading it.
+/// [account]: the account the id belongs to (`acc`), when the mention says;
+/// null for one that doesn't (every mention written before YOI-94).
 @immutable
 final class NoteMention {
   NoteMention({
@@ -76,6 +84,7 @@ final class NoteMention {
     required this.title,
     this.artist,
     this.album,
+    this.account,
   }) {
     if (!isValidProvider(provider)) throw ArgumentError.value(provider, 'provider', 'Invalid mention provider');
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Mention id must not be empty');
@@ -87,19 +96,30 @@ final class NoteMention {
   final String title;
   final String? artist;
   final String? album;
+  final String? account;
 
   MentionRef get ref => MentionRef(kind, provider, id);
 
   /// `provider:id`, MediaId's string form.
   String get mediaId => '$provider:$id';
 
-  NoteMention copyWith({MentionKind? kind, String? provider, String? id, String? title}) => NoteMention(
+  /// A copy with the given fields; [clearAccount] drops [account] (a mention
+  /// pointed at another item no longer names the account it came from).
+  NoteMention copyWith({
+    MentionKind? kind,
+    String? provider,
+    String? id,
+    String? title,
+    String? account,
+    bool clearAccount = false,
+  }) => NoteMention(
     kind: kind ?? this.kind,
     provider: provider ?? this.provider,
     id: id ?? this.id,
     title: title ?? this.title,
     artist: artist,
     album: album,
+    account: clearAccount ? null : (account ?? this.account),
   );
 
   /// A MediaId provider token: letters, digits, `.`, `_`, `-`.
@@ -120,13 +140,14 @@ final class NoteMention {
       other.id == id &&
       other.title == title &&
       other.artist == artist &&
-      other.album == album;
+      other.album == album &&
+      other.account == account;
 
   @override
-  int get hashCode => Object.hash(kind, provider, id, title, artist, album);
+  int get hashCode => Object.hash(kind, provider, id, title, artist, album, account);
 
   @override
-  String toString() => 'NoteMention(${kind.token}, $mediaId, $title, $artist, $album)';
+  String toString() => 'NoteMention(${kind.token}, $mediaId, $title, $artist, $album, $account)';
 }
 
 /// Inline content of one line.
@@ -376,6 +397,14 @@ abstract final class NoteMarkup {
         ..write(separator)
         ..write('al=')
         ..write(PercentCoding.encode(album));
+      separator = '&';
+    }
+    final account = mention.account;
+    if (account != null && !isBlank(account)) {
+      out
+        ..write(separator)
+        ..write('acc=')
+        ..write(PercentCoding.encode(account));
     }
     out.write(')');
     return out.toString();
@@ -419,11 +448,14 @@ abstract final class NoteMarkup {
       });
 
   /// [rewriteMentions] by identity: mentions whose ref is in [mapping] point at the mapped item, words kept.
+  /// A mapped mention drops its [NoteMention.account]: it names the other
+  /// account's item now. Mapped onto itself it stays exactly as written.
   static String rewriteMentionRefs(String text, Map<MentionRef, MentionRef> mapping) {
     if (mapping.isEmpty) return text;
     return rewriteMentions(text, (mention) {
       final to = mapping[mention.ref];
-      return to == null ? null : mention.copyWith(kind: to.kind, provider: to.provider, id: to.id);
+      if (to == null || to == mention.ref) return null;
+      return mention.copyWith(kind: to.kind, provider: to.provider, id: to.id, clearAccount: true);
     });
   }
 
@@ -995,6 +1027,7 @@ abstract final class _MentionSyntax {
     if (id.isEmpty) return null;
     String? artist;
     String? album;
+    String? account;
     if (queryAt >= 0) {
       for (final pair in dest.substring(queryAt + 1).split('&')) {
         final eq = pair.indexOf('=');
@@ -1006,10 +1039,20 @@ abstract final class _MentionSyntax {
             artist = value;
           case 'al':
             album = value;
+          case 'acc':
+            account = value == null ? null : trimKotlin(value);
         }
       }
     }
-    return NoteMention(kind: kind, provider: provider, id: id, title: title, artist: artist, album: album);
+    return NoteMention(
+      kind: kind,
+      provider: provider,
+      id: id,
+      title: title,
+      artist: artist,
+      album: album,
+      account: account,
+    );
   }
 }
 

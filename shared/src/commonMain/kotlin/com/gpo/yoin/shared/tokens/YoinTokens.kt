@@ -475,6 +475,18 @@ object YoinTokens {
         /** The variable font's opsz range; opsz follows the type size inside it. */
         const val OPTICAL_SIZE_MIN = 6.0
         const val OPTICAL_SIZE_MAX = 144.0
+
+        /**
+         * D2 (owner, option C): titles this size (sp / pt) and larger, the display / headline roles and the
+         * big rounded titles, are cut at [DISPLAY_OPTICAL_SIZE]; smaller text is unchanged.
+         */
+        const val DISPLAY_MIN_SIZE = 24.0
+
+        /**
+         * The display master's optical size: tighter Latin fitting (about 3–5 % narrower), finer joins.
+         * CJK falls back to other fonts and draws as before.
+         */
+        const val DISPLAY_OPTICAL_SIZE = 72.0
     }
 
     /**

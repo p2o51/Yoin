@@ -16,7 +16,6 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.io.IOException
-import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -533,17 +532,4 @@ private class DlnaTimeline(private val delegate: Timeline, private val order: Li
         return order.getOrNull(order.indexOf(windowIndex) - 1)
             ?: if (repeatMode == Player.REPEAT_MODE_ALL) getLastWindowIndex(true) else C.INDEX_UNSET
     }
-}
-
-/** Conservative completion: an arbitrary external Stop must never silently advance Yoin's queue. */
-internal object DlnaQueueEnd {
-    fun reached(
-        previous: String,
-        current: String,
-        oldPositionMs: Long,
-        positionMs: Long,
-        durationMs: Long,
-        wantsPlay: Boolean
-    ): Boolean = wantsPlay && previous == "PLAYING" && current == "STOPPED" && durationMs > 0 &&
-        max(oldPositionMs, positionMs) >= (durationMs - 2000).coerceAtLeast(0)
 }

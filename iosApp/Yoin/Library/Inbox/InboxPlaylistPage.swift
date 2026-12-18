@@ -123,17 +123,7 @@ struct InboxPlaylistPage: View {
     var body: some View {
         let accounts = InboxCoordinator.shared.accounts()
         let account = accounts.first { $0.id == selected } ?? accounts.first
-        VStack(spacing: 0) {
-            HStack {
-                Button { dismiss() } label: {
-                    YoinIcon("back", size: 24).foregroundStyle(scheme.onSurface).frame(width: 48, height: 48)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(InboxCopy.fullBack)
-                Spacer()
-            }
-            .padding(.leading, 4)
-            .padding(.top, 4)
+        ZStack {
             if let entry = store.entry(entryId), let playlist = store.playlist(entryId) {
                 ScrollView {
                     content(entry, playlist, accounts: accounts, account: account)
@@ -150,6 +140,25 @@ struct InboxPlaylistPage: View {
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaBar(edge: .top) {
+            HStack {
+                Button { dismiss() } label: {
+                    YoinIcon("back", size: 22)
+                        .foregroundStyle(scheme.onSurface)
+                        .frame(width: 40, height: 40)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain).pointerHighlight()
+                .yGlassEffect(.regular.interactive(), in: .circle)
+                .frame(width: 48, height: 48)
+                .accessibilityLabel(InboxCopy.fullBack)
+                Spacer()
+            }
+            .padding(.leading, 8)
+            .padding(.vertical, 4)
+            .topEdgeBlur(scheme.surface)
         }
         .background(scheme.surface.ignoresSafeArea())
         .task {

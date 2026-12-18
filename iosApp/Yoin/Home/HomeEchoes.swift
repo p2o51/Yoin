@@ -396,7 +396,7 @@ struct EchoBigCard: View {
                     .foregroundStyle(cardInk(palette, dark: colorScheme == .dark))
                 if big {
                     // The card's subject scrolls rather than ending in "…" (YOI-71, Android EchoCardHeading).
-                    HomeCardTitle(text: card.title, size: 24, lineHeight: 32, font: .gsf(24, .semibold),
+                    HomeCardTitle(text: card.title, size: 24, lineHeight: 32, font: .gsf(24, .semibold, display: true),
                                   tracking: Tokens.type.titleLarge.letterSpacing.cg, color: s.onSurface)
                     if !card.byline.isEmpty {
                         Text(card.byline).homeType(Tokens.type.bodyLarge).foregroundStyle(s.onSurfaceVariant)

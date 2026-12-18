@@ -57,6 +57,9 @@ final class LibraryNotice {
   final Object? error;
 }
 
+/// Favorites' groups, each under its title (and the parts of Favorites' split pill, YOI-92).
+enum LibraryFavoritesSection { artists, albums, songs }
+
 /// Per-view payloads: null = not loaded yet, empty = loaded and empty.
 final class LibraryContent extends LibraryUiState {
   const LibraryContent({
@@ -75,6 +78,7 @@ final class LibraryContent extends LibraryUiState {
     this.notice,
     this.byYouSelected = false,
     this.albumKindFilter = ReleaseKindFilter.all,
+    this.favoritesSection,
   });
 
   final LibraryTab selected;
@@ -101,6 +105,27 @@ final class LibraryContent extends LibraryUiState {
   /// Albums' kind filter as the user picked it (Android LibraryScreen AlbumsTabContent, PR #343: "EP 和专辑能不能
   /// 试着分开？"); it narrows only while offered ([albumKindFilters]).
   final ReleaseKindFilter albumKindFilter;
+
+  /// Favorites' group as the user picked it in its split pill (YOI-92); null = all of them. It narrows only
+  /// while offered ([favoritesSectionsOffered]).
+  final LibraryFavoritesSection? favoritesSection;
+
+  /// Favorites' groups its split pill offers (Android favoritesSectionsOffered): those it holds, while two or
+  /// more.
+  List<LibraryFavoritesSection> get favoritesSectionsOffered {
+    final f = favorites;
+    if (f == null) return const [];
+    final held = [
+      if (f.artists.isNotEmpty) LibraryFavoritesSection.artists,
+      if (f.albums.isNotEmpty) LibraryFavoritesSection.albums,
+      if (f.tracks.isNotEmpty) LibraryFavoritesSection.songs,
+    ];
+    return held.length >= 2 ? held : const [];
+  }
+
+  /// The group in force: the picked one while offered, else all of them (null).
+  LibraryFavoritesSection? get activeFavoritesSection =>
+      favoritesSectionsOffered.contains(favoritesSection) ? favoritesSection : null;
 
   /// The kind filters Albums offers: none unless the shelf holds at least two kinds its services named.
   List<ReleaseKindFilter> get albumKindFilters => ReleaseKindFilter.offeredFor([
@@ -149,6 +174,8 @@ final class LibraryContent extends LibraryUiState {
     LibraryNotice? notice,
     bool? byYouSelected,
     ReleaseKindFilter? albumKindFilter,
+    LibraryFavoritesSection? favoritesSection,
+    bool clearFavoritesSection = false,
   }) => LibraryContent(
     selected: selected ?? this.selected,
     availableTabs: availableTabs ?? this.availableTabs,
@@ -165,6 +192,7 @@ final class LibraryContent extends LibraryUiState {
     notice: notice ?? this.notice,
     byYouSelected: byYouSelected ?? this.byYouSelected,
     albumKindFilter: albumKindFilter ?? this.albumKindFilter,
+    favoritesSection: clearFavoritesSection ? null : (favoritesSection ?? this.favoritesSection),
   );
 }
 
@@ -442,6 +470,14 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     if (content == null) return;
     if (filter != ReleaseKindFilter.all && !content.albumKindFilters.contains(filter)) return;
     state = content.copyWith(albumKindFilter: filter);
+  }
+
+  /// Favorites' group picked in its split pill (YOI-92); null = all of them. One not offered is ignored.
+  void selectFavoritesSection(LibraryFavoritesSection? section) {
+    final content = _content;
+    if (content == null) return;
+    if (section != null && !content.favoritesSectionsOffered.contains(section)) return;
+    state = section == null ? content.copyWith(clearFavoritesSection: true) : content.copyWith(favoritesSection: section);
   }
 
   /// Turns [tab] on (or, for the tab already on, back to All); a fetch that

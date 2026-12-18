@@ -20,6 +20,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.gpo.yoin.data.backup.PlaylistBackupFollower
+import com.gpo.yoin.data.blend.BlendPlaylistFollower
 import com.gpo.yoin.player.PlayTrace
 import com.gpo.yoin.player.applemusic.AppleMusicNativeMemoryPolicy
 import com.gpo.yoin.ui.component.ArtworkForegroundRetry
@@ -97,6 +98,7 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
             com.gpo.yoin.data.echoes.EchoesWork.start(this)
             WearBridge.start(this, container)
             PlaylistBackupFollower.start(container)
+            BlendPlaylistFollower.start(container)
             container.startBackgroundServices()
         }
     }

@@ -34,12 +34,14 @@ internal fun buildBaseNowPlayingUiState(
     val songKey = song?.id?.toString()
     val lyricsOwned = songKey != null && lyricsState.ownerSongId == songKey
     val preloaded = if (lyricsOwned) null else songKey?.let(preload.lyricsBySongId::get)
+    fun coverUrlFor(track: com.gpo.yoin.data.model.Track, sizePx: Int): String? =
+        state.trackCoverUrls[track.id] ?: resolveCoverUrl(track.coverArt, sizePx)
     return when {
         state.connectionPhase == ConnectionPhase.Error && song != null ->
             NowPlayingUiState.ConnectError(
                 songTitle = song.title.orEmpty(),
                 artist = song.artist.orEmpty(),
-                coverArtUrl = resolveCoverUrl(song.coverArt, CoverSizes.heroPx),
+                coverArtUrl = coverUrlFor(song, CoverSizes.heroPx),
                 message = state.connectionErrorMessage?.let { UiText.Raw(it) }
                     ?: UiText.Res(R.string.np_msg_playback_interrupted),
                 opensSpotify = state.connectionFailure == SpotifyConnectFailure.SpotifyAsleep,
@@ -49,7 +51,7 @@ internal fun buildBaseNowPlayingUiState(
             songTitle = song.title.orEmpty(),
             artist = song.artist.orEmpty(),
             albumName = song.shownAlbum,
-            coverArtUrl = resolveCoverUrl(song.coverArt, CoverSizes.heroPx),
+            coverArtUrl = coverUrlFor(song, CoverSizes.heroPx),
             isPlaying = state.playWhenReady,
             durationMs = state.duration,
             songId = song.id.toString(),
@@ -81,7 +83,7 @@ internal fun buildBaseNowPlayingUiState(
                     songId = queueSong.id.toString(),
                     title = queueSong.title.orEmpty(),
                     artist = queueSong.artist.orEmpty(),
-                    coverArtUrl = resolveCoverUrl(queueSong.coverArt, CoverSizes.rowPx),
+                    coverArtUrl = coverUrlFor(queueSong, CoverSizes.rowPx),
                     entryId = state.queueEntryIds.getOrNull(index) ?: "i$index",
                     userQueued = index in state.userQueued,
                 )
@@ -112,7 +114,7 @@ internal fun buildBaseNowPlayingUiState(
                 songTitle = pending.title.orEmpty(),
                 artist = pending.artist.orEmpty(),
                 albumName = pending.shownAlbum,
-                coverArtUrl = resolveCoverUrl(pending.coverArt, CoverSizes.heroPx),
+                coverArtUrl = coverUrlFor(pending, CoverSizes.heroPx),
                 durationMs = pending.durationSec?.times(1_000L) ?: 0L,
                 hint = UiText.Res(R.string.np_msg_connecting_spotify),
             )
@@ -121,7 +123,7 @@ internal fun buildBaseNowPlayingUiState(
             NowPlayingUiState.ConnectError(
                 songTitle = pending.title.orEmpty(),
                 artist = pending.artist.orEmpty(),
-                coverArtUrl = resolveCoverUrl(pending.coverArt, CoverSizes.heroPx),
+                coverArtUrl = coverUrlFor(pending, CoverSizes.heroPx),
                 message = state.connectionErrorMessage?.let { UiText.Raw(it) }
                     ?: UiText.Res(R.string.np_msg_couldnt_start),
                 opensSpotify = state.connectionFailure == SpotifyConnectFailure.SpotifyAsleep,

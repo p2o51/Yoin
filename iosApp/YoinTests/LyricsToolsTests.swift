@@ -59,6 +59,11 @@ final class LyricsToolsTests: XCTestCase {
         XCTAssertEqual(GeminiClient.parseLineTranslations("一", lineCount: 2), [:])
     }
 
+    func test_should_listOnlyWordedLinesWithoutTranslation_when_findingMissingLines() {
+        let lines = ["今すぐ会いたいけど", "", "そう手のひら私色", "カバンやポケットの中"]
+        XCTAssertEqual(GeminiClient.missingLyricLines(lines, translated: [0: "真想马上见面", 2: " "]), [2, 3])
+    }
+
     func test_should_buildAndroidPrompt_when_translating() {
         let p = GeminiClient.lyricsTranslationPrompt(title: "T", artist: "A", lines: ["x", "y"],
                                                      targetLanguage: "Japanese")
@@ -327,6 +332,35 @@ final class LyricsToolsTests: XCTestCase {
             ),
             .simplifiedChinese
         )
+    }
+
+    func test_should_cacheCJKScriptDetection_forShortAndLongInputs() {
+        YoinCJKScript.clearDetectCache()
+        let jpFirst = ["ja-JP", "zh-Hant-TW", "zh-Hans-CN", "en-US"]
+        let before = YoinCJKScript.detectCacheCounts()
+        XCTAssertEqual(before.short, 0)
+        XCTAssertEqual(before.hanTransform, 0)
+
+        let first = YoinCJKScript.detect(forLines: ["羅大佑，音樂工廠", "時間都去哪兒了"],
+                                         bundleLocalizations: ["zh-Hans"], preferredLanguages: jpFirst)
+        XCTAssertEqual(first, .traditionalChinese)
+        let afterShort = YoinCJKScript.detectCacheCounts()
+        XCTAssertEqual(afterShort.short, 1)
+        XCTAssertEqual(afterShort.hanTransform, 1)
+
+        // Repeated call hits the short cache with identical output and no new cache entries.
+        let second = YoinCJKScript.detect(forLines: ["羅大佑，音樂工廠", "時間都去哪兒了"],
+                                          bundleLocalizations: ["zh-Hans"], preferredLanguages: jpFirst)
+        XCTAssertEqual(second, .traditionalChinese)
+        XCTAssertEqual(YoinCJKScript.detectCacheCounts().short, 1)
+
+        // Long lyric sheet (> 512 UTF-8 bytes) bypasses short cache and hits Han transform cache.
+        let longLines = Array(repeating: "我不问 我不吵 我没情绪 记忆里的画面那么清晰", count: 20)
+        let longFirst = YoinCJKScript.detect(forLines: longLines, bundleLocalizations: ["en"], preferredLanguages: jpFirst)
+        let longSecond = YoinCJKScript.detect(forLines: longLines, bundleLocalizations: ["en"], preferredLanguages: jpFirst)
+        XCTAssertEqual(longFirst, .simplifiedChinese)
+        XCTAssertEqual(longSecond, .simplifiedChinese)
+        XCTAssertEqual(YoinCJKScript.detectCacheCounts().hanTransform, 2)
     }
 
     func test_should_resolveUniformCJKCascadeFont_forVariableAndStaticGoogleSansFlex() {

@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.lifecycle.viewModelScope
+import com.gpo.yoin.data.integration.neodb.ElsewhereSite
+import com.gpo.yoin.data.integration.neodb.ElsewhereSiteStore
 import com.gpo.yoin.data.integration.neodb.NeoDBApi
 import com.gpo.yoin.data.integration.neodb.NeoDbTokenStore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesService
@@ -66,6 +68,7 @@ class NeoDbVoicesViewModelTest {
         artist: String? = "Radiohead",
         // Stored for the user's own instance; without one the service reads neodb.social signed out.
         token: String? = null,
+        siteStore: ElsewhereSiteStore = ElsewhereSiteStore.InMemory(),
     ): NeoDbVoicesViewModel {
         val client = OkHttpClient.Builder()
             .addInterceptor(
@@ -100,7 +103,7 @@ class NeoDbVoicesViewModelTest {
             client = client,
             json = json,
         )
-        return NeoDbVoicesViewModel(service, albumName, artist)
+        return NeoDbVoicesViewModel(service, albumName, artist, siteStore = siteStore)
     }
 
     /** Every coroutine the page started has ended (the reads hop to Dispatchers.IO, so this waits for real). */
@@ -115,6 +118,22 @@ class NeoDbVoicesViewModelTest {
             path.contains("/posts/") -> posts(page = request.url.queryParameter("page")!!.toInt(), pages = pages)
             else -> null
         }
+    }
+
+    @Test
+    fun should_leadWithThePickedSite_when_aSiteIsChosenFromTheMenu() {
+        answer = neoDb()
+        val store = ElsewhereSiteStore.InMemory()
+        val first = viewModel(siteStore = store)
+        assertEquals(ElsewhereSite.Rym, first.leadSite.value)
+
+        first.chooseSite(ElsewhereSite.Wikipedia)
+
+        assertEquals(ElsewhereSite.Wikipedia, first.leadSite.value)
+        assertEquals(ElsewhereSite.Wikipedia, store.lead())
+        // Another album's page leads with it too.
+        assertEquals(ElsewhereSite.Wikipedia, viewModel(albumName = "Kid A", siteStore = store).leadSite.value)
+        first.awaitIdle()
     }
 
     @Test

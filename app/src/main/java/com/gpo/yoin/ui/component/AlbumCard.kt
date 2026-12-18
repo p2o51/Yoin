@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +47,6 @@ internal fun AlbumCard(
     extractBackdropColors: Boolean = true,
     modifier: Modifier = Modifier,
     fixedWidth: androidx.compose.ui.unit.Dp? = 156.dp,
-    showIndication: Boolean = false,
     // What a missing cover shows: the kind of thing the card is (a playlist
     // card in Library's All view shows the playlist mark).
     fallbackIcon: ImageVector = YoinSymbols.Album,
@@ -91,7 +89,9 @@ internal fun AlbumCard(
                 .handPointer()
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = if (showIndication) ripple() else null,
+                    // Never a ripple: it would fill the card's rectangle under the shaped cover (YOI-97); the cover's
+                    // own squeeze answers the press.
+                    indication = null,
                     role = Role.Button,
                     onClick = onClick,
                 ),

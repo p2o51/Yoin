@@ -72,7 +72,7 @@ class PlayWidgetReceiver : GlanceAppWidgetReceiver() {
  */
 class PlayWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
-    override val previewSizeMode = SizeMode.Responsive(WidgetSizes.all.toSet())
+    override val previewSizeMode = SizeMode.Responsive(WidgetPreviewSizes.Strip)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val startVersion = widgetDataVersion(context, id)
@@ -89,7 +89,7 @@ class PlayWidget : GlanceAppWidget() {
     /** The picker's live preview (Android 15+): the user's own place to pick up, else a stand-in. */
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val ui = withTimeoutOrNull(PREVIEW_DATA_TIMEOUT_MS) { ContinuePlayingData.load(context) } ?: ContinuePlayingSample.ui(context)
-        val art = ContinuePlayingArt.load(context, ui)
+        val art = ContinuePlayingArt.load(context, ui, preview = true)
         provideContent {
             GlanceTheme {
                 ContinuePlayingContent(ui, art)
@@ -121,8 +121,9 @@ internal class ContinuePlayingArt(
     val bitmaps: WidgetBitmaps,
 ) {
     companion object {
-        suspend fun load(context: Context, ui: ContinuePlayingUi?): ContinuePlayingArt {
-            val bitmaps = WidgetBitmaps(context)
+        /** [preview]: for the picker's generated preview ([WidgetBitmaps]). */
+        suspend fun load(context: Context, ui: ContinuePlayingUi?, preview: Boolean = false): ContinuePlayingArt {
+            val bitmaps = WidgetBitmaps(context, preview)
             val urls = listOfNotNull(ui?.lead?.coverUrl, ui?.albumLead?.coverUrl).distinct()
             val loaded = urls.zip(WidgetArt.loadAll(context, urls, bitmaps.px(168f))).toMap()
             val lead = ui?.lead?.coverUrl?.let(loaded::get)
@@ -308,6 +309,18 @@ private fun CpPill(ui: ContinuePlayingUi, rect: WidgetRect, modifier: GlanceModi
  */
 private fun smallInset(context: Context): Float = widgetCornerClearance(context).value / 3f
 
+/**
+ * The small sizes' canvas: [size], the size they were laid out for, centred in the widget, so a host frame larger
+ * than that (the picker's generated preview shows the nearest size that fits, WidgetPreviewSizes) splits the
+ * difference around the design instead of leaving it in the top-left corner.
+ */
+@Composable
+private fun CpFrame(size: DpSize, open: Action, content: @Composable () -> Unit) {
+    Box(modifier = GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
+        Box(modifier = GlanceModifier.size(size.width, size.height)) { content() }
+    }
+}
+
 /** Places [content] at [rect] (dp) inside a full-size Box. */
 @Composable
 private fun At(rect: WidgetRect, content: @Composable () -> Unit) {
@@ -342,7 +355,7 @@ private fun CpOneByTwo(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlaying
     val context = LocalContext.current
     val layout = ContinuePlayingSmallLayout.oneByTwo(size.width.value, size.height.value, smallInset(context))
     val lead = ui.albumLead
-    Box(modifier = GlanceModifier.fillMaxSize().clickable(ui.openAction(context))) {
+    CpFrame(size, ui.openAction(context)) {
         CpBacking(art, WidgetEntity.ALBUM, layout.backing, GlanceTheme.colors.primaryContainer)
         At(layout.cover) { WidgetCover(art.albumLead, layout.cover.w.dp, "album", art.bitmaps, lead.title) }
         At(layout.pill) { CpPill(ui, layout.pill) }
@@ -357,7 +370,7 @@ private fun CpOneByFour(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayin
     val lead = ui.albumLead
     val text = layout.text ?: return
     val next = layout.pill.h
-    Box(modifier = GlanceModifier.fillMaxSize().clickable(ui.openAction(context))) {
+    CpFrame(size, ui.openAction(context)) {
         CpBacking(art, WidgetEntity.ALBUM, layout.backing, GlanceTheme.colors.primaryContainer)
         At(layout.cover) { WidgetCover(art.albumLead, layout.cover.w.dp, "album", art.bitmaps, lead.title) }
         At(text) {
@@ -392,7 +405,7 @@ private fun CpOneByFour(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayin
 private fun CpSquare(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt) {
     val context = LocalContext.current
     val layout = ContinuePlayingSmallLayout.square(size.width.value, size.height.value, smallInset(context))
-    Box(modifier = GlanceModifier.fillMaxSize().clickable(ui.openAction(context))) {
+    CpFrame(size, ui.openAction(context)) {
         CpBacking(art, ui.entity, layout.backing, GlanceTheme.colors.primaryContainer)
         At(layout.cover) { WidgetCover(art.lead, layout.cover.w.dp, "lead", art.bitmaps, ui.title, ui.entity) }
         At(layout.pill) { CpPill(ui, layout.pill) }

@@ -359,6 +359,7 @@ private fun previewJbiCards(): List<HomeWidgetCard> {
             subtitle = "Hannah Jadagu",
             coverArtUrl = null,
             ratingText = "N/A",
+            ratingUnavailable = true,
             comment = "The bridge at 1:42.",
             expanded = true,
             target = HomeWidgetTarget.AlbumDetail(albumId = "w2"),

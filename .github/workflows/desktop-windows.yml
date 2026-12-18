@@ -1,0 +1,136 @@
+name: Desktop (Windows)
+
+# Yoin for Windows (:desktopApp on Windows, YOI-60): the desktop and shared JVM tests on a Windows runner, a real
+# playback check through the bundled libVLC (VlcSmokeTest), and the unsigned MSI as a workflow artifact for testing.
+# Not part of the required CI gate (ci.yml) yet. The MSI is never attached to a release here: test builds stay
+# workflow artifacts (signed-in GitHub users with access to the repo can download them for 14 days).
+on:
+  pull_request:
+    paths:
+      - 'desktopApp/**'
+      - 'shared/**'
+      - 'gradle/**'
+      - 'build-logic/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/desktop-windows.yml'
+      - 'scripts/windows/**'
+      - 'scripts/mac/mock_subsonic_desktop.py'
+  workflow_dispatch:
+
+# A newer push to the same branch/PR cancels the older, still-running run.
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Desktop (Windows) tests and MSI
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out Yoin Symbols
+        uses: actions/checkout@v7
+        with:
+          repository: p2o51/yoin-symbols
+          # Follows main: a merged icon change reaches the next build with nothing to bump.
+          ref: main
+          path: yoin-symbols
+      - name: Set up the JetBrains Runtime 21 (the MSI's runtime)
+        # JBR's custom title bar puts Yoin's top row and Windows' caption buttons on one row (51, YOI-75); it is the
+        # JDK the MSI bundles (-Pyoin.jpackageJdk). Gradle itself runs on the Temurin below.
+        id: jbr
+        uses: actions/setup-java@v6
+        with:
+          distribution: jetbrains
+          java-package: jdk
+          java-version: '21'
+      - name: Set up JDK 21
+        # Runs Gradle and the tests; WiX comes with the Compose Gradle plugin.
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.4.0
+      - name: Size Gradle and Kotlin daemon heaps for the runner
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          cat >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" <<'PROPS'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          kotlin.daemon.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g
+          org.gradle.workers.max=3
+          PROPS
+      - name: Fetch libVLC (videolan.org, SHA-256 pinned)
+        run: ./gradlew :desktopApp:fetchVlc -PyoinSymbolsDir=yoin-symbols
+      - name: Desktop and shared JVM tests (with a real libVLC playback check)
+        run: |
+          vlc_dir="$(cygpath -w "$GITHUB_WORKSPACE/desktopApp/build/app-resources/windows-x64/vlc")"
+          ./gradlew :desktopApp:test :shared:jvmTest -PyoinSymbolsDir=yoin-symbols "-Pyoin.vlcDir=$vlc_dir"
+      - name: Build the MSI (unsigned)
+        # Google's Desktop app OAuth client for cloud sync sign-in (loopback redirect, docs/windows.md); empty when the
+        # repository has no such secrets (sign-in then says it isn't set up in this build).
+        env:
+          YOIN_GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.YOIN_GOOGLE_DESKTOP_CLIENT_ID }}
+          YOIN_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.YOIN_GOOGLE_DESKTOP_CLIENT_SECRET }}
+        run: ./gradlew :desktopApp:packageMsi -PyoinSymbolsDir=yoin-symbols -Pyoin.buildNumber=${{ github.run_number }} "-Pyoin.jpackageJdk=${{ steps.jbr.outputs.path }}"
+      - name: Upload the MSI
+        uses: actions/upload-artifact@v7
+        with:
+          name: yoin-windows-msi
+          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
+      # Screenshots of the installed app's real window (title bar included) on Windows, light and dark, against the
+      # mock Subsonic server: what a reviewer without a Windows PC looks at (YOI-75). The password is a throwaway for
+      # the mock only.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the MSI and take UI screenshots
+        # Not a gate yet: a screenshot hiccup must not fail the MSI build.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "display resolution unchanged: $_" }
+          $media = Join-Path $env:RUNNER_TEMP "yoin-mock"
+          $mock = Start-Process python -ArgumentList "scripts/mac/mock_subsonic_desktop.py","--port","4534","--password","ci-shots","--media",$media,"--quiet" -PassThru
+          Start-Sleep -Seconds 8
+          $msi = Get-ChildItem desktopApp/build/compose/binaries/main/msi/*.msi | Select-Object -First 1
+          $p = Start-Process msiexec -ArgumentList "/i","`"$($msi.FullName)`"","/qn","/norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec exit $($p.ExitCode)" }
+          try {
+            ./scripts/windows/ui-shots.ps1 -Out ui-shots -Server http://127.0.0.1:4534 -Password ci-shots
+            # Real mouse input on the one-row title bar: drag, double-click maximise, presses on the row's keys.
+            ./scripts/windows/ui-checks.ps1 -Out ui-shots -Server http://127.0.0.1:4534 -Password ci-shots
+          } finally {
+            Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Upload the UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: yoin-windows-ui-shots
+          path: ui-shots/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-test-reports
+          path: |
+            desktopApp/build/reports/tests/**
+            shared/build/reports/tests/jvmTest/**
+            desktopApp/build/ui-shots/**
+          if-no-files-found: ignore
+          retention-days: 14

@@ -568,6 +568,41 @@ internal object ShareCardsGoldenFixtures {
         "a long Chinese title" to "故事的小黄花从出生那年就飘着童年的荡秋千随记忆一直晃到现在吹着前奏望着天空我想起花瓣试着掉落",
     ).map { (name, title) -> v(name, "title" to str(title), "nowMs" to JsonPrimitive(1_764_000_000_000L)) }
 
+
+    private val albumTabs = listOf(
+        listOf("about and review, asked for the review", "关于这张专辑。", "很好听。", true, "Review", null),
+        listOf("about and review, asked for About, picked Paper", "关于这张专辑。", "很好听。", false, "About", "Paper"),
+        listOf("no About: the review only, asked for About", null, "很好听。", false, "About", "Vivid"),
+        listOf("a blank About and a score only", "  ", null, true, null, null),
+        listOf("About only, nothing of the listener's", "About text.", " ", false, "Review", "Deep"),
+        listOf("nothing at all", null, null, false, "About", null),
+    ).map { row ->
+        v(
+            row[0] as String,
+            "aboutParagraph" to str(row[1] as String?),
+            "review" to str(row[2] as String?),
+            "hasScore" to JsonPrimitive(row[3] as Boolean),
+            "requested" to str(row[4] as String?),
+            "picked" to str(row[5] as String?),
+        )
+    }
+
+    private val albumAboutExcerpts = listOf(
+        Triple("a short paragraph whole", "Frank Ocean 的第二张录音室专辑。", 400),
+        Triple("a long Chinese paragraph ends at its last sentence", "这是一句十来个字的介绍。".repeat(30), 100),
+        Triple(
+            "English ends at a sentence, not inside a number",
+            "It was made in 2016. It strips R&B down to guitar and voice. " + "More words follow here. ".repeat(20),
+            90,
+        ),
+        Triple("no early sentence end: a word and an ellipsis", "one two three four five six seven eight nine ten eleven twelve", 40),
+        Triple("whole paragraphs while they fit", "First paragraph.\n\nSecond one.\n\n" + "Third, far too long. ".repeat(30), 80),
+        Triple("CJK counts double", "一二三四五六七八九十。一二三四五六七八九十。", 30),
+        Triple("a sentence ending too early is not used", "他说：“走吧。”然后很久没有再说话，" + "一直".repeat(80), 60),
+        Triple("CJK without a sentence end cuts at a character", "一二三四五六七八九十".repeat(10), 20),
+        Triple("blank", "   ", 400),
+    ).map { (name, text, budget) -> v(name, "text" to str(text), "budget" to JsonPrimitive(budget)) }
+
     val inputs: Map<String, List<JsonObject>> = mapOf(
         "isCjk" to isCjk,
         "content" to contents,
@@ -595,5 +630,7 @@ internal object ShareCardsGoldenFixtures {
         "exportSize" to exportSizes,
         "fitScale" to fitScales,
         "fileName" to fileNames,
+        "albumTabs" to albumTabs,
+        "albumAboutExcerpt" to albumAboutExcerpts,
     )
 }

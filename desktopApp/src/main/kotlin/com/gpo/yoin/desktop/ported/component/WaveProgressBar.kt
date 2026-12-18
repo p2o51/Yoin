@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
@@ -75,6 +76,8 @@ fun WaveProgressBar(
     trackColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     progressColor: Color = MaterialTheme.colorScheme.primary,
     height: androidx.compose.ui.unit.Dp = 40.dp,
+    // YOI-70: where a drag is (0..1) while the bar is dragged, null when it lets go (the lyrics preview that line).
+    onPreview: ((Float?) -> Unit)? = null,
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -118,6 +121,7 @@ fun WaveProgressBar(
         }
     }
     val latestSeek = rememberUpdatedState(onSeek)
+    val latestPreview = rememberUpdatedState(onPreview)
     val base = WavyProgressIndicatorDefaults.linearIndicatorStroke
     val stroke = remember(base) { Stroke(width = base.width * 0.92f, cap = base.cap) }
     val trackStroke = remember(stroke) { Stroke(width = stroke.width, cap = StrokeCap.Butt) }
@@ -162,11 +166,13 @@ fun WaveProgressBar(
                                 last = at(c.position.x)
                                 dragFraction = last
                                 hoverFraction = last
+                                latestPreview.value?.invoke(last)
                                 c.consume()
                             }
                         }
                     } finally {
                         if (last != start) latestSeek.value(last)
+                        latestPreview.value?.invoke(null)
                         committed = last
                         isDragging = false
                     }
@@ -193,7 +199,9 @@ fun WaveProgressBar(
         }
         LinearWavyProgressIndicator(
             progress = indicatorProgress,
-            modifier = Modifier.fillMaxWidth().height(SeekTouchHeight).align(Alignment.Center)
+            // Drawing only: the caller's slider semantics speak for the bar (the indicator's own 0..1 progress node read
+            // as 0 or 1 to VoiceOver, a second, unlabelled control inside the slider).
+            modifier = Modifier.clearAndSetSemantics {}.fillMaxWidth().height(SeekTouchHeight).align(Alignment.Center)
                 .onSizeChanged { trackWidthPx = it.width.coerceAtLeast(1) },
             color = progressColor,
             trackColor = trackColor.copy(alpha = 0.22f),

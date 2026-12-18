@@ -506,6 +506,7 @@ internal fun ActivityContext.toCursorContext(): ContinueOnCursor.Context? = when
         ContinueOnCursor.Context(ContinueOnCursor.Context.Kind.Playlist, playlistId, playlistName)
     is ActivityContext.Artist -> ContinueOnCursor.Context(ContinueOnCursor.Context.Kind.Artist, artistId, artistName)
     is ActivityContext.LikedSongs -> ContinueOnCursor.Context(ContinueOnCursor.Context.Kind.LikedSongs, null, name)
+    is ActivityContext.Blend -> null
 }
 
 internal fun ContinueOnCursor.Context?.toActivityContext(provider: String): ActivityContext {

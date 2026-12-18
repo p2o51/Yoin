@@ -226,6 +226,17 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                 DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
                     // The bar's playback keys (centred bar, Medium and Expanded windows).
                     ProvideBarTransport(nowPlayingViewModel, app.container.playbackManager) {
+                    val blendEnabled by app.container.blendLabsStore.enabled.collectAsState()
+                    val addToBlendAction: (() -> Unit)? = viewModel.getPlaylist()?.takeIf { playlist ->
+                        com.gpo.yoin.ui.blend.canAddToBlend(blendEnabled, playlist.id.provider)
+                    }?.let { playlist ->
+                        {
+                            app.container.blendQuickAdd.requestPlaylist(
+                                playlist = playlist,
+                                profileId = app.container.profileManager.activeProfileId.value,
+                            )
+                        }
+                    }
                     ProvideBesidePanelWindowInfo(nowPlayingPanel) {
                         PlaylistDetailScreen(
                             uiState = uiState,
@@ -260,6 +271,7 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                             onDelete = viewModel::delete,
                             onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
                             backingUp = backingUp,
+                            onAddToBlend = addToBlendAction,
                             offline = rememberOfflineToggle(
                                 container = app.container,
                                 collection = playlistOfflineCollection(
@@ -304,6 +316,14 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                     onAlbumClick = { id -> openFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> openFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> openFromNowPlaying(DetailPageKind.Playlist, id) },
+                    onBlendClick = { blendId ->
+                        nowPlayingOpen = false
+                        com.gpo.yoin.ui.blend.openBlendFromDetailActivity(
+                            this@PlaylistDetailActivity,
+                            app.container,
+                            blendId,
+                        )
+                    },
                     panelMotion = nowPlayingPanelMotion,
                     // The pill on this page's bar grows into the player's cover.
                     sharedTransitionScope = nowPlayingMorph,

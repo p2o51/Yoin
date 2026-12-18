@@ -94,6 +94,7 @@ import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.WebLinkKind
 import com.gpo.yoin.symbols.rememberFavoriteSymbolPainter
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.blend.canAddToBlend
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
@@ -389,10 +390,24 @@ internal fun TrackMenuSheet(
     } else {
         emptyList()
     }
+    val blendEnabled by host.container.blendLabsStore.enabled.collectAsState()
+    val addToBlendRow = track?.takeIf {
+        !it.title.isNullOrBlank() &&
+            it.id.rawId.isNotBlank() &&
+            canAddToBlend(blendEnabled, it.id.provider)
+    }?.let { song ->
+        TrackMenuRow(stringResource(R.string.blend_menu_add), YoinSymbols.Waves) {
+            host.container.blendQuickAdd.requestTrack(
+                track = song,
+                profileId = host.container.profileManager.activeProfileId.value,
+            )
+        }
+    }
     val playlistRows = listOfNotNull(
         playlistAction?.takeIf { !nowPlaying && quickActions.isNotEmpty() }?.let {
             TrackMenuRow(addToPlaylistLabel, YoinSymbols.Playlist, onClick = it.onClick)
         },
+        addToBlendRow,
         offline?.let { TrackMenuRow(it.label, it.icon, onClick = it.onClick) },
         // 加入收件箱 (YOI-63): the song as the sheet has it, into the Inbox (a notice says so, with Undo).
         track?.takeIf { !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->

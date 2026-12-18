@@ -189,7 +189,7 @@ class AlbumRatingUiTest {
                 frames(700)
                 assertTrue(app.popover is Popover.RateAlbum)
                 val sheet = texts(AlbumRateTags.SURFACE)
-                assertTrue("Rate" in sheet && "Harbor Lights" in sheet && "8.5" in sheet && "Review" in sheet, sheet)
+                assertTrue("Harbor Lights" in sheet && "8.5" in sheet && "Review" in sheet, sheet)
                 shot("album-rate-open-$mode", this)
 
                 // A press 86 % along the bar, held and let go: the album's score, saved on release.

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/about/song_about_repository.dart';
 import '../data/about/song_about_store.dart';
+import '../data/ai/ask_context.dart';
 import '../data/model/model.dart';
 import '../playback/playback_controller.dart';
 import 'about_logic.dart';
@@ -215,7 +216,9 @@ class NowPlayingAboutNotifier extends Notifier<NowPlayingAbout> {
   /// Asks [question] about the song on show; the answer lands in the table
   /// and the rows show it. A short heading replaces the question on the bar
   /// as soon as the AI has one (askQuestion).
-  void ask(String question) {
+  ///
+  /// [context] is what the listener attached with @ (YOI-94): lyrics, notes.
+  void ask(String question, {AskContext context = AskContext.none}) {
     final q = question.trim();
     final song = state.song;
     if (q.isEmpty || song == null || _repoOrNull() == null) return;
@@ -234,7 +237,13 @@ class NowPlayingAboutNotifier extends Notifier<NowPlayingAbout> {
       }
     }());
     unawaited(() async {
-      final result = await _repo.askAboutSong(title: song.title, artist: song.artist, album: song.album, question: q);
+      final result = await _repo.askAboutSong(
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        question: q,
+        context: context,
+      );
       if (!ref.mounted || state.song != song) return;
       state = state.copyWith(
         ask: switch (result) {

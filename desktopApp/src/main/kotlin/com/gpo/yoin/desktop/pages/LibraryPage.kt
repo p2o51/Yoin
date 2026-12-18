@@ -1,5 +1,11 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.res.library_index_month_pattern
+import com.gpo.yoin.desktop.res.library_index_short_month_pattern
+import com.gpo.yoin.desktop.res.library_recents_not_opened
+import com.gpo.yoin.desktop.res.library_recents_this_month
+import com.gpo.yoin.desktop.res.library_recents_this_week
+import com.gpo.yoin.desktop.res.library_recents_today
 import com.gpo.yoin.desktop.shell.itemPlacement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.desktop.shell.desktopClickable
@@ -69,6 +75,7 @@ import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.*
 import com.gpo.yoin.desktop.app.Anchors
@@ -89,12 +96,14 @@ import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
 import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_favorites
+import com.gpo.yoin.desktop.res.filter_downloaded
+import com.gpo.yoin.desktop.offline.downloadAccount
 import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.filter_songs
 import com.gpo.yoin.desktop.res.library_empty
 import com.gpo.yoin.desktop.res.library_search
 import com.gpo.yoin.desktop.res.library_title
-import com.gpo.yoin.desktop.shell.Chip
+import com.gpo.yoin.desktop.shell.TabChip
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
@@ -104,13 +113,23 @@ import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
 
-enum class LibraryFilter { INBOX, ALL, PLAYLISTS, ARTISTS, ALBUMS, SONGS, FAVORITES }
+enum class LibraryFilter {
+    INBOX, ALL, PLAYLISTS, ARTISTS, ALBUMS, SONGS, FAVORITES,
+
+    /** What the account downloaded (`offline/DownloadUi.kt`): only where it can download. */
+    DOWNLOADED,
+    ;
+
+    /** The view lists the library (search, sort, layout): not the Inbox or Downloaded, which have their own. */
+    val listsLibrary: Boolean get() = this != INBOX && this != DOWNLOADED
+}
 
 /** Test tags of the Library page. */
 object LibraryTags {
     const val SORT = "library.sort"
     const val LAYOUT = "library.layout"
     const val GRID = "library.grid"
+    const val EXIT_FULL_SCREEN = "library.exitFullScreen"
     fun chip(f: LibraryFilter) = "library.chip.${f.name}"
     fun cell(key: String) = "library.cell.$key"
 }
@@ -133,7 +152,7 @@ fun libraryCells(
         LibraryFilter.ARTISTS -> c.artists
         LibraryFilter.ALBUMS -> c.albums
         LibraryFilter.FAVORITES -> c.favorites.artists + c.favorites.albums
-        LibraryFilter.SONGS, LibraryFilter.INBOX -> emptyList()
+        LibraryFilter.SONGS, LibraryFilter.INBOX, LibraryFilter.DOWNLOADED -> emptyList()
     }
     val q = query.trim()
     val shown = if (q.isEmpty()) base else base.filter { it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
@@ -150,6 +169,7 @@ private fun filterLabel(f: LibraryFilter) = stringResource(
         LibraryFilter.ALBUMS -> Res.string.filter_albums
         LibraryFilter.SONGS -> Res.string.filter_songs
         LibraryFilter.FAVORITES -> Res.string.filter_favorites
+        LibraryFilter.DOWNLOADED -> Res.string.filter_downloaded
     },
 )
 
@@ -178,15 +198,22 @@ private data class LibraryStoreSlice(
     val plays: List<com.gpo.yoin.desktop.data.PlayRecord>,
 )
 
+/**
+ * The one Library's full screen (YOI-93): the Library panel filling the content area. [onExitFullScreen] puts a key at
+ * the head's end that gives the page back (⌘2).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryPage(app: YoinApp) {
+fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     LibraryBench.pageOpened()
     val view by app.libraryFeed.state.collectAsState()
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
     val savedFilter = remember { app.store.data.value.settings.libraryFilter }
     var filter by remember { mutableStateOf(runCatching { LibraryFilter.valueOf(savedFilter) }.getOrDefault(LibraryFilter.ALL)) }
     var query by remember { mutableStateOf("") }
+    // Downloaded is there for an account that downloads (Navidrome / Subsonic); another account goes back to All.
+    val canDownload = app.downloadAccount() != null
+    LaunchedEffect(canDownload) { if (!canDownload && filter == LibraryFilter.DOWNLOADED) filter = LibraryFilter.ALL }
     // YOI-61 phase 4: narrow store subscription so volume / panel / unrelated edits don't recompose Library;
     // only collect libraryOpens/plays when Recents sort actually reads them.
     val slice by remember(app, filter) {
@@ -212,12 +239,11 @@ fun LibraryPage(app: YoinApp) {
     val offered = LibrarySorting.options(filter, albumsDated, playlistsDated)
     val sortKey = "${slice.activeAccountId}/${filter.name}"
     val sort = LibrarySorting.resolve(slice.librarySortName, offered)
-    LibraryTip(app)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
-            if (filter != LibraryFilter.INBOX) {
+            if (filter.listsLibrary) {
                 Row(
                     Modifier.width(260.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -235,13 +261,22 @@ fun LibraryPage(app: YoinApp) {
                 }
                 Spacer(Modifier.width(16.dp))
             }
-            LibraryStatus(view, Modifier.weight(1f))
+            // The status line takes the rest of the row (it may be empty), so the collapse key keeps the row's end.
+            Box(Modifier.weight(1f)) { LibraryStatus(view) }
+            if (onExitFullScreen != null) {
+                RoundKey(
+                    YoinSymbols.CloseFullscreen, stringResource(Res.string.library_exit_full_screen), onExitFullScreen,
+                    modifier = Modifier.testTag(LibraryTags.EXIT_FULL_SCREEN), keys = "${com.gpo.yoin.desktop.shell.CMD} 2", size = 36.dp, iconSize = 18.dp,
+                    fire = ClickFire.Press,
+                )
+            }
         }
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.popAnchor(app, Anchors.LIBRARY_CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                LibraryFilter.entries.forEach { f ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Downloaded only where the account can download.
+                LibraryFilter.entries.filter { it != LibraryFilter.DOWNLOADED || canDownload }.forEach { f ->
                     Box(Modifier.testTag(LibraryTags.chip(f))) {
-                        Chip(filterLabel(f), filter == f) {
+                        TabChip(filterLabel(f), filter == f) {
                             filter = f
                             app.store.settings { it.copy(libraryFilter = f.name) }
                         }
@@ -249,7 +284,7 @@ fun LibraryPage(app: YoinApp) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (filter != LibraryFilter.INBOX) {
+            if (filter.listsLibrary) {
                 // Android's sort row: the order (a menu of the view's options, the current one checked), then the layout switch.
                 if (offered.size >= 2 && sort != null) {
                     val labels = LibrarySort.entries.associateWith { librarySortLabel(it) }
@@ -289,6 +324,10 @@ fun LibraryPage(app: YoinApp) {
             InboxPane(app)
             return@Column
         }
+        if (filter == LibraryFilter.DOWNLOADED) {
+            com.gpo.yoin.desktop.offline.DownloadsPane(app)
+            return@Column
+        }
         val c = view.contents
         when {
             c == null && view.error != null -> FailedState(view.error!!, { app.libraryFeed.reload() })
@@ -323,8 +362,17 @@ fun LibraryPage(app: YoinApp) {
                     if (query.isBlank()) base else base.filter { it.track.title.contains(query, true) || it.track.artist.contains(query, true) }
                 }
                 val paging = filter == LibraryFilter.SONGS && query.isBlank()
+                // The fast scroller's sections for this order (Android LibraryIndex): letters, months, Today / This week ….
+                val words = rememberIndexWords()
+                val sections = remember(cells, sort, lastSeen, words) {
+                    LibraryIndex.of(
+                        cells, sort, source == DesktopSource.SUBSONIC, lastSeen, app.clock(), app.zone,
+                        java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek, words,
+                    )
+                }
                 CollectionGrid(
                     app, cells, songs,
+                    sections = sections,
                     layout = layout,
                     inAll = filter == LibraryFilter.ALL,
                     onNearEnd = if (paging && !view.songsEnd) ({ app.libraryFeed.loadMoreSongs() }) else null,
@@ -340,35 +388,6 @@ fun LibraryPage(app: YoinApp) {
             }
         }
     }
-}
-
-/**
- * Library's one-time tip (Mac tips, Android `HomeBubbleTip` LibraryCollection / Inbox): a card under the filter row with a
- * ring on it — Inbox, Sort, List / grid; Got it or Esc closes it for good.
- */
-@Composable
-private fun LibraryTip(app: YoinApp) {
-    val tip = com.gpo.yoin.desktop.app.RichTipSpec(
-        anchor = Anchors.LIBRARY_CHIPS,
-        eyebrow = stringResource(Res.string.tip_eyebrow),
-        title = stringResource(Res.string.tip_library_title),
-        rows = listOf(
-            stringResource(Res.string.tip_library_inbox) to stringResource(Res.string.tip_library_inbox_body),
-            stringResource(Res.string.tip_library_sort) to stringResource(Res.string.tip_library_sort_body),
-            stringResource(Res.string.tip_library_view) to stringResource(Res.string.tip_library_view_body),
-        ),
-        footer = stringResource(Res.string.tip_also_in),
-        gotIt = stringResource(Res.string.tip_got_it),
-        ringRows = 1,
-        onDismiss = { app.store.settings { it.copy(libraryTipShown = true) } },
-    )
-    LaunchedEffect(Unit) {
-        if (!app.store.data.value.settings.libraryTipShown) {
-            kotlinx.coroutines.delay(600)
-            if (app.tip == null) app.tip = tip
-        }
-    }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == Anchors.LIBRARY_CHIPS) app.tip = null } }
 }
 
 /** The quiet line beside the search field: updating, a failed update over the kept lists, or albums so far. */
@@ -404,6 +423,8 @@ private fun CollectionGrid(
     benchKey: Any? = null,
     /** Changes when a read ends (the feed refreshed, a page landed): still near the end, the next page is asked for. */
     pageAgain: Any? = null,
+    /** The fast scroller's sections ([LibraryIndex]); the collections' grid only (Songs pages on, with the plain bar). */
+    sections: List<ScrollSection> = emptyList(),
 ) {
     val labels = menuLabels()
     val grid = rememberLazyGridState()
@@ -431,7 +452,8 @@ private fun CollectionGrid(
         if (list) GridCells.Adaptive(320.dp) else GridCells.Adaptive(116.dp),
         state = grid,
         modifier = Modifier.testTag(LibraryTags.GRID),
-        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp),
+        // The top 6: the first row's hover layer reaches past its cells (CellOutset).
+        contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = CellOutset, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(if (list) 12.dp else 16.dp),
     ) {
@@ -472,7 +494,31 @@ private fun CollectionGrid(
             }
         }
     }
-    PageScrollbar(grid)
+    if (songs.isEmpty() && footer == null) LibraryFastScroller(grid, cells.size, sections) else PageScrollbar(grid)
+    }
+}
+
+/** The fast scroller's words in the app's language: Recents' relative sections and the month formats. */
+@Composable
+private fun rememberIndexWords(): LibraryIndex.Words {
+    val today = stringResource(Res.string.library_recents_today)
+    val week = stringResource(Res.string.library_recents_this_week)
+    val month = stringResource(Res.string.library_recents_this_month)
+    val never = stringResource(Res.string.library_recents_not_opened)
+    val monthPattern = stringResource(Res.string.library_index_month_pattern)
+    val shortPattern = stringResource(Res.string.library_index_short_month_pattern)
+    return remember(today, week, month, never, monthPattern, shortPattern) {
+        val locale = java.util.Locale.getDefault()
+        val long = java.time.format.DateTimeFormatter.ofPattern(monthPattern, locale)
+        val short = java.time.format.DateTimeFormatter.ofPattern(shortPattern, locale)
+        object : LibraryIndex.Words {
+            override val today = today
+            override val thisWeek = week
+            override val thisMonth = month
+            override val notOpened = never
+            override fun month(ms: Long, zone: java.time.ZoneId) = long.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+            override fun shortMonth(ms: Long, zone: java.time.ZoneId) = short.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+        }
     }
 }
 
@@ -493,7 +539,7 @@ fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.
 private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover)) {
-        CoverWithPlay(app, a, hover) {
+        CellCover(a) {
             CoverImage(
                 a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
                 if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
@@ -523,10 +569,10 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
     val v = MaterialTheme.colorScheme.onSurfaceVariant
     val hover = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a, hover).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).itemGestures(app, a, hover, shape = RoundedCornerShape(14.dp), outset = 4.dp).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverWithPlay(app, a, hover, keySize = 28.dp) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
+        CellCover(a) { BackdropArtwork(a.coverUrl, a.kind, size = 56.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val kind = when (a.kind) {

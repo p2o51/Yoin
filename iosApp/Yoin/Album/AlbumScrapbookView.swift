@@ -1202,8 +1202,10 @@ struct AlbumScrapbookView: View {
                 ScrapBacklinksHeader(count: links.count, scheme: s)
                 ForEach(links) { link in
                     ScrapBacklinkCard(link: link, scheme: s) {
-                        NoteMentions.navigate(ScrapBacklinkCard.target(link.source, provider: album.id.provider))
+                        NoteMentions.shared.openBacklink(link, provider: album.id.provider, anchor: "backlink|\(link.id)")
                     }
+                    // Another account's clipping asks before switching (YOI-100); the notice comes out of the card.
+                    .accountSwitchNotice(NoteMentions.shared.gate, anchor: "backlink|\(link.id)")
                     .modifier(layer(tilt("bl/\(link.source.sortKey)", Tilt.card) * 0.6, depth: 0.3))
                 }
             }

@@ -73,8 +73,10 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.LocalSoftwareBitmaps
 import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
+import com.gpo.yoin.ui.theme.DisplayTypeMinSp
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -225,7 +227,7 @@ private fun Modifier.frameGround(frame: ShareFrame, card: Color, padding: Dp = C
 
 /** A cover as a software bitmap (the image is read back from a layer); a quiet tile without one. */
 @Composable
-private fun ShareCover(url: String?, size: Dp, tint: Color, modifier: Modifier = Modifier, shape: Shape = YoinArtworkShapes.Thumb) {
+internal fun ShareCover(url: String?, size: Dp, tint: Color, modifier: Modifier = Modifier, shape: Shape = YoinArtworkShapes.Thumb) {
     val context = LocalContext.current
     if (url == null) {
         Box(modifier.size(size).clip(shape).background(tint.copy(alpha = 0.16f)))
@@ -269,7 +271,7 @@ private fun ShareHead(song: ShareSong, colors: ShareCardColors, coverSize: Dp = 
 
 /** The app's monochrome mark, scaled to fill its slot (see [MonochromeGlyphScale]). */
 @Composable
-private fun ShareMark(tint: Color, size: Dp = 22.dp) {
+internal fun ShareMark(tint: Color, size: Dp = 22.dp) {
     Icon(
         painter = painterResource(R.drawable.ic_yoin_launcher_monochrome),
         contentDescription = null,
@@ -285,7 +287,7 @@ private fun ShareMark(tint: Color, size: Dp = 22.dp) {
 
 /** The mark + "Yoin", then, at the end, who wrote the words ("由 Gemini 整理", "写于 …"). */
 @Composable
-private fun ShareFoot(colors: ShareCardColors, sign: (@Composable () -> Unit)? = null, ink: Color = colors.content) {
+internal fun ShareFoot(colors: ShareCardColors, sign: (@Composable () -> Unit)? = null, ink: Color = colors.content) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         ShareMark(ink)
         Spacer(Modifier.width(6.dp))
@@ -383,8 +385,9 @@ private fun ShareNoteText(note: NoteSharePick, style: TextStyle, color: Color, m
     )
 }
 
-private fun lyricHeroStyle(size: Float, lineHeight: Float = 1.3f) = TextStyle(
-    fontFamily = GoogleSansFlexRounded,
+/** The rounded SemiBold lyric voice; 24sp and up (the Poster lead, About's title, the album cards' titles) at the display optical size. */
+internal fun lyricHeroStyle(size: Float, lineHeight: Float = 1.3f) = TextStyle(
+    fontFamily = if (size >= DisplayTypeMinSp) GoogleSansFlexRoundedDisplay else GoogleSansFlexRounded,
     fontWeight = FontWeight.SemiBold,
     fontSize = size.sp,
     lineHeight = lineHeight.em,

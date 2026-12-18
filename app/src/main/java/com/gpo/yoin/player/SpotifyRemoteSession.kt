@@ -40,6 +40,10 @@ internal class SpotifyRemoteSession(
 ) {
     private val tag = "SpotifyAppRemotePlayer"
 
+    // The SDK may return the same remote object on a new connection.
+    var generation = 0L
+        private set
+
     var current: SpotifyAppRemote? = null
         private set
 
@@ -88,6 +92,7 @@ internal class SpotifyRemoteSession(
 
     /** Adopts [connected] as the active remote and subscribes to both state and context streams. */
     fun attach(connected: SpotifyAppRemote) {
+        generation++
         current = connected
         subscribe(connected)
     }

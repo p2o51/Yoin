@@ -33,6 +33,9 @@ class ExpressiveSplitButton extends StatelessWidget {
     this.trailingPadding = 14,
     this.trailingSemanticLabel,
     this.fillLeading = true,
+    this.pressedScale = 1,
+    this.detached = false,
+    this.spacing = M3eSplitButtonTokens.spacing,
   });
 
   final double height;
@@ -50,16 +53,29 @@ class ExpressiveSplitButton extends StatelessWidget {
   final String? trailingSemanticLabel;
   final bool fillLeading;
 
+  /// Each half's press squeeze ([ExpressiveSurfaceButton.pressedScale]); 1: none.
+  final double pressedScale;
+
+  /// Opt-in: the halves stand apart instead of meeting — the leading part a
+  /// full pill (no small inner corners), the trailing part a circle [height]
+  /// across, [spacing] between them; neither morphs its corners, the press
+  /// squeeze answers instead. False (the default) is M3's split button.
+  final bool detached;
+
+  /// The gap between the halves (M3's 2 dp unless set).
+  final double spacing;
+
   @override
   Widget build(BuildContext context) {
     final hasTrailing = onTrailingTap != null && trailing != null;
     final leadingButton = ExpressiveSurfaceButton(
-      shapes: hasTrailing ? m3eSplitLeadingShapes : const InteractionShapes.fixed(CornerRadii.full),
+      shapes: hasTrailing && !detached ? m3eSplitLeadingShapes : const InteractionShapes.fixed(CornerRadii.full),
       height: height,
       color: containerColor,
       contentColor: contentColor,
       minWidth: M3eSplitButtonTokens.leadingMinWidth,
       padding: EdgeInsetsDirectional.symmetric(horizontal: leadingPadding),
+      pressedScale: pressedScale,
       onTap: onLeadingTap,
       child: leading,
     );
@@ -68,21 +84,40 @@ class ExpressiveSplitButton extends StatelessWidget {
       children: [
         if (fillLeading) Expanded(child: leadingButton) else leadingButton,
         if (hasTrailing) ...[
-          const SizedBox(width: M3eSplitButtonTokens.spacing),
-          ExpressiveSurfaceButton(
-            shapes: m3eSplitTrailingShapes,
-            height: height,
-            color: containerColor,
-            contentColor: contentColor,
-            minWidth: M3eSplitButtonTokens.trailingMinWidth,
-            padding: EdgeInsetsDirectional.symmetric(horizontal: trailingPadding),
-            checked: trailingChecked,
-            checkedStateLayer: true,
-            opticalCentering: true,
-            onTap: onTrailingTap,
-            semanticLabel: trailingSemanticLabel,
-            child: trailing!,
-          ),
+          SizedBox(width: spacing),
+          if (detached)
+            SizedBox.square(
+              dimension: height,
+              child: ExpressiveSurfaceButton(
+                shapes: const InteractionShapes.fixed(CornerRadii.full),
+                height: height,
+                color: containerColor,
+                contentColor: contentColor,
+                minWidth: height,
+                checked: trailingChecked,
+                checkedStateLayer: true,
+                pressedScale: pressedScale,
+                onTap: onTrailingTap,
+                semanticLabel: trailingSemanticLabel,
+                child: trailing!,
+              ),
+            )
+          else
+            ExpressiveSurfaceButton(
+              shapes: m3eSplitTrailingShapes,
+              height: height,
+              color: containerColor,
+              contentColor: contentColor,
+              minWidth: M3eSplitButtonTokens.trailingMinWidth,
+              padding: EdgeInsetsDirectional.symmetric(horizontal: trailingPadding),
+              checked: trailingChecked,
+              checkedStateLayer: true,
+              opticalCentering: true,
+              pressedScale: pressedScale,
+              onTap: onTrailingTap,
+              semanticLabel: trailingSemanticLabel,
+              child: trailing!,
+            ),
         ],
       ],
     );

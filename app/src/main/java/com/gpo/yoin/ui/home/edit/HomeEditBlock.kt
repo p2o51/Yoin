@@ -39,15 +39,12 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,7 +78,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.offset
@@ -649,26 +645,8 @@ private fun BoxScope.HomeEditPlate(section: HomeSection, deps: HomeEditDeps, ite
                 layout(width, height) { placeable.place(-h, -v) }
             }
             .seamDissolve()
-            .graphicsLayer {
-                val lift = if (engine.liftSection == section) engine.lift.value.coerceIn(0f, 1f) else 0f
-                if (lift > 0f) {
-                    val frame = deps.plateFrame(
-                        section = section,
-                        plateSize = size,
-                        outsetH = outsetH().toPx(),
-                        outsetV = outsetV().toPx(),
-                        contentInset = contentInset().toPx(),
-                        density = this,
-                    )
-                    shadowElevation = HomeEditTokens.LiftShadow.toPx() * lift
-                    shape = frame.rect?.let { PlateRectShape(it, HomeEditTokens.PlateRadius.toPx()) }
-                        ?: YoinContainerShapes.PanelAnimated
-                } else {
-                    shadowElevation = 0f
-                    shape = RectangleShape
-                }
-                clip = false
-            }
+            // No lift shadow while it is carried (YOI-97: no shadow on press or drag anywhere): the lift scale and the
+            // lifted plate's tint say it is picked up.
             .drawWithCache {
                 // Built on first use, not on every size change of a plate that may not draw.
                 var panel: Outline? = null
@@ -752,12 +730,6 @@ private fun HomeEditDeps.plateFrame(
         }
     }
     return PlateFrame(rect = null, alpha = ripple)
-}
-
-/** A circular-cornered rect inside the plate layer: the shadow outline while the plate charges or grows. */
-private class PlateRectShape(private val rect: Rect, private val radius: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Rounded(RoundRect(rect, CornerRadius(radius)))
 }
 
 /**

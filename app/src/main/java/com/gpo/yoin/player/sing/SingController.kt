@@ -1,5 +1,7 @@
 package com.gpo.yoin.player.sing
 
+import com.gpo.yoin.shared.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingRampCurve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow

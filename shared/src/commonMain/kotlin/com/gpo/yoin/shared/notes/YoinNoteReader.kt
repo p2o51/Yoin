@@ -19,6 +19,8 @@ data class YoinNoteMention(
     val title: String,
     val artist: String?,
     val album: String?,
+    /** The account the id belongs to (`acc`), when the mention says (YOI-94). */
+    val account: String?,
     val link: String,
 )
 
@@ -118,13 +120,14 @@ object YoinNoteReader {
         title = mention.title,
         artist = mention.artist,
         album = mention.album,
+        account = mention.account,
         link = NoteMarkup.serializeDestination(mention),
     )
 
     /** Back to a [NoteMention] (whose init checks its fields), or null when Swift built an invalid one. */
     internal fun YoinNoteMention.toNoteMention(): NoteMention? =
         if (NoteMention.isValidProvider(provider) && id.isNotEmpty()) {
-            NoteMention(kind, provider, id, title, artist, album)
+            NoteMention(kind, provider, id, title, artist, album, account?.takeIf(String::isNotBlank))
         } else {
             null
         }

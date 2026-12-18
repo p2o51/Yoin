@@ -43,7 +43,6 @@ internal object HomeEditTokens {
 
     /** The lifted block grows by this × lift; a carried strip too. */
     const val LiftScale = .02f
-    val LiftShadow = 6.dp
 
     /** Once P passes this the entry plate drops its charge latch. */
     const val LatchClearP = .6f

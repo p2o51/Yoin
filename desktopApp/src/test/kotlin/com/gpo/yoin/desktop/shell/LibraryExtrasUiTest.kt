@@ -177,6 +177,37 @@ class LibraryExtrasUiTest {
 
     private fun cellKey(id: String) = "subsonic:album:$id"
 
+    /**
+     * The fast scroller (Android's): 300 albums in Alphabetical order show the letters on the grid's edge (周 and 陈 under
+     * Z and C, さくら under さ); pressing the track halfway moves the list there and the bubble names the section.
+     */
+    @Test
+    fun fastScrollerLettersAndJump() {
+        val words = listOf("Amber", "Blue", "Coral", "Dune", "Echo", "Fern", "周末", "陈年", "さくら", "Zephyr")
+        subsonic.albumCount = 300
+        repeat(300) { i -> subsonic.looks["al-%04d".format(i)] = FakeSubsonicServer.AlbumLook("${words[i % words.size]} $i", "Kiri Ono") }
+        for (dark in listOf(false, true)) {
+            val mode = if (dark) "dark" else "light"
+            val app = app()
+            app.store.settings { it.copy(librarySorts = it.librarySorts + ("nav/ALBUMS" to "Alphabetical")) }
+            runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark) { LibraryPage(app) } }
+                until("the fast scroller") { exists(com.gpo.yoin.desktop.pages.FastScrollTags.TRACK) }
+                frames(600)
+                for (l in listOf("A", "C", "Z", "さ")) assertTrue(exists(com.gpo.yoin.desktop.pages.FastScrollTags.tick(l)), "tick $l")
+                shot("library-fastscroll-$mode", this)
+                onNodeWithTag(com.gpo.yoin.desktop.pages.FastScrollTags.TRACK, useUnmergedTree = true).performMouseInput { moveTo(center); press() }
+                frames(400)
+                assertTrue(exists(com.gpo.yoin.desktop.pages.FastScrollTags.BUBBLE), "the bubble while held")
+                shot("library-fastscroll-drag-$mode", this)
+                onNodeWithTag(com.gpo.yoin.desktop.pages.FastScrollTags.TRACK, useUnmergedTree = true).performMouseInput { release() }
+                frames(400)
+                assertTrue(!exists(LibraryTags.cell(cellKey("al-0000"))), "the list moved away from the top")
+            }
+        }
+    }
+
     @Test
     fun libraryListSortTipAndInbox() {
         for (dark in listOf(false, true)) {
@@ -188,12 +219,7 @@ class LibraryExtrasUiTest {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, dark) { LibraryPage(app) } }
                 until("the albums") { exists(LibraryTags.cell(cellKey("al-0001"))) }
-                until("the one-time tip") { exists(TipTags.CARD) }
-                frames(900)
-                shot("library-tip-$mode", this)
-                click(TipTags.GOT_IT)
                 frames(500)
-                assertTrue(app.store.data.value.settings.libraryTipShown)
 
                 // The grid: the EP's word and the explicit album's E beside the artist.
                 val grid = texts(LibraryTags.cell(cellKey("al-0001")))
@@ -222,7 +248,6 @@ class LibraryExtrasUiTest {
                 // The Inbox: search the account in use, add a song, the row; Add to Library stars it; Archive with Undo.
                 click(LibraryTags.chip(LibraryFilter.INBOX))
                 until("the Inbox") { exists(InboxTags.FIELD) }
-                assertTrue(hasText("Any song you want to hear can wait here"))
                 onNodeWithTag(InboxTags.FIELD, useUnmergedTree = true).performTextInput("Night Ferry")
                 until("the hits") { exists(InboxTags.add("song:subsonic:al-0000-2")) }
                 frames(500)

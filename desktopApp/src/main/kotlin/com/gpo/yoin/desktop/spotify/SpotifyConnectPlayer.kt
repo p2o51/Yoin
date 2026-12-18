@@ -46,6 +46,12 @@ enum class SpotifyEvent {
 
     /** Anything else: "Spotify playback is unavailable." */
     UNAVAILABLE,
+
+    /** Settings' background playback is starting the Spotify app hidden: "Starting Spotify in the background…" */
+    STARTING_IN_BACKGROUND,
+
+    /** It didn't start, or its device didn't show up in time: offer to open Spotify (the waiting song plays then). */
+    BACKGROUND_FAILED,
 }
 
 /** The Devices card's list. */
@@ -72,6 +78,8 @@ data class SpotifyPollIntervals(
     /** After Open Spotify, how often and how long to look for the app's device. */
     val wakeEveryMs: Long = 1_500,
     val wakeForMs: Long = 30_000,
+    /** After starting the Spotify app in the background, how long its device may take to show up in Connect. */
+    val backgroundForMs: Long = 30_000,
 )
 
 /**
@@ -90,6 +98,8 @@ class SpotifyConnectPlayer(
     private val localNames: () -> List<String> = { macComputerNames },
     private val intervals: SpotifyPollIntervals = SpotifyPollIntervals(),
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Settings' "Play through Spotify in the background" (Mac): null or not ready = Spotify must be playing elsewhere. */
+    val background: SpotifyBackground? = null,
 ) : DesktopPlayer {
     private val _state = MutableStateFlow(DesktopPlaybackState(queueEditable = false))
     override val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
@@ -110,6 +120,10 @@ class SpotifyConnectPlayer(
     private val kick = Channel<Unit>(Channel.CONFLATED)
     private var pollJob: Job? = null
     private var volumeJob: Job? = null
+
+    /** Starting the Spotify app in the background and waiting for its device ([startInBackground]). */
+    @Volatile
+    private var backgroundJob: Job? = null
 
     /** Bumped by every command: a read that started before it doesn't overwrite its optimistic state. */
     @Volatile
@@ -169,6 +183,7 @@ class SpotifyConnectPlayer(
         if (this.api === api) return
         this.api = api
         pollJob?.cancel()
+        backgroundJob?.cancel()
         pending = null
         startGuard = null
         activeDeviceId = null
@@ -405,6 +420,7 @@ class SpotifyConnectPlayer(
     override fun release() {
         pollJob?.cancel()
         volumeJob?.cancel()
+        backgroundJob?.cancel()
         commands.close()
     }
 
@@ -457,6 +473,9 @@ class SpotifyConnectPlayer(
      * for [SpotifyPollIntervals.wakeForMs], and plays a start that was waiting on the first one to appear.
      */
     fun wakeSpotify(launch: () -> Unit) {
+        // The user asked to see Spotify: a background start stops waiting, and Spotify is never hidden again for it.
+        backgroundJob?.cancel()
+        background?.stopHiding()
         launch()
         val a = api ?: return
         scope.launch {
@@ -483,6 +502,111 @@ class SpotifyConnectPlayer(
         }
     }
 
+    /**
+     * Devices › Play on this Mac with background playback on: starts the Spotify app hidden, waits for its device and
+     * moves playback there (playing on if it was), or runs a start that was waiting. False when background playback
+     * isn't on or can't run here: the caller opens Spotify as before.
+     */
+    fun playOnThisMac(): Boolean {
+        val a = api ?: return false
+        if (background?.ready() != true) return false
+        val list = _devices.value.devices
+        thisMac(list)?.id?.let {
+            chooseDevice(it)
+            return true
+        }
+        startInBackground(a, list, playNow = true)
+        return true
+    }
+
+    /**
+     * Starts the Spotify app hidden ([SpotifyBackground.launch]), then reads `/me/player/devices` every
+     * [SpotifyPollIntervals.wakeEveryMs] for up to [SpotifyPollIntervals.backgroundForMs] until this Mac's device is
+     * there — the one named as the Mac, else a new computer that wasn't listed before ([known]) — and plays on it
+     * ([playOnLaunched]). Not installed, a failed launch or no device in time: [SpotifyEvent.BACKGROUND_FAILED] (a
+     * waiting start stays waiting, for Open Spotify).
+     */
+    private fun startInBackground(a: SpotifyApi, known: List<SpotifyDevice>, playNow: Boolean) {
+        val bg = background ?: return
+        if (backgroundJob?.isActive == true) return
+        emit(SpotifyEvent.STARTING_IN_BACKGROUND)
+        val before = known.mapNotNullTo(HashSet()) { it.id }
+        backgroundJob = scope.launch {
+            val launched = bg.launch()
+            if (launched == SpotifyAppLaunch.NOT_INSTALLED || launched == SpotifyAppLaunch.FAILED) {
+                emit(SpotifyEvent.BACKGROUND_FAILED)
+                return@launch
+            }
+            val id = awaitThisMac(a, before)
+            if (id == null) {
+                if (isActive) emit(SpotifyEvent.BACKGROUND_FAILED)
+                return@launch
+            }
+            enqueue { api -> playOnLaunched(api, id, playNow) }
+        }
+    }
+
+    private suspend fun awaitThisMac(a: SpotifyApi, before: Set<String>): String? {
+        val until = clock() + intervals.backgroundForMs
+        while (kotlin.coroutines.coroutineContext.isActive && clock() < until) {
+            // Retry-After first: the device list is a Web API call like any other.
+            delay(maxOf(intervals.wakeEveryMs, a.transport.backoffRemainingMs))
+            val list = try {
+                a.devices()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (eventFor(e) == SpotifyEvent.RECONNECT) {
+                    report(e)
+                    return null
+                }
+                continue
+            }
+            showDevices(list)
+            val fresh = list.filter { it.id != null && it.id !in before && !it.isRestricted && it.type.equals("Computer", ignoreCase = true) }
+            (thisMac(list) ?: fresh.singleOrNull())?.id?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * The Spotify app Yoin started is a Connect device now: playback moves to it (`PUT /me/player`), then the start
+     * that was waiting runs there. A just-started app can still answer "no device" for a moment: the start is tried
+     * again twice, [SpotifyPollIntervals.wakeEveryMs] apart.
+     */
+    private suspend fun playOnLaunched(a: SpotifyApi, id: String, playNow: Boolean) {
+        var waiting = pending
+        pending = null
+        try {
+            a.transfer(id, play = waiting == null && playNow && _state.value.current != null)
+        } catch (e: SpotifyApiException) {
+            // A fresh app may refuse the move before it's ready; the start below names the device anyway.
+            if (e.isPremiumRequired || waiting == null) {
+                pending = waiting
+                throw e
+            }
+        } catch (e: Throwable) {
+            pending = waiting
+            throw e
+        }
+        activeDeviceId = id
+        if (playNow) chosenDeviceId = id
+        publish { s -> s.copy(playingOn = _devices.value.devices.firstOrNull { it.id == id }?.name ?: s.playingOn) }
+        var attempt = 0
+        while (waiting != null) {
+            try {
+                waiting(a, id)
+                break
+            } catch (e: SpotifyApiException) {
+                if (!e.isNoActiveDevice || ++attempt >= 3) throw e
+                waiting = pending ?: waiting
+                pending = null
+                delay(intervals.wakeEveryMs)
+            }
+        }
+        settle()
+    }
+
     /** Where a start plays: the picked device, the active one, else the Spotify app on this Mac. */
     private suspend fun resolveTarget(a: SpotifyApi): String? {
         chosenDeviceId?.let { return it }
@@ -491,6 +615,11 @@ class SpotifyConnectPlayer(
         showDevices(list)
         list.firstOrNull { it.isActive && it.id != null }?.id?.let { return it }
         thisMac(list)?.id?.let { return it }
+        if (background?.ready() == true) {
+            // Settings › background playback: start the Spotify app hidden; the start waits for its device (pending).
+            startInBackground(a, list, playNow = false)
+            return null
+        }
         emit(if (list.any { it.id != null && !it.isRestricted }) SpotifyEvent.PICK_DEVICE else SpotifyEvent.NO_DEVICE)
         return null
     }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="memory_decks_cards">
+        <item quantity="other">%d 张</item>
+    </plurals>
+    <string name="memory_decks_more">还有 %d 张</string>
+    <string name="memory_decks_average">平均</string>
+    <string name="memory_decks_single">单曲</string>
+    <plurals name="memory_decks_years_ago_today">
+        <item quantity="other">%d 年前的今天</item>
+    </plurals>
+    <string name="memory_decks_keep_pulling">继续上滑收起</string>
+    <string name="memory_decks_let_go">松手收起</string>
+    <string name="memory_decks_fold">收起</string>
+    <string name="memory_decks_open">展开</string>
+    <string name="memory_decks_open_album">打开专辑</string>
+    <string name="memory_decks_deck_description">%1$s，%2$s</string>
+    <string name="memory_decks_card_position">第 %1$d 张，共 %2$d 张</string>
+    <string name="memory_decks_score_description">评分 %1$s</string>
+    <string name="memory_decks_average_description">歌曲平均分 %1$s</string>
+</resources>

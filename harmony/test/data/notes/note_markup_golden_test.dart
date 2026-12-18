@@ -173,6 +173,8 @@ Map<String, Object?> _mentionJson(NoteMention m) => {
   'title': m.title,
   'artist': m.artist,
   'album': m.album,
+  // YOI-94: only when the mention names its account, as the Kotlin writes it.
+  if (m.account != null) 'account': m.account,
 };
 
 Map<String, Object?> _span(MentionSpan s) => {'start': s.start, 'end': s.end, 'mention': _mentionJson(s.mention)};
@@ -196,6 +198,7 @@ NoteMention? _mention(Map? json) => json == null
         title: json['title'] as String,
         artist: json['artist'] as String?,
         album: json['album'] as String?,
+        account: json['account'] as String?,
       );
 
 MentionRef _ref(Map json) =>

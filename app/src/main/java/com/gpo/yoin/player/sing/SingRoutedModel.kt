@@ -1,6 +1,6 @@
 package com.gpo.yoin.player.sing
 
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 
 /**
  * The backend router: [candidates] in order (for LiteRT: Tensor TPU, GPU, CPU — [SingLiteRtPlan]); the

@@ -2,8 +2,8 @@ package com.gpo.yoin.player.sing
 
 import android.os.Build
 import android.os.PowerManager
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 
 /**
  * Whether this device should separate on its own. Before Sing first turns on, one silent chunk

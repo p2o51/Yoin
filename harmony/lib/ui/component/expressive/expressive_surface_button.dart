@@ -34,6 +34,7 @@ class ExpressiveSurfaceButton extends StatefulWidget {
     this.opticalCentering = false,
     this.checkedStateLayer = false,
     this.ripple = true,
+    this.pressedScale = 1,
     this.semanticLabel,
     this.semanticValue,
   });
@@ -56,6 +57,11 @@ class ExpressiveSurfaceButton extends StatefulWidget {
 
   /// False for a press without a ripple (the bar's Library button).
   final bool ripple;
+
+  /// Below 1: the press also squeezes the button to this scale on the fast
+  /// spatial spring (YoinButtons.kt pressSqueeze), held still under reduced
+  /// motion. 1 (the default): the shape morph alone answers the press.
+  final double pressedScale;
   final String? semanticLabel;
   final String? semanticValue;
 
@@ -66,6 +72,7 @@ class ExpressiveSurfaceButton extends StatefulWidget {
 class _ExpressiveSurfaceButtonState extends State<ExpressiveSurfaceButton> with TickerProviderStateMixin {
   bool _pressed = false;
   late final List<SpringValue> _corners;
+  late final SpringValue _scale = SpringValue(vsync: this, initial: 1, spring: YoinSprings.fastSpatial);
 
   CornerRadii get _target => widget.shapes
       .resolve(isPressed: _pressed, isChecked: widget.checked)
@@ -83,6 +90,7 @@ class _ExpressiveSurfaceButtonState extends State<ExpressiveSurfaceButton> with 
     for (final c in _corners) {
       c.dispose();
     }
+    _scale.dispose();
     super.dispose();
   }
 
@@ -96,6 +104,9 @@ class _ExpressiveSurfaceButtonState extends State<ExpressiveSurfaceButton> with 
     final target = _target.values;
     for (var i = 0; i < 4; i++) {
       reduce ? _corners[i].snapTo(target[i]) : _corners[i].animateTo(target[i]);
+    }
+    if (widget.pressedScale != 1) {
+      reduce ? _scale.snapTo(1) : _scale.animateTo(_pressed ? widget.pressedScale : 1);
     }
   }
 
@@ -178,7 +189,12 @@ class _ExpressiveSurfaceButtonState extends State<ExpressiveSurfaceButton> with 
       excludeSemantics: widget.semanticLabel != null,
       // Keyboard traversal on a PC window: a visible ring (the cover-tinted
       // pages wash out InkWell's own focus layer).
-      child: YoinFocusRing(child: SizedBox(height: widget.height, child: surface)),
+      child: YoinFocusRing(
+        child: SizedBox(
+          height: widget.height,
+          child: widget.pressedScale == 1 ? surface : ScaleTransition(scale: _scale.animation, child: surface),
+        ),
+      ),
     );
   }
 }

@@ -5,6 +5,8 @@ import 'package:yoin/library/library_collection.dart';
 import 'package:yoin/library/library_morph_cell.dart';
 import 'package:yoin/library/library_sort.dart';
 import 'package:yoin/library/library_view_model.dart';
+import 'package:yoin/data/inbox/inbox_models.dart' show InboxKind;
+import 'package:yoin/inbox/inbox_pane.dart' show inboxKindsOffered;
 
 /// Library's collection: each chip a filter over one set of cells, keyed alike across views (Android
 /// LibraryCollectionModelTest), and the morph's labels (LibraryMorphTextTest).
@@ -73,14 +75,15 @@ void main() {
     expect(keys(LibraryTab.playlists), [const LibraryHeadCell().key, 'playlist:${mine.id}']);
   });
 
-  test('should_offerKindTabsAndNarrow_when_albumsMixKinds', () {
+  test('should_narrowToTheKindPicked_when_albumsMixKinds', () {
     final full = libraryCollection(state(LibraryTab.albums));
-    expect(full.cells.take(2), [const LibraryHeadCell(), const LibraryKindFilterCell()]);
-    expect(full.leadingItems, 2);
+    // The kinds are the chip row's split pill (YOI-92): the grid opens on its head alone.
+    expect(full.cells.first, const LibraryHeadCell());
+    expect(full.leadingItems, 1);
     expect(full.sections, isNotEmpty);
 
     final narrowed = libraryCollection(state(LibraryTab.albums).copyWith(albumKindFilter: ReleaseKindFilter.singlesAndEps));
-    expect(narrowed.cells.skip(2).map((c) => c.key), ['album:${single.id}']);
+    expect(narrowed.cells.skip(1).map((c) => c.key), ['album:${single.id}']);
     // A narrowed shelf has no letter sections of its own.
     expect(narrowed.sections, isEmpty);
   });
@@ -115,6 +118,25 @@ void main() {
       const LibrarySectionCell(LibraryFavoritesSection.songs),
       LibrarySongCell(song, 0, favorite: true),
     ]);
+  });
+
+  test('should_listOnlyTheGroupPicked_when_favoritesIsNarrowed', () {
+    final favorites = state(LibraryTab.favorites);
+    expect(favorites.favoritesSectionsOffered, [LibraryFavoritesSection.artists, LibraryFavoritesSection.songs]);
+    expect(libraryCollection(favorites.copyWith(favoritesSection: LibraryFavoritesSection.songs)).cells, [
+      const LibraryHeadCell(),
+      LibrarySongCell(song, 0, favorite: true),
+    ]);
+    // A group the favorites don't hold reads as all of them.
+    expect(
+      libraryCollection(favorites.copyWith(favoritesSection: LibraryFavoritesSection.albums)).cells,
+      libraryCollection(favorites).cells,
+    );
+  });
+
+  test('should_offerTheInboxsKindsInOrder_when_itHoldsTwoOrMore', () {
+    expect(inboxKindsOffered([InboxKind.playlist, InboxKind.song, InboxKind.song]), [InboxKind.song, InboxKind.playlist]);
+    expect(inboxKindsOffered([InboxKind.album]), isEmpty);
   });
 
   test('should_endSongsWithItsFoot_when_morePagesFollow', () {

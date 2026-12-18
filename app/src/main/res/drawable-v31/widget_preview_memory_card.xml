@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: the card takes the launcher's widget corner, as the widget does (widgetSurface). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_preview_memory_card" />
+    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
+</shape>

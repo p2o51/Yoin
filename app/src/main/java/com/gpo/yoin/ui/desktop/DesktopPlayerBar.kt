@@ -67,13 +67,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -889,9 +886,7 @@ private fun BarHoldRing(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val track = scheme.onSurface.copy(alpha = 0.16f)
-    val arc = scheme.primary
-    val dashed = scheme.onSurfaceVariant
+    val ringColors = ScoreRingColors.onSurface()
     val square = lerp(scheme.surfaceContainerHigh, scheme.error, 0.22f)
     val hot = scheme.error
     val shape = remember(armed, over, morphs) { ClearMorphShape(armed, over, morphs) }
@@ -1003,29 +998,8 @@ private fun BarHoldRing(
         ) {
             // The ring face.
             Canvas(Modifier.matchParentSize().graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }) {
-                val sw = size.minDimension * 2.5f / 32f
-                val inset = size.minDimension * 1.5f / 32f
-                val d = size.minDimension - 2 * inset
                 if (hovered) drawCircle(scheme.onSurface.copy(alpha = 0.08f))
-                if (score == null) {
-                    val dash = 3.dp.toPx()
-                    drawCircle(
-                        color = dashed,
-                        radius = d / 2,
-                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
-                    )
-                } else {
-                    drawCircle(track, d / 2, style = Stroke(sw))
-                    drawArc(
-                        color = arc,
-                        startAngle = -90f,
-                        sweepAngle = 360f * (score / 10f).coerceIn(0f, 1f),
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = Size(d, d),
-                        style = Stroke(sw, cap = StrokeCap.Round),
-                    )
-                }
+                drawScoreRing(score, ringColors)
             }
             if (score != null) {
                 Text(
@@ -1117,6 +1091,7 @@ private class ClearMorphShape(
  * (the account can't write playlists) a hold does nothing — and still doesn't like. A hold that
  * slides off the heart before then does neither.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BarHeart(
     liked: Boolean,
@@ -1169,99 +1144,112 @@ private fun BarHeart(
         },
     )
     val addLabel = stringResource(R.string.detail_menu_add_to_playlist)
-    Box(
-        modifier = Modifier
-            .testTag(DesktopBarTags.HEART)
-            .size(DesktopRateGeometry.HEART.dp)
-            .semantics {
-                role = Role.Button
-                contentDescription = label
-                if (canLike) {
-                    onClick {
-                        toggle()
-                        true
-                    }
-                }
-                if (canAddToPlaylist) {
-                    onLongClick(label = addLabel) {
-                        addToPlaylist()
-                        true
-                    }
-                }
-            }
-            .hoverable(source)
-            .handPointer()
-            .pointerInput(gestureKey) {
-                coroutineScope {
-                    val scope = this
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        // A mouse's right or middle button is not a like or a hold (see the ring).
-                        if (isSecondaryMousePress(down.type, currentEvent.buttons)) return@awaitEachGesture
-                        down.consume()
-                        pressed = true
-                        var held = false
-                        var lifted = false
-                        var last = down.position
-                        val slop = viewConfiguration.touchSlop
-                        fun onHeart() = last.x in -slop..size.width + slop && last.y in -slop..size.height + slop
-                        val timer = scope.launch {
-                            delay(DesktopRateGeometry.HOLD_MS)
-                            held = true
-                            pressed = false
-                            if (addEnabled) {
-                                haptics.performLongPress()
-                                addToPlaylist()
-                            }
-                        }
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                change.consume()
-                                last = change.position
-                                // Slid off before the hold: neither a like nor a playlist.
-                                if (!held && !onHeart()) timer.cancel()
-                                if (!change.pressed) {
-                                    lifted = true
-                                    break
-                                }
-                            }
-                        } finally {
-                            timer.cancel()
-                            pressed = false
-                        }
-                        // A click: let go on the heart before the hold.
-                        if (!held && lifted && likeEnabled &&
-                            last.x in 0f..size.width.toFloat() && last.y in 0f..size.height.toFloat()
-                        ) {
-                            haptics.performClick()
-                            toggle()
-                        }
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+    // D8: the heart's tip on a mouse's hover, as the ring's (its words were only read aloud); never mid-press, and
+    // the tooltip's own input stays off so a finger's long-press stays the playlist's.
+    val tip = rememberTooltipState()
+    LaunchedEffect(hovered, pressed) {
+        if (hovered && !pressed) {
+            delay(RingTipDelayMs)
+            tip.show()
+        } else {
+            tip.dismiss()
+        }
+    }
+    BarTooltip(text = label, state = tip, enableUserInput = false) {
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    val s = 1f - 0.08f * press
-                    scaleX = s
-                    scaleY = s
+                .testTag(DesktopBarTags.HEART)
+                .size(DesktopRateGeometry.HEART.dp)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = label
+                    if (canLike) {
+                        onClick {
+                            toggle()
+                            true
+                        }
+                    }
+                    if (canAddToPlaylist) {
+                        onLongClick(label = addLabel) {
+                            addToPlaylist()
+                            true
+                        }
+                    }
                 }
-                .clip(CircleShape)
-                .background(bg)
-                .drawBehind { if (hovered) drawRect(fg.copy(alpha = 0.08f)) },
+                .hoverable(source)
+                .handPointer()
+                .pointerInput(gestureKey) {
+                    coroutineScope {
+                        val scope = this
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            // A mouse's right or middle button is not a like or a hold (see the ring).
+                            if (isSecondaryMousePress(down.type, currentEvent.buttons)) return@awaitEachGesture
+                            down.consume()
+                            pressed = true
+                            var held = false
+                            var lifted = false
+                            var last = down.position
+                            val slop = viewConfiguration.touchSlop
+                            fun onHeart() = last.x in -slop..size.width + slop && last.y in -slop..size.height + slop
+                            val timer = scope.launch {
+                                delay(DesktopRateGeometry.HOLD_MS)
+                                held = true
+                                pressed = false
+                                if (addEnabled) {
+                                    haptics.performLongPress()
+                                    addToPlaylist()
+                                }
+                            }
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    change.consume()
+                                    last = change.position
+                                    // Slid off before the hold: neither a like nor a playlist.
+                                    if (!held && !onHeart()) timer.cancel()
+                                    if (!change.pressed) {
+                                        lifted = true
+                                        break
+                                    }
+                                }
+                            } finally {
+                                timer.cancel()
+                                pressed = false
+                            }
+                            // A click: let go on the heart before the hold.
+                            if (!held && lifted && likeEnabled &&
+                                last.x in 0f..size.width.toFloat() && last.y in 0f..size.height.toFloat()
+                            ) {
+                                haptics.performClick()
+                                toggle()
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = rememberFavoriteSymbolPainter(liked),
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(16.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val s = 1f - 0.08f * press
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(CircleShape)
+                    .background(bg)
+                    .drawBehind { if (hovered) drawRect(fg.copy(alpha = 0.08f)) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = rememberFavoriteSymbolPainter(liked),
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }

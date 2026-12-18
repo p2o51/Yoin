@@ -20,6 +20,8 @@ import com.gpo.yoin.ui.experience.CenteredBarHorizontalMargin
 import com.gpo.yoin.ui.experience.CenteredBarMaxWidth
 import com.gpo.yoin.ui.experience.FloatingBarHeight
 import com.gpo.yoin.ui.experience.PortraitBarVerticalMargin
+import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexDisplay
 import com.gpo.yoin.ui.theme.YoinTypography
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -121,7 +123,11 @@ class YoinTokensTest {
             assertEquals("$name line height", material.lineHeight.value, token.lineHeight.toFloat())
             assertEquals("$name weight", material.fontWeight?.weight, token.weight)
             assertEquals("$name tracking", yoin.letterSpacing.value, token.letterSpacing.toFloat())
+            // D2: the roles 24sp and up are cut at the display optical size; smaller ones stay on the text cut.
+            val display = token.size >= t.DISPLAY_MIN_SIZE
+            assertEquals("$name family", if (display) GoogleSansFlexDisplay else GoogleSansFlex, yoin.fontFamily)
         }
+        assertEquals(listOf(24, 72), listOf(t.DISPLAY_MIN_SIZE.toInt(), t.DISPLAY_OPTICAL_SIZE.toInt()))
         // Literals the tokens replaced: 0.sp everywhere, 0.1.sp on the two small labels.
         assertEquals(0f, YoinTypography.bodyLarge.letterSpacing.value)
         assertEquals(0.1f, YoinTypography.labelSmall.letterSpacing.value)

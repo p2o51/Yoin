@@ -11,8 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -170,7 +171,7 @@ class LibraryByYouChipTest {
         )
         rule.onNodeWithText("Playlists").performClick()
         rule.waitForIdle()
-        assertEquals("By You fits the roomy column as it is", 0f, chipRow().scrolled)
+        val arrived = chipRow().scrolled
 
         // The pane's handle narrows the column: the row is the user's now, so
         // it stays where it was even with By You under its far fade.
@@ -178,7 +179,7 @@ class LibraryByYouChipTest {
         rule.waitForIdle()
 
         val row = chipRow()
-        assertEquals("The row scrolled after By You arrived", 0f, row.scrolled)
+        assertEquals("The row scrolled after Playlists' pill arrived", arrived, row.scrolled)
         assertTrue("By You still clear of the narrowed row: the test proves nothing", byYouBounds().right > row.fadeEnd)
     }
 
@@ -205,7 +206,13 @@ class LibraryByYouChipTest {
                         selectedTab = selectedTab,
                         label = { it.name },
                         onTabSelected = { selectedTab = it },
-                        playlistsByYou = PlaylistsByYou(available = true)
+                        parts = { tab ->
+                            if (tab == LibraryTab.Playlists) {
+                                LibraryTabParts(listOf("All", "By You"), 0, { byYouPicks += it == 1 }, "test")
+                            } else {
+                                null
+                            }
+                        }
                     )
                 }
             }
@@ -214,7 +221,7 @@ class LibraryByYouChipTest {
         rule.onNodeWithText("Playlists").performClick()
         rule.waitForIdle()
 
-        assertByYouClearOfTheEdges(rowMustScroll = true)
+        assertPillArrives(rowMustScroll = true)
     }
 
     private fun assertByYouUnfolds(rowMustScroll: Boolean) {
@@ -223,13 +230,25 @@ class LibraryByYouChipTest {
         rule.onNodeWithText("Playlists").performClick()
         rule.waitForIdle()
 
-        assertByYouClearOfTheEdges(rowMustScroll)
-        rule.onNodeWithText("By You")
+        // A part of Playlists' split pill (YOI-92): a tab, not on yet.
+        rule.onNode(hasText("By You") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Role))
             .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
-            .performClick()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+        assertPillArrives(rowMustScroll)
+    }
+
+    /**
+     * Playlists' pill came to rest with its name clear of the row's edges (a pill wider than the row lands with
+     * its start in view; the row, not the pill, scrolls on); By You, picked, comes whole into view, so the row
+     * scrolled for it where it had to ([rowMustScroll]).
+     */
+    private fun assertPillArrives(rowMustScroll: Boolean) {
+        assertClearOfTheEdges("Playlists", rowMustScroll = false)
+        rule.onNodeWithText("By You").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
         assertEquals(listOf(true), byYouPicks)
+        assertClearOfTheEdges("By You", rowMustScroll)
     }
 
     /**
@@ -237,25 +256,37 @@ class LibraryByYouChipTest {
      * With [rowMustScroll], the row also scrolled to get it there: the row is
      * too short for it, so it is the reveal that brought it on screen.
      */
-    private fun assertByYouClearOfTheEdges(rowMustScroll: Boolean) {
-        val chip = byYouBounds()
+    /** [label] lies whole inside the chip row, past an edge fade that shows (none at an end the row rests at). */
+    private fun assertClearOfTheEdges(label: String, rowMustScroll: Boolean) {
+        val chip = bounds(label)
         val row = chipRow()
+        val start = if (row.scrolled > 0f) row.fadeStart else row.left
+        val end = if (row.scrolled < row.maxScroll) row.fadeEnd else row.right
         // A pixel of slack: the scroll lands on whole pixels.
-        assertTrue("By You starts at ${chip.left}, past the fade at ${row.fadeStart}", chip.left >= row.fadeStart - 1f)
-        assertTrue("By You ends at ${chip.right}, before the fade at ${row.fadeEnd}", chip.right <= row.fadeEnd + 1f)
+        assertTrue("$label starts at ${chip.left}, past the fade at $start", chip.left >= start - 1f)
+        assertTrue("$label ends at ${chip.right}, before the fade at $end", chip.right <= end + 1f)
         if (rowMustScroll) {
             assertTrue("The row never scrolled: By You fitted without the reveal", row.scrolled > 0f)
         }
     }
 
     /** By You's whole bounds in the root, unclipped by the row. */
-    private fun byYouBounds(): Rect {
-        val node = rule.onNodeWithText("By You").fetchSemanticsNode()
+    private fun byYouBounds(): Rect = bounds("By You")
+
+    private fun bounds(label: String): Rect {
+        val node = rule.onNodeWithText(label).fetchSemanticsNode()
         return Rect(node.positionInRoot, node.size.toSize())
     }
 
     /** The scrolling chip row: where its fades begin, in root pixels, and how far it has scrolled. */
-    private class ChipRow(val fadeStart: Float, val fadeEnd: Float, val scrolled: Float)
+    private class ChipRow(
+        val left: Float,
+        val right: Float,
+        val fadeStart: Float,
+        val fadeEnd: Float,
+        val scrolled: Float,
+        val maxScroll: Float
+    )
 
     private fun chipRow(): ChipRow {
         val node = rule.onNode(
@@ -263,10 +294,14 @@ class LibraryByYouChipTest {
                 hasAnyDescendant(hasText("By You"))
         ).fetchSemanticsNode()
         val fade = with(rule.density) { EdgeFadeWidth.toPx() }
+        val range = node.config[SemanticsProperties.HorizontalScrollAxisRange]
         return ChipRow(
+            left = node.boundsInRoot.left,
+            right = node.boundsInRoot.right,
             fadeStart = node.boundsInRoot.left + fade,
             fadeEnd = node.boundsInRoot.right - fade,
-            scrolled = node.config[SemanticsProperties.HorizontalScrollAxisRange].value()
+            scrolled = range.value(),
+            maxScroll = range.maxValue()
         )
     }
 

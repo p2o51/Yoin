@@ -31,8 +31,9 @@ import kotlinx.serialization.json.jsonPrimitive
  * download, multipart create, media update, delete) — the same surface as iosApp/tools/sync/fake_drive.py.
  *
  * Knobs: [revoked] (refresh answers invalid_grant), [grantDrive] (false: the consent leaves drive.appdata out),
- * [expireAccess] (every issued access token now answers 401), [returnRefreshOnRefresh] (rotate the refresh token).
- * Every Drive write is in [writes].
+ * [expireAccess] (every issued access token now answers 401), [returnRefreshOnRefresh] (rotate the refresh token),
+ * [clientId] / [clientSecret] (the client it knows: the Mac's by default; a Desktop app client with a secret for the
+ * loopback sign-in off the Mac, whose redirect is `http://127.0.0.1:<port>/`). Every Drive write is in [writes].
  */
 class FakeGoogleServer(val permissionId: String = "perm-owner", val email: String = "listener@example.com") : AutoCloseable {
     class DriveFile(
@@ -58,7 +59,11 @@ class FakeGoogleServer(val permissionId: String = "perm-owner", val email: Strin
     val refreshes = AtomicInteger(0)
     val unauthorized = AtomicInteger(0)
 
-    private val codes = ConcurrentHashMap<String, String>() // code → challenge
+    /** The OAuth client it accepts; with a [clientSecret] the token endpoint wants it too. */
+    @Volatile var clientId = GoogleAuthConfig.CLIENT_ID
+    @Volatile var clientSecret: String? = null
+
+    private val codes = ConcurrentHashMap<String, Pair<String, String>>() // code → (challenge, redirect)
     private val validAccess: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val issued = AtomicInteger(0)
     @Volatile var refreshToken = "rt-1"
@@ -133,13 +138,14 @@ class FakeGoogleServer(val permissionId: String = "perm-owner", val email: Strin
 
     private fun authorize(ex: HttpExchange, q: Map<String, String>) {
         val redirect = q["redirect_uri"].orEmpty()
-        val ok = q["client_id"] == GoogleAuthConfig.CLIENT_ID && redirect == GoogleAuthConfig.REDIRECT_URI &&
+        val redirectOk = redirect == GoogleAuthConfig.REDIRECT_URI || LOOPBACK.matches(redirect)
+        val ok = q["client_id"] == clientId && redirectOk &&
             q["response_type"] == "code" && q["code_challenge_method"] == "S256" && q["scope"] == GoogleAuthConfig.SCOPE_DRIVE_APPDATA
         val location = if (!ok) {
             "$redirect?error=invalid_request&state=${enc(q["state"].orEmpty())}"
         } else {
             val code = "code-" + UUID.randomUUID().toString().take(8)
-            codes[code] = q["code_challenge"].orEmpty()
+            codes[code] = q["code_challenge"].orEmpty() to redirect
             "$redirect?state=${enc(q["state"].orEmpty())}&code=$code&scope=${enc(q["scope"].orEmpty())}"
         }
         ex.responseHeaders.add("Location", location)
@@ -148,13 +154,16 @@ class FakeGoogleServer(val permissionId: String = "perm-owner", val email: Strin
     }
 
     private fun token(ex: HttpExchange, form: Map<String, String>) {
-        if (form["client_id"] != GoogleAuthConfig.CLIENT_ID) return reply(ex, 401, """{"error":"invalid_client"}""")
+        if (form["client_id"] != clientId) return reply(ex, 401, """{"error":"invalid_client"}""")
+        if (clientSecret != null && form["client_secret"] != clientSecret) {
+            return reply(ex, 401, """{"error":"invalid_client","error_description":"client_secret is missing."}""")
+        }
         when (form["grant_type"]) {
             "authorization_code" -> {
-                val challenge = codes.remove(form["code"].orEmpty()) ?: return reply(ex, 400, """{"error":"invalid_grant"}""")
+                val (challenge, redirect) = codes.remove(form["code"].orEmpty()) ?: return reply(ex, 400, """{"error":"invalid_grant"}""")
                 val verifier = form["code_verifier"].orEmpty()
                 val expected = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-                if (expected != challenge || form["redirect_uri"] != GoogleAuthConfig.REDIRECT_URI) {
+                if (expected != challenge || form["redirect_uri"] != redirect) {
                     return reply(ex, 400, """{"error":"invalid_grant","error_description":"PKCE verification failed"}""")
                 }
                 revoked = false
@@ -268,6 +277,9 @@ class FakeGoogleServer(val permissionId: String = "perm-owner", val email: Strin
         fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
 
         /** Follows [authorizeUrl] like a browser would, up to the redirect to the app's URL scheme. */
+        /** A loopback redirect as Google takes it from a Desktop app client: http, 127.0.0.1, any port. */
+        val LOOPBACK = Regex("http://127\\.0\\.0\\.1:\\d+/")
+
         fun follow(authorizeUrl: String): String {
             val c = URI(authorizeUrl).toURL().openConnection() as java.net.HttpURLConnection
             c.instanceFollowRedirects = false

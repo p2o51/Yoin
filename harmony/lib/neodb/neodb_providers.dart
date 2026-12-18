@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import '../app/providers.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
+import '../data/neodb/elsewhere_links_resolver.dart';
 import '../data/neodb/neodb_api.dart';
 import '../data/neodb/neodb_config.dart';
 import '../data/neodb/neodb_oauth.dart';
@@ -70,6 +71,12 @@ final neoDbVoicesServiceProvider = Provider<NeoDbVoicesService>(
     config: ref.watch(neoDbConfigProvider),
     client: ref.watch(neoDbHttpClientProvider),
   ),
+);
+
+/// The Voices page's links elsewhere; one for the app, so what it found is
+/// kept between visits.
+final elsewhereLinksResolverProvider = Provider<ElsewhereLinksResolver>(
+  (ref) => ElsewhereLinksResolver(client: ref.watch(neoDbHttpClientProvider)),
 );
 
 final neoDbOAuthProvider = Provider<NeoDbOAuth>(

@@ -74,11 +74,26 @@ import com.gpo.yoin.ui.component.quickPromptsFor
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.PopupProperties
+import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 
 @Composable
 internal fun AskGeminiBar(
     askState: AskBarState,
-    onSubmit: (String) -> Unit,
+    // The question and what the listener attached to it with @.
+    onSubmit: (String, Set<AskAttachment>) -> Unit,
     onFocus: () -> Unit,
     onCollapseRequest: () -> Unit,
     onDismissError: () -> Unit,
@@ -90,10 +105,13 @@ internal fun AskGeminiBar(
     // The open card's height: [AskBarFocusedHeight], or less where the layout
     // has less room (landscape, over the keyboard).
     focusedHeight: Dp = AskBarFocusedHeight,
+    // What the song has to attach with the open card's @ button (YOI-94); empty hides the button.
+    attachable: Set<AskAttachment> = emptySet(),
 ) {
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     var draft by remember { mutableStateOf(TextFieldValue()) }
+    var attached by remember { mutableStateOf(emptySet<AskAttachment>()) }
 
     val preview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -119,6 +137,7 @@ internal fun AskGeminiBar(
     LaunchedEffect(askState) {
         if (askState is AskBarState.Idle) {
             draft = TextFieldValue()
+            attached = emptySet()
         }
     }
 
@@ -212,11 +231,14 @@ internal fun AskGeminiBar(
                     asked = asked,
                 ),
                 focusRequester = focusRequester,
+                attachable = attachable,
+                attached = attached intersect attachable,
+                onAttachedChange = { attached = it },
                 onSubmit = {
                     val text = draft.text.trim()
                     if (text.isNotEmpty()) {
                         focusManager.clearFocus()
-                        onSubmit(text)
+                        onSubmit(text, attached intersect attachable)
                     }
                 },
             )
@@ -281,6 +303,9 @@ private fun FocusedLayout(
     onDraftChange: (TextFieldValue) -> Unit,
     prompts: List<String>,
     focusRequester: FocusRequester,
+    attachable: Set<AskAttachment>,
+    attached: Set<AskAttachment>,
+    onAttachedChange: (Set<AskAttachment>) -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -295,7 +320,12 @@ private fun FocusedLayout(
             .fillMaxSize()
             .padding(vertical = 16.dp),
     ) {
-        AskMark(loading = false, modifier = Modifier.padding(horizontal = 20.dp))
+        AskHeader(
+            attachable = attachable,
+            attached = attached,
+            onAttachedChange = onAttachedChange,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
         Spacer(modifier = Modifier.height(12.dp))
         BasicTextField(
             value = draft,
@@ -344,6 +374,129 @@ private fun FocusedLayout(
         }
     }
 }
+
+/**
+ * The open card's top line: the mark, what is attached (small chips, a tap takes one off), and at the end the
+ * @ button with its menu (YOI-94). As tall as the mark, so the card's layout is the same with or without them.
+ */
+@Composable
+private fun AskHeader(
+    attachable: Set<AskAttachment>,
+    attached: Set<AskAttachment>,
+    onAttachedChange: (Set<AskAttachment>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(AskMarkSize),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AskMark(loading = false)
+        AskAttachment.entries.filter { it in attached }.forEach { item ->
+            Spacer(modifier = Modifier.width(8.dp))
+            AttachedChip(item = item, onRemove = { onAttachedChange(attached - item) })
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        if (attachable.isNotEmpty()) {
+            // A 28dp slot whose 40dp touch target overhangs it, so the line keeps the mark's height.
+            Box(modifier = Modifier.size(AskMarkSize), contentAlignment = Alignment.Center) {
+                // Opens only: a tap on @ while the menu is up already closes it as a tap outside.
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier
+                        .requiredSize(40.dp)
+                        .testTag(AskAttachButtonTag),
+                ) {
+                    Icon(
+                        imageVector = YoinSymbols.At,
+                        contentDescription = stringResource(R.string.np_ask_attach_cd),
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                // Not focusable: the question's field keeps the keyboard while the menu is open.
+                YoinDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    properties = PopupProperties(focusable = false),
+                ) {
+                    AskAttachment.entries.filter { it in attachable }.forEach { item ->
+                        val on = item in attached
+                        YoinDropdownMenuItem(
+                            text = stringResource(item.menuLabel),
+                            onClick = {
+                                onAttachedChange(if (on) attached - item else attached + item)
+                                menuOpen = false
+                            },
+                            leadingIcon = { Icon(item.icon, contentDescription = null) },
+                            trailingIcon = if (on) {
+                                { Icon(YoinSymbols.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.testTag(askAttachOptionTag(item)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** An attached item in the open card: its name and a ×; a tap takes it off the question. */
+@Composable
+private fun AttachedChip(item: AskAttachment, onRemove: () -> Unit) {
+    val label = stringResource(item.chipLabel)
+    val removeLabel = stringResource(R.string.np_ask_attached_remove_cd, label)
+    Surface(
+        onClick = onRemove,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .height(AskMarkSize)
+            .semantics { contentDescription = removeLabel }
+            .testTag(askAttachedChipTag(item)),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(YoinSymbols.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+private val AskAttachment.menuLabel: Int
+    get() = when (this) {
+        AskAttachment.Lyrics -> R.string.np_ask_attach_lyrics
+        AskAttachment.Notes -> R.string.np_ask_attach_notes
+    }
+
+private val AskAttachment.chipLabel: Int
+    get() = when (this) {
+        AskAttachment.Lyrics -> R.string.np_ask_attached_lyrics
+        AskAttachment.Notes -> R.string.np_ask_attached_notes
+    }
+
+private val AskAttachment.icon: ImageVector
+    get() = when (this) {
+        AskAttachment.Lyrics -> YoinSymbols.Lyrics
+        AskAttachment.Notes -> YoinSymbols.Note
+    }
+
+internal const val AskAttachButtonTag = "ask_attach"
+internal fun askAttachOptionTag(item: AskAttachment) = "ask_attach_option_${item.name}"
+internal fun askAttachedChipTag(item: AskAttachment) = "ask_attached_${item.name}"
 
 /** What was already asked about the song on show, for the quick prompts to leave out. */
 internal fun AboutUiState.askedQuestions(): List<String> =

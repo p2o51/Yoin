@@ -50,6 +50,8 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.data.LibraryException
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.error_unavailable_win
 import com.gpo.yoin.desktop.res.error_load
 import com.gpo.yoin.desktop.res.error_sign_in_again
 import com.gpo.yoin.desktop.res.error_unavailable
@@ -82,8 +85,50 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** "⌘" on the Mac for the chords the prototype wrote with Ctrl. */
+/** "⌘" on the Mac for the chords the prototype wrote with Ctrl. Shown through [platformKeys]: Ctrl on Windows. */
 const val CMD = "⌘"
+
+/**
+ * Key hints as this OS writes them. Chords are written the Mac's way (⌘ ⇧ ⌥, as in the menus); off the Mac (YOI-75)
+ * ⌘ is Ctrl, ⌥ Alt and ⇧ Shift, a modifier glued to a key gets a "+" ("⌘←" → "Ctrl+←"), and modifiers come in
+ * Windows' order, Ctrl, Alt, Shift ("⇧⌘ D" → "Ctrl+Shift D", "⇧ ⌘ D" → "Ctrl Shift D"). Spaces split key caps.
+ */
+fun platformKeys(keys: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac): String {
+    if (mac) return keys
+    val names = mapOf('⌘' to "Ctrl", '⌥' to "Alt", '⇧' to "Shift")
+    val order = listOf("Ctrl", "Alt", "Shift")
+    val tokens = keys.split(" ").map { token ->
+        val mods = token.takeWhile { it in names }
+        val rest = token.drop(mods.length)
+        val modNames = mods.map { names.getValue(it) }.sortedBy(order::indexOf)
+        (modNames + listOfNotNull(rest.ifEmpty { null })).joinToString("+")
+    }
+    // A run of caps that are only modifiers (⌘ ⇧ P) is put in Windows' order too.
+    val out = tokens.toMutableList()
+    var i = 0
+    while (i < out.size) {
+        if (out[i] in order) {
+            var j = i
+            while (j < out.size && out[j] in order) j++
+            val run = out.subList(i, j).sortedBy(order::indexOf)
+            for (k in run.indices) out[i + k] = run[k]
+            i = j
+        } else {
+            i++
+        }
+    }
+    return out.joinToString(" ")
+}
+
+/** [mac]'s words on the Mac, [win]'s elsewhere: strings that name the machine or its player ("this Mac", AirPlay). */
+fun osRes(
+    mac: org.jetbrains.compose.resources.StringResource,
+    win: org.jetbrains.compose.resources.StringResource,
+): org.jetbrains.compose.resources.StringResource = if (com.gpo.yoin.desktop.DesktopOs.isMac) mac else win
+
+/** A sentence with chords in it ("press ⌘N"), each chord written as this OS does ([platformKeys]). */
+fun platformText(text: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac): String =
+    if (mac) text else Regex("[⌘⌥⇧]+[^\\s，。,.)）]*").replace(text) { platformKeys(it.value, mac) }
 
 /** The return key: ↵ (alone in a text run, ↩ falls back to the colour emoji font on macOS). */
 const val RETURN_KEY = "↵"
@@ -179,10 +224,10 @@ fun TipBubble(label: String, keys: String?) {
             .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = c.inverseOnSurface)
+        Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = c.inverseOnSurface)
         if (!keys.isNullOrBlank()) {
             Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                keys.split(" ").filter { it.isNotBlank() }.forEach { k ->
+                platformKeys(keys).split(" ").filter { it.isNotBlank() }.forEach { k ->
                     Box(
                         Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).clip(RoundedCornerShape(5.dp))
                             .background(c.inverseOnSurface.copy(alpha = 0.16f)).padding(horizontal = 5.dp),
@@ -267,8 +312,14 @@ fun Modifier.focusRing(shape: Shape): Modifier {
 }
 
 /**
- * VoiceOver: a slider named [label] over [range] at [value], its value read as [state] (else the number); VoiceOver's
- * increment / decrement and set-value come back through [onSet] (Mac 0.8 WP9: volume, the song's position, the score).
+ * VoiceOver: a slider named [label] over [range] at [value]; VoiceOver's increment / decrement step it through [onStep]
+ * (+1 / -1) and setting the value comes back through [onSet] (Mac 0.8 WP9: volume, the song's position, the score, Sing).
+ *
+ * What macOS gets from Compose desktop (1.13): the name, and the value as a whole number, so [range] should be in units
+ * that read well as one (percent, seconds; 0..1 reads as 0 or 1). [state] ("45%", "1:23 of 3:45") is the semantics'
+ * stateDescription, which Compose desktop doesn't pass on to the Mac. JBR's slider performs increment / decrement as
+ * the node's first and second actions, which Compose desktop lists as click then long click, so that's where [onStep]
+ * goes; the value's own setter isn't wired on the desktop, so [onSet] serves setProgress (tests, other platforms).
  */
 fun Modifier.sliderSemantics(
     label: String,
@@ -276,6 +327,7 @@ fun Modifier.sliderSemantics(
     range: ClosedFloatingPointRange<Float> = 0f..1f,
     state: String? = null,
     steps: Int = 0,
+    onStep: ((Int) -> Unit)? = null,
     onSet: (Float) -> Unit,
 ): Modifier = this.semantics {
     contentDescription = label
@@ -284,6 +336,10 @@ fun Modifier.sliderSemantics(
     setProgress { v ->
         onSet(v.coerceIn(range.start, range.endInclusive))
         true
+    }
+    if (onStep != null) {
+        onClick { onStep(+1); true }
+        onLongClick { onStep(-1); true }
     }
 }
 
@@ -294,7 +350,7 @@ fun Kbd(text: String, modifier: Modifier = Modifier) {
         modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(platformKeys(text), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -400,7 +456,7 @@ fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modi
                 when (reason) {
                     LibraryException.Reason.SIGN_IN_AGAIN -> Res.string.error_sign_in_again
                     LibraryException.Reason.UNREACHABLE -> Res.string.error_unreachable
-                    LibraryException.Reason.NOT_AVAILABLE -> Res.string.error_unavailable
+                    LibraryException.Reason.NOT_AVAILABLE -> com.gpo.yoin.desktop.shell.osRes(Res.string.error_unavailable, Res.string.error_unavailable_win)
                     else -> Res.string.error_load
                 },
             ),

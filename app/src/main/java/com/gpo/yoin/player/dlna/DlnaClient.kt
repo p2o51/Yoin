@@ -10,36 +10,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-internal data class DlnaPosition(val positionMs: Long?, val durationMs: Long?, val trackUri: String?)
-internal data class DlnaTransportInfo(val state: String, val status: String?)
-
-internal interface DlnaTransport {
-    suspend fun setUri(device: DlnaDevice, metadata: DlnaMetadata)
-    suspend fun play(device: DlnaDevice)
-    suspend fun pause(device: DlnaDevice)
-    suspend fun stop(device: DlnaDevice)
-    suspend fun seek(device: DlnaDevice, positionMs: Long)
-    suspend fun position(device: DlnaDevice): DlnaPosition
-    suspend fun transportInfo(device: DlnaDevice): DlnaTransportInfo
-    suspend fun volume(device: DlnaDevice): Int
-    suspend fun setVolume(device: DlnaDevice, volume: Int)
-}
-
-/** A SOAP acknowledgement may precede the renderer stopping its audio pipeline. */
-internal suspend fun DlnaTransport.stopAndConfirm(device: DlnaDevice) {
-    stop(device)
-    try {
-        kotlinx.coroutines.withTimeout(5_000) {
-            while (true) {
-                if (transportInfo(device).state in setOf("STOPPED", "NO_MEDIA_PRESENT")) return@withTimeout
-                kotlinx.coroutines.delay(250)
-            }
-        }
-    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-        throw DlnaCommandException("ConfirmStop")
-    }
-}
-
 internal class DlnaClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS)

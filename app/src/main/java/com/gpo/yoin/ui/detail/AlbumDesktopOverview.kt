@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.detail
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,16 +24,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
@@ -40,6 +54,8 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import kotlinx.coroutines.delay
 
 /**
  * The album page in the desktop shell (owner 2026-12-03): the track list
@@ -91,14 +107,7 @@ internal fun AlbumDesktopOverview(
                 header = {
                     AlbumDesktopHero(content = content, onEditComment = onEditComment)
                 },
-                footer = {
-                    Text(
-                        text = stringResource(R.string.desktop_album_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 16.dp),
-                    )
-                },
+                footer = { Spacer(Modifier.height(16.dp)) },
             )
             AnimatedVisibility(
                 visible = scrapbookOpen,
@@ -133,6 +142,66 @@ internal fun AlbumDesktopOverview(
                 }
             }
         }
+        // How the list works, once (D8, owner 2026-12-16: it was a permanent line under the songs): the first album
+        // page in the desktop layout says it for 3 s; Tips keeps it (HomeBubbleTip.DesktopAlbumClicks).
+        AlbumDesktopHint(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+    }
+}
+
+/** The one-time hint: a pill on the inverse surface that rises in, stays [AlbumDesktopHintMs] and sinks away. */
+@Composable
+private fun AlbumDesktopHint(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!DesktopAlbumHintStore.takeFirstShow(context)) return@LaunchedEffect
+        visible = true
+        delay(AlbumDesktopHintMs)
+        visible = false
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = YoinMotion.slideInVertically(YoinMotionRole.Expressive) { it / 2 } + YoinMotion.fadeIn(YoinMotionRole.Expressive),
+        exit = YoinMotion.slideOutVertically(YoinMotionRole.Standard) { it / 2 } + YoinMotion.fadeOut(YoinMotionRole.Standard),
+    ) {
+        Surface(
+            shape = YoinShapeTokens.ExtraLarge,
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .testTag(AlbumDesktopHintTag)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(
+                text = stringResource(R.string.desktop_album_hint),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+/** How long the one-time hint stays (owner: 「3 秒钟后消失」). */
+internal const val AlbumDesktopHintMs = 3_000L
+
+internal const val AlbumDesktopHintTag = "albumDesktop.hint"
+
+/**
+ * Whether the album page's one-time hint has been shown, per device (the person learns the mouse, not the account),
+ * beside the app's other one-time hints.
+ */
+internal object DesktopAlbumHintStore {
+    private const val PREFS_NAME = "yoin_ui_hints"
+    private const val KEY_SHOWN = "desktop_album_hint_shown"
+
+    /** True the first time only: marks it shown as it answers, so a second page opened at once doesn't repeat it. */
+    fun takeFirstShow(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_SHOWN, false)) return false
+        prefs.edit { putBoolean(KEY_SHOWN, true) }
+        return true
     }
 }
 

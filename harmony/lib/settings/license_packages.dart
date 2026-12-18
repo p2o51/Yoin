@@ -26,6 +26,7 @@ const notShippedDartPackages = <String>{
   'mime',
   'node_preamble',
   'package_config',
+  'pinyin',
   'pub_semver',
   'shelf',
   'shelf_packages_handler',

@@ -211,7 +211,7 @@ private struct RecapIntroPage: View {
                 .padding(.top, 12)
             HStack(alignment: .lastTextBaseline, spacing: 8) {
                 RecapCountText(value: count)
-                    .font(.gsf(88, .bold))
+                    .font(.gsf(88, .bold, display: true))
                     .foregroundStyle(scheme.onSurface)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)

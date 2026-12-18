@@ -57,6 +57,7 @@ internal class FavoritesAndRatingsRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val onInvalidateAlbumDetail: (MediaId) -> Unit,
     private val onInvalidateArtistDetail: (MediaId) -> Unit,
+    private val profileSourceProvider: ProfileSourceProvider = ProfileSourceProvider.None,
 ) {
     private val favoriteStateOverlay = FavoriteStateOverlay(clock)
     private val albumSavedOverlay = FavoriteStateOverlay(clock)
@@ -69,11 +70,21 @@ internal class FavoritesAndRatingsRepository(
     private val favoriteMutexes = Array(64) { Mutex() }
     private val albumSaveMutex = Mutex()
 
-    private data class LibraryStateKey(val profileId: String, val trackId: MediaId)
-
     private val libraryStates = MutableStateFlow<Map<LibraryStateKey, LibraryMembership>>(emptyMap())
     private val libraryMutexes = Array(64) { Mutex() }
     private val libraryRevisions = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    internal val crossAccount = CrossAccountTrackActions(
+        activeProfileId = activeProfileId,
+        profileSourceProvider = profileSourceProvider,
+        favoriteStateOverlay = favoriteStateOverlay,
+        activeFavoriteOverrides = _favoriteOverrides,
+        favoriteMutexes = favoriteMutexes,
+        libraryStates = libraryStates,
+        libraryMutexes = libraryMutexes,
+        libraryRevisions = libraryRevisions,
+        clock = clock,
+    )
     val libraryRevision: Flow<Long> = combine(activeProfileId, libraryRevisions) { profileId, revisions ->
         revisions[profileId] ?: 0L
     }.distinctUntilChanged()
@@ -531,19 +542,31 @@ internal class FavoritesAndRatingsRepository(
      * Persists a local-first rating on [repositoryScope] in call order, then pushes it to the
      * active provider one at a time, skipping pushes overtaken by newer writes for the same track.
      */
-    fun setRating(trackId: MediaId, rating: Float): Job = writeRating(trackId, rating.coerceIn(0f, 10f))
+    fun setRating(trackId: MediaId, rating: Float): Job = writeRating(trackId, rating.coerceIn(0f, 10f), targetProfileId = null)
 
     /** Clears [trackId]'s rating back to null while retaining the row so cloud sync does not revive it. */
-    fun clearRating(trackId: MediaId): Job = writeRating(trackId, null)
+    fun clearRating(trackId: MediaId): Job = writeRating(trackId, null, targetProfileId = null)
 
-    private fun writeRating(trackId: MediaId, rating: Float?): Job =
+    /** Persists and pushes a rating to [targetProfileId] without switching `activeProfileId`. */
+    fun setRatingForProfile(trackId: MediaId, rating: Float, targetProfileId: String): Job =
+        writeRating(trackId, rating.coerceIn(0f, 10f), targetProfileId = targetProfileId)
+
+    /** Clears [trackId]'s rating on [targetProfileId] without switching `activeProfileId`. */
+    fun clearRatingForProfile(trackId: MediaId, targetProfileId: String): Job =
+        writeRating(trackId, null, targetProfileId = targetProfileId)
+
+    private fun writeRating(trackId: MediaId, rating: Float?, targetProfileId: String?): Job =
         repositoryScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val pending = storeRating(trackId, rating) ?: return@launch
+            val pending = storeRating(trackId, rating, targetProfileId) ?: return@launch
             pushRating(pending)
         }
 
-    private suspend fun storeRating(trackId: MediaId, localRating: Float?): LocalRating? {
-        val profileId = activeProfileId.value ?: return null
+    private suspend fun storeRating(
+        trackId: MediaId,
+        localRating: Float?,
+        targetProfileId: String?,
+    ): LocalRating? {
+        val profileId = targetProfileId ?: activeProfileId.value ?: return null
         val pending = LocalRating(
             profileId = profileId,
             songId = trackId.rawId,
@@ -564,13 +587,21 @@ internal class FavoritesAndRatingsRepository(
             val key = RatingKey(pending)
             if (newestRatings[key] !== pending) return
             try {
-                if (activeProfileId.value != pending.profileId) return
-                val source = activeSource.value ?: return
-                if (source.id != pending.provider) return
                 val trackId = MediaId(pending.provider, pending.songId)
-                source.writeActions().setRating(trackId, pending.serverRating).onSuccess {
-                    database.localRatingDao()
-                        .markSynced(pending.songId, pending.provider, pending.profileId, pending.rating)
+                val active = activeSource.value
+                if (activeProfileId.value == pending.profileId && active != null && active.id == pending.provider) {
+                    active.writeActions().setRating(trackId, pending.serverRating).onSuccess {
+                        database.localRatingDao()
+                            .markSynced(pending.songId, pending.provider, pending.profileId, pending.rating)
+                    }
+                } else {
+                    profileSourceProvider.withSourceFor(pending.profileId) { source ->
+                        if (source.id != pending.provider) return@withSourceFor
+                        source.writeActions().setRating(trackId, pending.serverRating).onSuccess {
+                            database.localRatingDao()
+                                .markSynced(pending.songId, pending.provider, pending.profileId, pending.rating)
+                        }
+                    }
                 }
             } finally {
                 newestRatings.remove(key, pending)
@@ -586,6 +617,11 @@ internal class FavoritesAndRatingsRepository(
                 database.localRatingDao().getRating(trackId.rawId, trackId.provider, profileId)
             }
         }
+
+    fun getRatingForProfile(trackId: MediaId, targetProfileId: String?): Flow<LocalRating?> {
+        if (targetProfileId.isNullOrBlank()) return getRating(trackId)
+        return database.localRatingDao().getRating(trackId.rawId, trackId.provider, targetProfileId)
+    }
 
     suspend fun getRatings(trackIds: Collection<MediaId>, profileId: String? = null): Map<MediaId, LocalRating> {
         val resolvedProfileId = profileId ?: activeProfileId.value ?: return emptyMap()

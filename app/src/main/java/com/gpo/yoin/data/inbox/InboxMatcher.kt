@@ -41,7 +41,8 @@ class InboxMatcher {
         InboxKind.Song -> findSong(entry, source)
         InboxKind.Album -> findAlbum(entry, source)
         // Never looked for per account (InboxKind.matchable): it opens from its link instead.
-        InboxKind.Playlist, InboxKind.Artist -> InboxFound(InboxMatch(source.id, InboxMatch.State.NotFound))
+        // A picture isn't looked for itself: the songs read off it are (data/inbox/image).
+        InboxKind.Playlist, InboxKind.Artist, InboxKind.Image -> InboxFound(InboxMatch(source.id, InboxMatch.State.NotFound))
     }
 
     private suspend fun findSong(entry: InboxEntry, source: MusicSource): InboxFound {
@@ -179,7 +180,7 @@ fun inboxLibraryRoute(kind: InboxKind, capabilities: Set<Capability>): InboxLibr
         else -> InboxLibraryRoute.Unsupported
     }
     // A playlist or an artist kept from a link opens from the row; it isn't added to a library from there.
-    InboxKind.Playlist, InboxKind.Artist -> InboxLibraryRoute.Unsupported
+    InboxKind.Playlist, InboxKind.Artist, InboxKind.Image -> InboxLibraryRoute.Unsupported
 }
 
 /** Puts a found entry into one account's library (see [inboxLibraryRoute]). */

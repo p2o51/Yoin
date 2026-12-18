@@ -15,6 +15,7 @@ library;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
 import '../data/notes/note_markup.dart';
@@ -22,7 +23,6 @@ import '../nowplaying/haptics.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/media_artwork.dart';
-import 'editor/mention_popup.dart' show mentionKindSymbol;
 import 'note_mentions.dart';
 
 typedef _M = NoteMentionTokens;
@@ -623,3 +623,10 @@ class MentionPeekCard extends StatelessWidget {
     );
   }
 }
+
+/// A mention kind's symbol (no picture yet).
+IconData mentionKindSymbol(MentionKind kind) => switch (kind) {
+  MentionKind.track => YoinSymbols.musicNote,
+  MentionKind.album => YoinSymbols.album,
+  MentionKind.artist => YoinSymbols.artist,
+};

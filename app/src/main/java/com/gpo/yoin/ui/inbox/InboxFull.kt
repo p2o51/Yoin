@@ -3,7 +3,7 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,24 +11,20 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.gpo.yoin.ui.library.LibraryTabChip
+import com.gpo.yoin.ui.library.LibraryTabParts
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -42,16 +38,11 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -180,9 +171,10 @@ internal const val InboxPageDissolve = 1.9f
 // ── The Inbox chip with its "full" mark ─────────────────────────────────────────────────────────────────
 
 /**
- * Library's Inbox chip (ExpressiveSegmentChip's dress: same tonal colours, shape, padding, press) with room for
- * the full mark after the label: a small filled error glyph in the scheme's error colour, its own button
- * ("Inbox is full"), popping in on the expressive spring when the Inbox fills and out when it doesn't.
+ * Library's Inbox chip: a [LibraryTabChip] (the views' dress: tonal at rest, the ink when on, a split pill holding
+ * its kinds ([parts]) when it has them) with room for the full mark after the label: a small filled error glyph in
+ * the scheme's error colour, its own button ("Inbox is full"), popping in on the expressive spring when the Inbox
+ * fills and out when it doesn't.
  */
 @Composable
 internal fun InboxChip(
@@ -191,42 +183,19 @@ internal fun InboxChip(
     onClick: () -> Unit,
     onFullClick: () -> Unit,
     modifier: Modifier = Modifier,
+    parts: LibraryTabParts? = null,
+    partsVisibility: MutableTransitionState<Boolean> = remember { MutableTransitionState(selected && parts != null) },
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "inboxChipContainer",
-    )
-    val content by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "inboxChipContent",
-    )
-    FilledTonalButton(
+    LibraryTabChip(
+        label = stringResource(R.string.inbox_tab),
+        selected = selected,
         onClick = onClick,
-        modifier = modifier
-            .semantics {
-                role = Role.Tab
-                this.selected = selected
-            }
-            .heightIn(min = 44.dp)
-            .elasticPress(interaction)
-            .handPointer(),
-        interactionSource = interaction,
-        shape = RoundedCornerShape(18.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = if (full) 8.dp else 16.dp, top = 10.dp, bottom = 10.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = container, contentColor = content),
-        elevation = null,
-    ) {
-        Text(
-            stringResource(R.string.inbox_tab),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        InboxFullMark(full, onFullClick)
-    }
+        modifier = modifier,
+        parts = parts,
+        partsVisibility = partsVisibility,
+        trailing = { InboxFullMark(full, onFullClick) },
+        trailingShown = full,
+    )
 }
 
 @Composable

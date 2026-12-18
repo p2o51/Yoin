@@ -3,8 +3,8 @@ package com.gpo.yoin.player.sing
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import java.io.File
 import java.nio.FloatBuffer
 

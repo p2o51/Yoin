@@ -44,6 +44,7 @@
     <string name="np_from_album">播放自专辑</string>
     <string name="np_from_playlist">播放自播放列表</string>
     <string name="np_from_artist">播放自艺术家</string>
+    <string name="np_from_blend">播放自 Blend</string>
     <string name="np_from_now_playing">正在播放</string>
 
     <string name="np_cd_back_to_panel">返回侧栏</string>
@@ -241,4 +242,11 @@
     <string name="np_cd_sing_vocal_volume">人声音量</string>
     <string name="np_cd_cover_menu">歌曲选项</string>
     <string name="np_cd_play_mode_split">分开随机和循环</string>
+    <!-- Ask card's @ button (YOI-94). -->
+    <string name="np_ask_attach_cd">附上歌词或笔记</string>
+    <string name="np_ask_attach_lyrics">添加歌词</string>
+    <string name="np_ask_attach_notes">添加笔记</string>
+    <string name="np_ask_attached_lyrics">歌词</string>
+    <string name="np_ask_attached_notes">笔记</string>
+    <string name="np_ask_attached_remove_cd">移除%1$s</string>
 </resources>

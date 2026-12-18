@@ -100,7 +100,7 @@ internal fun InboxCoverPlayMark(state: InboxPlayState, modifier: Modifier = Modi
 
 /**
  * The opened row of an entry with its own audio: the original's capsule, the libraries it can go to, and the
- * bottom row. [startInset] lines it up with the row's words.
+ * bottom row, across the row's full width ([startInset]: the row's own margin; YOI-97).
  */
 @Composable
 internal fun InboxOriginalPanel(

@@ -177,7 +177,9 @@ class InboxViewModelRecognitionTest {
 
         vm.addRecognized()
         assertTrue(vm.sheet.value.recognize is InboxRecognizeState.Adding)
-        val item = eventually({ listed() }) { it.size == 1 }.single()
+        // The entry is written first and matched in the account by its own job after (InboxCoordinator.add →
+        // matchMissing): wait for the match, not just the row, or the match may not be there yet.
+        val item = eventually({ listed() }) { it.singleOrNull()?.matches?.get("sp")?.state is InboxMatch.State.Found }.single()
         val landing = eventually({ vm.landing.value }) { it != null }!!
         assertEquals(item.entry.id, landing.entryId)
         assertFalse(landing.landed)

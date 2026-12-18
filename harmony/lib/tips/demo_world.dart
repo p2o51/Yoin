@@ -377,6 +377,7 @@ class DemoAiClient implements AiClient {
     required double temperature,
     required bool useSearch,
     Duration? timeout,
+    bool deepThinking = false,
   }) async {
     await Future<void>.delayed(delay);
     return answer;

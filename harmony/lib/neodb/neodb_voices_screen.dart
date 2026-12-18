@@ -12,7 +12,11 @@
 /// Top to bottom: the score spread (five columns), the average and how many
 /// rated, other catalogues' scores, then what people wrote (long words across
 /// the width, short ones two by two), and at the bottom the ways out: NeoDB,
-/// Douban, RYM, AOTY. Nothing here compares anyone with the user.
+/// then one split button for the other places (owner 2026-12-16). Its lead
+/// opens the site picked last (RYM until then); its ▾ lists RYM, AOTY,
+/// Discogs, AllMusic and Wikipedia, and a pick there opens the site and
+/// becomes the lead. Each goes to the album's page there once it is found, a
+/// search until then. Nothing here compares anyone with the user.
 library;
 
 import 'package:flutter/material.dart';
@@ -31,7 +35,9 @@ import '../theme/color_scheme.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/artwork_image.dart';
+import '../ui/component/expressive/expressive_split_button.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'neodb_providers.dart';
@@ -67,6 +73,8 @@ class NeoDbVoicesScreen extends ConsumerWidget {
     final query = (albumName: albumName, artistName: artistName);
     final state = ref.watch(neoDbVoicesViewModelProvider(query));
     final vm = ref.read(neoDbVoicesViewModelProvider(query).notifier);
+    final elsewhere = ref.watch(neoDbElsewhereProvider(query)).value ?? ElsewhereLinks.none;
+    final leadSite = ref.watch(neoDbElsewhereSiteProvider);
     final openLink = ref.read(neoDbOpenLinkProvider);
     void open(String url) {
       // Only a web address is handed to the browser, never another scheme.
@@ -86,6 +94,9 @@ class NeoDbVoicesScreen extends ConsumerWidget {
           onRetry: vm.load,
           onLoadMore: vm.loadMore,
           onOpenUrl: open,
+          elsewhere: elsewhere,
+          leadSite: leadSite,
+          onLeadSiteChanged: ref.read(neoDbElsewhereSiteProvider.notifier).pick,
         ),
       ),
     );
@@ -102,6 +113,9 @@ class NeoDbVoicesView extends StatelessWidget {
     required this.onRetry,
     required this.onLoadMore,
     required this.onOpenUrl,
+    this.elsewhere = ElsewhereLinks.none,
+    this.leadSite = ElsewhereSite.lead,
+    this.onLeadSiteChanged,
   });
 
   final NeoDbVoicesUiState state;
@@ -111,6 +125,15 @@ class NeoDbVoicesView extends StatelessWidget {
   final VoidCallback onLoadMore;
   final ValueChanged<String> onOpenUrl;
 
+  /// The album's pages found elsewhere; the split button opens searches until then.
+  final ElsewhereLinks elsewhere;
+
+  /// The site the split button's lead opens: the one picked last.
+  final ElsewhereSite leadSite;
+
+  /// A site picked from the ▾ menu, to be remembered as the lead.
+  final ValueChanged<ElsewhereSite>? onLeadSiteChanged;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -118,6 +141,14 @@ class NeoDbVoicesView extends StatelessWidget {
     final padding = MediaQuery.paddingOf(context);
     final current = state;
     final content = current is NeoDbVoicesContent ? current : null;
+    final wikiLanguage = ElsewhereLinksParsing.wikiLanguage(Localizations.maybeLocaleOf(context)?.languageCode);
+    final targets = ElsewhereLinksParsing.targets(
+      elsewhere,
+      neoDbDiscogs: content?.album.discogsUrl,
+      albumName: albumName,
+      artist: artistName,
+      wikiLanguage: wikiLanguage,
+    );
     return Material(
       color: colors.surface,
       // A landscape phone: the camera cutout and a side bar stay clear of the page.
@@ -156,9 +187,9 @@ class NeoDbVoicesView extends StatelessWidget {
                 ),
                 child: _WaysOut(
                   neoDbUrl: content?.album.itemUrl,
-                  doubanUrl: content?.album.doubanUrl,
-                  rymUrl: NeoDbVoicesParsing.rymSearchUrl(albumName, artistName),
-                  aotyUrl: NeoDbVoicesParsing.aotySearchUrl(albumName, artistName),
+                  targets: targets,
+                  leadSite: leadSite,
+                  onLeadSiteChanged: onLeadSiteChanged,
                   onOpenUrl: onOpenUrl,
                 ),
               ),
@@ -866,146 +897,194 @@ class NeoDbGrade extends StatelessWidget {
 /// each other. NeoDB's and Douban's links come with the item, after the
 /// page is up: NeoDB's button unfolds on a spring and Douban's grows into
 /// the row while the two beside it slide over to thirds.
-class _WaysOut extends StatefulWidget {
+class _WaysOut extends StatelessWidget {
   const _WaysOut({
     required this.neoDbUrl,
-    required this.doubanUrl,
-    required this.rymUrl,
-    required this.aotyUrl,
+    required this.targets,
+    required this.leadSite,
+    required this.onLeadSiteChanged,
     required this.onOpenUrl,
   });
 
   final String? neoDbUrl;
-  final String? doubanUrl;
-  final String rymUrl;
-  final String aotyUrl;
+  final ElsewhereTargets targets;
+  final ElsewhereSite leadSite;
+  final ValueChanged<ElsewhereSite>? onLeadSiteChanged;
   final ValueChanged<String> onOpenUrl;
 
   @override
-  State<_WaysOut> createState() => _WaysOutState();
+  Widget build(BuildContext context) {
+    final strings = NeoDbStrings.of(context);
+    final neoDb = neoDbUrl;
+    // One row, centred, each control as wide as its words (owner 2026-12-16: two full-width bars were too
+    // heavy). Without a NeoDB item the split button sits alone in the middle of the same slot.
+    return Center(
+      heightFactor: 1,
+      child: SizedBox(
+        height: NeoDbTokens.openNeoDbHeight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // NeoDB's link comes with the item, after the page is up: its button opens sideways on a spring and
+            // the split button slides over with it.
+            SpringReveal(
+              axis: Axis.horizontal,
+              visible: neoDb != null,
+              child: neoDb == null
+                  ? null
+                  : Padding(
+                      // The gap to the split button is the button's own, so it opens and closes with it.
+                      padding: const EdgeInsetsDirectional.only(end: NeoDbTokens.waysOutGap),
+                      child: _Squeeze(
+                        child: SizedBox(
+                          height: NeoDbTokens.openNeoDbHeight,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(shape: const StadiumBorder(), elevation: 0),
+                            onPressed: () {
+                              YoinHaptics.click();
+                              onOpenUrl(neoDb);
+                            },
+                            child: Text(strings.voicesOpenNeoDb, maxLines: 1, softWrap: false),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+            _ElsewhereSplit(
+              targets: targets,
+              leadSite: leadSite,
+              onLeadSiteChanged: onLeadSiteChanged,
+              onOpenUrl: onOpenUrl,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _WaysOutState extends State<_WaysOut> with TickerProviderStateMixin {
-  late final SpringValue _doubanShare = SpringValue(
-    vsync: this,
-    initial: widget.doubanUrl != null ? 1 : 0,
-    spring: YoinSprings.defaultSpatial,
-  );
-  late final SpringValue _doubanAlpha = SpringValue(
-    vsync: this,
-    initial: widget.doubanUrl != null ? 1 : 0,
-    spring: YoinSprings.defaultEffects,
-  );
+/// Yoin's press squeeze for a stock Material button (YoinButtons.kt pressSqueeze): the button scales to
+/// [NeoDbTokens.elsewhereSplitPressedScale] while a pointer is down, on the fast spatial spring; reduced motion
+/// holds it still.
+class _Squeeze extends StatefulWidget {
+  const _Squeeze({required this.child});
 
-  /// Kept while Douban's button folds away.
-  String? _lastDouban;
+  final Widget child;
 
   @override
-  void didUpdateWidget(_WaysOut old) {
-    super.didUpdateWidget(old);
-    final target = widget.doubanUrl != null ? 1.0 : 0.0;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _doubanShare.snapTo(target);
-      _doubanAlpha.snapTo(target);
-    } else {
-      _doubanShare.animateTo(target);
-      _doubanAlpha.animateTo(target);
-    }
-  }
+  State<_Squeeze> createState() => _SqueezeState();
+}
+
+class _SqueezeState extends State<_Squeeze> with SingleTickerProviderStateMixin {
+  late final SpringValue _scale = SpringValue(vsync: this, initial: 1, spring: YoinSprings.fastSpatial);
 
   @override
   void dispose() {
-    _doubanShare.dispose();
-    _doubanAlpha.dispose();
+    _scale.dispose();
     super.dispose();
+  }
+
+  void _press(bool down) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _scale.animateTo(down ? NeoDbTokens.elsewhereSplitPressedScale : 1);
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _press(true),
+    onPointerUp: (_) => _press(false),
+    onPointerCancel: (_) => _press(false),
+    child: ScaleTransition(scale: _scale.animation, child: widget.child),
+  );
+}
+
+/// The other places as one split button, tonal like the row it replaced: the
+/// lead opens [leadSite]; the ▾ lists every site, the lead checked, and a pick
+/// opens it and becomes the lead (Android ElsewhereSplitButton). A press
+/// squeezes each half a little; nothing lifts.
+class _ElsewhereSplit extends StatefulWidget {
+  const _ElsewhereSplit({
+    required this.targets,
+    required this.leadSite,
+    required this.onLeadSiteChanged,
+    required this.onOpenUrl,
+  });
+
+  final ElsewhereTargets targets;
+  final ElsewhereSite leadSite;
+  final ValueChanged<ElsewhereSite>? onLeadSiteChanged;
+  final ValueChanged<String> onOpenUrl;
+
+  @override
+  State<_ElsewhereSplit> createState() => _ElsewhereSplitState();
+}
+
+class _ElsewhereSplitState extends State<_ElsewhereSplit> {
+  bool _menuOpen = false;
+  final _chevron = GlobalKey();
+
+  Future<void> _openMenu(BuildContext buttonContext) async {
+    YoinHaptics.click();
+    // From the ▾ half, as Android's menu hangs from the trailing button: it starts there and is pushed in to fit.
+    final split = globalRectOf(buttonContext);
+    final chevron = _chevron.currentContext;
+    final anchor = chevron == null
+        ? split
+        : Rect.fromLTRB(globalRectOf(chevron).left, split.top, split.right, split.bottom);
+    setState(() => _menuOpen = true);
+    final picked = await showYoinDropdownMenu<ElsewhereSite>(
+      context: buttonContext,
+      anchor: anchor,
+      items: [
+        for (final site in ElsewhereSite.values)
+          YoinMenuItem(value: site, label: site.label, checked: site == widget.leadSite),
+      ],
+    );
+    if (!mounted) return;
+    setState(() => _menuOpen = false);
+    if (picked == null) return;
+    widget.onLeadSiteChanged?.call(picked);
+    widget.onOpenUrl(widget.targets.url(picked));
   }
 
   @override
   Widget build(BuildContext context) {
     final strings = NeoDbStrings.of(context);
-    final neoDb = widget.neoDbUrl;
-    _lastDouban = widget.doubanUrl ?? _lastDouban;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SpringReveal(
-          visible: neoDb != null,
-          child: neoDb == null
-              ? null
-              : Padding(
-                  // The gap to the row below is the button's own, so it opens and closes with it.
-                  padding: const EdgeInsets.only(bottom: NeoDbTokens.waysOutGap),
-                  child: SizedBox(
-                    height: NeoDbTokens.openNeoDbHeight,
-                    child: FilledButton(
-                      onPressed: () {
-                        YoinHaptics.click();
-                        widget.onOpenUrl(neoDb);
-                      },
-                      child: Text(strings.voicesOpenNeoDb),
-                    ),
-                  ),
-                ),
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final site = widget.leadSite;
+    return Builder(
+      builder: (buttonContext) => ExpressiveSplitButton(
+        height: NeoDbTokens.elsewhereSplitHeight,
+        // As wide as the site's name: the row it sits in is centred, nothing stretches. 51's sketch
+        // (2026-12-16): the name a pill of its own, the ▾ a small circle beside it.
+        fillLeading: false,
+        detached: true,
+        spacing: NeoDbTokens.elsewhereSplitGap,
+        leadingPadding: NeoDbTokens.elsewhereSplitLeadingPadding,
+        containerColor: scheme.secondaryContainer,
+        contentColor: scheme.onSecondaryContainer,
+        pressedScale: NeoDbTokens.elsewhereSplitPressedScale,
+        leading: Text(
+          site.label,
+          key: const ValueKey('elsewhere-lead'),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.fade,
+          style: text.labelLarge,
         ),
-        LayoutBuilder(
-          builder: (context, constraints) => AnimatedBuilder(
-            animation: Listenable.merge([_doubanShare.animation, _doubanAlpha.animation]),
-            builder: (context, _) {
-              // Douban's share of the row, 0 to 1: its button and its gap grow from nothing.
-              final share = _doubanShare.value.clamp(0.0, 1.0);
-              const gap = NeoDbTokens.waysOutGap;
-              final unit = (constraints.maxWidth - gap - gap * share) / (2 + share);
-              final douban = _lastDouban;
-              return Row(
-                children: [
-                  if (share > 0.001 && douban != null) ...[
-                    SizedBox(
-                      width: unit * share,
-                      child: Opacity(
-                        opacity: _doubanAlpha.value.clamp(0.0, 1.0),
-                        child: _OtherWayOut(label: strings.voicesDouban, onTap: () => widget.onOpenUrl(douban)),
-                      ),
-                    ),
-                    SizedBox(width: gap * share),
-                  ],
-                  SizedBox(
-                    width: unit,
-                    child: _OtherWayOut(label: strings.voicesRym, onTap: () => widget.onOpenUrl(widget.rymUrl)),
-                  ),
-                  const SizedBox(width: gap),
-                  SizedBox(
-                    width: unit,
-                    child: _OtherWayOut(label: strings.voicesAoty, onTap: () => widget.onOpenUrl(widget.aotyUrl)),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
+        onLeadingTap: () {
+          YoinHaptics.click();
+          widget.onOpenUrl(widget.targets.url(site));
+        },
+        // The menu opens upward from the page's foot: the chevron points up (^) until it is open.
+        trailing: ExpandChevron(key: _chevron, expanded: !_menuOpen),
+        trailingChecked: _menuOpen,
+        trailingSemanticLabel: strings.voicesMoreSites,
+        onTrailingTap: () => _openMenu(buttonContext),
+      ),
     );
   }
-}
-
-class _OtherWayOut extends StatelessWidget {
-  const _OtherWayOut({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: NeoDbTokens.otherWayOutHeight,
-    child: FilledButton.tonal(
-      style: FilledButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero),
-      onPressed: () {
-        YoinHaptics.click();
-        onTap();
-      },
-      child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
-    ),
-  );
 }
 
 /// Short voices in two lanes, each laid into the shorter lane (Compose's

@@ -60,6 +60,7 @@ import com.gpo.yoin.ui.home.edit.HomeEditHeaderTitle
 import com.gpo.yoin.ui.home.edit.homeEditHeaderIcon
 import com.gpo.yoin.ui.launch.LaunchSplash
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.coroutineScope
@@ -312,7 +313,7 @@ internal fun HomeGreetingTitle(
 ) {
     val intro = greeting.intro
     val typography = MaterialTheme.typography
-    val titleStyle = (if (compact) typography.headlineSmall else typography.headlineMedium).rounded()
+    val titleStyle = (if (compact) typography.headlineSmall else typography.headlineMedium).rounded(display = true)
     Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
         HomeEditHeaderTitle(
             progress = editProgress,
@@ -489,7 +490,11 @@ internal const val HomeGreetingMaxLines = 2
 
 private val HomeIntroMarkSize = 56.dp
 
-private fun TextStyle.rounded() = copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.Medium)
+/** The rounded Medium cut; [display] for the 24sp+ title (the display optical size). */
+private fun TextStyle.rounded(display: Boolean = false) = copy(
+    fontFamily = if (display) GoogleSansFlexRoundedDisplay else GoogleSansFlexRounded,
+    fontWeight = FontWeight.Medium,
+)
 
 @Preview(showBackground = true, widthDp = 412)
 @Composable

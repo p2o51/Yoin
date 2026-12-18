@@ -130,6 +130,45 @@ final class InboxAudioFiles {
         return nil
     }
 
+    /// [url]'s format by its first bytes (Android InboxAudioFiles.sniff): an MP4 (an .m4a), FLAC, Ogg / Opus, WAV, AIFF,
+    /// ADTS AAC, MP3; nil when they say nothing Yoin keeps, or it can't be read.
+    nonisolated static func sniff(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 64), !head.isEmpty else { return nil }
+        guard let tag = id3Size(head) else { return sniff(head) }
+        // An ID3 tag (a cover can make it large) comes before MP3 frames, and now and then before FLAC or AAC.
+        try? handle.seek(toOffset: tag)
+        guard let after = try? handle.read(upToCount: 64), !after.isEmpty else { return "mp3" }
+        return sniff(after) ?? "mp3"
+    }
+
+    /// The container [head] begins.
+    nonisolated static func sniff(_ head: Data) -> String? {
+        let b = [UInt8](head)
+        func at(_ offset: Int, _ text: String) -> Bool {
+            let t = Array(text.utf8)
+            return b.count >= offset + t.count && Array(b[offset..<offset + t.count]) == t
+        }
+        if at(4, "ftyp") { return "m4a" }
+        if at(0, "fLaC") { return "flac" }
+        if at(0, "OggS") { return at(28, "OpusHead") ? "opus" : "ogg" }
+        if at(0, "RIFF"), at(8, "WAVE") { return "wav" }
+        if at(0, "FORM"), at(8, "AIFF") || at(8, "AIFC") { return "aiff" }
+        if id3Size(head) != nil { return "mp3" }
+        if b.count >= 2, b[0] == 0xFF, b[1] & 0xF0 == 0xF0, b[1] & 0x06 == 0 { return "aac" }
+        if b.count >= 2, b[0] == 0xFF, b[1] & 0xE0 == 0xE0, b[1] & 0x06 != 0 { return "mp3" }
+        return nil
+    }
+
+    /// Where the audio begins after an ID3v2 tag at the start of [head]; nil when there is none.
+    private nonisolated static func id3Size(_ head: Data) -> UInt64? {
+        let b = [UInt8](head)
+        guard b.count >= 10, b[0] == 0x49, b[1] == 0x44, b[2] == 0x33 else { return nil }
+        let size = b[6...9].reduce(UInt64(0)) { ($0 << 7) | UInt64($1 & 0x7F) }
+        return 10 + size + (b[5] & 0x10 != 0 ? 10 : 0)
+    }
+
     /// A file's name without its extension, as a title ("02 晴天.flac" → "02 晴天").
     nonisolated static func title(fromName name: String?) -> String? {
         guard let name else { return nil }
@@ -144,9 +183,9 @@ final class InboxAudioFiles {
     func importFile(_ source: URL, name: String? = nil, appName: String? = nil, move: Bool = false) async -> Imported {
         let shownName = name ?? source.lastPathComponent
         let type = UTType(filenameExtension: source.pathExtension)
-        guard let format = Self.format(name: shownName, type: type) ?? Self.format(name: source.lastPathComponent, type: type)
+        guard let claimed = Self.format(name: shownName, type: type) ?? Self.format(name: source.lastPathComponent, type: type)
         else { return .notAudio }
-        if Self.unsupported.contains(format) {
+        if Self.unsupported.contains(claimed) {
             if move { try? FileManager.default.removeItem(at: source) }
             return .unsupportedFormat
         }
@@ -158,7 +197,8 @@ final class InboxAudioFiles {
             return .tooLarge
         }
         let stem = newStem()
-        let fileName = "\(stem).\(format)"
+        var format = claimed
+        var fileName = "\(stem).\(format)"
         let fm = FileManager.default
         do {
             try prepareDirectory()
@@ -166,6 +206,20 @@ final class InboxAudioFiles {
             if move { try fm.moveItem(at: source, to: target) } else { try fm.copyItem(at: source, to: target) }
         } catch {
             return .failed
+        }
+        // The bytes have the last word (YOI-97): AVFoundation opens a file by its extension, so an .m4a shared under
+        // another name or type ("voice.aac", a nameless "public.mp3") must be kept as the .m4a it is to play.
+        if let sniffed = Self.sniff(directory.appendingPathComponent(fileName)), sniffed != format {
+            if Self.unsupported.contains(sniffed) {
+                try? fm.removeItem(at: directory.appendingPathComponent(fileName))
+                return .unsupportedFormat
+            }
+            let renamed = "\(stem).\(sniffed)"
+            if (try? fm.moveItem(at: directory.appendingPathComponent(fileName),
+                                 to: directory.appendingPathComponent(renamed))) != nil {
+                format = sniffed
+                fileName = renamed
+            }
         }
         let copy = directory.appendingPathComponent(fileName)
         let bytes = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? size

@@ -247,7 +247,9 @@ Future<void> showShareTargetMenu(
 
 /// A shareable surface: a tap shares, a hold opens Copy link / Open in browser
 /// at the press (Android Modifier.shareTarget); screen readers get the two as
-/// custom actions.
+/// custom actions. [url] null: no menu (nothing to copy yet); [onShare] null:
+/// no tap. The widget stays the same either way, so what it wraps keeps its
+/// state as a tile fills in.
 class ShareTarget extends StatelessWidget {
   const ShareTarget({
     super.key,
@@ -258,40 +260,40 @@ class ShareTarget extends StatelessWidget {
     required this.child,
   });
 
-  final String url;
+  final String? url;
   final ShareElsewhereActions actions;
-  final VoidCallback onShare;
+  final VoidCallback? onShare;
   final BorderRadius borderRadius;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final strings = ShareElsewhereStrings.of(context);
+    final url = this.url;
+    final onShare = this.onShare;
     return Semantics(
-      customSemanticsActions: {
-        CustomSemanticsAction(label: strings.copyLink): () => actions.onCopy(url),
-        CustomSemanticsAction(label: strings.openWeb): () => actions.onOpen(url),
-      },
+      customSemanticsActions: url == null
+          ? null
+          : {
+              CustomSemanticsAction(label: strings.copyLink): () => actions.onCopy(url),
+              CustomSemanticsAction(label: strings.openWeb): () => actions.onOpen(url),
+            },
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: borderRadius,
-          onTap: () {
-            YoinHaptics.contextClick();
-            onShare();
-          },
-          onLongPress: () => showShareTargetMenu(
-            context,
-            anchor: globalRectOf(context),
-            url: url,
-            actions: actions,
-          ),
-          onSecondaryTap: () => showShareTargetMenu(
-            context,
-            anchor: globalRectOf(context),
-            url: url,
-            actions: actions,
-          ),
+          onTap: onShare == null
+              ? null
+              : () {
+                  YoinHaptics.contextClick();
+                  onShare();
+                },
+          onLongPress: url == null
+              ? null
+              : () => showShareTargetMenu(context, anchor: globalRectOf(context), url: url, actions: actions),
+          onSecondaryTap: url == null
+              ? null
+              : () => showShareTargetMenu(context, anchor: globalRectOf(context), url: url, actions: actions),
           child: child,
         ),
       ),

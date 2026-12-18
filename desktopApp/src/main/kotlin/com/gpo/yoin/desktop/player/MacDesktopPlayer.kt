@@ -50,11 +50,16 @@ fun interface Cancellable {
  * plays or the user does something else.
  *
  * Thread-safe: public calls and native events serialize on one lock; native calls never block.
+ *
+ * Not only the Mac's: on Windows and Linux the same queue logic drives libVLC ([VlcDesktopPlayer] over
+ * [VlcPlayerNative], which plays the AV engine's part), so both platforms keep one set of queue rules.
  */
 class MacDesktopPlayer(
     private val native: MacPlayerNative,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
+    /** Which Subsonic files the engine decodes as they are (the rest are transcoded, [MacStreams.plan]): AVFoundation's here. */
+    private val playable: (suffix: String?, contentType: String?) -> Boolean = MacStreams::avPlayable,
     /** Runs a block after a delay on another thread (the reconnect retries); tests run it by hand. */
     private val schedule: (delayMs: Long, block: () -> Unit) -> Cancellable = { d, b -> scheduleOnTimer(d, b) },
 ) : DesktopPlayer {
@@ -88,17 +93,47 @@ class MacDesktopPlayer(
     private var released = false
     private var nowPlaying: NowPlayingSnapshot? = null
     private var quality: StreamQuality = StreamQuality.Original
+    /** Songs kept on this computer, played from their file ([LocalAudio]); null = always the stream. */
+    private var localAudio: LocalAudio? = null
     private var replayGainMode: ReplayGainMode = ReplayGainMode.DEFAULT
     /** The gain table last sent to the AV engine (sent again only when it changes). */
     private var sentGains: Map<String, Float>? = null
     private val _notices = MutableSharedFlow<PlayerNotice>(extraBufferCapacity = 16)
     override val notices: Flow<PlayerNotice> = _notices.asSharedFlow()
 
+    @Volatile
+    private var remoteHandler: ((RemoteCommand, Long) -> Boolean)? = null
+
+    override fun interceptRemoteCommands(handler: ((command: RemoteCommand, positionMs: Long) -> Boolean)?) {
+        remoteHandler = handler
+    }
+
     /** Songs in a row that couldn't be played. */
     private var failures = 0
 
-    /** Entries ahead that failed while preloading (entry id → a network failure): handled once they're reached. */
-    private val failedAhead = HashMap<Long, Boolean>()
+    /** The current song was loaded again after MusicKit dropped its request ([superseded]); until the next one. */
+    private var supersededReloaded = false
+
+    /**
+     * The entry (id) the last skip inside the loaded segment asked the engine for, until the engine reports it
+     * (YOI-138); null when settled. Until then the engine's state for any other item is from before the skip (a tick
+     * already on its way, an older request MusicKit is still finishing) and is dropped: it would move the queue index
+     * back, and next / previous clicked meanwhile would step from the wrong song. The user's last click wins.
+     */
+    private var skipTarget: Long? = null
+    private var skipAt = 0L
+
+    /** The skip was asked for again once ([SKIP_SETTLE_MS] passed with the engine elsewhere). */
+    private var skipRetried = false
+
+    /**
+     * Where an engine's failures are written: stderr, which the app copies into its log (CrashLog, redacted), so a
+     * "Can't play" toast always leaves the reason behind. The native engines' own stderr doesn't reach that log.
+     */
+    internal var log: (String) -> Unit = { System.err.println(it) }
+
+    /** Entries ahead that failed while preloading (entry id → the engine's message): handled once they're reached. */
+    private val failedAhead = HashMap<Long, String>()
     private var retry: Cancellable? = null
     private var retryAttempt = 0
 
@@ -126,6 +161,7 @@ class MacDesktopPlayer(
 
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
         failures = 0
+        supersededReloaded = false
         if (queue.isEmpty()) {
             cancelRetry()
             stopEngine()
@@ -235,7 +271,7 @@ class MacDesktopPlayer(
             // Gapless: what follows the song is rewritten in place for the new order (nothing for repeat one, which
             // the engine plays again by itself); an unchanged next song keeps what it preloaded.
             val end = if (mode.repeatOne) index + 1 else runEnd(_state.value.queue, index, seg.engine)
-            native.replaceAfter(seg.engine, engineCurrent + 1, (index + 1 until end).map { itemFor(_state.value.queue[it]) })
+            native.replaceAfter(seg.engine, engineCurrent + 1, (index + 1 until end).map { sentItem(_state.value.queue[it]) })
             segment = Segment(seg.engine, start = index, end = end, base = index - engineCurrent)
         } else {
             // A segment that already refused an edit: end after this track, and go on from there.
@@ -249,6 +285,10 @@ class MacDesktopPlayer(
         this.quality = quality
     }
 
+    override fun setLocalAudio(local: LocalAudio?) = locked {
+        localAudio = local
+    }
+
     /** Volume leveling: the new gains go to the AV engine now, so the song playing and the preloaded ones follow. */
     override fun setReplayGainMode(mode: ReplayGainMode) = locked {
         replayGainMode = mode
@@ -260,7 +300,18 @@ class MacDesktopPlayer(
      * when it changed. Keyed by song id, so it holds whatever the engine has or will be given from this queue.
      */
     private fun sendGains() {
-        val table = ReplayGainRules.table(pq.tracks, replayGainMode)
+        val byId = ReplayGainRules.table(pq.tracks, replayGainMode)
+        // A song played from its file is looked up by the file's URI (no `id` on it): the same gain under that key.
+        val local = localAudio
+        val table = if (local == null || byId.isEmpty()) {
+            byId
+        } else {
+            byId + pq.tracks.mapNotNull { t ->
+                val v = byId[t.id] ?: return@mapNotNull null
+                if (engineFor(t) != MacEngine.AV) return@mapNotNull null
+                itemFor(t).takeUnless { it.startsWith("http", ignoreCase = true) }?.let { it to v }
+            }
+        }
         if (table == sentGains) return
         sentGains = table
         native.setGains(table)
@@ -359,7 +410,7 @@ class MacDesktopPlayer(
         val seg = segment ?: return
         if (finished || at > seg.end || at < seg.start) return
         if (!mode.repeatOne && !seg.sealed && tracks.all { engineFor(it) == seg.engine }) {
-            native.insert(seg.engine, at - seg.base, tracks.map { itemFor(it) })
+            native.insert(seg.engine, at - seg.base, tracks.map { sentItem(it) })
             segment = seg.copy(end = seg.end + tracks.size)
         } else if (at < seg.end) {
             native.remove(seg.engine, at - seg.base, seg.end - at)
@@ -392,8 +443,15 @@ class MacDesktopPlayer(
     override fun skipToIndex(index: Int) = locked {
         val s = _state.value
         if (index !in s.queue.indices) return@locked
+        supersededReloaded = false
         val seg = segment
         if (seg != null && !finished && !s.reconnecting && index in seg.start until seg.end) {
+            if (skipTarget != null) {
+                log("[MacPlayer] ${seg.engine} skip to $index before the last one settled (now at ${s.index})")
+            }
+            skipTarget = pq.entries[index].id
+            skipAt = clock()
+            skipRetried = false
             native.skipTo(seg.engine, index - seg.base)
             watchIndex = -1
             setState {
@@ -415,6 +473,7 @@ class MacDesktopPlayer(
         val track = queue[index]
         generation++
         finished = false
+        skipTarget = null
         failedAhead.clear()
         watchIndex = -1
         val seg = segmentAround(queue, index, single = mode.repeatOne)
@@ -431,7 +490,8 @@ class MacDesktopPlayer(
         }
         segment?.takeIf { it.engine != seg.engine }?.let { native.stop(it.engine) }
         segment = seg
-        val items = (seg.start until seg.end).map { itemFor(queue[it]) }
+        sentItems.clear()
+        val items = (seg.start until seg.end).map { sentItem(queue[it]) }
         if (seg.engine == MacEngine.AV) {
             native.setVolume(MacEngine.AV, volume)
             // Before the items: each one gets its gain as it is made.
@@ -452,13 +512,14 @@ class MacDesktopPlayer(
     private fun stopEngine() {
         segment?.let { native.stop(it.engine) }
         segment = null
+        skipTarget = null
         generation++
     }
 
     private fun onEvent(event: MacPlayerEvent) = locked {
         if (released) return@locked
         when (event) {
-            is MacPlayerEvent.Remote -> when (event.command) {
+            is MacPlayerEvent.Remote -> if (remoteHandler?.invoke(event.command, event.positionMs) != true) when (event.command) {
                 RemoteCommand.PLAY -> resume()
                 RemoteCommand.PAUSE -> pause()
                 RemoteCommand.TOGGLE -> togglePlayPause()
@@ -472,10 +533,11 @@ class MacDesktopPlayer(
                 val queue = _state.value.queue
                 val index = if (event.index >= 0) seg.base + event.index else _state.value.index
                 if (index !in queue.indices || index !in seg.start until seg.end) return@locked
+                if (beforeSkip(seg, index)) return@locked
                 // A song that failed while it was preloading, now reached: deal with it as the current one.
-                failedAhead.remove(pq.entries.getOrNull(index)?.id)?.let { network ->
+                failedAhead.remove(pq.entries.getOrNull(index)?.id)?.let { message ->
                     setState { it.copy(index = index) }
-                    failCurrent("item failed", network)
+                    failCurrent(message)
                     return@locked
                 }
                 if (watchStalled(seg.engine, index, event.playing, event.positionMs)) {
@@ -485,6 +547,7 @@ class MacDesktopPlayer(
                 }
                 if (event.playing && event.positionMs >= PLAYED_MS && index == _state.value.index) {
                     failures = 0
+                    supersededReloaded = false
                     if (_state.value.reconnecting && event.positionMs > _state.value.positionMs) {
                         retryAttempt = 0
                         setState { it.copy(reconnecting = false) }
@@ -504,6 +567,11 @@ class MacDesktopPlayer(
             }
             is MacPlayerEvent.Ended -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
+                if (skipTarget != null && clock() - skipAt < SKIP_SETTLE_MS) {
+                    // The song before the skip ran out as the skip went in: the skip decides where to go.
+                    log("[MacPlayer] ${event.engine} ended while a skip to ${_state.value.index} was settling: ignored")
+                    return@locked
+                }
                 val size = _state.value.queue.size
                 val before = _state.value.index
                 fun again(index: Int) {
@@ -540,27 +608,42 @@ class MacDesktopPlayer(
                 if (!finished && pq.index in seg.start until seg.end) segment = seg.copy(end = pq.index + 1, sealed = true)
             }
             is MacPlayerEvent.Error -> {
-                val seg = current(event.engine, event.generation) ?: return@locked
-                if (finished) return@locked
-                val failed = if (event.index >= 0) seg.base + event.index else _state.value.index
-                if (failed != _state.value.index) {
-                    // A song ahead failed while it was preloading: dealt with when it's reached.
-                    pq.entries.getOrNull(failed)?.let { failedAhead[it.id] = event.network }
+                val seg = current(event.engine, event.generation)
+                if (seg == null || finished) {
+                    log("[MacPlayer] ${event.engine} error (ignored: ${if (seg == null) "stale queue ${event.generation}" else "finished"}): ${event.message}")
                     return@locked
                 }
-                failCurrent(event.message, event.network)
+                val failed = if (event.index >= 0) seg.base + event.index else _state.value.index
+                if (event.superseded) {
+                    superseded(failed, event.message)
+                    return@locked
+                }
+                if (failed != _state.value.index) {
+                    // A song ahead failed while it was preloading: dealt with when it's reached.
+                    log("[MacPlayer] ${event.engine} error ahead at ${failed} (${who(_state.value.queue.getOrNull(failed))}): ${event.message}")
+                    pq.entries.getOrNull(failed)?.let { failedAhead[it.id] = event.message }
+                    return@locked
+                }
+                failCurrent(event.message)
             }
         }
     }
 
     /**
      * The current song failed. A network failure waits and loads it again ([reconnect]); anything else skips to the
-     * next song with a notice, or stops after [MAX_FAILURES_IN_A_ROW] in a row (or with nothing left to play).
+     * next song with a notice, or stops after [MAX_FAILURES_IN_A_ROW] in a row (or with nothing left to play). A
+     * song the account's content restrictions held back says so in its notice. [message] is the engine's
+     * ([MacPlayerEvent.Error.message], its prefixes included).
      */
-    private fun failCurrent(message: String, network: Boolean) {
+    private fun failCurrent(message: String) {
+        val network = message.startsWith(MacPlayerEvent.NETWORK_PREFIX)
+        val restricted = message.startsWith(MacPlayerEvent.RESTRICTED_PREFIX)
+        val unavailableIn = MacPlayerEvent.unavailableIn(message)
         val s = _state.value
         val track = s.current ?: return
+        val what = "[MacPlayer] ${segment?.engine} can't play ${s.index} (${who(track)}): $message"
         if (network) {
+            log("$what — network: reconnecting")
             reconnect(s.positionMs)
             return
         }
@@ -571,6 +654,7 @@ class MacDesktopPlayer(
             else -> -1
         }
         if (failures >= MAX_FAILURES_IN_A_ROW || next < 0) {
+            log("$what — stopped ($failures in a row, ${s.queue.size} in the queue)")
             val count = failures
             failures = 0
             cancelRetry()
@@ -581,12 +665,75 @@ class MacDesktopPlayer(
                 )
             }
             syncNowPlaying()
-            _notices.tryEmit(PlayerNotice.Stopped(track, count))
+            _notices.tryEmit(PlayerNotice.Stopped(track, count, restricted, unavailableIn))
             return
         }
-        _notices.tryEmit(PlayerNotice.Skipped(track))
+        log("$what — skipped to $next")
+        _notices.tryEmit(PlayerNotice.Skipped(track, restricted, unavailableIn))
         load(next, 0, autoplay = true)
     }
+
+    /**
+     * MusicKit dropped the request for song [index] because another queue request replaced it (next / previous
+     * clicked fast: "Queue was interrupted by another queue"). The song is fine, so nothing is skipped and nothing is
+     * said: the user's latest request wins. A request for another song than the current one is just stale. If it was
+     * the current song's, nothing may be playing now: it loads once more; dropped again, the player waits paused.
+     */
+    private fun superseded(index: Int, message: String) {
+        val s = _state.value
+        val what = "[MacPlayer] ${segment?.engine} request for $index (${who(s.queue.getOrNull(index))}) superseded: $message"
+        when {
+            index != s.index || s.reconnecting -> log("$what — ignored (now at ${s.index})")
+            supersededReloaded -> {
+                log("$what — again: paused")
+                setState { it.copy(isPlaying = false, positionSampledAtMs = clock()) }
+                syncNowPlaying()
+            }
+            else -> {
+                log("$what — loading it again")
+                supersededReloaded = true
+                load(index, s.positionMs, autoplay = s.isPlaying)
+            }
+        }
+    }
+
+    /**
+     * Whether a state the engine sent for queue item [index] comes from before the last skip ([skipTarget]) and is to
+     * be dropped. The skip settles when the engine reports its target. An engine still elsewhere after
+     * [SKIP_SETTLE_MS] is asked once more for the target; still elsewhere after that, the player follows the engine
+     * (what it plays is what the user hears).
+     */
+    private fun beforeSkip(seg: Segment, index: Int): Boolean {
+        val target = skipTarget ?: return false
+        val at = pq.entries.indexOfFirst { it.id == target }
+        if (at == index || at !in seg.start until seg.end) {
+            // Reached (or the target left the loaded run through a queue edit: the engine's word goes).
+            skipTarget = null
+            return false
+        }
+        if (clock() - skipAt < SKIP_SETTLE_MS) return true
+        val queue = _state.value.queue
+        if (!skipRetried) {
+            log(
+                "[MacPlayer] ${seg.engine} still at $index (${who(queue.getOrNull(index))}) " +
+                    "after a skip to $at (${who(queue.getOrNull(at))}): asking again"
+            )
+            skipRetried = true
+            skipAt = clock()
+            native.skipTo(seg.engine, at - seg.base)
+            return true
+        }
+        log(
+            "[MacPlayer] ${seg.engine} stayed at $index (${who(queue.getOrNull(index))}) " +
+                "after a skip to $at, asked twice: following it"
+        )
+        skipTarget = null
+        return false
+    }
+
+    /** A track for a log line: its source, id and title (never its stream URL, which carries credentials). */
+    private fun who(track: DesktopTrack?): String =
+        track?.let { "${it.source} ${it.id} \"${it.title}\"" } ?: "?"
 
     /**
      * The stream of the current song dropped at [positionMs] (or stalled there): stop the engine, say so once, and load
@@ -703,7 +850,29 @@ class MacDesktopPlayer(
     private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
 
     /** [track]'s engine item at the quality chosen now. */
-    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality)
+    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality, playable, localAudio)
+
+    /** The item each AV song was last given to the engine as (by its stream URL): what Sing binds its vocal to. */
+    private val sentItems = HashMap<String, String>()
+
+    /** [itemFor], for an item that goes to the engine now (remembered for [currentAvItem]). */
+    private fun sentItem(track: DesktopTrack): String = itemFor(track).also { item ->
+        if (engineFor(track) == MacEngine.AV) track.streamUrl?.let { url -> sentItems[url] = item }
+    }
+
+    /** The song the AV engine plays: [item] is the URL it was given (a stream, or a file kept on this computer). */
+    data class AvItem(val track: DesktopTrack, val item: String)
+
+    /** The current song when the AV engine plays it (Sing, `player/sing/`); null for MusicKit, or nothing loaded. */
+    fun currentAvItem(): AvItem? = locked {
+        val seg = segment ?: return@locked null
+        if (seg.engine != MacEngine.AV || released) return@locked null
+        val s = _state.value
+        if (s.index !in seg.start until seg.end) return@locked null
+        val track = s.queue.getOrNull(s.index) ?: return@locked null
+        val item = track.streamUrl?.let(sentItems::get) ?: return@locked null
+        AvItem(track, item)
+    }
 
     internal companion object {
         const val RESTART_THRESHOLD_MS = 3_000L
@@ -720,10 +889,21 @@ class MacDesktopPlayer(
             DesktopSource.SPOTIFY_CONNECT -> null
         }
 
-        /** What the engine gets for [track]: the Apple Music id, or the stream URL at [quality] ([MacStreams]). */
-        fun itemFor(track: DesktopTrack, quality: StreamQuality = StreamQuality.Original): String = when (engineFor(track)) {
+        /**
+         * What the engine gets for [track]: the Apple Music id, or the stream URL at [quality] ([MacStreams]) — or the
+         * song's file when [local] keeps it (a download, the audio cache).
+         */
+        fun itemFor(
+            track: DesktopTrack,
+            quality: StreamQuality = StreamQuality.Original,
+            playable: (suffix: String?, contentType: String?) -> Boolean = MacStreams::avPlayable,
+            local: LocalAudio? = null,
+        ): String = when (engineFor(track)) {
             MacEngine.MUSIC_KIT -> track.id
-            MacEngine.AV -> MacStreams.streamUrl(track, quality)!!
+            MacEngine.AV -> {
+                val url = MacStreams.streamUrl(track, quality, playable)!!
+                local?.let { runCatching { it.localUri(track, url, playable) }.getOrNull() } ?: url
+            }
             null -> error("unplayable")
         }
 
@@ -732,6 +912,12 @@ class MacDesktopPlayer(
 
         /** A song counts as playing (the run of failures ends, a reconnect is over) once it is this far in. */
         const val PLAYED_MS = 1_000L
+
+        /**
+         * How long after a skip the engine may still report the item before it (YOI-138: MusicKit takes a moment to
+         * prepare the song, and a newer click may interrupt an older request it is finishing) before it is asked again.
+         */
+        const val SKIP_SETTLE_MS = 3_000L
 
         /** "Playing" without moving for this long is a stall (a dead connection), not buffering. */
         const val STALL_MS = 15_000L

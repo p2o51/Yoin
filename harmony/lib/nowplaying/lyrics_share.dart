@@ -131,6 +131,11 @@ TextStyle shareWeight(TextStyle style, int weight) => style.merge(
 TextStyle shareHeroStyle(double size, [double height = 1.3, int weight = 600]) =>
     gsf(size, weight: weight, height: height, round: 100);
 
+/// [shareHeroStyle] for a title (the Poster lead, About's song title): 24 and up at the display optical size
+/// (D2, Android lyricHeroStyle → GoogleSansFlexRoundedDisplay).
+TextStyle shareHeroTitleStyle(double size, [double height = 1.3]) =>
+    gsf(size, weight: 600, height: height, round: 100, display: true);
+
 /// A cover as the image draws it: the decoded cover once it is in memory (the
 /// sheet precaches it, so an export never catches it loading); a quiet tile of
 /// [tint] without one.

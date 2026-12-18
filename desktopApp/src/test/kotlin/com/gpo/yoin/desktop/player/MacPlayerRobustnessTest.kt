@@ -164,6 +164,315 @@ class MacPlayerRobustnessTest {
         assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(nd("b"))), notices)
     }
 
+    // ------------------------------------------------------------------ failures are logged
+
+    @Test
+    fun anAppleMusicSingleThatCantPlayStopsAndLogsWhy() {
+        // A single's cover clicked: a one-song queue; MusicKit can't find the song.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1440000001")), 0)
+        native.emit(
+            MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), 0, "Apple Music song 1440000001 not found (catalog, storefront us)"),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1440000001"), 1)), notices)
+        assertEquals(1, lines.size, lines.toString())
+        val line = lines.single()
+        assertTrue("MUSIC_KIT can't play 0 (APPLE_MUSIC 1440000001 \"AM 1440000001\")" in line, line)
+        assertTrue("not found (catalog, storefront us)" in line, line)
+        assertTrue("stopped" in line, line)
+    }
+
+    @Test
+    fun aSongTheAccountsContentRestrictionsBlockSaysSo() {
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1440000001")), 0)
+        native.emit(
+            MacPlayerEvent.Error(
+                MacEngine.MUSIC_KIT, gen(), 0,
+                "${MacPlayerEvent.RESTRICTED_PREFIX}prepareToPlay: NSError ICErrorDomain 3082 [song 1440000001 explicit, storefront jp]",
+            ),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1440000001"), 1, restricted = true)), notices)
+        assertTrue("restricted: prepareToPlay" in lines.single() && "explicit" in lines.single(), lines.toString())
+    }
+
+    @Test
+    fun aSongMissingFromTheStorefrontsCatalogNamesTheRegion() {
+        // Build 4242's log: the library single's catalog id answered 404 in the jp storefront.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("1824309845")), 0)
+        native.emit(
+            MacPlayerEvent.Error(
+                MacEngine.MUSIC_KIT, gen(), 0,
+                "unavailable(jp): Apple Music song 1824309845 isn't in the jp catalog (404, no equivalent)",
+            ),
+        )
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Stopped(am("1824309845"), 1, unavailableIn = "jp")), notices)
+        assertTrue("unavailable(jp)" in lines.single() && "1824309845" in lines.single(), lines.toString())
+    }
+
+    @Test
+    fun onlyTheUnavailablePrefixNamesARegion() {
+        assertEquals("jp", MacPlayerEvent.unavailableIn("unavailable(jp): x"))
+        assertNull(MacPlayerEvent.unavailableIn("resolve: unavailable(jp): x"))
+        assertNull(MacPlayerEvent.unavailableIn("Apple Music song 1 not found (library)"))
+    }
+
+    @Test
+    fun aRestrictedSongAheadIsSkippedSayingSoWhenReached() {
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        native.emit(MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), 1, "${MacPlayerEvent.RESTRICTED_PREFIX}play: 3082"))
+        native.emit(MacPlayerEvent.State(MacEngine.MUSIC_KIT, gen(), true, 1, 0, null, "b"))
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(am("b"), restricted = true)), notices)
+        assertEquals(2, s.index)
+    }
+
+    // ------------------------------------------------------------------ requests MusicKit dropped for newer ones
+
+    private fun mkError(index: Int, message: String) =
+        native.emit(MacPlayerEvent.Error(MacEngine.MUSIC_KIT, gen(), index, message))
+
+    private fun interrupted(step: String) =
+        "${MacPlayerEvent.SUPERSEDED_PREFIX}$step: NSError: Error Domain=MPMusicPlayerControllerErrorDomain Code=2 " +
+            "\"Queue was interrupted by another queue\" [song 6823102258, storefront jp]"
+
+    @Test
+    fun aRequestMusicKitDroppedForANewerOneIsNotASongThatCantPlay() {
+        // YOI-138: next and previous clicked fast; MusicKit failed the older request ("Queue was interrupted by another
+        // queue", MPMusicPlayerControllerErrorDomain 2) for song 0 while the player was already on song 1.
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        player.next()
+        mkError(0, interrupted("prepareToPlay"))
+        player.previous()
+        val queues = native.queues.size
+        native.emit(MacPlayerEvent.State(MacEngine.MUSIC_KIT, gen(), true, 0, 0, null, "a"))
+        assertEquals(0, s.index, "the latest click wins: no skip")
+        assertTrue(s.isPlaying)
+        assertNull(s.error)
+        assertEquals(queues, native.queues.size, "nothing loads again")
+        assertTrue(notices.isEmpty(), notices.toString())
+        assertTrue(lines.none { "can't play" in it }, lines.toString())
+    }
+
+    @Test
+    fun theLatestRequestDroppedLoadsItsSongAgainOnce() {
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        player.next()
+        val queues = native.queues.size
+        mkError(1, interrupted("next"))
+        assertEquals(queues + 1, native.queues.size, "song 1 asked for again")
+        assertEquals(1, native.lastQueue.start)
+        assertTrue(native.lastQueue.autoplay)
+        assertEquals(1, s.index)
+        assertTrue(s.isPlaying)
+        // Dropped again: not retried forever, and still no skip or notice.
+        mkError(1, interrupted("prepareToPlay"))
+        assertEquals(queues + 1, native.queues.size)
+        assertEquals(1, s.index)
+        assertFalse(s.isPlaying)
+        assertTrue(notices.isEmpty(), notices.toString())
+        // A song that really can't play still says why.
+        mkError(1, "unavailable(jp): Apple Music song b isn't in the jp catalog (404, no equivalent)")
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(am("b"), unavailableIn = "jp")), notices)
+        assertEquals(2, s.index)
+    }
+
+    @Test
+    fun aNewClickMayRetryADroppedRequestAgain() {
+        player.play(listOf(am("a"), am("b"), am("c")), 0)
+        player.next()
+        mkError(1, interrupted("next"))
+        mkError(1, interrupted("next"))
+        player.next()
+        val queues = native.queues.size
+        mkError(2, interrupted("skip"))
+        assertEquals(queues + 1, native.queues.size, "the user's new request gets its own retry")
+        assertEquals(2, native.lastQueue.start)
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
+    // ------------------------------------------------------------------ next / previous fast: the last click wins
+
+    /** "BREAK EVEN - EP", in order; the test starts on "Super in Love" with repeat all on (the YOI-138 retest). */
+    private val ep = listOf("Pop", "Super in Love", "More", "You're Under Arrest").mapIndexed { i, title ->
+        DesktopTrack(
+            id = "68231022${50 + i}",
+            source = DesktopSource.APPLE_MUSIC,
+            title = title,
+            artist = "ILLIT",
+            album = "BREAK EVEN - EP",
+            durationMs = 180_000
+        )
+    }
+
+    /** MusicKit's state tick, as it arrives at the JVM: possibly late, about an item from before the last click. */
+    private fun mkState(index: Int, pos: Long, playing: Boolean = true) =
+        native.emit(MacPlayerEvent.State(MacEngine.MUSIC_KIT, gen(), playing, index, pos, 180_000, ep[index].id))
+
+    private fun skips() = native.calls.filter { it.startsWith("skipTo(") || it.startsWith("seek(") }
+
+    @Test
+    fun nextPreviousNextClickedFastEndsOnTheLastClickEvenWithLateAndOutOfOrderStates() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(ep, 1)
+        mkState(1, 4_000) // 0:04 into "Super in Love", as in the retest
+        val shown = mutableListOf<String>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            player.state.collect { st -> st.current?.title?.let { if (shown.lastOrNull() != it) shown += it } }
+        }
+        val queues = native.queues.size
+
+        player.next()
+        // MusicKit is still on "Super in Love" (its skip is in flight): a tick from before the click arrives.
+        mkState(1, 4_500)
+        assertEquals(2, s.index, "a tick from before the click doesn't move the queue back")
+        player.previous()
+        // Its first request lands only now, after the second click: "More", then "Super in Love" again.
+        mkState(2, 100)
+        mkState(1, 100)
+        assertEquals(1, s.index)
+        player.next()
+        mkState(1, 0)
+        mkState(1, 300)
+        // The song before ran out as the click went in: the click decides where to go, not the end.
+        native.emit(MacPlayerEvent.Ended(MacEngine.MUSIC_KIT, gen()))
+        assertEquals(2, s.index)
+        // The engine gets there.
+        now += 800
+        mkState(2, 400)
+        now += 500
+        mkState(2, 900)
+
+        assertEquals("More", s.current?.title, "the last click wins")
+        assertTrue(s.isPlaying)
+        assertEquals(400L + 500, s.positionMs)
+        assertEquals(
+            listOf("skipTo(MUSIC_KIT,2)", "skipTo(MUSIC_KIT,1)", "skipTo(MUSIC_KIT,2)"),
+            skips(),
+            "steps from each click's own target"
+        )
+        assertEquals(listOf("Super in Love", "More", "Super in Love", "More"), shown, "no song in between, no flicker")
+        assertEquals(queues, native.queues.size, "nothing reloaded")
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
+    @Test
+    fun anEngineThatSettlesOnTheWrongSongIsAskedOnceMoreThenFollowed() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(ep, 1)
+        mkState(1, 1_000)
+        player.next()
+        player.previous()
+        player.next()
+        // MusicKit ends up back on "Super in Love" (an older request finished last). Within the settle time: held.
+        mkState(1, 0)
+        now += MacDesktopPlayer.SKIP_SETTLE_MS - 1
+        mkState(1, 500)
+        assertEquals(2, s.index)
+        assertEquals(3, skips().size)
+        // Still there after it: the JVM asks for the last click's song again, once.
+        now += 2
+        mkState(1, 600)
+        assertEquals(2, s.index)
+        assertEquals("skipTo(MUSIC_KIT,2)", skips().last())
+        assertEquals(4, skips().size)
+        mkState(2, 0)
+        assertEquals("More", s.current?.title)
+        // A skip that is never done isn't held forever: after asking twice the player shows what the engine plays.
+        player.next()
+        now += MacDesktopPlayer.SKIP_SETTLE_MS
+        mkState(2, 3_000)
+        assertEquals(3, s.index)
+        assertEquals("skipTo(MUSIC_KIT,3)", skips().last())
+        now += MacDesktopPlayer.SKIP_SETTLE_MS
+        mkState(2, 6_000)
+        assertEquals(2, s.index)
+        assertEquals(6, skips().size, "no third request")
+    }
+
+    @Test
+    fun nextPreviousNextAcrossTheWrapOfRepeatAllEndsOnTheLastClick() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(ep, 3)
+        mkState(3, 4_000) // 0:04 into the last song
+        val shown = mutableListOf<String>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            player.state.collect { st -> st.current?.title?.let { if (shown.lastOrNull() != it) shown += it } }
+        }
+        val queues = native.queues.size
+
+        player.next() // wraps to "Pop"
+        mkState(3, 4_500) // a tick from before the click
+        assertEquals(0, s.index)
+        player.previous() // wraps back to the last song
+        mkState(0, 50) // the first request lands only now
+        assertEquals(3, s.index, "a late state for the click before doesn't win")
+        player.next()
+        // The middle request lands last; the song before also runs out as the click goes in.
+        mkState(3, 0)
+        native.emit(MacPlayerEvent.Ended(MacEngine.MUSIC_KIT, gen()))
+        assertEquals(0, s.index)
+        now += 700
+        mkState(0, 300)
+
+        assertEquals("Pop", s.current?.title, "the last click wins across the wrap")
+        assertEquals(
+            listOf("skipTo(MUSIC_KIT,0)", "skipTo(MUSIC_KIT,3)", "skipTo(MUSIC_KIT,0)"),
+            skips(),
+            "each click steps from the one before, wrapping in the loaded queue"
+        )
+        assertEquals(listOf("You're Under Arrest", "Pop", "You're Under Arrest", "Pop"), shown, "no flicker")
+        assertEquals(queues, native.queues.size, "nothing reloaded")
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
+    @Test
+    fun theLastClickWinsOnTheAvEngineToo() {
+        val songs = listOf(nd("a"), nd("b"), nd("c"), nd("d"))
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(songs, 1)
+        state(1, 4_000)
+        val queues = native.queues.size
+
+        player.next()
+        state(1, 4_500) // from before the click
+        player.previous()
+        state(2, 10) // the first click, reported late
+        player.next()
+        state(1, 20) // the second click, reported late
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(2, s.index)
+        now += 300
+        state(2, 300)
+
+        assertEquals("c", s.current?.id)
+        assertEquals(listOf("skipTo(AV,2)", "skipTo(AV,1)", "skipTo(AV,2)"), skips())
+        assertEquals(queues, native.queues.size, "nothing reloaded")
+        assertTrue(notices.isEmpty(), notices.toString())
+    }
+
+    @Test
+    fun skippedAheadAndStaleFailuresAreLoggedWithoutStreamUrls() {
+        val lines = mutableListOf<String>()
+        player.log = { lines += it }
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
+        val first = gen()
+        error(1, "AVFoundationErrorDomain -11828") // b, while preloading
+        error(0) // a, now
+        assertEquals(listOf<PlayerNotice>(PlayerNotice.Skipped(nd("a"))), notices)
+        native.emit(MacPlayerEvent.Error(MacEngine.AV, first, 0, "late")) // the old queue's
+        assertEquals(3, lines.size, lines.toString())
+        assertTrue("error ahead at 1 (SUBSONIC b \"ND b\"): AVFoundationErrorDomain -11828" in lines[0], lines[0])
+        assertTrue("can't play 0 (SUBSONIC a \"ND a\")" in lines[1] && "skipped to 1" in lines[1], lines[1])
+        assertTrue("ignored: stale queue $first" in lines[2], lines[2])
+        assertTrue(lines.none { "stream.view" in it || "salt" in it }, lines.toString())
+    }
+
     // ------------------------------------------------------------------ network loss
 
     @Test

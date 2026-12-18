@@ -42,6 +42,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.source.applemusic.AppleMusicNameRegion
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.LocalSettingsRowShape
 import com.gpo.yoin.ui.settings.SettingsGroup
@@ -130,7 +131,7 @@ fun AppleMusicNameRegionContent(
             text = stringResource(R.string.settings_apple_names_foot),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp).seamFade(),
         )
     }
 

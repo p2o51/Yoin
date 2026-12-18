@@ -75,10 +75,17 @@ extension Font {
     /// Google Sans Flex, bundled from the Android app's res/font, with an explicit
     /// CoreText CJK cascade list so Chinese / Japanese characters render uniformly
     /// regardless of the device's system language order.
+    ///
+    /// [display] marks a title (D2, Android `GoogleSansFlexDisplay`): at `DISPLAY_MIN_SIZE` (24 pt) and up it
+    /// is cut from the variable font at the display optical size; below that it stays the static text cut.
     static func gsf(_ size: CGFloat, _ weight: Font.Weight = .regular,
                     relativeTo style: Font.TextStyle = .body,
-                    script: YoinCJKScript = .appDefault) -> Font {
-        YoinFont.staticFont(size: size, weight: weight, relativeTo: style, script: script)
+                    script: YoinCJKScript = .appDefault,
+                    display: Bool = false) -> Font {
+        if display, YoinFont.isDisplaySize(size) {
+            return YoinFont.display(size: size, weight: weight, relativeTo: style, script: script)
+        }
+        return YoinFont.staticFont(size: size, weight: weight, relativeTo: style, script: script)
     }
 }
 

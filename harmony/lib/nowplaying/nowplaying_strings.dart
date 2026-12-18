@@ -284,6 +284,14 @@ class NowPlayingStrings {
   String get quickPromptsLabel => _zh ? '快捷提问' : 'Quick questions'; // cmp_quick_prompts_label
   String aiWriting(AiProvider p) => _ai(_zh ? r'%1$s 正在写…' : r'%1$s is writing…', p); // ai_writing
 
+  // The open Ask card's @ button (YOI-94): attach the lyrics (with the line playing) or the notes.
+  String get askAttachCd => _zh ? '附上歌词或笔记' : 'Attach lyrics or notes'; // np_ask_attach_cd
+  String get askAttachLyrics => _zh ? '添加歌词' : 'Attach lyrics'; // np_ask_attach_lyrics
+  String get askAttachNotes => _zh ? '添加笔记' : 'Attach notes'; // np_ask_attach_notes
+  String get askAttachedLyrics => _zh ? '歌词' : 'Lyrics'; // np_ask_attached_lyrics
+  String get askAttachedNotes => _zh ? '笔记' : 'Notes'; // np_ask_attached_notes
+  String askAttachedRemoveCd(String what) => _zh ? '移除$what' : 'Remove $what'; // np_ask_attached_remove_cd
+
   /// cmp_quick_prompts (string-array).
   List<String> get quickPrompts => _zh
       ? const ['这首歌采样了谁？', '谁采样了这首歌？', '歌词在讲什么？', '是怎么写出来的？', '有哪些翻唱？', '当时反响如何？']

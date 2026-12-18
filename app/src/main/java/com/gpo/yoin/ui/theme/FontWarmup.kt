@@ -19,8 +19,11 @@ internal object FontWarmup {
         GoogleSansFlex to FontWeight.Medium,
         GoogleSansFlex to FontWeight.SemiBold,
         GoogleSansFlex to FontWeight.Bold,
-        // Home's title and greeting.
+        // Home's greeting line, and its title (display optical size).
         GoogleSansFlexRounded to FontWeight.Medium,
+        GoogleSansFlexRoundedDisplay to FontWeight.Medium,
+        // Display / headline roles (screen titles).
+        GoogleSansFlexDisplay to FontWeight.Normal,
     )
 
     fun start(context: Context) {

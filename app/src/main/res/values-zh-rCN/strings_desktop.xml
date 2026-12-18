@@ -10,7 +10,8 @@
     <string name="desktop_focus">聚焦</string>
     <string name="desktop_exit_focus">退出聚焦</string>
     <string name="desktop_close_scrapbook">关闭剪贴簿</string>
-    <string name="desktop_album_hint">单击歌曲查看剪贴簿，双击播放，右键查看更多</string>
+    <string name="desktop_album_hint">轻点以查看剪贴簿，双击以播放，右键点按以查看更多</string>
+    <string name="desktop_album_hint_tip_title">桌面布局的专辑页</string>
     <string name="desktop_volume">音量</string>
     <string name="desktop_mute">静音</string>
     <string name="desktop_unmute">取消静音</string>
@@ -26,5 +27,4 @@
     <string name="desktop_rate_drag_up">向上拖动评分</string>
     <string name="desktop_rate_release">松手评分</string>
     <string name="desktop_rate_release_clear">松手清除</string>
-    <string name="desktop_snack_rated">已评 %1$s：%2$s</string>
 </resources>

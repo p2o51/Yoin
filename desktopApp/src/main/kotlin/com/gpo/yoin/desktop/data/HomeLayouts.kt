@@ -24,8 +24,9 @@ data class HomeLayoutRecord(val sectionsJson: String, val updatedAt: Long)
 object HomeLayouts {
     /**
      * The sections the Mac draws. Rediscover's slot is 回响 / Echoes (as on Android since 2026-11-30); All Memories is
-     * the Mac's Memories deck. Lyric Cards (Gemini Nano on the phone), Made For You and On Your Other Accounts aren't
-     * drawn here: Edit Home lists them, and their order and switch sync like the rest.
+     * the Mac's Memories deck; Made For You shows Apple Music's personal mixes (Spotify's are phone-only, through its
+     * app). Lyric Cards (Gemini Nano on the phone) aren't drawn here: Edit Home lists them, and their order and switch
+     * sync like the rest.
      */
     val DRAWN: Set<HomeSection> = setOf(
         HomeSection.Activities,
@@ -35,6 +36,19 @@ object HomeLayouts {
         HomeSection.RecentlyPlayed,
         HomeSection.YourPlaylists,
         HomeSection.MemoryGrid,
+        HomeSection.MadeForYou,
+        HomeSection.OtherProfiles,
+    )
+
+    /** The sections whose size (rows, Edit Home's S–XL) the Mac draws; Echoes and the Memories deck keep theirs. */
+    val SIZED: Set<HomeSection> = setOf(
+        HomeSection.Activities,
+        HomeSection.JumpBackIn,
+        HomeSection.RecentlyAdded,
+        HomeSection.RecentlyPlayed,
+        HomeSection.YourPlaylists,
+        HomeSection.MadeForYou,
+        HomeSection.OtherProfiles,
     )
 
     /** [record]'s layout, reconciled with the catalog (Android `HomeLayout.fromDocument`); none = the default. */

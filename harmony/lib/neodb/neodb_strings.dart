@@ -48,10 +48,8 @@ class NeoDbStrings {
   String get voicesNotFound => zh ? 'NeoDB 上没找到这张专辑。' : "NeoDB doesn't have this album."; // neodb_voices_not_found
   String get voicesSearch => zh ? '在 NeoDB 搜索' : 'Search NeoDB'; // neodb_voices_search
   String get voicesFailed => zh ? '连不上 NeoDB。' : "Couldn't reach NeoDB."; // neodb_voices_failed
-  String get voicesOpenNeoDb => zh ? '在 NeoDB 里看全部' : 'See all on NeoDB'; // neodb_voices_open_neodb
-  String get voicesDouban => zh ? '豆瓣' : 'Douban'; // neodb_voices_douban
-  String get voicesRym => 'RYM'; // neodb_voices_rym (not translated)
-  String get voicesAoty => 'AOTY'; // neodb_voices_aoty (not translated)
+  String get voicesOpenNeoDb => zh ? '在 NeoDB 中查看' : 'View on NeoDB'; // neodb_voices_open_neodb
+  String get voicesMoreSites => zh ? '更多网站' : 'More sites'; // neodb_voices_more_sites
 
   // ---- Settings (strings_settings.xml) ----
   String get settingsTitle => 'NeoDB'; // settings_neodb_title / _title_page (not translated)
@@ -67,5 +65,5 @@ class NeoDbStrings {
   String get tokenPlaceholder => zh ? '粘贴令牌' : 'Paste token'; // settings_neodb_token_placeholder
   String get saveToken => zh ? '保存令牌' : 'Save token'; // settings_neodb_save_token
   String get invalidUrl =>
-      zh ? '无效的 NeoDB 地址。请包含有效的主机名。' : 'Invalid NeoDB URL. Include a valid host.'; // settings_neodb_invalid_url
+      zh ? 'NeoDB 地址无效，需要包含主机名。' : 'Invalid NeoDB URL. Include a valid host.'; // settings_neodb_invalid_url
 }

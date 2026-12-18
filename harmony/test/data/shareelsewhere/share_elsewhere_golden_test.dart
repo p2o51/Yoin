@@ -128,6 +128,7 @@ void main() {
         ],
         aggregate: const AggregateUnavailable(),
         friends: {for (final f in v['friends'] as List) _service(f as String)},
+        unsearchable: {for (final u in (v['unsearchable'] as List?) ?? const []) _service(u as String)},
       );
       expect(state.cards.map((s) => s.service.wire).toList(), v['cards'], reason: '$v');
       expect(state.webOnly.map((s) => s.service.wire).toList(), v['webOnly']);

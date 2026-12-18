@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.component.FastScrollSection
 import com.gpo.yoin.ui.component.ReleaseKindFilter
@@ -28,18 +29,6 @@ internal sealed interface LibraryCell {
     /** The order and the grid / list switch ([LibraryCollectionHead]): every view's first line. */
     data object Head : Wide {
         override val key: Any = "library-sort-row"
-        override val contentType: Any = key
-    }
-
-    /** Albums' release-kind tabs, where the shelf holds two or more kinds. */
-    data object KindFilter : Wide {
-        override val key: Any = "library-kind-filter"
-        override val contentType: Any = key
-    }
-
-    /** Songs as a random sample: says so, with the reshuffle. */
-    data object RandomMix : Wide {
-        override val key: Any = "library-random-mix"
         override val contentType: Any = key
     }
 
@@ -105,20 +94,22 @@ internal data class LibraryCollectionModel(
 /**
  * The cells [state]'s view lists, over the same lists the views always had:
  * All its mixed items, Playlists under By You ([shownPlaylists]), Albums
- * narrowed to [kindFilter] (one of [kindFilters], Albums' tabs), Songs with
- * its Random mix and foot, Favorites in its three groups.
+ * narrowed to [kindFilter] (one of [kindFilters], Albums' split pill), Songs
+ * with its foot, Favorites in its three groups or only [favoritesSection] (one
+ * of [favoritesSectionsOffered], Favorites' split pill). Every view opens on
+ * its head line (the order, grid / list); the sub-views are in the chip row.
  */
 internal fun libraryCollection(
     state: LibraryUiState.Content,
     kindFilters: List<ReleaseKindFilter>,
     kindFilter: ReleaseKindFilter,
+    favoritesSection: LibraryFavoritesSection? = null,
 ): LibraryCollectionModel {
     val tab = state.selectedTab
     val cells = ArrayList<LibraryCell>()
     cells += LibraryCell.Head
     val activeKind = kindFilter.takeIf { it in kindFilters } ?: ReleaseKindFilter.All
-    if (tab == LibraryTab.Albums && kindFilters.isNotEmpty() && state.albums != null) cells += LibraryCell.KindFilter
-    if (tab == LibraryTab.Songs && state.canReshuffleSongs && state.songs != null) cells += LibraryCell.RandomMix
+    val activeSection = favoritesSection?.takeIf { it in favoritesSectionsOffered(state.favorites) }
     val leading = cells.size
     val items: List<LibraryCell>? = when (tab) {
         LibraryTab.All -> state.allItems?.map { item ->
@@ -136,6 +127,17 @@ internal fun libraryCollection(
         LibraryTab.Songs -> state.songs?.mapIndexed { index, track -> LibraryCell.SongCell(track, index, favorite = false) }
         LibraryTab.Favorites -> state.favorites?.let { starred ->
             buildList {
+                if (activeSection != null) {
+                    // One group picked: its items alone, no heading over them.
+                    when (activeSection) {
+                        LibraryFavoritesSection.Artists -> starred.artists.mapTo(this, LibraryCell::ArtistCell)
+                        LibraryFavoritesSection.Albums -> starred.albums.mapTo(this, LibraryCell::AlbumCell)
+                        LibraryFavoritesSection.Songs -> starred.tracks.forEachIndexed { index, track ->
+                            add(LibraryCell.SongCell(track, index, favorite = true))
+                        }
+                    }
+                    return@buildList
+                }
                 if (starred.artists.isNotEmpty()) {
                     add(LibraryCell.Section(LibraryFavoritesSection.Artists))
                     starred.artists.mapTo(this, LibraryCell::ArtistCell)
@@ -169,4 +171,15 @@ internal fun libraryCollection(
         itemCount = items?.size ?: 0,
         sections = sections,
     )
+}
+
+/** Favorites' groups its split pill offers: those it holds, while it holds two or more (else none). */
+internal fun favoritesSectionsOffered(starred: Starred?): List<LibraryFavoritesSection> {
+    if (starred == null) return emptyList()
+    val held = buildList {
+        if (starred.artists.isNotEmpty()) add(LibraryFavoritesSection.Artists)
+        if (starred.albums.isNotEmpty()) add(LibraryFavoritesSection.Albums)
+        if (starred.tracks.isNotEmpty()) add(LibraryFavoritesSection.Songs)
+    }
+    return if (held.size >= 2) held else emptyList()
 }

@@ -846,11 +846,17 @@ struct AskGeminiBar: View {
 /// While the field is empty the quick questions not yet asked about the song
 /// ([prompts]) sit at its foot, scrolling out to the card's edges; one fills
 /// the field (owner 2026-11-02).
+/// The top line also carries what is attached to the question (YOI-94): small chips (a tap takes one off)
+/// and, at its end, the @ button whose menu attaches the song's lyrics or the listener's notes. It stays as
+/// tall as the dot, so the card's layout is the same with or without them.
 struct AskGeminiField: View {
     var scheme: CoverScheme
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
     var prompts: [String] = []
+    /// What the song has to attach (lyrics only when it has some); empty hides the @ button.
+    var attachable: Set<AskAttachment> = []
+    @Binding var attached: Set<AskAttachment>
     var onSubmit: (String) -> Void
 
     static let height: CGFloat = 252
@@ -863,7 +869,7 @@ struct AskGeminiField: View {
         let card = RoundedRectangle(cornerRadius: AskGeminiBar.corner, style: .continuous)
         // Only the top and bottom are padded, so the quick questions can scroll edge to edge (Android).
         VStack(alignment: .leading, spacing: 0) {
-            AskGeminiBar.dot(scheme)
+            header
                 .padding(.horizontal, 20)
                 .padding(.bottom, 12)
             TextField(text: $text, prompt: Text(verbatim: AiProviderName.ask(AiProviderName.current))
@@ -908,6 +914,91 @@ struct AskGeminiField: View {
         guard !q.isEmpty else { return }
         focus.wrappedValue = false
         onSubmit(q)
+    }
+
+    /// The dot, the attached chips, and the @ button at the end (Android `AskHeader`).
+    private var header: some View {
+        HStack(spacing: 8) {
+            AskGeminiBar.dot(scheme)
+            ForEach(AskAttachment.allCases.filter { attached.contains($0) }, id: \.self) { item in
+                chip(item)
+            }
+            Spacer(minLength: 0)
+            if !attachable.isEmpty {
+                Menu {
+                    ForEach(AskAttachment.allCases.filter { attachable.contains($0) }, id: \.self) { item in
+                        Button {
+                            if attached.contains(item) { attached.remove(item) } else { attached.insert(item) }
+                        } label: {
+                            // An attached item shows a check; picking it again takes it off.
+                            if attached.contains(item) {
+                                Label { Text(Self.menuLabel(item)) } icon: { Image("yoin.check") }
+                            } else {
+                                Label { Text(Self.menuLabel(item)) } icon: { Image(Self.icon(item)) }
+                            }
+                        }
+                        .accessibilityIdentifier("np.askAttach.\(item.rawValue)")
+                    }
+                } label: {
+                    YoinIcon("at", size: 22)
+                        .foregroundStyle(onGlass)
+                        // A 28 pt slot whose 40 pt touch target overhangs it, so the line keeps the dot's height.
+                        .frame(width: 40, height: 40)
+                        .contentShape(.circle)
+                        .frame(width: 28, height: 28)
+                }
+                .menuOrder(.fixed)
+                .accessibilityLabel(Text("Attach lyrics or notes"))
+                .accessibilityIdentifier("np.askAttach")
+            }
+        }
+        .frame(height: 28)
+        .animation(Yoin.effects, value: attached)
+    }
+
+    /// An attached item: its name and an x; a tap takes it off the question.
+    private func chip(_ item: AskAttachment) -> some View {
+        let label = Self.chipLabel(item)
+        return Button {
+            attached.remove(item)
+        } label: {
+            HStack(spacing: 4) {
+                Text(label)
+                    .yoinRole(Tokens.type.labelLarge, weight: .medium)
+                    .lineLimit(1)
+                YoinIcon("close", size: 16)
+            }
+            .foregroundStyle(scheme.onSurface)
+            .padding(.leading, 12)
+            .padding(.trailing, 8)
+            .frame(height: 28)
+            .background(scheme.surface, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(String(format: String(localized: "Remove %@"), label)))
+        .accessibilityIdentifier("np.askAttached.\(item.rawValue)")
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    private static func menuLabel(_ item: AskAttachment) -> String {
+        switch item {
+        case .lyrics: String(localized: "Attach lyrics")
+        case .notes: String(localized: "Attach notes")
+        }
+    }
+
+    private static func chipLabel(_ item: AskAttachment) -> String {
+        switch item {
+        case .lyrics: String(localized: "Lyrics")
+        case .notes: String(localized: "Notes")
+        }
+    }
+
+    private static func icon(_ item: AskAttachment) -> String {
+        switch item {
+        case .lyrics: "yoin.lyrics"
+        case .notes: "yoin.note"
+        }
     }
 }
 

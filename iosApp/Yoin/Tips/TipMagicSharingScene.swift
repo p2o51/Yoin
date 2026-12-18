@@ -39,7 +39,7 @@ struct MagicSharingDemo: View {
         DemoStepLine(text: "One universal link on top, one tile per app below",
                      textZhHans: "上方是通用链接，下方按各平台分开展示"),
         DemoStepLine(text: "Tap Share on a tile to send that app's link",
-                     textZhHans: "点卡片上的分享，直接发该平台链接"),
+                     textZhHans: "点卡片上的分享，直接发这个平台的链接"),
         DemoStepLine(text: "Tap Search to pick another match on that app",
                      textZhHans: "没配准时点搜索，手动换一个版本"),
         DemoStepLine(text: "Pin friends' apps in Smart assist › Magic links & sharing",
@@ -288,8 +288,6 @@ enum MagicSharingSearch {
         case .qqMusic: [candidate(.qqMusic, album: 1), candidate(.qqMusic, album: 5)]
         case .netEaseMusic: [candidate(.netEaseMusic, album: 1)]
         case .deezer: [candidate(.deezer, album: 1, isrc: isrc)]
-        case .tidal: [candidate(.tidal, album: 1, via: true)]
-        case .amazonMusic: [candidate(.amazonMusic, album: 1, via: true)]
         default: []
         }
         return ShareElsewhereMatcher.rank(subject, found)
@@ -310,6 +308,8 @@ enum MagicSharingSearch {
             },
             aggregate: .ready(url: "https://song.link/demo", serviceCount: 14),
             picks: picks,
-            friends: Set(friends))
+            friends: Set(friends),
+            // The apps with no search of their own: "Search in the app" rows under the tiles, as the session lays them.
+            unsearchable: Set(services.filter { candidates($0).isEmpty }))
     }
 }

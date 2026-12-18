@@ -9,10 +9,13 @@ package com.gpo.yoin.shared.notes
  *   - item               (also "* " and "• ")
  *   - [ ] to-do / - [x] done
  *   **bold**, _italic_ (or *italic*)
- *   [@Title](yoin:<kind>/<provider>:<id>?a=<artist>&al=<album>)
+ *   [@Title](yoin:<kind>/<provider>:<id>?a=<artist>&al=<album>&acc=<account>)
  *
  * A mention's kind is track / album / artist ("song" is read as track), its provider is a MediaId provider
- * token and its id the raw id. Query values and the id are percent-encoded (UTF-8); `\`, `[` and `]` in the
+ * token and its id the raw id. `acc` (YOI-94, optional) names the music account the id belongs to, as every
+ * device knows it (Android AccountKeys: a sync binding's id, or a Subsonic server + user fingerprint), so a
+ * mention picked from another account's library resolves to that account. A reader that doesn't know `acc`
+ * ignores it, as it ignores any other parameter; a mention without it is read as before. Query values and the id are percent-encoded (UTF-8); `\`, `[` and `]` in the
  * title are backslash-escaped. Anything that doesn't parse stays text: a broken link, an unclosed `**`,
  * an unknown kind — nothing is ever dropped.
  *
@@ -52,7 +55,8 @@ data class MentionRef(val kind: MentionKind, val provider: String, val id: Strin
 /**
  * One mention: the item ([kind], [provider], [id]) and the words it was written with. [title] is the name
  * shown (and what NeoDB and plain text get); [artist] and [album] are the name-matching fallback when the id
- * means nothing to the account reading it (another service, another server).
+ * means nothing to the account reading it (another service, another server). [account]: the account the id
+ * belongs to (`acc`), when the mention says; null for one that doesn't (every mention written before YOI-94).
  */
 data class NoteMention(
     val kind: MentionKind,
@@ -61,6 +65,7 @@ data class NoteMention(
     val title: String,
     val artist: String? = null,
     val album: String? = null,
+    val account: String? = null,
 ) {
     init {
         require(isValidProvider(provider)) { "Invalid mention provider: $provider" }
@@ -163,7 +168,7 @@ object NoteMarkup {
         append(')')
     }
 
-    /** The canonical link's destination alone: `yoin:<kind>/<provider>:<id>?a=…&al=…`. */
+    /** The canonical link's destination alone: `yoin:<kind>/<provider>:<id>?a=…&al=…&acc=…`. */
     internal fun serializeDestination(mention: NoteMention): String = buildString {
         append("yoin:")
         append(mention.kind.token)
@@ -178,6 +183,10 @@ object NoteMarkup {
         }
         mention.album?.takeIf(String::isNotBlank)?.let {
             append(separator).append("al=").append(PercentCoding.encode(it))
+            separator = '&'
+        }
+        mention.account?.takeIf(String::isNotBlank)?.let {
+            append(separator).append("acc=").append(PercentCoding.encode(it))
         }
     }
 
@@ -218,11 +227,16 @@ object NoteMarkup {
             if (replacement == null || replacement == span.mention) null else serializeMention(replacement)
         }
 
-    /** [rewriteMentions] by identity: mentions whose ref is in [mapping] point at the mapped item, words kept. */
+    /**
+     * [rewriteMentions] by identity: mentions whose ref is in [mapping] point at the mapped item, words kept.
+     * A mapped mention drops its [NoteMention.account]: it names the other account's item now.
+     */
     fun rewriteMentions(text: String, mapping: Map<MentionRef, MentionRef>): String {
         if (mapping.isEmpty()) return text
         return rewriteMentions(text) { mention ->
-            mapping[mention.ref]?.let { to -> mention.copy(kind = to.kind, provider = to.provider, id = to.id) }
+            mapping[mention.ref]?.let { to ->
+                if (to == mention.ref) mention else mention.copy(kind = to.kind, provider = to.provider, id = to.id, account = null)
+            }
         }
     }
 
@@ -651,6 +665,7 @@ internal object MentionSyntax {
         if (id.isEmpty()) return null
         var artist: String? = null
         var album: String? = null
+        var account: String? = null
         if (queryAt >= 0) {
             dest.substring(queryAt + 1).split('&').forEach { pair ->
                 val eq = pair.indexOf('=')
@@ -659,10 +674,11 @@ internal object MentionSyntax {
                 when (pair.substring(0, eq)) {
                     "a" -> artist = value
                     "al" -> album = value
+                    "acc" -> account = value?.trim()?.takeIf(String::isNotEmpty)
                 }
             }
         }
-        return NoteMention(kind = kind, provider = provider, id = id, title = title, artist = artist, album = album)
+        return NoteMention(kind = kind, provider = provider, id = id, title = title, artist = artist, album = album, account = account)
     }
 }
 

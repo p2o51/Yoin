@@ -1,6 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
-import com.gpo.yoin.player.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingGainCurve
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

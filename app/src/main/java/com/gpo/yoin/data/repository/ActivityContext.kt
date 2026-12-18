@@ -28,4 +28,10 @@ sealed interface ActivityContext {
         val owner: String? = null,
         val coverArtId: String? = null,
     ) : ActivityContext
+
+    data class Blend(
+        val blendId: String,
+        val blendName: String,
+        val coverArtId: String? = null,
+    ) : ActivityContext
 }

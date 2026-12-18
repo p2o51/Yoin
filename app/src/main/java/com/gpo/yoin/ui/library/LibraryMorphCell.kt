@@ -134,7 +134,9 @@ internal fun LibraryMorphCell(
         contents = listOf(artwork, title, gridSub, listSub, end),
         modifier = modifier
             .onSizeChanged { if (!list) cellTarget = it.width }
-            .pointerPressPreview(interactionSource)
+            // A row's hover wash in the list; a grid tile's cover lifts under the pointer itself (elasticPress), and a
+            // wash there filled the tile's rectangle over the shaped cover (YOI-97).
+            .then(if (list) Modifier.pointerPressPreview(interactionSource) else Modifier)
             .handPointer()
             .combinedClickable(
                 interactionSource = interactionSource,

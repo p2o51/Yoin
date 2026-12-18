@@ -6,6 +6,8 @@ import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.seamFade
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -329,12 +331,14 @@ private fun LazyListScope.backupBody(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 56.dp)
-                    .handPointer(enabled = backup.trackCount > 0),
+                    .handPointer(enabled = backup.trackCount > 0)
+                    .seamDissolve(),
             ) {
                 Icon(YoinSymbols.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text(
                     stringResource(if (backup.isSharedPlaylist) R.string.inbox_playlist_copy else R.string.playlist_backup_restore),
                     style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.seamFade(),
                 )
             }
             // Only the device that follows the playlist can read it again.
@@ -346,13 +350,13 @@ private fun LazyListScope.backupBody(
                     },
                     enabled = !backingUp,
                     contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
-                    modifier = Modifier.heightIn(min = 56.dp).handPointer(enabled = !backingUp),
+                    modifier = Modifier.heightIn(min = 56.dp).handPointer(enabled = !backingUp).seamDissolve(),
                 ) {
                     if (backingUp) {
                         YoinLoadingIndicator(size = 24.dp)
                     } else {
                         Icon(YoinSymbols.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                        Text(stringResource(R.string.playlist_backup_now))
+                        Text(stringResource(R.string.playlist_backup_now), modifier = Modifier.seamFade())
                     }
                 }
             }
@@ -490,7 +494,8 @@ private fun UnexportedRow(item: BackupUnexported) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -526,7 +531,8 @@ internal fun BackupTrackRow(index: Int, track: BackupTrack, modifier: Modifier =
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -667,7 +673,7 @@ private fun BackupStatusCard(backup: PlaylistBackupRecord, nowMs: Long) {
         color = tone.container,
         contentColor = tone.onContainer,
         shape = RoundedCornerShape(32.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().seamDissolve(),
     ) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -679,7 +685,7 @@ private fun BackupStatusCard(backup: PlaylistBackupRecord, nowMs: Long) {
                 ) {
                     Icon(service.glyph, contentDescription = null, tint = tone.onAccent, modifier = Modifier.size(26.dp))
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).seamFade()) {
                     Text(
                         text = backup.sourceProfileLabel,
                         style = MaterialTheme.typography.titleLarge,
@@ -697,13 +703,14 @@ private fun BackupStatusCard(backup: PlaylistBackupRecord, nowMs: Long) {
                         .size(10.dp)
                         .background(if (following) tone.accent else MaterialTheme.colorScheme.outline, CircleShape),
                 )
-                Text(state, style = MaterialTheme.typography.labelLarge)
+                Text(state, style = MaterialTheme.typography.labelLarge, modifier = Modifier.seamFade())
                 if (!following) {
                     backup.sourceGoneAt?.let { at ->
                         Text(
                             formatBackupTime(at, nowMs, resources),
                             style = MaterialTheme.typography.labelLarge,
                             color = tone.onContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.seamFade(),
                         )
                     }
                 }
@@ -721,7 +728,9 @@ private fun BackupStatusCard(backup: PlaylistBackupRecord, nowMs: Long) {
                             modifier = Modifier
                                 .weight(1f)
                                 .background(tone.onContainer.copy(alpha = 0.07f), RoundedCornerShape(20.dp))
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                // After the tile's fill: only its words lift out of the card's dots.
+                                .seamFade(),
                         ) {
                             Text(
                                 stringResource(label),
@@ -762,9 +771,9 @@ private fun SharedPlaylistCard(backup: PlaylistBackupRecord) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(32.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().seamDissolve(),
     ) {
-        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(20.dp).seamFade(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             backup.sourceProfileLabel.takeIf(String::isNotBlank)?.let { owner ->
                 Text(owner, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

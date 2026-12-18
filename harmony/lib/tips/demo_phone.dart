@@ -258,9 +258,36 @@ class DemoFinger {
   }
 
   /// Goes to the widget keyed [key] (a real component's own key).
-  Future<void> moveToKey(Key key, {double fx = 0.5, double fy = 0.5}) {
+  Future<void> moveToKey(Key key, {double fx = 0.5, double fy = 0.5}) async {
+    await _reveal(key);
     final p = _found(_targets.fractionWhere((e) => demoKeyed(e, key), fx: fx, fy: fy), key);
     return moveToPoint(p.dx, p.dy);
+  }
+
+  /// Scrolls the widget keyed [key] whole into its scroller's view first, as a person would drag a row to reach
+  /// it (a split pill's part past a narrow phone's edge, YOI-92). Nothing scrolls when it is already in view.
+  Future<void> _reveal(Key key) async {
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (demoKeyed(element, key)) {
+        found = element;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is! Element) return;
+    root.visitChildElements(visit);
+    final element = found;
+    if (element == null) return;
+    await Scrollable.ensureVisible(
+      element,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
   }
 
   /// Goes to the first widget [test] picks (a real component by its type).

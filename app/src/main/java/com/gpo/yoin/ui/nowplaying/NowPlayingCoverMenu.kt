@@ -1,6 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
-import com.gpo.yoin.ui.component.pointerPressPreview
+import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -117,7 +117,9 @@ internal fun Modifier.nowPlayingCoverGestures(
                     Modifier
                 },
             )
-            .pointerPressPreview(interactionSource)
+            // The cover lifts under the pointer itself (elasticPress): no hover wash, which filled its square
+            // bounds over the rounded cover (YOI-97).
+            .handPointer()
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,

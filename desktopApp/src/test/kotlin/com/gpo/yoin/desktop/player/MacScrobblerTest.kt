@@ -22,6 +22,15 @@ class MacScrobblerTest {
         val submitted = mutableListOf<PendingScrobble>()
         var offline = false
         var rejects = emptySet<String>()
+        var reports = false
+        val reported = mutableListOf<String>()
+
+        override suspend fun supportsPlaybackReport() = reports
+
+        override suspend fun reportPlayback(songId: String, state: com.gpo.yoin.shared.scrobble.PlaybackReportState, positionMs: Long) {
+            if (offline) throw java.io.IOException("offline")
+            reported += "$songId:${state.wire}"
+        }
 
         override suspend fun nowPlaying(songId: String) {
             if (offline) throw java.io.IOException("offline")
@@ -131,5 +140,40 @@ class MacScrobblerTest {
         runCurrent()
         assertTrue(pending.isEmpty(), "the server no longer has it: dropped, not retried forever")
         assertTrue(target.submitted.isEmpty())
+    }
+
+    @Test
+    fun aServerWithPlaybackReportHearsEachStateAndPlaysStillCountThroughScrobble() = runTest {
+        val target = FakeTarget("nd").apply { reports = true }
+        val s = scrobbler { target }
+        s.onState(snap("a", dur = 60_000))
+        runCurrent()
+        assertEquals(listOf("a:starting", "a:playing"), target.reported)
+        assertTrue(target.nowPlaying.isEmpty(), "reportPlayback stands in for scrobble's now playing")
+        advanceTimeBy(10_000)
+        s.onState(snap("a", playing = false, dur = 60_000))
+        runCurrent()
+        advanceTimeBy(5_000)
+        s.onState(snap("a", playing = true, dur = 60_000).copy(positionMs = 10_000))
+        runCurrent()
+        advanceTimeBy(25_000)
+        runCurrent()
+        s.onState(null)
+        runCurrent()
+        assertEquals(listOf("a:starting", "a:playing", "a:paused", "a:playing", "a:stopped"), target.reported)
+        assertEquals(listOf("a"), target.submitted.map { it.songId }, "the play itself still goes through scrobble")
+    }
+
+    @Test
+    fun aPlainSubsonicServerHearsNowPlayingOnly() = runTest {
+        val target = FakeTarget("nd")
+        val s = scrobbler { target }
+        s.onState(snap("a"))
+        runCurrent()
+        s.onState(snap("a", playing = false))
+        s.onState(null)
+        runCurrent()
+        assertEquals(listOf("a"), target.nowPlaying)
+        assertTrue(target.reported.isEmpty())
     }
 }

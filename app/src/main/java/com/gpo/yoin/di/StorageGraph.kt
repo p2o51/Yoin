@@ -7,6 +7,7 @@ import com.gpo.yoin.data.album.AlbumLinkStore
 import com.gpo.yoin.data.album.AlbumScrapbookSource
 import com.gpo.yoin.data.album.LinkedSongRatings
 import com.gpo.yoin.data.backup.PlaylistBackupStore
+import com.gpo.yoin.data.blend.BlendLabsStore
 import com.gpo.yoin.data.cache.DetailCacheStore
 import com.gpo.yoin.data.echoes.EchoesRepository
 import com.gpo.yoin.data.echoes.EchoesSnapshotStore
@@ -75,6 +76,8 @@ internal class StorageGraph(
             .addMigrations(*YoinDatabaseMigrations.ALL)
             // v45 → v46: the Gemini key moves out of Room (Auto Backup) into the no-backup AI store.
             .addMigrations(geminiKeyOutMigration { key -> aiProviderStore.adoptMovedGeminiKey(key) })
+            // v46 → v47: the Inbox's screenshots and photos (YOI-97).
+            .addMigrations(com.gpo.yoin.data.local.MIGRATION_INBOX_IMAGE)
             .addCallback(YoinDatabaseMigrations.createCallback)
             // Safeguard for restoring a newer schema backup onto an older app build.
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
@@ -121,6 +124,9 @@ internal class StorageGraph(
 
     /** Playlist backups stored in Room and synced via Cloud Sync (`docs/playlist-transfer.md`). */
     val playlistBackupStore: PlaylistBackupStore by lazy { PlaylistBackupStore(database) }
+
+    /** Device-local Yoin Labs toggle for Yoin Blend (default false). */
+    val blendLabsStore: BlendLabsStore by lazy { BlendLabsStore(context) }
 
     val detailCacheStore: DetailCacheStore by lazy {
         DetailCacheStore(

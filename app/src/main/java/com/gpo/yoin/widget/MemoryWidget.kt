@@ -54,10 +54,8 @@ import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import androidx.glance.state.PreferencesGlanceStateDefinition
-import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
@@ -88,7 +86,7 @@ class MemoryWidgetReceiver : GlanceAppWidgetReceiver() {
  */
 class MemoryWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
-    override val previewSizeMode = SizeMode.Responsive(WidgetSizes.all.toSet())
+    override val previewSizeMode = SizeMode.Responsive(WidgetPreviewSizes.Square)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = runCatching { getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id) }.getOrNull()
@@ -122,8 +120,8 @@ class MemoryWidget : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val shown = MemoryShownCache.load(context, PREVIEW_DATA_TIMEOUT_MS)?.get(0)
-            ?: MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList())
+        val shown = MemoryShownCache.load(context, PREVIEW_DATA_TIMEOUT_MS, preview = true)?.get(0)
+            ?: MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList(), preview = true)
         provideContent {
             GlanceTheme {
                 MemoryContent(shown)
@@ -158,15 +156,16 @@ internal class MemoryShown(
     val dark: Boolean,
 ) {
     companion object {
-        fun of(context: Context, ui: MemoryWidgetUi, cover: Bitmap?, timeline: List<Bitmap?>): MemoryShown {
+        /** [preview]: for the picker's generated preview ([WidgetBitmaps]). */
+        fun of(context: Context, ui: MemoryWidgetUi, cover: Bitmap?, timeline: List<Bitmap?>, preview: Boolean = false): MemoryShown {
             val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            return MemoryShown(ui, cover, WidgetArt.palette(cover), timeline, WidgetBitmaps(context), dark)
+            return MemoryShown(ui, cover, WidgetArt.palette(cover), timeline, WidgetBitmaps(context, preview), dark)
         }
     }
 }
 
 /** Loads a [MemoryShown] per offset once (every size of one update shares it). */
-private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool) {
+private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool, private val preview: Boolean) {
     private val lock = Mutex()
     private val shown = HashMap<Int, MemoryShown?>()
     private var timeline: List<Bitmap?>? = null
@@ -179,14 +178,14 @@ private class MemoryShownCache(private val context: Context, private val pool: M
             val cover = WidgetArt.loadAll(context, listOf(ui.card.coverUrl), px).first()
             val covers = timeline ?: WidgetArt.loadAll(context, ui.timeline.map { it.coverUrl }, WidgetBitmaps(context).px(44f))
                 .also { timeline = it }
-            MemoryShown.of(context, ui, cover, covers)
+            MemoryShown.of(context, ui, cover, covers, preview)
         }
     }
 
     companion object {
         /** The pool read within [timeoutMs]; null when it could not be read (not: when it is empty). */
-        suspend fun load(context: Context, timeoutMs: Long): MemoryShownCache? =
-            withTimeoutOrNull(timeoutMs) { MemoryWidgetPool.load(context) }?.let { MemoryShownCache(context, it) }
+        suspend fun load(context: Context, timeoutMs: Long, preview: Boolean = false): MemoryShownCache? =
+            withTimeoutOrNull(timeoutMs) { MemoryWidgetPool.load(context) }?.let { MemoryShownCache(context, it, preview) }
     }
 }
 
@@ -219,9 +218,6 @@ private fun WidgetPalette.ink(): MemoryInk = MemoryInk(
     sub = dayNight(subLight, subDark),
     button = dayNight(ColorUtils.setAlphaComponent(inkLight, 31), ColorUtils.setAlphaComponent(inkDark, 36)),
 )
-
-private fun serif(color: ColorProvider, size: Float): TextStyle =
-    TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Serif)
 
 /** "Heard 5 days ago" / "5 天前听过"; null when it was never played in Yoin. */
 internal fun Context.heardText(lastHeardAt: Long?, now: Long = System.currentTimeMillis()): String? {
@@ -306,7 +302,8 @@ private fun TitleText(shown: MemoryShown, ink: MemoryInk, size: Float, lines: In
     Text(
         card.title,
         maxLines = lines,
-        style = if (card.titled) serif(ink.ink, size) else widgetText(ink.ink, size.sp, FontWeight.Medium),
+        // written or not, the title is in the sans, as on All Memories' cards
+        style = widgetText(ink.ink, size.sp, FontWeight.Medium),
     )
 }
 
@@ -329,7 +326,7 @@ private fun MemoryAnchor(size: DpSize, shown: MemoryShown) {
     val layout = MemoryAnchorLayout.of(card.coverTakesOverlay)
     Box(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
-            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
+            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId, card.ledgerKey))),
         contentAlignment = Alignment.Center,
     ) {
         Box(modifier = GlanceModifier.size(s)) {
@@ -390,7 +387,7 @@ private fun MemoryWide(size: DpSize, shown: MemoryShown) {
     val excerpt = card.excerptFor(textWidth, 12.5f, excerptLines)
     Box(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
-            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
+            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId, card.ledgerKey))),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
@@ -434,7 +431,7 @@ private fun MemoryLarge(size: DpSize, shown: MemoryShown) {
     val hasTimeline = shown.ui.timeline.size > 1
     val cover = min((size.width.value - 36f) * 0.42f, size.height.value * if (hasTimeline) 0.36f else 0.42f)
         .coerceIn(88f, 144f).dp
-    val open = actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))
+    val open = actionStartActivity(WidgetIntents.openMemory(context, card.sessionId, card.ledgerKey))
     val excerptLines = if (hasTimeline && size.height < 340.dp) 2 else 3
     Column(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg).padding(16.dp),

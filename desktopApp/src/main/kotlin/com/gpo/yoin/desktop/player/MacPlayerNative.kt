@@ -31,6 +31,18 @@ sealed interface MacPlayerEvent {
     data class Error(val engine: MacEngine, val generation: Long, val index: Int, val message: String) : MacPlayerEvent {
         /** The network failed (offline, connection lost, timed out, host unreachable), not the song itself. */
         val network: Boolean get() = message.startsWith(NETWORK_PREFIX)
+
+        /** The Apple Music account's content restrictions (explicit content blocked) held the song back. */
+        val restricted: Boolean get() = message.startsWith(RESTRICTED_PREFIX)
+
+        /**
+         * MusicKit dropped the request for a newer one ("Queue was interrupted by another queue": next / previous
+         * clicked fast), not the song itself: the user's latest request wins, nothing is skipped.
+         */
+        val superseded: Boolean get() = message.startsWith(SUPERSEDED_PREFIX)
+
+        /** The Apple Music storefront ("jp") whose catalog doesn't have the song (Apple answered 404), else null. */
+        val unavailableIn: String? get() = unavailableIn(message)
     }
 
     /**
@@ -48,6 +60,20 @@ sealed interface MacPlayerEvent {
     companion object {
         /** How the Swift side starts an error's message when the network failed (AVEngine `classify`). */
         const val NETWORK_PREFIX = "network: "
+
+        /** How it starts when the account's content restrictions held the song back (Swift `restrictedPrefix`). */
+        const val RESTRICTED_PREFIX = "restricted: "
+
+        /**
+         * How it starts when MusicKit dropped the request because another queue request replaced it
+         * (MPMusicPlayerControllerErrorDomain 2; Swift `supersededPrefix`).
+         */
+        const val SUPERSEDED_PREFIX = "superseded: "
+
+        /** `unavailable(jp): …`: the song isn't in that storefront's catalog (Swift `unavailableMessage`). */
+        private val UNAVAILABLE = Regex("""^unavailable\(([^)]*)\): """)
+
+        fun unavailableIn(message: String): String? = UNAVAILABLE.find(message)?.groupValues?.get(1)
 
         /** Parses the Swift side's (kind, tab-separated payload); null for anything malformed. */
         fun parse(kind: Int, payload: String?): MacPlayerEvent? = runCatching {

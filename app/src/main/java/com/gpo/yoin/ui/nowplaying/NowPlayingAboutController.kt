@@ -5,6 +5,7 @@ import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
@@ -153,8 +154,11 @@ internal class NowPlayingAboutController(
         }
     }
 
-    /** Submits a free-form Ask question for the current song and manages transient [AskBarState]. */
-    fun askQuestion(question: String) {
+    /**
+     * Submits a free-form Ask question for the current song and manages transient [AskBarState]. [context]
+     * is what the listener attached with @ (lyrics, notes); it goes with this question only.
+     */
+    fun askQuestion(question: String, context: AskContext = AskContext.None) {
         val trimmed = question.trim()
         if (trimmed.isEmpty()) return
         val song = playbackState.value.currentTrack ?: return
@@ -181,6 +185,7 @@ internal class NowPlayingAboutController(
                 artist = song.artist.orEmpty(),
                 album = song.album.orEmpty(),
                 question = trimmed,
+                context = context,
             )
             _askState.value = when (result) {
                 is YoinRepository.AskAboutResult.Success -> AskBarState.Idle

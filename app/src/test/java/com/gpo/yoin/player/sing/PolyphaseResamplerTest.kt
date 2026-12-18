@@ -4,7 +4,7 @@ import com.gpo.yoin.player.sing.SingFixtures.buffer
 import com.gpo.yoin.player.sing.SingFixtures.maxAbsError
 import com.gpo.yoin.player.sing.SingFixtures.slice
 import com.gpo.yoin.player.sing.SingFixtures.toArray
-import com.gpo.yoin.player.sing.dsp.PolyphaseResampler
+import com.gpo.yoin.shared.sing.dsp.PolyphaseResampler
 import java.nio.FloatBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

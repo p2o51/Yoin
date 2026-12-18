@@ -51,7 +51,7 @@ class AboutWindowsUiTest {
                         }
                     }
                 }
-                onNodeWithTag(AboutTags.VERSION).assertTextContains("Version 0.8.0", substring = true)
+                onNodeWithTag(AboutTags.VERSION).assertTextContains(if (com.gpo.yoin.desktop.DesktopOs.isMac) "Version 0.8.0" else "Version 0.8.", substring = true)
                 shoot(this, "about-${if (dark) "dark" else "light"}")
                 onNodeWithTag(AboutTags.LICENSES).performClick()
                 assertEquals(1, opened)

@@ -143,9 +143,9 @@ class SearchMemoriesUiTest {
     }
 
     @Composable
-    private fun Harness() {
+    private fun Harness(dark: Boolean = false) {
         CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
-            YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
+            YoinDesktopTheme(SEED, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     SearchPage(app, ShellLayout.compute(W, false, false))
                 }
@@ -188,6 +188,19 @@ class SearchMemoriesUiTest {
     private fun DesktopComposeUiTest.type(q: String) {
         app.search(q)
         frames(300)
+    }
+
+    /** A song you wrote a note on wears the note mark in the results (Android `hasNote`); the dark page's shot. */
+    @Test
+    fun aNotedSongWearsTheNoteMark() = runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+        mainClock.autoAdvance = false
+        app.searchQuery = "harbo"
+        setContent { Harness(dark = true) }
+        until("the noted song") { onAllNodes(hasTestTag(SearchTags.noted("subsonic:h-t2")), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        until("your notes and memories") { onAllNodes(hasText("Your notes and memories")).fetchSemanticsNodes().isNotEmpty() }
+        frames(300)
+        assertTrue(onAllNodes(hasTestTag(SearchTags.noted("subsonic:h-t5")), useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "no note, no mark")
+        shoot("search-memories-all-dark")
     }
 
     @Test

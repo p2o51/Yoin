@@ -9,6 +9,7 @@ import com.gpo.yoin.data.local.SongAboutEntryDao
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits
 import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
@@ -261,6 +262,7 @@ internal class AboutRepository(
         artist: String,
         album: String,
         question: String,
+        context: AskContext = AskContext.None,
     ): YoinRepository.AskAboutResult {
         val trimmedQuestion = question.trim()
         if (trimmedQuestion.isEmpty()) {
@@ -284,6 +286,7 @@ internal class AboutRepository(
                 album = album,
                 question = trimmedQuestion,
                 targetLanguage = targetLanguage,
+                context = context,
             )
             val now = clock()
             val existing = songAboutEntryDao.getAsk(titleKey, artistKey, albumKey, questionKey)

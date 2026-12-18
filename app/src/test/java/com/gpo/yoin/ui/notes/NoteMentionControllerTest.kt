@@ -7,6 +7,7 @@ import com.gpo.yoin.data.notes.MentionAccount
 import com.gpo.yoin.data.notes.MentionResolution
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.shared.notes.MentionKind
+import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.shared.notes.NoteMention
 import io.mockk.mockk
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -211,8 +212,9 @@ class NoteMentionControllerTest {
             scope = scope,
             trackAlbum = { null },
             navigate = { _, _ -> },
-            artwork = { resolved ->
+            artwork = { resolution ->
                 fetched++
+                val resolved = resolution as MentionResolution.Resolved
                 "https://covers/${resolved.id.rawId}".takeIf { resolved.mention.kind != MentionKind.Artist }
             },
         )
@@ -236,5 +238,150 @@ class NoteMentionControllerTest {
         scope.advanceUntilIdle()
         assertEquals("https://covers/t2", c.artworkUrl(ownTrack))
         assertEquals(3, fetched)
+    }
+
+    @Test
+    fun should_drawAnotherAccountsMention_andOpenItThere() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val studio = NoteMention(MentionKind.Track, "subsonic", "t-1", "Low Tide", account = "s-studio")
+        val elsewhere = MentionResolution.Elsewhere(studio, "p2", MediaId.subsonic("t-1"))
+        val sent = mutableListOf<MentionResolution.Elsewhere>()
+        val opened = mutableListOf<NoteDestination>()
+        var clock = 0L
+        val c = NoteMentionController(
+            resolver = MentionResolver { elsewhere },
+            account = { MentionAccount("p1", "subsonic") },
+            scope = scope,
+            trackAlbum = { MediaId.subsonic("al-1") },
+            navigate = { _, destination -> opened += destination },
+            now = { clock += 10 * NoteMentionController.OPEN_COOLDOWN_MS; clock },
+            openElsewhere = { _, it -> sent += it },
+        )
+
+        // it names another account: not taken at once for this one's song of the same id
+        assertFalse(c.isResolved(studio))
+        scope.advanceUntilIdle()
+        assertTrue(c.isResolved(studio))
+
+        c.open(context, studio)
+        scope.advanceUntilIdle()
+        assertEquals(listOf(elsewhere), sent)
+        // nothing opens in the account in use
+        assertTrue(opened.isEmpty())
+    }
+
+    // ── YOI-100: another account's mention and clippings ────────────────
+
+    @Test
+    fun should_drawAnotherAccountsMentionWithItsCover() = runTest {
+        // The Navidrome account in use; the song was picked from the Spotify account's library.
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val spotifySong = NoteMention(MentionKind.Track, "spotify", "sp-t", "Juna", "Clairo", account = "sp-key")
+        val elsewhere = MentionResolution.Elsewhere(spotifySong, "p-spotify", MediaId.spotify("sp-t"))
+        val asked = mutableListOf<MentionResolution>()
+        val c = NoteMentionController(
+            resolver = MentionResolver { elsewhere },
+            account = { MentionAccount("p-navidrome", "subsonic") },
+            scope = scope,
+            trackAlbum = { null },
+            navigate = { _, _ -> },
+            artwork = { resolution ->
+                asked += resolution
+                "https://i.scdn.co/image/juna".takeIf { resolution is MentionResolution.Elsewhere }
+            },
+        )
+
+        assertNull(c.artworkUrl(spotifySong))
+        scope.advanceUntilIdle()
+        // before YOI-100 only a mention the account in use resolves was asked for a cover: this one stayed bare
+        assertEquals("https://i.scdn.co/image/juna", c.artworkUrl(spotifySong))
+        assertEquals(listOf<MentionResolution>(elsewhere), asked)
+    }
+
+    @Test
+    fun should_notAskForTheCoverOfAMentionNothingAnswers() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        var asked = 0
+        val c = NoteMentionController(
+            resolver = MentionResolver { MentionResolution.Unresolved(it) },
+            account = { MentionAccount("p1", "subsonic") },
+            scope = scope,
+            trackAlbum = { null },
+            navigate = { _, _ -> },
+            artwork = { asked++; "https://nope" },
+        )
+
+        c.artworkUrl(spotifyAlbum)
+        scope.advanceUntilIdle()
+        assertNull(c.artworkUrl(spotifyAlbum))
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun should_openAClippingFromAnotherAccountThere_withThatAccountsCover() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val opened = mutableListOf<NoteDestination>()
+        val sent = mutableListOf<BacklinkSource>()
+        val coversAsked = mutableListOf<Pair<String, String>>()
+        var clock = 0L
+        val c = NoteMentionController(
+            resolver = MentionResolver { MentionResolution.Unresolved(it) },
+            account = { MentionAccount("p-spotify", "spotify") },
+            scope = scope,
+            trackAlbum = { null },
+            navigate = { _, destination -> opened += destination },
+            resolveCover = { key -> "here/$key" },
+            now = { clock += 10 * NoteMentionController.OPEN_COOLDOWN_MS; clock },
+            openSourceElsewhere = { _, source -> sent += source },
+            otherAccountCover = { profileId, key ->
+                coversAsked += profileId to key
+                "https://navidrome.home/rest/getCoverArt?id=$key"
+            },
+        )
+        val navidromeNote = BacklinkSource.AlbumNote(
+            "an1", MediaId.subsonic("al-1"), "Charm", "Clairo", coverKey = "al-1", profileId = "p-navidrome",
+        )
+        val spotifyNote = BacklinkSource.AlbumNote(
+            "an2", MediaId.spotify("sp-al"), "Charm", "Clairo", coverKey = "https://i.scdn.co/charm", profileId = "p-other-spotify",
+        )
+        val ownNote = BacklinkSource.AlbumNote("an3", MediaId.spotify("sp-al2"), "Juna", "Clairo", coverKey = "k")
+
+        // a Subsonic cover id is made into a URL on its own server, in the background, once
+        assertNull(c.sourceCoverUrl(navidromeNote))
+        scope.advanceUntilIdle()
+        assertEquals("https://navidrome.home/rest/getCoverArt?id=al-1", c.sourceCoverUrl(navidromeNote))
+        assertEquals(listOf("p-navidrome" to "al-1"), coversAsked)
+        // a URL is the cover; the account in use's goes through its own source
+        assertEquals("https://i.scdn.co/charm", c.sourceCoverUrl(spotifyNote))
+        assertEquals("here/k", c.sourceCoverUrl(ownNote))
+
+        // another account's clipping switches first (asked by the root); the account in use's opens here
+        c.openSource(context, navidromeNote)
+        scope.advanceUntilIdle()
+        assertEquals(listOf<BacklinkSource>(navidromeNote), sent)
+        assertTrue(opened.isEmpty())
+        c.openSource(context, ownNote)
+        scope.advanceUntilIdle()
+        assertEquals(listOf<NoteDestination>(NoteDestination.AlbumScrapbook(MediaId.spotify("sp-al2"))), opened)
+    }
+
+    @Test
+    fun should_askBeforeEverySwitchFromAMention_unlikeHomesOneOffNotice() {
+        val gate = mentionSwitchGate()
+        val owner = MemoryOtherProfile(id = "p-spotify", name = "Spotify")
+        var switched = 0
+
+        repeat(2) {
+            gate.request(owner, "Charm", opensAlbum = true) { switched++ }
+            // nothing switches until the notice is confirmed, the second time too
+            assertEquals(it, switched)
+            assertEquals("Charm", gate.pending?.subject)
+            gate.confirm()
+            assertEquals(it + 1, switched)
+        }
+        gate.request(owner, "Charm", opensAlbum = true) { switched++ }
+        gate.dismiss()
+        assertNull(gate.pending)
+        assertEquals(2, switched)
     }
 }

@@ -53,6 +53,13 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     @Volatile
     var albumGate: java.util.concurrent.CountDownLatch? = null
 
+    /**
+     * `getCoverArt` answers a made-up cover (a two-tone PNG, its hues from the id) instead of an error, so screenshots
+     * show covers (YOI-93's boards).
+     */
+    @Volatile
+    var coverArt = false
+
     /** Every `getAlbum` request's id. */
     val albumCalls = CopyOnWriteArrayList<String>()
 
@@ -68,6 +75,31 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
 
     /** Songs the server marks explicit (OpenSubsonic `explicitStatus`). */
     val explicitSongs: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The OpenSubsonic extensions `getOpenSubsonicExtensions` lists; empty = a plain Subsonic server (an error). */
+    val extensions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Every `getOpenSubsonicExtensions` call, and every `reportPlayback` call's (mediaId, state, positionMs, ignoreScrobble). */
+    @Volatile var extensionCalls = 0
+    val playbackReports = CopyOnWriteArrayList<List<String?>>()
+
+    /** `getCoverArt` answers a generated PNG (a two-tone gradient picked from the id) instead of an error. */
+    @Volatile var covers = false
+
+    private fun coverPng(id: String): ByteArray {
+        val r = java.util.Random(id.hashCode().toLong() * 7919)
+        val top = java.awt.Color.getHSBColor(r.nextFloat(), 0.55f, 0.45f)
+        val bottom = java.awt.Color.getHSBColor(r.nextFloat(), 0.45f, 0.85f)
+        val n = 240
+        val img = java.awt.image.BufferedImage(n, n, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = img.createGraphics()
+        g.paint = java.awt.GradientPaint(0f, 0f, top, 0f, n.toFloat(), bottom)
+        g.fillRect(0, 0, n, n)
+        g.color = java.awt.Color(0xF6, 0xEB, 0xC8)
+        g.fillOval(n / 2 - 36, n / 2 - 36, 72, 72)
+        g.dispose()
+        return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+    }
 
     /** The one artist every album belongs to (`ar-1`): its name, for getArtists / getArtist / search3. */
     var artistName = "Artist"
@@ -103,8 +135,24 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
             val params = pairs.toMap()
             fun all(key: String) = pairs.filter { it.first == key }.map { it.second }
             val id = params["id"].orEmpty()
+            if (endpoint == "getCoverArt" && (covers || coverArt)) {
+                // Each test's own generator: HomeCardsUiTest's gradient ([covers]) or YOI-93's boards ([coverArt]).
+                val png = if (covers) coverPng(id) else cover(id, params["size"]?.toIntOrNull()?.coerceIn(32, 600) ?: 300)
+                ex.responseHeaders.add("Content-Type", "image/png")
+                ex.sendResponseHeaders(200, png.size.toLong())
+                ex.responseBody.use { it.write(png) }
+                return@createContext
+            }
             val body = when (endpoint) {
                 "ping" -> ok("")
+                "getOpenSubsonicExtensions" -> {
+                    extensionCalls++
+                    if (extensions.isEmpty()) failed() else ok(""""openSubsonicExtensions":[${extensions.joinToString(",") { "{\"name\":\"$it\",\"versions\":[1]}" }}]""")
+                }
+                "reportPlayback" -> {
+                    playbackReports += listOf(params["mediaId"], params["state"], params["positionMs"], params["ignoreScrobble"])
+                    ok("")
+                }
                 "getAlbumList2" -> {
                     val offset = params["offset"]?.toInt() ?: 0
                     val size = (params["size"]?.toInt() ?: 10).coerceAtMost(500)
@@ -221,6 +269,23 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
 
     private fun failed() =
         """{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":0,"message":"refused"}}}"""
+
+    /** A made-up cover for [id]: two hues from its hash, a soft diagonal and a disc, [size] px square. */
+    private fun cover(id: String, size: Int): ByteArray {
+        val h = (id.hashCode() and 0x7fffffff)
+        val a = java.awt.Color.getHSBColor((h % 360) / 360f, 0.55f, 0.82f)
+        val b = java.awt.Color.getHSBColor(((h / 360 + 140) % 360) / 360f, 0.6f, 0.42f)
+        val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = img.createGraphics()
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g.paint = java.awt.GradientPaint(0f, 0f, a, size.toFloat(), size.toFloat(), b)
+        g.fillRect(0, 0, size, size)
+        g.color = java.awt.Color(255, 255, 255, 70)
+        val d = size * (0.3f + (h % 5) * 0.08f)
+        g.fillOval(((size - d) * ((h % 7) / 6f)).toInt(), ((size - d) * ((h % 3) / 2f)).toInt(), d.toInt(), d.toInt())
+        g.dispose()
+        return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+    }
 
     override fun close() = server.stop(0)
 }

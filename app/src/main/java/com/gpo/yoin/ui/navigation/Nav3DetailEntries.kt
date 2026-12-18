@@ -93,6 +93,7 @@ internal fun Nav3AlbumDetailEntry(
     onPushAlbum: (String) -> Unit,
     onPushArtist: (String) -> Unit,
     onPushPlaylist: (String) -> Unit,
+    onPushBlend: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -328,6 +329,10 @@ internal fun Nav3AlbumDetailEntry(
                     onAlbumClick = { id -> pushFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> pushFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> pushFromNowPlaying(DetailPageKind.Playlist, id) },
+                    onBlendClick = { blendId ->
+                        nowPlayingOpen = false
+                        onPushBlend(blendId)
+                    },
                     panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )
@@ -347,6 +352,7 @@ internal fun Nav3ArtistDetailEntry(
     onPushAlbum: (String) -> Unit,
     onPushArtist: (String) -> Unit,
     onPushPlaylist: (String) -> Unit,
+    onPushBlend: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -488,6 +494,10 @@ internal fun Nav3ArtistDetailEntry(
                     onAlbumClick = { id -> pushFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> pushFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> pushFromNowPlaying(DetailPageKind.Playlist, id) },
+                    onBlendClick = { blendId ->
+                        nowPlayingOpen = false
+                        onPushBlend(blendId)
+                    },
                     panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )
@@ -507,6 +517,7 @@ internal fun Nav3PlaylistDetailEntry(
     onPushAlbum: (String) -> Unit,
     onPushArtist: (String) -> Unit,
     onPushPlaylist: (String) -> Unit,
+    onPushBlend: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -622,6 +633,20 @@ internal fun Nav3PlaylistDetailEntry(
         )
     }
 
+    val blendEnabled by app.container.blendLabsStore.enabled.collectAsState()
+    val addToBlendAction: (() -> Unit)? = (uiState as? PlaylistDetailUiState.Content)?.let {
+        viewModel.getPlaylist()?.takeIf { playlist ->
+            com.gpo.yoin.ui.blend.canAddToBlend(blendEnabled, playlist.id.provider)
+        }?.let { playlist ->
+            {
+                app.container.blendQuickAdd.requestPlaylist(
+                    playlist = playlist,
+                    profileId = app.container.profileManager.activeProfileId.value,
+                )
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
         Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) {
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
@@ -644,6 +669,7 @@ internal fun Nav3PlaylistDetailEntry(
                         onDelete = viewModel::delete,
                         onBackUp = viewModel::backUp.takeIf { viewModel.canBackUp },
                         backingUp = backingUp,
+                        onAddToBlend = addToBlendAction,
                         offline = rememberOfflineToggle(
                             container = app.container,
                             collection = playlistOfflineCollection(
@@ -684,6 +710,10 @@ internal fun Nav3PlaylistDetailEntry(
                     onAlbumClick = { id -> pushFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> pushFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> pushFromNowPlaying(DetailPageKind.Playlist, id) },
+                    onBlendClick = { blendId ->
+                        nowPlayingOpen = false
+                        onPushBlend(blendId)
+                    },
                     panelMotion = nowPlayingPanelMotion,
                     sharedTransitionScope = nowPlayingMorph,
                 )

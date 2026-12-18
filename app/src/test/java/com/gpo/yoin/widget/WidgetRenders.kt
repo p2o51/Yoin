@@ -1,9 +1,12 @@
 package com.gpo.yoin.widget
 
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.LayoutInflater
+import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
@@ -30,6 +33,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
+import androidx.glance.appwidget.composeForPreview
 import androidx.glance.appwidget.provideContent
 import androidx.glance.material3.ColorProviders
 import androidx.test.core.app.ApplicationProvider
@@ -81,6 +85,19 @@ class WidgetRenders {
 
     @Config(qualifiers = "zh-rCN-w411dp-h891dp-night-xhdpi")
     @Test fun darkZh() = renderAll("dark", "zh")
+
+    // The picker (YOI-135), on a screen wide enough for the tablet's frames.
+    @Config(qualifiers = "w900dp-h891dp-notnight-xhdpi")
+    @Test fun pickerLightEn() = renderPicker("light", "en")
+
+    @Config(qualifiers = "w900dp-h891dp-night-xhdpi")
+    @Test fun pickerDarkEn() = renderPicker("dark", "en")
+
+    @Config(qualifiers = "zh-rCN-w900dp-h891dp-notnight-xhdpi")
+    @Test fun pickerLightZh() = renderPicker("light", "zh")
+
+    @Config(qualifiers = "zh-rCN-w900dp-h891dp-night-xhdpi")
+    @Test fun pickerDarkZh() = renderPicker("dark", "zh")
 
     /**
      * Launcher cells as the proposal's prototype draws them (86 × 92dp, 8dp gaps), named as the owner names them
@@ -137,6 +154,109 @@ class WidgetRenders {
         saveView(dir, "picker-static-inbox-1x4-$theme-$lang", sizes.getValue("1x4"), R.layout.widget_preview_inbox)
         saveView(dir, "picker-static-cp-1x4-$theme-$lang", sizes.getValue("1x4"), R.layout.widget_preview_continue_playing)
         saveView(dir, "picker-static-mem-2x2-$theme-$lang", sizes.getValue("2x2"), R.layout.widget_preview_memories)
+    }
+
+    /**
+     * The widget picker as it really draws (YOI-135): each widget's generated preview composed by Glance's own
+     * preview path (its previewSizeMode), stored and read back the way the system keeps a generated preview
+     * (RemoteViews' preview proto: every bitmap re-encoded as lossless WebP), then laid into the frame the picker
+     * gives the target span, which picks the best-fitting size from the set. Frames are approximations of a Pixel
+     * phone's and the Pixel Tablet's 4×1 / 2×2 cells.
+     */
+    private fun renderPicker(theme: String, lang: String) {
+        assumeTrue("set YOIN_RENDER_OUT to render", out != null)
+        val sample = Sample(lang == "zh")
+        val dir = File(out!!, "picker").apply { mkdirs() }
+        val frames = linkedMapOf(
+            "phone" to (DpSize(400.dp, 102.dp) to DpSize(198.dp, 220.dp)),
+            "tablet-port" to (DpSize(500.dp, 124.dp) to DpSize(240.dp, 262.dp)),
+            "tablet-land" to (DpSize(760.dp, 112.dp) to DpSize(372.dp, 236.dp)),
+        )
+        // Drawn as providePreview draws them: bitmaps for the preview store (WidgetBitmaps' preview).
+        val paused = sample.continuePlaying(ContinuePlayingMode.Paused, playlist = false)
+        val stand = ContinuePlayingSample.ui(context)
+        val standArt = ContinuePlayingArt(null, null, WidgetPalette.Fallback, emptyList(), WidgetBitmaps(context, preview = true))
+        val pickers = listOf(
+            Triple("cp", PlayWidget(), listOf<Pair<String, @Composable () -> Unit>>(
+                "paused" to { ContinuePlayingContent(paused, sample.art(paused, preview = true)) },
+                "sample" to { ContinuePlayingContent(stand, standArt) },
+            )),
+            Triple("mem", MemoryWidget(), listOf<Pair<String, @Composable () -> Unit>>(
+                "apple" to { MemoryContent(sample.memory(spotify = false, preview = true)) },
+                "spotify" to { MemoryContent(sample.memory(spotify = true, preview = true)) },
+                "sample" to {
+                    MemoryContent(MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList(), preview = true))
+                },
+            )),
+            Triple("inbox", InboxWidget(), listOf<Pair<String, @Composable () -> Unit>>(
+                "keys" to { InboxWidgetContent(inboxWidgetKeys(canRecognize = true)) },
+            )),
+        )
+        pickers.forEach { (widgetName, real, contents) ->
+            val target = if (widgetName == "mem") 1 else 0
+            contents.forEach { (state, content) ->
+                val stored = viaPreviewStore(composePreview(real, content))
+                frames.forEach { (frameName, frame) ->
+                    val size = if (target == 0) frame.first else frame.second
+                    capture(dir, "$widgetName-$state-$frameName-$theme-$lang", size) { parent ->
+                        applySized(stored, parent, SizeF(size.width.value, size.height.value))
+                    }
+                    // The same widget placed in a cell of that size, to hold the preview against.
+                    save(dir, "$widgetName-$state-$frameName-placed-$theme-$lang", size, content)
+                }
+            }
+            val static = when (widgetName) {
+                "cp" -> R.layout.widget_preview_continue_playing
+                "mem" -> R.layout.widget_preview_memories
+                else -> R.layout.widget_preview_inbox
+            }
+            frames.forEach { (frameName, frame) ->
+                val size = if (target == 0) frame.first else frame.second
+                saveView(dir, "$widgetName-static-$frameName-$theme-$lang", size, static)
+            }
+        }
+    }
+
+    /** [real]'s generated preview, its previewSizeMode and all, drawing [content] in the renders' theme. */
+    private fun composePreview(real: GlanceAppWidget, content: @Composable () -> Unit): RemoteViews {
+        val widget = object : GlanceAppWidget() {
+            override val previewSizeMode = real.previewSizeMode
+
+            override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {}
+
+            override suspend fun providePreview(context: Context, widgetCategory: Int) {
+                provideContent { GlanceTheme(colors = themeColors()) { content() } }
+            }
+        }
+        val metrics = context.resources.displayMetrics
+        val info = AppWidgetProviderInfo().apply {
+            minWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 110f, metrics).toInt()
+            minHeight = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 50f, metrics).toInt()
+        }
+        return runBlocking { widget.composeForPreview(context, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, info) }
+    }
+
+    /** [views] applied as a widget host of [size] (dp) applies it: the sized layout that fits best (hidden API). */
+    private fun applySized(views: RemoteViews, parent: FrameLayout, size: SizeF): View {
+        val apply = RemoteViews::class.java.methods.single {
+            it.name == "apply" && it.parameterTypes.size == 4 && it.parameterTypes[3] == SizeF::class.java
+        }
+        return apply.invoke(views, parent.context, parent, null, size) as View
+    }
+
+    /**
+     * [views] written and read back as the system stores a generated preview (RemoteViews' preview proto, hidden
+     * API: public methods looked up by name).
+     */
+    private fun viaPreviewStore(views: RemoteViews): RemoteViews {
+        val outClass = Class.forName("android.util.proto.ProtoOutputStream")
+        val inClass = Class.forName("android.util.proto.ProtoInputStream")
+        val out = outClass.getConstructor().newInstance()
+        RemoteViews::class.java.getMethod("writePreviewToProto", Context::class.java, outClass).invoke(views, context, out)
+        val bytes = outClass.getMethod("getBytes").invoke(out) as ByteArray
+        val input = inClass.getConstructor(ByteArray::class.java).newInstance(bytes)
+        return RemoteViews::class.java.getMethod("createPreviewFromProto", Context::class.java, inClass)
+            .invoke(null, context, input) as RemoteViews
     }
 
     private fun save(dir: File, name: String, size: DpSize, content: @Composable () -> Unit) {
@@ -236,15 +356,21 @@ class WidgetRenders {
             )
         }
 
-        fun art(ui: ContinuePlayingUi): ContinuePlayingArt {
+        fun art(ui: ContinuePlayingUi, preview: Boolean = false): ContinuePlayingArt {
             val lead = ui.lead.coverUrl?.removePrefix("cover://")?.let(::cover)
             val album = ui.albumLead.coverUrl?.removePrefix("cover://")?.let(::cover)
-            return ContinuePlayingArt(lead, album, WidgetArt.palette(lead), ui.recents.map { cover(it.id.rawId) }, WidgetBitmaps(context))
+            return ContinuePlayingArt(
+                lead,
+                album,
+                WidgetArt.palette(lead),
+                ui.recents.map { cover(it.id.rawId) },
+                WidgetBitmaps(context, preview),
+            )
         }
 
         private fun daysAgo(days: Long) = now - TimeUnit.DAYS.toMillis(days)
 
-        fun memory(spotify: Boolean): MemoryShown {
+        fun memory(spotify: Boolean, preview: Boolean = false): MemoryShown {
             val timelineIds = listOf("weyes" to 92L, "cocteau" to 5L, "clairo" to 0L, "soda" to 380L, "hippie" to 61L, "illit" to 12L)
             val card = if (spotify) {
                 MemoryCard(
@@ -282,7 +408,7 @@ class WidgetRenders {
             }
             val picked = if (spotify) 2 else 1
             val ui = MemoryWidgetUi(card, timeline, count = timeline.size, epochDay = picked.toLong(), offset = 0)
-            return MemoryShown.of(context, ui, cover(if (spotify) "clairo" else "cocteau"), timelineIds.map { cover(it.first) })
+            return MemoryShown.of(context, ui, cover(if (spotify) "clairo" else "cocteau"), timelineIds.map { cover(it.first) }, preview)
         }
     }
 }

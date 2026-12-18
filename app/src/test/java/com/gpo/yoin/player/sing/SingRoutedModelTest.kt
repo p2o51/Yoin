@@ -1,7 +1,7 @@
 package com.gpo.yoin.player.sing
 
-import com.gpo.yoin.player.sing.dsp.LyraSingSpec
-import com.gpo.yoin.player.sing.dsp.SeparationModel
+import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
+import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

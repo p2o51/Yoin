@@ -31,6 +31,9 @@ sealed interface YoinRoute : NavKey {
 
     @Serializable
     data class Playlist(val playlistId: String, val instanceId: Long = 0L) : YoinRoute
+
+    @Serializable
+    data class Blend(val blendId: String, val instanceId: Long = 0L) : YoinRoute
 }
 
 /** The two main content sections selectable via the Button Group. */

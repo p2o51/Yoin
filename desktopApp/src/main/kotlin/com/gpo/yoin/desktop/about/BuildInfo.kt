@@ -18,6 +18,10 @@ object BuildInfo {
     val build: String get() = props.getProperty("build")?.takeIf { it.isNotBlank() } ?: "0"
     val commit: String get() = props.getProperty("commit").orEmpty()
 
+    /** Google's "Desktop app" OAuth client for sign-in off the Mac (YOI-80); blank when the build had none. */
+    val googleDesktopClientId: String get() = props.getProperty("googleDesktopClientId").orEmpty().trim()
+    val googleDesktopClientSecret: String get() = props.getProperty("googleDesktopClientSecret").orEmpty().trim()
+
     /** The Java runtime the app runs on ("JetBrains Runtime 25.0.5"), from the JVM's own properties. */
     val runtime: String
         get() {

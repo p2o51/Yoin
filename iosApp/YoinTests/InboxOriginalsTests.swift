@@ -365,6 +365,30 @@ final class InboxOriginalsTests: XCTestCase {
         XCTAssertEqual(InboxAudioFiles.title(fromName: "02_晴天.flac"), "02 晴天")
     }
 
+    /// YOI-97: what the bytes are decides the copy's extension (AVFoundation opens a file by it).
+    func test_should_keepAnM4aAsM4a_whateverItWasSharedAs() async throws {
+        // A tiny MP4 audio header: a 'ftyp' box of brand "M4A ".
+        var mp4 = Data([0, 0, 0, 0x1C]) + Data("ftypM4A ".utf8) + Data([0, 0, 2, 0]) + Data("M4A isomiso2".utf8)
+        mp4.append(Data(repeating: 0, count: 64))
+        XCTAssertEqual(InboxAudioFiles.sniff(mp4), "m4a")
+        XCTAssertEqual(InboxAudioFiles.sniff(Data("fLaC".utf8) + Data(repeating: 0, count: 8)), "flac")
+        XCTAssertEqual(InboxAudioFiles.sniff(Data([0xFF, 0xF1, 0x50, 0x80])), "aac")
+        XCTAssertEqual(InboxAudioFiles.sniff(Data([0xFF, 0xFB, 0x90, 0x64])), "mp3")
+        XCTAssertNil(InboxAudioFiles.sniff(Data("%PDF-1.7".utf8)))
+
+        let store = makeStore()
+        let files = makeFiles(store)
+        let folder = dir.appendingPathComponent("shared-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("voice.aac")
+        try mp4.write(to: source)
+        guard case .kept(let id, _, _, _, "m4a") = await files.importFile(source) else { return XCTFail("kept as an .m4a") }
+        let original = try XCTUnwrap(store.original(id))
+        XCTAssertEqual(original.format, "m4a")
+        XCTAssertTrue(original.filePath?.hasSuffix(".m4a") == true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("audio/\(original.filePath!)").path))
+    }
+
     func test_should_copyAFileIn_withItsTags() async throws {
         let store = makeStore()
         var matched: [String] = []

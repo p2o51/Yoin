@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Review renders of Settings › Smart assist (prototype 2026-12-02; not a check: skipped unless YOIN_RENDER_OUT
  * names a folder): the Settings root with the renamed row, the Smart assist page with its morphing header, and
- * its Online AI, Lyrics, Home and Magic links sub-pages, at phone (412dp) and tablet portrait
+ * its Online AI, Lyrics, Home, Magic links and About sub-pages, at phone (412dp) and tablet portrait
  * (800dp) widths, light and dark, English and Chinese. `headerLoop*` writes the header as a 30 fps frame
  * sequence (`<out>/loop-<locale>-<theme>/NNNN.png`) for ffmpeg and key frames.
  *
@@ -93,6 +93,7 @@ class SmartAssistRenders {
         Lyrics("5-sub-lyrics"),
         Home("6-sub-home"),
         MusicLinks("7-sub-music-links"),
+        About("8-sub-about"),
     }
 
     private fun pages(device: String, widthDp: Int, heightDp: Int, locale: String, theme: String) {
@@ -196,6 +197,10 @@ class SmartAssistRenders {
                 title = stringResource(R.string.assist_lyrics_title),
                 onBackClick = {},
             ) { AssistLyricsPageBody(state = state, actions = actions) }
+            Page.About -> SettingsFeaturePageFrame(
+                title = stringResource(R.string.assist_about_title),
+                onBackClick = {},
+            ) { AssistAboutPageBody(state = state, actions = actions) }
             Page.Home -> SettingsFeaturePageFrame(
                 title = stringResource(R.string.assist_home_title),
                 onBackClick = {},

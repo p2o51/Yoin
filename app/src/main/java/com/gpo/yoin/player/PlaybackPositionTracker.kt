@@ -18,6 +18,7 @@ internal class PlaybackPositionTracker(
     private val currentState: () -> PlaybackState,
     private val updateState: ((PlaybackState) -> PlaybackState) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val blendPosition: () -> Pair<Long, Long>? = { null },
 ) {
     private var positionUpdateJob: Job? = null
 
@@ -49,6 +50,7 @@ internal class PlaybackPositionTracker(
     /** Authoritative current playback position, even while the ticker is paused in the background. */
     fun livePositionMs(): Long = when (activeBackend()) {
         PlaybackBackend.LOCAL -> localPlayer()?.currentPosition?.coerceAtLeast(0L) ?: currentState().position
+        PlaybackBackend.BLEND -> blendPosition()?.first?.coerceAtLeast(0L) ?: currentState().position
         else -> currentState().position
     }
 
@@ -93,6 +95,19 @@ internal class PlaybackPositionTracker(
                         current.copy(
                             position = advanced,
                             bufferedPosition = current.duration.takeIf { it > 0L } ?: advanced,
+                        )
+                    }
+                }
+            }
+
+            PlaybackBackend.BLEND -> {
+                val state = currentState()
+                val sample = blendPosition()
+                if (state.isPlaying && sample != null) {
+                    updateState { current ->
+                        current.copy(
+                            position = sample.first.coerceAtLeast(0L),
+                            bufferedPosition = sample.second.coerceAtLeast(0L),
                         )
                     }
                 }

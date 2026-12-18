@@ -2,7 +2,9 @@ package com.gpo.yoin.ui.settings.service
 
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
+import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.SeamTop
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedContent
@@ -406,12 +408,12 @@ private fun ServiceHero(
                 identity = identity,
                 ringColor = settingsSurfaces().page,
                 size = 96.dp,
-                modifier = bloomModifier,
+                modifier = bloomModifier.seamDissolve(),
             )
         } else {
             // Adding: the service's mark in the service's own colour.
             Surface(
-                modifier = bloomModifier.size(96.dp),
+                modifier = bloomModifier.size(96.dp).seamDissolve(),
                 shape = MaterialShapes.Cookie9Sided.toShape(),
                 color = tone.iconContainer,
                 contentColor = tone.iconContent,
@@ -427,22 +429,25 @@ private fun ServiceHero(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Account names ("user @ host") run long; the service's
+                // own name gets the display size, a managed account one step down.
+                val titleStyle = if (compactTitle) {
+                    MaterialTheme.typography.headlineLarge
+                } else {
+                    MaterialTheme.typography.displaySmall
+                }
                 Text(
                     text = title,
-                    // Account names ("user @ host") run long; the service's
-                    // own name gets the display size, a managed account one step down.
-                    style = if (compactTitle) {
-                        MaterialTheme.typography.headlineLarge
-                    } else {
-                        MaterialTheme.typography.displaySmall
-                    },
+                    style = titleStyle,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .semantics { heading() },
+                        .semantics { heading() }
+                        .seamFade(titleStyle.fontSize),
                 )
                 intro.badgeRes?.let { badgeRes ->
                     Surface(
+                        modifier = Modifier.seamDissolve(),
                         shape = YoinShapeTokens.Full,
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -450,7 +455,7 @@ private fun ServiceHero(
                         Text(
                             text = stringResource(badgeRes),
                             style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).seamFade(),
                         )
                     }
                 }
@@ -458,6 +463,7 @@ private fun ServiceHero(
             if (!serviceLine.isNullOrEmpty()) {
                 MetaLine(
                     groups = serviceLine,
+                    modifier = Modifier.seamFade(),
                     style = MaterialTheme.typography.bodyLarge,
                 )
             } else if (tagline != null) {
@@ -465,6 +471,7 @@ private fun ServiceHero(
                     text = tagline,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.seamFade(),
                 )
             }
         }
@@ -500,12 +507,13 @@ private fun RequirementsGroup(requirements: List<Int>) {
         ) {
             requirements.forEach { requirement ->
                 Surface(
+                    modifier = Modifier.seamDissolve(),
                     shape = YoinShapeTokens.Full,
                     color = settingsSurfaces().row,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                        modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp).seamFade(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

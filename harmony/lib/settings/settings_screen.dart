@@ -194,12 +194,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         }
       case SmartAssistPane():
         navigator.push(YoinPushRoute<void>(builder: (_) => const SmartAssistScreen()));
-      case AssistLyricsPane():
-        navigator.push(YoinPushRoute<void>(builder: (_) => const AssistLyricsScreen()));
-      case AssistAboutPane():
-        navigator.push(YoinPushRoute<void>(builder: (_) => const AssistAboutScreen()));
-      case AssistHomePane():
-        navigator.push(YoinPushRoute<void>(builder: (_) => const AssistHomeScreen()));
       case AiPane():
         navigator.push(YoinPushRoute<void>(builder: (_) => const AiSettingsScreen()));
       case AiTiersPane():
@@ -365,9 +359,6 @@ class _ListDetail extends StatelessWidget {
         onDone: onDone,
       ),
       SmartAssistPane() => const SmartAssistScreen(inPane: true),
-      AssistLyricsPane() => const AssistLyricsScreen(inPane: true),
-      AssistAboutPane() => const AssistAboutScreen(inPane: true),
-      AssistHomePane() => const AssistHomeScreen(inPane: true),
       AiPane() => const AiSettingsScreen(inPane: true),
       AiTiersPane() => const AiTiersScreen(inPane: true),
       AiTryPane() => const AiTryScreen(inPane: true),
@@ -500,9 +491,6 @@ class _FeaturesGroup extends StatelessWidget {
       selected: {
         // Every page under Smart assist keeps its row the open one (Android SmartAssistFeatures).
         if (open is SmartAssistPane ||
-            open is AssistLyricsPane ||
-            open is AssistAboutPane ||
-            open is AssistHomePane ||
             open is AiPane ||
             open is AiTiersPane ||
             open is AiTryPane ||

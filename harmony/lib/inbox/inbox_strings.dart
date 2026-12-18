@@ -85,8 +85,8 @@ class InboxStrings {
   String get fullBadge => zh ? '收件箱已满' : 'Inbox is full'; // inbox_full_badge_cd
   String get fullTitle => zh ? '收件箱容量' : 'Inbox capacity'; // inbox_full_title
   String fullBody(int n) => zh
-      ? '免费的收件箱可以放 $n 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。'
-      : "The free Inbox holds $n ${n == 1 ? 'song' : 'songs'}. Once it's full, the oldest one quietly makes room for each new one."; // inbox_full_body
+      ? '免费的收件箱可以放 $n 首。满了以后，每加一首新的，最早的那首会被移出。'
+      : "The free Inbox holds $n ${n == 1 ? 'song' : 'songs'}. Once it's full, each new one replaces the oldest."; // inbox_full_body
   String get fullOk => zh ? '好的' : 'OK'; // inbox_full_ok
   String get fullOption =>
       zh ? '如果想全部留着，也可以解锁无限收件箱。' : "If you'd rather keep them all, you can also unlock an unlimited Inbox.";

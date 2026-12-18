@@ -7,9 +7,12 @@
 /// search result that is the same recording on Spotify or Apple Music (a
 /// server's song), never for an artist.
 ///
-/// Services Yoin can't search take song.link's link for them when it lists one
-/// (read through [ShareElsewhereSearcher.describe]) and otherwise offer their
-/// own search page.
+/// Services Yoin can't search ([ShareElsewhereState.unsearchable], fixed when
+/// the panel opens) are never searched: from the first frame they offer their
+/// own search page, as rows under the tiles ("用不了就放到最底下，而且改成那种
+/// 长条的", owner 2026-12-16, YOI-99). song.link's page in the banner still opens
+/// in them. A searchable service that found nothing takes song.link's link for
+/// it when song.link lists one (read through [ShareElsewhereSearcher.describe]).
 library;
 
 import 'dart:async';
@@ -34,16 +37,34 @@ class ShareElsewhereSession {
     this.aggregateTimeout = defaultAggregateTimeout,
     Set<MusicLinkService> friends = const {},
   }) : storefront = storefront ?? region.toLowerCase() {
+    _unsearchable = {
+      for (final s in services)
+        if (!searcher.canSearch(s, subject.kind)) s,
+    };
     state = ValueNotifier(
       ShareElsewhereState(
         subject: subject,
         query: subject.defaultQuery,
-        slots: [for (final s in services) ServiceSlot(s, const ServiceLoading())],
+        slots: [for (final s in services) ServiceSlot(s, _initialResult(s, subject.defaultQuery))],
         aggregate: _aggregateEligible ? const AggregateLoading() : const AggregateUnavailable(),
         friends: friends,
+        unsearchable: _unsearchable,
       ),
     );
   }
+
+  /// The services Yoin can't search, as the panel opened: their rows never search and never move.
+  late final Set<MusicLinkService> _unsearchable;
+
+  /// The services searched, in order.
+  List<MusicLinkService> get _searched => [
+    for (final s in services)
+      if (!_unsearchable.contains(s)) s,
+  ];
+
+  /// What [service]'s slot holds before any answer: its own search page if Yoin can't search it, else Loading.
+  ServiceResult _initialResult(MusicLinkService service, String query) =>
+      _unsearchable.contains(service) ? ServiceSearchOnWeb(_webUrl(service, query)) : const ServiceLoading();
 
   static const defaultServiceTimeout = Duration(seconds: 10);
   static const defaultAggregateTimeout = Duration(seconds: 12);
@@ -90,14 +111,14 @@ class ShareElsewhereSession {
     } else {
       _aggregateLinks.complete(null);
     }
-    for (final s in services) {
+    for (final s in _searched) {
       _launch(s, subject.defaultQuery);
     }
   }
 
   /// Search [service] again after it failed (with the words it was last searched for).
   void retry(MusicLinkService service) {
-    if (!services.contains(service) || _closed) return;
+    if (!_searched.contains(service) || _closed) return;
     final query = value.queryFor(service);
     _setSlot(service, const ServiceLoading());
     _launch(service, query);
@@ -107,7 +128,7 @@ class ShareElsewhereSession {
   /// card keeps what it shows until the listener [pick]s one of the new results.
   void searchService(MusicLinkService service, String query) {
     final trimmed = query.trim();
-    if (!services.contains(service) || trimmed.isEmpty || _closed) return;
+    if (!_searched.contains(service) || trimmed.isEmpty || _closed) return;
     _update(
       (s) => s.copyWith(
         serviceQueries: {...s.serviceQueries, service: trimmed},
@@ -133,10 +154,10 @@ class ShareElsewhereSession {
         query: trimmed,
         serviceQueries: const {},
         picks: const {},
-        slots: [for (final slot in s.slots) ServiceSlot(slot.service, const ServiceLoading())],
+        slots: [for (final slot in s.slots) ServiceSlot(slot.service, _initialResult(slot.service, trimmed))],
       ),
     );
-    for (final s in services) {
+    for (final s in _searched) {
       _launch(s, trimmed);
     }
   }
@@ -191,11 +212,8 @@ class ShareElsewhereSession {
 
   Future<ServiceResult> _runService(MusicLinkService service, String query) async {
     final aboutSubject = query == subject.defaultQuery;
-    if (!searcher.canSearch(service, subject.kind)) {
-      if (!aboutSubject) return ServiceSearchOnWeb(_webUrl(service, query));
-      final linked = await _linkedCandidate(service);
-      return linked != null ? ServiceFound([linked]) : ServiceSearchOnWeb(_webUrl(service, query));
-    }
+    // The searcher lost its way in (the account switched while the panel was open): its own search page.
+    if (!searcher.canSearch(service, subject.kind)) return ServiceSearchOnWeb(_webUrl(service, query));
     List<ShareCandidate> found;
     try {
       found = await searcher.search(service, subject, query).timeout(serviceTimeout);

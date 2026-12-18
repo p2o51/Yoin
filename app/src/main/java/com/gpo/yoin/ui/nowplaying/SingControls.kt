@@ -82,7 +82,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
-import com.gpo.yoin.player.sing.SingGainCurve
+import com.gpo.yoin.shared.sing.SingGainCurve
 import com.gpo.yoin.player.sing.SingMode
 import com.gpo.yoin.player.sing.VocalLevel
 import com.gpo.yoin.ui.component.handPointer

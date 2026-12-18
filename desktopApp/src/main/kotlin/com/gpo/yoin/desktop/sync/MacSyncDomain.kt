@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.sync
 
 import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.AlbumLinkRecord
 import com.gpo.yoin.desktop.data.AlbumRatingRecord
 import com.gpo.yoin.desktop.data.AlbumTitleRecord
 import com.gpo.yoin.desktop.data.MemoryCopyRecord
@@ -22,6 +23,7 @@ import com.gpo.yoin.shared.sync.SyncAdapter
 import com.gpo.yoin.shared.sync.SyncSettingKeys
 import com.gpo.yoin.shared.sync.SyncProviders
 import com.gpo.yoin.shared.sync.adapters.AlbumAboutEntryRow
+import com.gpo.yoin.shared.sync.adapters.AlbumLinkRow
 import com.gpo.yoin.shared.sync.adapters.AlbumNoteRow
 import com.gpo.yoin.shared.sync.adapters.AlbumRatingRow
 import com.gpo.yoin.shared.sync.adapters.AlbumTitleRow
@@ -60,7 +62,12 @@ import kotlinx.serialization.json.JsonObject
  *   a restore is a delete) both ways, and the phone's AI lines (`memory_copy`, `memory_title` over one
  *   [com.gpo.yoin.desktop.data.StoreData.memoryCopies] row, each kind its own half) kept to show and relayed.
  *
- * Everything else (translations, song About, album links, playlist
+ * - **album links** (`album_link`, per account): [com.gpo.yoin.desktop.data.StoreData.albumLinks], both ways through
+ *   :shared's AlbumLinkSyncAdapter (never deleted: an unlink is the pair's `removed` state).
+ * - **song About** (`song_about`, read only, every language): through [MacSongAboutSyncAdapter], which reads and writes
+ *   [com.gpo.yoin.desktop.data.StoreData.songAbouts] itself (the methods here stay empty).
+ *
+ * Everything else (translations, playlist
  * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
  * nothing Android wrote is lost or rewritten. Their methods here are never called.
  *
@@ -193,10 +200,20 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
         return true
     }
 
-    /** The Mac has no Gemini: Android's default, so the shared adapter never publishes a language from here. */
-    override fun aboutLanguage(): String = SettingsSyncAdapter.DEFAULT_TARGET_LANGUAGE
+    /**
+     * Settings › Lyrics › Translate lyrics into, as Android stores its translation language ("Simplified Chinese"): the
+     * choice made here, else Android's default — the Mac's own default for its language (Chinese on a zh Mac) is not a
+     * choice, so it isn't published (the shared adapter publishes explicit values only).
+     */
+    override fun aboutLanguage(): String =
+        data.settings.translationLanguage?.let(com.gpo.yoin.desktop.data.TranslationLanguages::normalize) ?: SettingsSyncAdapter.DEFAULT_TARGET_LANGUAGE
 
-    override fun putTranslationLanguage(language: String): Boolean = false
+    /** The phone's (or another desktop's) choice: kept as this Mac's Translate lyrics into. */
+    override fun putTranslationLanguage(language: String): Boolean {
+        if (language !in com.gpo.yoin.desktop.data.TranslationLanguages.ALL) return false
+        store.settings { it.copy(translationLanguage = language) }
+        return true
+    }
 
     // ------------------------------------------------------------------ Home layout
 
@@ -286,6 +303,24 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
     private fun MemoryCopyRecord.toRow() =
         MemoryCopyRow(provider, entityType, entityId, copyText, promptHash, generatedAt, title, titlePromptHash)
 
+    // ------------------------------------------------------------------ album links (both ways; :shared AlbumLinkSyncAdapter)
+
+    /** [profileId]'s pairs as stored, every state (a newer client's state too: the adapter leaves those alone). */
+    override fun albumLinks(profileId: String): List<AlbumLinkRow> =
+        data.albumLinks.filter { it.accountId == profileId }.map { it.toRow() }
+
+    override fun albumLink(profileId: String, provider: String, albumIdA: String, albumIdB: String): AlbumLinkRow? =
+        data.albumLinks.firstOrNull { it.accountId == profileId && it.provider == provider && it.albumIdA == albumIdA && it.albumIdB == albumIdB }?.toRow()
+
+    /** A pair from another device, as the shared adapter wrote it (its state and time). */
+    override fun putAlbumLink(profileId: String, row: AlbumLinkRow): Boolean {
+        val record = AlbumLinkRecord(profileId, row.provider, row.albumIdA, row.albumIdB, row.state, row.updatedAt)
+        store.update { d -> d.copy(albumLinks = d.albumLinks.filterNot { it.samePair(record) } + record) }
+        return true
+    }
+
+    private fun AlbumLinkRecord.toRow() = AlbumLinkRow(provider, albumIdA, albumIdB, state, updatedAt)
+
     // ------------------------------------------------------------------ kinds the Mac doesn't keep (no adapter)
 
     override fun songAbouts(): List<SongAboutRow> = emptyList()
@@ -371,20 +406,25 @@ object NoteKeys {
 }
 
 /**
- * Android's `setting` kind, as far as the Mac has it: only `spotify_client_id` (the shared rules — bootstrap only:
- * taken when this Mac has no Client ID and no Spotify account; this Mac's own is published). The answer language
- * (`translation_language`) and the scroll-edge style are Android settings the Mac doesn't have: they are skipped and
- * carried unchanged.
+ * Android's `setting` kind, as far as the Mac has it: `spotify_client_id` (the shared rules — bootstrap only: taken
+ * when this Mac has no Client ID and no Spotify account; this Mac's own is published) and `translation_language`
+ * (Settings › Lyrics › Translate lyrics into, Android's adapter rules: explicit values only, last writer wins). The
+ * scroll-edge style is an Android setting the Mac doesn't have: it is skipped and carried unchanged.
  */
 class MacSettingsSyncAdapter(private val inner: SettingsSyncAdapter) : SyncAdapter by inner {
     override suspend fun readAll(localProfileId: String?): List<DomainRow> =
-        inner.readAll(localProfileId).filter { it.key == SyncSettingKeys.SPOTIFY_CLIENT_ID }
+        inner.readAll(localProfileId).filter { it.key in KEYS }
 
     override suspend fun apply(localProfileId: String?, key: String, payload: JsonObject, versionTs: Long, expectedLocalHash: String?): ApplyOutcome =
-        if (key == SyncSettingKeys.SPOTIFY_CLIENT_ID) inner.apply(localProfileId, key, payload, versionTs, expectedLocalHash)
+        if (key in KEYS) inner.apply(localProfileId, key, payload, versionTs, expectedLocalHash)
         else ApplyOutcome.Skipped(SkipReason.POLICY, null)
 
     override suspend fun delete(localProfileId: String?, key: String, expectedLocalHash: String?): ApplyOutcome =
-        if (key == SyncSettingKeys.SPOTIFY_CLIENT_ID) inner.delete(localProfileId, key, expectedLocalHash)
+        if (key in KEYS) inner.delete(localProfileId, key, expectedLocalHash)
         else ApplyOutcome.Skipped(SkipReason.POLICY, null)
+
+    companion object {
+        /** The settings the Mac keeps and syncs. */
+        val KEYS: Set<String> = setOf(SyncSettingKeys.SPOTIFY_CLIENT_ID, SyncSettingKeys.TRANSLATION_LANGUAGE)
+    }
 }

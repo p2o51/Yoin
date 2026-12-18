@@ -84,7 +84,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 49
+        versionCode = 50
         versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -401,6 +401,10 @@ dependencies {
     implementation(libs.cast.framework)
     implementation(libs.genai.prompt)
     ksp(libs.genai.schema.compiler)
+    // The Inbox's screenshots (YOI-97): text read on the device, Chinese and Japanese, models from Play services.
+    implementation(libs.mlkit.text.recognition.chinese)
+    implementation(libs.mlkit.text.recognition.japanese)
+    implementation(libs.mlkit.text.recognition.korean)
     // Google authorization for optional Drive appDataFolder cloud sync
     // The Inbox's album barcode scan: Google's code scanner (its own camera UI from Play services, no
     // CAMERA permission and no camera code in Yoin), reading EAN / UPC only.
@@ -465,6 +469,9 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.palette)
+    // Media3's Robolectric playback harness: a shared file (an Inbox .m4a) played end to end through the app's player setup.
+    testImplementation(libs.media3.test.utils)
+    testImplementation(libs.media3.test.utils.robolectric)
     // The desktop ONNX Runtime, test only: Sing's model parity test runs the exported model on it against Python
     // onnxruntime (LyraSingModelParityTest, skipped unless -PyoinSingModel is given). The app has no ONNX Runtime.
     testImplementation(libs.onnxruntime.jvm)

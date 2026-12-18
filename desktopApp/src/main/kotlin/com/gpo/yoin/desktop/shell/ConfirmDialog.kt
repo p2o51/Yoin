@@ -43,11 +43,8 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.dialog_esc_hint
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 
 object DialogTags {
     const val DIALOG = "dialog"
@@ -143,11 +140,7 @@ fun ConfirmDialog(app: YoinApp, spec: ConfirmSpec, visible: Boolean, onGone: () 
                     }
                 }
             }
-            Row(Modifier.padding(top = 24.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Kbd("Esc")
-                    Text(stringResource(Res.string.dialog_esc_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
-                }
+            Row(Modifier.padding(top = 24.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 PopFilledButton(
                     spec.cancel, Modifier.testTag(DialogTags.CANCEL), container = c.secondaryContainer, content = c.onSecondaryContainer, focused = focus == 0,
                 ) { cancel() }

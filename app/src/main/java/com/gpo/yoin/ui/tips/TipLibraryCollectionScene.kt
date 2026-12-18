@@ -70,7 +70,7 @@ internal fun LibraryCollectionDemo(playing: Boolean) {
             delay(1_300)
             // 3. Albums' release kinds.
             step = 2
-            moveTo("kindFilterRow", fx = KindSinglesFx)
+            moveTo("libraryTabPart-Albums-2")
             delay(250)
             tap { kindFilter.value = ReleaseKindFilter.SinglesAndEps }
             delay(1_700)
@@ -216,5 +216,3 @@ private val DemoPlaylists = listOf(
 
 private val DemoSortedViews = listOf(LibraryTab.All, LibraryTab.Playlists, LibraryTab.Artists, LibraryTab.Albums)
 
-/** Singles & EPs across Albums' kind tabs (All, Albums, Singles & EPs, Compilations), as a fraction of the row. */
-private const val KindSinglesFx = 0.6f

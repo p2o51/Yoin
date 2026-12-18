@@ -97,6 +97,8 @@ struct NowPlayingView: View, Equatable {
     @State private var composerFocused = false
     /// The Ask Gemini bar's question (Android `AskGeminiBar` draft) and its field.
     @State private var askDraft = ""
+    /// What the open Ask card's @ button attached to the question (YOI-94); emptied with the draft.
+    @State private var askAttached: Set<AskAttachment> = []
     /// Apple Intelligence's follow-up questions for the About on show (Android nanoFollowUps); empty until made.
     @State private var aiFollowUps: [String] = []
     @FocusState private var askFieldFocused: Bool
@@ -857,7 +859,10 @@ struct NowPlayingView: View, Equatable {
         }
         .onChange(of: about.askState) { _, s in
             // Android: back to idle (answered, or put away) empties the draft.
-            if s == .idle { askDraft = "" }
+            if s == .idle {
+                askDraft = ""
+                askAttached = []
+            }
         }
         .onChange(of: askFieldFocused) { _, focused in
             // Keyboard down unsent: the bar folds back (Android onCollapseRequest).
@@ -999,6 +1004,9 @@ struct NowPlayingView: View, Equatable {
         .statusBarLight(focusInkMounted && focusInk.ownsCover && focusInk.lightStatusBar && colorScheme == .light)
         .onChange(of: focusIdle) { _, _ in reportFocusInkControls() }
         .onChange(of: inkFocus) { _, _ in reportFocusInkControls() }
+        .onAppear {
+            if demo == nil { FocusInkRendererStore.shared.ensureLoaded() }
+        }
     }
 
     // MARK: Focus v15 glue
@@ -2729,6 +2737,43 @@ struct NowPlayingView: View, Equatable {
         return AboutFollowUpGenerator.shared.key(rows, asked: QuickPrompts.asked(in: rows))
     }
 
+    /// The current song's notes for the Ask card's @ (none for an Inbox entry's own audio: its notes are locked).
+    private var askNotes: [SongNote] {
+        guard engineTrack != nil, temporary == nil else { return [] }
+        let key = currentNoteKey
+        return NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
+    }
+
+    /// What the Ask card's @ can attach (Android `askAttachable`): lyrics only when the song has some, notes
+    /// only when the listener wrote any.
+    private var askAttachable: Set<AskAttachment> {
+        var out: Set<AskAttachment> = []
+        if let loaded = loadedLyrics,
+           loaded.lines.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            out.insert(.lyrics)
+        }
+        if askNotes.contains(where: { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            out.insert(.notes)
+        }
+        return out
+    }
+
+    /// The context for [attached], read when the question is sent, so the lyrics mark the line playing then
+    /// (Android `askContextOf`).
+    private func askContext(_ attached: Set<AskAttachment>) -> AskContext {
+        var context = AskContext()
+        if attached.contains(.lyrics), let loaded = loadedLyrics {
+            let lines = loaded.lines.indices.map { i in
+                AskLyricLine(startMs: loaded.synced ? loaded.lyrics.lines[i].timeMs : nil, text: loaded.lines[i])
+            }
+            context.lyrics = AskLyrics(lines: lines, positionMs: playheadMs)
+        }
+        if attached.contains(.notes) {
+            context.notes = askNotes.map { AskNote(text: $0.content, positionMs: $0.positionMs, updatedAt: $0.updatedAt) }
+        }
+        return context
+    }
+
     /// The open Ask bar over the page's foot, above the keyboard. A tap
     /// above it puts the keyboard away (and the bar folds back).
     private var askLayer: some View {
@@ -2739,10 +2784,12 @@ struct NowPlayingView: View, Equatable {
                     askFieldFocused = false
                     withAnimation(Yoin.spatial) { about.askCollapse() }
                 }
-            AskGeminiField(scheme: scheme, text: $askDraft, focus: $askFieldFocused, prompts: askPrompts) { question in
+            AskGeminiField(scheme: scheme, text: $askDraft, focus: $askFieldFocused, prompts: askPrompts,
+                           attachable: askAttachable, attached: $askAttached) { question in
                 guard let t = engineTrack else { return }
+                let context = askContext(askAttached.intersection(askAttachable))
                 withAnimation(Yoin.spatial) {
-                    about.ask(title: t.title, artist: t.artist, album: t.album, question: question)
+                    about.ask(title: t.title, artist: t.artist, album: t.album, question: question, context: context)
                 }
             }
             .padding(.horizontal, Tokens.np.COLUMN_PADDING.cg)
@@ -2812,7 +2859,7 @@ struct NowPlayingView: View, Equatable {
                 detailPager { pg in
                     expandedPage(p, page: pg, height: clear)
                 }
-                .transition(.opacity)
+                .transition(Self.windowPageSwap)
             case .focus where preview && !solo:
                 lyricPreview(p)
                     .frame(height: clear)
@@ -2834,9 +2881,17 @@ struct NowPlayingView: View, Equatable {
                     compactPage(p, page: pg, clear: clear, under: under, anchor: anchor,
                                 fadeTop: fadeTop, wraps: true, solo: false)
                 }
-                .transition(.opacity)
+                .transition(Self.windowPageSwap)
             }
         }
+    }
+
+    /// YOI-144: the small window ⇄ the page. The leaving one goes quickly and the arriving one comes in a beat
+    /// later: on the stage's shared fade both sets of lines (14 pt in the window, 24 pt on the page, at different
+    /// places) showed at once for most of the reshape and read as the lyrics doubling up.
+    @MainActor static var windowPageSwap: AnyTransition {
+        .asymmetric(insertion: .opacity.animation(Yoin.effects.delay(0.06 / LaunchConfig.animationSpeed)),
+                    removal: .opacity.animation(.easeOut(duration: 0.1).speed(LaunchConfig.animationSpeed)))
     }
 
     // MARK: Detail pager (Android HorizontalPager over Lyrics / About / Note)
@@ -3126,10 +3181,14 @@ struct NowPlayingView: View, Equatable {
                 // derived per tick and the lines re-render when it moves.
                 lyricWindow(clear: clear, under: under, fadeTop: fadeTop) {
                     PlaybackPosition(live: npMorph?.mounted != false) { position, duration in
-                        LyricLinesView(lines: loaded.lines, active: loaded.activeIndex(positionSec: position),
+                        let active = loaded.activeIndex(positionSec: position)
+                        LyricLinesView(lines: loaded.lines, active: active,
                                        anchor: anchor, primary: scheme.primary,
                                        onSurfaceVariant: scheme.onSurfaceVariant, wraps: wraps, solo: solo,
-                                       outro: lyricsOutro(loaded, positionSec: position, durationSec: duration))
+                                       outro: lyricsOutro(loaded, positionSec: position, durationSec: duration),
+                                       // YOI-144: a progress-bar drag glides the lines with the finger.
+                                       scrub: scrubPreview.holdsTime
+                                           ? loaded.scrubFraction(active: active, positionSec: position) : nil)
                             .equatable()
                     }
                 }
@@ -3259,9 +3318,11 @@ struct NowPlayingView: View, Equatable {
             NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false,
                              backlinks: trackBacklinks,
                              onOpenBacklink: { link in
-                                 NoteMentions.navigate(ScrapBacklinkCard.target(link.source, provider: key.provider))
+                                 NoteMentions.shared.openBacklink(link, provider: key.provider, anchor: "np-backlink")
                              }) { startWriting() }
                 .frame(height: clear)
+                // Another account's clipping asks before switching (YOI-100).
+                .accountSwitchNotice(NoteMentions.shared.gate, anchor: "np-backlink")
         } else {
             PlaybackPosition(live: npMorph?.mounted != false) { position, _ in
                 NoteLinesView(notes: notes,
@@ -3743,7 +3804,7 @@ struct NowPlayingView: View, Equatable {
         // scrolling away; the marquee scrolls in the room it leaves (owner 2026-11-26, iOS option B).
         return ExplicitTitle(text: p.track.title, explicit: p.track.isExplicit, fontSize: 36, hero: true,
                              color: scheme.onSurfaceVariant) {
-            MarqueeText(text: p.track.title, font: .gsf(36, script: script), color: scheme.onSurface,
+            MarqueeText(text: p.track.title, font: .gsf(36, script: script, display: true), color: scheme.onSurface,
                         initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
         }
             .animation(Self.heroStretchSpring) { $0.scaleEffect(x: titleStretch(p), y: 1, anchor: .leading) }
@@ -4520,19 +4581,8 @@ struct RatingHeartLift: View {
         let st = lab.style("ratingTrack")
         let tint = st.role.color(in: scheme, brand: .brand(dark: false), auto: scheme.surfaceVariant)
         let s = lifted ? RatingLift.scale : 1
+        // No shadow under the glass while the rating is held (YOI-97: no shadow on press or drag anywhere).
         ZStack(alignment: .top) {
-            // Shadows under the glass: blurred shapes straight down.
-            VStack(spacing: gap) {
-                Capsule().frame(width: bar.width, height: bar.height).scaleEffect(s)
-                Circle().frame(width: heart, height: heart).scaleEffect(s).opacity((clear?.armed ?? false) ? 0 : 1)
-            }
-            .foregroundStyle(.black.opacity(st.shadowOpacity))
-            .blur(radius: st.shadowRadius / 2)
-            .offset(y: st.shadowY)
-            .opacity(lifted ? 1 : 0)
-            // Lifting, the shadow waits for the glass to materialize over it
-            // (else it greys the bar for a frame or two); settling, it goes at once.
-            .animation(lifted ? Yoin.effects.delay(0.12) : Yoin.effects, value: lifted)
             GlassEffectContainer(spacing: Self.spacing) {
                 VStack(spacing: gap) {
                     ZStack {
@@ -5361,7 +5411,7 @@ extension NowPlayingView {
                         (Text(p.track.title)
                             + (p.track.isExplicit ? ExplicitBadgeText.text(fontSize: size, hero: true,
                                                                            color: scheme.onSurfaceVariant) : Text("")))
-                            .font(.gsf(size, script: titleScript))
+                            .font(.gsf(size, script: titleScript, display: true))
                             .lineSpacing(YoinType.lineSpacing(Tokens.type.headlineMedium))
                             .foregroundStyle(scheme.onSurface)
                             .lineLimit(2)
@@ -5372,7 +5422,7 @@ extension NowPlayingView {
                     } else {
                         ExplicitTitle(text: p.track.title, explicit: p.track.isExplicit, fontSize: size, hero: true,
                                       color: scheme.onSurfaceVariant) {
-                            MarqueeText(text: p.track.title, font: .gsf(size, script: titleScript),
+                            MarqueeText(text: p.track.title, font: .gsf(size, script: titleScript, display: true),
                                         color: scheme.onSurface, initialDelay: 1.5, repeatDelay: 2, edgeFade: 28)
                         }
                     }
