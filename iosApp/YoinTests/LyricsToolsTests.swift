@@ -59,6 +59,11 @@ final class LyricsToolsTests: XCTestCase {
         XCTAssertEqual(GeminiClient.parseLineTranslations("一", lineCount: 2), [:])
     }
 
+    func test_should_listOnlyWordedLinesWithoutTranslation_when_findingMissingLines() {
+        let lines = ["今すぐ会いたいけど", "", "そう手のひら私色", "カバンやポケットの中"]
+        XCTAssertEqual(GeminiClient.missingLyricLines(lines, translated: [0: "真想马上见面", 2: " "]), [2, 3])
+    }
+
     func test_should_buildAndroidPrompt_when_translating() {
         let p = GeminiClient.lyricsTranslationPrompt(title: "T", artist: "A", lines: ["x", "y"],
                                                      targetLanguage: "Japanese")
