@@ -7387,12 +7387,38 @@
       }
     },
     "World extras": {},
-    "Write": {
+    "detail.scrap.write": {
+      "comment": "The scrapbook track sheet's new-entry button beside Ask Gemini; becomes Save (Android detail_scrap_write)",
+      "extractionState": "manual",
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write"
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "输入"
+            "value": "写笔记"
+          }
+        }
+      }
+    },
+    "mem.review.placeholder": {
+      "comment": "Placeholder of the Memories diary's review field (Android mem_review_placeholder)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写下评论"
           }
         }
       }

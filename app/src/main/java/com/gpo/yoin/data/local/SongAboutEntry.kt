@@ -15,7 +15,7 @@ import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
  * [promptText] null. Ask rows use the normalized question as [entryKey] and
  * keep the original question (pre-normalize) in [promptText] for display.
  * Own rows are the listener's own entries, written on the album page's
- * scrapbook (owner 2026-10-29: "输入" beside "问 Gemini"): [titleText] is their
+ * scrapbook (owner 2026-10-29: "输入" beside "问 Gemini", 写笔记 since 2026-12-18): [titleText] is their
  * title, [answerText] their text, [entryKey] the normalized title, and
  * [promptText] null. Gemini never writes them, and a Gemini language switch
  * keeps them ([SongAboutEntryDao.deleteGenerated]).

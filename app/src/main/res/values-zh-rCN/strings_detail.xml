@@ -204,7 +204,7 @@
     <string name="detail_scrap_deleted_named">已删除「%1$s」</string>
     <string name="detail_scrap_new_title_hint">写个标题，比如：这首歌在讲什么</string>
     <string name="detail_scrap_new_text_hint">写下你知道的…</string>
-    <string name="detail_scrap_write">输入</string>
+    <string name="detail_scrap_write">写笔记</string>
     <string name="detail_scrap_expand_lyrics">展开全部歌词</string>
     <string name="detail_scrap_collapse_lyrics">只看笔记</string>
     <string name="detail_scrap_notes_empty">还没有笔记。</string>

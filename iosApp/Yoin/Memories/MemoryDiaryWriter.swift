@@ -200,7 +200,7 @@ struct MemoryDiaryEntry: View {
 
     private var field: some View {
         NoteMarkupEditor(model: editor, text: draft,
-                         prompt: Text("Write").foregroundStyle(scheme.onSurfaceVariant.opacity(DiaryWriterTokens.placeholderAlpha)),
+                         prompt: Text(String(localized: "mem.review.placeholder", defaultValue: "Write")).foregroundStyle(scheme.onSurfaceVariant.opacity(DiaryWriterTokens.placeholderAlpha)),
                          size: DiaryType.review, textColor: scheme.onSurface, mentionColor: scheme.primary, tint: tones.ink,
                          scheme: scheme, lines: 1...400,
                          lineSpacing: DiaryType.lineSpacing(DiaryType.review, DiaryType.reviewLine), focused: $focused)

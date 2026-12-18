@@ -534,8 +534,8 @@ private struct ScrapNewEntry: View {
                         reset()
                     }
                 } label: {
-                    label(typing ? String(localized: "Save") : String(localized: "Write"), icon: typing ? nil : "edit", fill: scheme.primary,
-                          content: scheme.onPrimary)
+                    label(typing ? String(localized: "Save") : String(localized: "detail.scrap.write", defaultValue: "Write"),
+                          icon: typing ? nil : "edit", fill: scheme.primary, content: scheme.onPrimary)
                 }
                 .buttonStyle(PressScale())
                 .disabled(!hasTitle || (typing && !hasBody))
