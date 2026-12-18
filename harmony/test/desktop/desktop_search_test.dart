@@ -111,7 +111,10 @@ void main() {
 
   testWidgets('should_showNoLibraryPill_when_libraryShownInDesktopShell', (tester) async {
     final app = await pumpDesktopApp(tester);
-    await tester.tap(find.byTooltip('Library'));
+    // The Library page is the Library panel's full screen (YOI-93).
+    await tester.tap(find.byKey(const ValueKey('desktop-rail-expand')));
+    await desktopFrames(tester, 30);
+    await tester.tap(find.byKey(const ValueKey('desktop-library-full-screen')));
     await desktopFrames(tester, 30);
     expect(app.container.read(shellSectionProvider), YoinSection.library);
     expect(find.text('Search library'), findsNothing, reason: 'the title row holds the one search');

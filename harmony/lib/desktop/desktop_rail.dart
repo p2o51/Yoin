@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/activity/activity.dart';
@@ -83,10 +84,67 @@ List<DesktopRailItem> desktopRailItems(HomeContent content, {int limit = Desktop
   return items.take(limit).toList();
 }
 
-/// The library rail (prototype V1, Android DesktopRail): a column of covers — recent albums, artists
-/// and playlists, newest first. A cover opens its page in the stage; hovering shows its name; the page
-/// in the stage is marked at the rail's edge, and the album playing now wears a small dot. The key at
-/// the top (or Ctrl+B) opens it into a list with names.
+/// The Library panel's filters (the Mac's, Spotify's): all, playlists, albums, artists.
+enum DesktopPanelFilter { all, playlists, albums, artists }
+
+/// The open panel's rows (the Mac's panelItems): [items] once each, what was played lately first, narrowed by
+/// [filter] and the panel's own [query] (title or artist; not the global search). Pure.
+List<DesktopRailItem> desktopPanelItems(List<DesktopRailItem> items, DesktopPanelFilter filter, String query) {
+  final seen = <MediaId>{};
+  final q = query.trim().toLowerCase();
+  return [
+    for (final item in items)
+      if (seen.add(item.key) &&
+          switch (filter) {
+            DesktopPanelFilter.all => true,
+            DesktopPanelFilter.playlists => item.kind == DesktopRailKind.playlist,
+            DesktopPanelFilter.albums => item.kind == DesktopRailKind.album,
+            DesktopPanelFilter.artists => item.kind == DesktopRailKind.artist,
+          } &&
+          (q.isEmpty || item.title.toLowerCase().contains(q) || item.subtitle.toLowerCase().contains(q)))
+        item,
+  ];
+}
+
+/// The library's own items for the open panel after the rail's shelf (the Mac's playlists, albums, artists).
+List<DesktopRailItem> desktopLibraryPanelRest({
+  List<Playlist>? playlists,
+  List<Album>? albums,
+  List<Artist>? artists,
+}) => [
+  for (final p in playlists ?? const <Playlist>[])
+    DesktopRailItem(
+      key: p.id,
+      kind: DesktopRailKind.playlist,
+      title: p.name,
+      subtitle: p.owner ?? '',
+      cover: p.coverArt,
+      target: HomeOpenPlaylist(p),
+    ),
+  for (final a in albums ?? const <Album>[])
+    DesktopRailItem(
+      key: a.id,
+      kind: DesktopRailKind.album,
+      title: a.name,
+      subtitle: a.artist ?? '',
+      cover: a.coverArt,
+      target: HomeOpenAlbum(a),
+    ),
+  for (final a in artists ?? const <Artist>[])
+    DesktopRailItem(
+      key: a.id,
+      kind: DesktopRailKind.artist,
+      title: a.name,
+      subtitle: '',
+      cover: a.coverArt,
+      target: HomeOpenArtist(a.id, a.name),
+    ),
+];
+
+/// The Library panel's rail (YOI-93, collapsed; prototype V1, Android DesktopRail): a column of covers —
+/// recent albums, artists and playlists, newest first. A cover opens its page in the stage; hovering shows its
+/// name; the page in the stage is marked at the rail's edge, and the album playing now wears a small dot. The
+/// handle at its foot (or Ctrl+B) opens the panel.
 class DesktopRail extends StatelessWidget {
   const DesktopRail({
     super.key,
@@ -94,8 +152,7 @@ class DesktopRail extends StatelessWidget {
     required this.openKey,
     required this.playingKey,
     required this.onOpen,
-    required this.expanded,
-    required this.onToggleExpanded,
+    required this.onExpand,
     this.onMenu,
   });
 
@@ -106,51 +163,357 @@ class DesktopRail extends StatelessWidget {
   final MediaId? openKey;
   final MediaId? playingKey;
   final ValueChanged<DesktopRailItem> onOpen;
-  final bool expanded;
-  final VoidCallback onToggleExpanded;
+  final VoidCallback onExpand;
 
   @override
   Widget build(BuildContext context) {
     final strings = DesktopStrings.of(context);
+    return Stack(
+      key: const ValueKey('desktop-rail'),
+      children: [
+        ListView.builder(
+          padding: const EdgeInsets.only(
+            top: DesktopShellTokens.libraryHeadTop,
+            bottom: DesktopShellTokens.railHandleRoom,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, i) {
+            final item = items[i];
+            return _RailCover(
+              key: ValueKey(item.key),
+              item: item,
+              open: item.key == openKey,
+              playing: item.key == playingKey,
+              expanded: false,
+              onTap: () => onOpen(item),
+              onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
+            );
+          },
+        ),
+        // The pull handle at the foot (the prototype's .rl-h): the panel opens.
+        PositionedDirectional(
+          start: 0,
+          end: 0,
+          bottom: DesktopShellTokens.railHandleBottom,
+          child: Center(
+            child: DesktopRoundKey(
+              key: const ValueKey('desktop-rail-expand'),
+              icon: YoinSymbols.chevronRight,
+              label: strings.libraryExpand,
+              shortcut: 'Ctrl B',
+              quiet: true,
+              size: DesktopShellTokens.railHandle,
+              iconSize: DesktopShellTokens.railHandleIcon,
+              onTap: onExpand,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The open Library panel (YOI-93, the Mac's LibraryPanel, Spotify's "Your Library"): its title and three
+/// keys — Search (a field that filters the panel only; not the title row's search), Full screen (the Library
+/// fills the content area) and Collapse (back to the rail, Ctrl+B) — the filter chips, then the library as
+/// rows (cover, name, artist; from [DesktopShellTokens.libraryKindMinWidth] what each is at the row's end).
+class DesktopLibraryPanel extends StatefulWidget {
+  const DesktopLibraryPanel({
+    super.key,
+    required this.items,
+    required this.openKey,
+    required this.playingKey,
+    required this.onOpen,
+    required this.onFullScreen,
+    required this.onCollapse,
+    this.loaded = true,
+    this.onMenu,
+  });
+
+  /// The whole library, what was played lately first (repeats are dropped).
+  final List<DesktopRailItem> items;
+  final MediaId? openKey;
+  final MediaId? playingKey;
+  final ValueChanged<DesktopRailItem> onOpen;
+  final void Function(DesktopRailItem item, Offset position)? onMenu;
+  final VoidCallback onFullScreen;
+  final VoidCallback onCollapse;
+
+  /// The library has been read (an empty list then says so).
+  final bool loaded;
+
+  @override
+  State<DesktopLibraryPanel> createState() => _DesktopLibraryPanelState();
+}
+
+class _DesktopLibraryPanelState extends State<DesktopLibraryPanel> {
+  DesktopPanelFilter _filter = DesktopPanelFilter.all;
+  bool _searching = false;
+  final TextEditingController _query = TextEditingController();
+  final FocusNode _field = FocusNode(debugLabel: 'library panel search');
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _field.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() => _searching = !_searching);
+    if (_searching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _searching) _field.requestFocus();
+      });
+    } else {
+      _query.clear();
+    }
+  }
+
+  void _closeSearch() {
+    _query.clear();
+    _field.unfocus();
+    setState(() => _searching = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = DesktopStrings.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final rows = desktopPanelItems(widget.items, _filter, _query.text);
     return Column(
+      key: const ValueKey('desktop-library-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.only(
-            top: DesktopShellTokens.gap,
-            start: DesktopShellTokens.railCoverInset,
-            end: DesktopShellTokens.railKeyEnd,
+            start: DesktopShellTokens.libraryHeadStart,
+            end: DesktopShellTokens.libraryHeadEnd,
+            top: DesktopShellTokens.libraryHeadTop,
           ),
-          child: Align(
-            alignment: expanded ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-            child: DesktopRoundKey(
-              icon: expanded ? YoinSymbols.chevronLeft : YoinSymbols.library,
-              label: strings.library,
-              shortcut: 'Ctrl B',
-              quiet: true,
-              onTap: onToggleExpanded,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strings.libraryTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium!.copyWith(color: colors.onSurface, fontWeight: FontWeight.w600),
+                ),
+              ),
+              DesktopRoundKey(
+                key: const ValueKey('desktop-library-search'),
+                icon: YoinSymbols.search,
+                label: strings.librarySearch,
+                selected: _searching,
+                size: DesktopShellTokens.libraryKey,
+                iconSize: DesktopShellTokens.libraryKeyIcon,
+                onTap: _toggleSearch,
+              ),
+              DesktopRoundKey(
+                key: const ValueKey('desktop-library-full-screen'),
+                icon: YoinSymbols.openInFull,
+                label: strings.libraryFullScreen,
+                shortcut: 'Ctrl 2',
+                size: DesktopShellTokens.libraryKey,
+                iconSize: DesktopShellTokens.railHandleIcon,
+                onTap: widget.onFullScreen,
+              ),
+              DesktopRoundKey(
+                key: const ValueKey('desktop-library-collapse'),
+                icon: YoinSymbols.chevronLeft,
+                label: strings.libraryCollapse,
+                shortcut: 'Ctrl B',
+                size: DesktopShellTokens.libraryKey,
+                iconSize: DesktopShellTokens.libraryKeyIcon,
+                onTap: widget.onCollapse,
+              ),
+            ],
+          ),
+        ),
+        if (_searching)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: DesktopShellTokens.librarySearchInset,
+              end: DesktopShellTokens.librarySearchInset,
+              top: DesktopShellTokens.gap,
             ),
+            child: _PanelSearchField(
+              controller: _query,
+              focusNode: _field,
+              hint: strings.librarySearch,
+              onEscape: _closeSearch,
+            ),
+          ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsetsDirectional.only(
+            start: DesktopShellTokens.librarySearchInset,
+            end: DesktopShellTokens.librarySearchInset,
+            top: DesktopShellTokens.libraryChipsTop,
+            bottom: DesktopShellTokens.libraryChipsBottom,
+          ),
+          child: Row(
+            children: [
+              for (final (i, (filter, label)) in [
+                (DesktopPanelFilter.all, strings.filterAll),
+                (DesktopPanelFilter.playlists, strings.filterPlaylists),
+                (DesktopPanelFilter.albums, strings.filterAlbums),
+                (DesktopPanelFilter.artists, strings.filterArtists),
+              ].indexed) ...[
+                if (i > 0) const SizedBox(width: DesktopShellTokens.libraryChipGap),
+                _PanelChip(
+                  key: ValueKey(('desktop-library-chip', filter)),
+                  label: label,
+                  selected: _filter == filter,
+                  onTap: () => setState(() => _filter = filter),
+                ),
+              ],
+            ],
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.only(top: DesktopShellTokens.gap, bottom: DesktopShellTokens.railBottomPadding),
-            itemCount: items.length,
-            itemBuilder: (context, i) {
-              final item = items[i];
-              return _RailCover(
-                key: ValueKey(item.key),
-                item: item,
-                open: item.key == openKey,
-                playing: item.key == playingKey,
-                expanded: expanded,
-                onTap: () => onOpen(item),
-                onMenu: onMenu == null ? null : (at) => onMenu!(item, at),
-              );
-            },
-          ),
+          child: rows.isEmpty && (widget.loaded || _query.text.trim().isNotEmpty)
+              ? Padding(
+                  padding: const EdgeInsets.all(DesktopShellTokens.libraryEmptyPadding),
+                  child: Text(
+                    strings.libraryEmpty,
+                    style: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= DesktopShellTokens.libraryKindMinWidth;
+                    return ListView.builder(
+                      padding: const EdgeInsets.only(
+                        top: DesktopShellTokens.libraryChipsBottom,
+                        bottom: DesktopShellTokens.railBottomPadding,
+                      ),
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) {
+                        final item = rows[i];
+                        return _RailCover(
+                          key: ValueKey(('desktop-library-row', item.key)),
+                          item: item,
+                          open: item.key == widget.openKey,
+                          playing: item.key == widget.playingKey,
+                          expanded: true,
+                          kind: wide ? _kindLabel(strings, item.kind) : null,
+                          onTap: () => widget.onOpen(item),
+                          onMenu: widget.onMenu == null ? null : (at) => widget.onMenu!(item, at),
+                        );
+                      },
+                    );
+                  },
+                ),
         ),
       ],
+    );
+  }
+}
+
+String _kindLabel(DesktopStrings strings, DesktopRailKind kind) => switch (kind) {
+  DesktopRailKind.album => strings.kindAlbum,
+  DesktopRailKind.playlist => strings.kindPlaylist,
+  DesktopRailKind.artist => strings.kindArtist,
+};
+
+/// The panel's search field: a pill under the head; Esc clears it and puts it away.
+class _PanelSearchField extends StatelessWidget {
+  const _PanelSearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.hint,
+    required this.onEscape,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String hint;
+  final VoidCallback onEscape;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onEscape},
+      child: Container(
+        height: DesktopShellTokens.librarySearchHeight,
+        padding: const EdgeInsets.symmetric(horizontal: DesktopShellTokens.librarySearchInset),
+        decoration: ShapeDecoration(color: colors.surfaceContainerHigh, shape: const StadiumBorder()),
+        child: Row(
+          children: [
+            Icon(YoinSymbols.search, size: DesktopShellTokens.librarySearchIcon, color: colors.onSurfaceVariant),
+            const SizedBox(width: DesktopShellTokens.librarySearchIconGap),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('desktop-library-search-field'),
+                controller: controller,
+                focusNode: focusNode,
+                maxLines: 1,
+                style: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurface),
+                decoration: InputDecoration.collapsed(
+                  hintText: hint,
+                  hintStyle: theme.textTheme.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One filter chip (the Mac's Chip): outlined, the secondary container and a check while selected.
+class _PanelChip extends StatelessWidget {
+  const _PanelChip({super.key, required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final ink = selected ? colors.onSecondaryContainer : colors.onSurfaceVariant;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? colors.secondaryContainer : Colors.transparent,
+        shape: StadiumBorder(side: selected ? BorderSide.none : BorderSide(color: colors.outlineVariant)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            height: DesktopShellTokens.libraryChipHeight,
+            padding: EdgeInsetsDirectional.only(
+              start: selected ? DesktopShellTokens.libraryChipCheckPadding : DesktopShellTokens.libraryChipPadding,
+              end: DesktopShellTokens.libraryChipPadding,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  Icon(YoinSymbols.check, size: DesktopShellTokens.libraryChipCheck, color: ink),
+                  const SizedBox(width: DesktopShellTokens.libraryChipCheckGap),
+                ],
+                Text(label, style: theme.textTheme.labelLarge!.copyWith(color: ink)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -164,6 +527,7 @@ class _RailCover extends StatefulWidget {
     required this.expanded,
     required this.onTap,
     this.onMenu,
+    this.kind,
   });
 
   final DesktopRailItem item;
@@ -172,6 +536,9 @@ class _RailCover extends StatefulWidget {
   final bool expanded;
   final VoidCallback onTap;
   final ValueChanged<Offset>? onMenu;
+
+  /// A wide panel's row: what the item is, at the row's end.
+  final String? kind;
 
   @override
   State<_RailCover> createState() => _RailCoverState();
@@ -193,6 +560,12 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
 
   void _drive(SpringValue v, double target) =>
       MediaQuery.disableAnimationsOf(context) ? v.snapTo(target) : v.animateTo(target);
+
+  /// A row's second line (the Mac's): an album's artist; a playlist or an artist says what it is.
+  String? _subtitle(BuildContext context) => switch (widget.item.kind) {
+    DesktopRailKind.album => widget.item.subtitle,
+    final kind => _kindLabel(DesktopStrings.of(context), kind),
+  };
 
   @override
   void dispose() {
@@ -303,46 +676,50 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
                     start: DesktopShellTokens.railCoverInset,
                     end: DesktopShellTokens.railKeyEnd,
                   ),
-                  // As a list the row is laid out at the list's width and clipped while the rail widens.
-                  child: _AtListWidth(
-                    active: widget.expanded,
-                    child: Row(
-                      children: [
-                        Tooltip(
-                          message: item.title,
-                          preferBelow: false,
-                          child: AnimatedBuilder(
-                            animation: _lift.animation,
-                            builder: (context, child) => Transform.scale(scale: _lift.value, child: child),
-                            child: cover,
-                          ),
+                  child: Row(
+                    children: [
+                      Tooltip(
+                        message: item.title,
+                        preferBelow: false,
+                        child: AnimatedBuilder(
+                          animation: _lift.animation,
+                          builder: (context, child) => Transform.scale(scale: _lift.value, child: child),
+                          child: cover,
                         ),
-                        if (widget.expanded) ...[
-                          const SizedBox(width: DesktopShellTokens.railNameGap),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
+                      ),
+                      if (widget.expanded) ...[
+                        const SizedBox(width: DesktopShellTokens.railNameGap),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall!.copyWith(color: colors.onSurface),
+                              ),
+                              if (_subtitle(context) case final sub? when sub.isNotEmpty)
                                 Text(
-                                  item.title,
+                                  sub,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall!.copyWith(color: colors.onSurface),
+                                  style: theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant),
                                 ),
-                                if (item.subtitle.isNotEmpty)
-                                  Text(
-                                    item.subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant),
-                                  ),
-                              ],
-                            ),
+                            ],
                           ),
-                        ],
+                        ),
                       ],
-                    ),
+                      if (widget.kind case final kind?)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: DesktopShellTokens.libraryKindGap),
+                          child: Text(
+                            kind,
+                            style: theme.textTheme.labelMedium!.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -350,24 +727,6 @@ class _RailCoverState extends State<_RailCover> with TickerProviderStateMixin {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// While [active], lays [child] out at the open list's width and clips it to the room it has.
-class _AtListWidth extends StatelessWidget {
-  const _AtListWidth({required this.active, required this.child});
-
-  final bool active;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!active) return child;
-    const width =
-        DesktopShellTokens.railExpandedWidth - DesktopShellTokens.railCoverInset - DesktopShellTokens.railKeyEnd;
-    return ClipRect(
-      child: OverflowBox(alignment: AlignmentDirectional.centerStart, minWidth: width, maxWidth: width, child: child),
     );
   }
 }

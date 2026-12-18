@@ -50,6 +50,24 @@ class DesktopStrings {
       ? '单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多'
       : 'Click a song for its scrapbook · double-click to play · right-click for more'; // desktop_album_hint
 
+  // The Library panel (YOI-93; the Mac app's strings, desktopApp composeResources).
+  String get libraryTitle => _zh ? '资料库' : 'Library'; // library_title
+  String get librarySearch => _zh ? '搜索资料库' : 'Search library'; // library_search
+  String get libraryFullScreen => _zh ? '全屏' : 'Full screen'; // library_full_screen
+  String get libraryExitFullScreen => _zh ? '退出全屏' : 'Exit full screen'; // library_exit_full_screen
+  String get libraryCollapse => _zh ? '收起资料库' : 'Collapse Library'; // library_collapse
+  String get libraryExpand => _zh ? '展开资料库' : 'Expand Library'; // rail_expand
+  String get libraryResize => _zh ? '调整资料库宽度' : 'Resize the library'; // library_resize
+  String get libraryEmpty => _zh ? '这里还什么都没有' : 'Nothing here yet'; // library_empty
+  String get libraryToggle => _zh ? '收起 / 展开资料库' : 'Collapse / expand the library'; // sc_rail
+  String get filterAll => _zh ? '全部' : 'All'; // filter_all
+  String get filterPlaylists => _zh ? '歌单' : 'Playlists'; // filter_playlists
+  String get filterAlbums => _zh ? '专辑' : 'Albums'; // filter_albums
+  String get filterArtists => _zh ? '艺人' : 'Artists'; // filter_artists
+  String get kindAlbum => _zh ? '专辑' : 'Album'; // kind_album
+  String get kindPlaylist => _zh ? '歌单' : 'Playlist'; // kind_playlist
+  String get kindArtist => _zh ? '艺人' : 'Artist'; // kind_artist
+
   // ── shared strings the shell reuses ─────────────────────────────────
   String get back => _zh ? '返回' : 'Back'; // shortcut_back
   String get home => _zh ? '首页' : 'Home'; // cmp_bar_cd_home
