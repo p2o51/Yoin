@@ -54,10 +54,8 @@ import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import androidx.glance.state.PreferencesGlanceStateDefinition
-import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
@@ -221,9 +219,6 @@ private fun WidgetPalette.ink(): MemoryInk = MemoryInk(
     button = dayNight(ColorUtils.setAlphaComponent(inkLight, 31), ColorUtils.setAlphaComponent(inkDark, 36)),
 )
 
-private fun serif(color: ColorProvider, size: Float): TextStyle =
-    TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Serif)
-
 /** "Heard 5 days ago" / "5 天前听过"; null when it was never played in Yoin. */
 internal fun Context.heardText(lastHeardAt: Long?, now: Long = System.currentTimeMillis()): String? {
     lastHeardAt ?: return null
@@ -307,7 +302,8 @@ private fun TitleText(shown: MemoryShown, ink: MemoryInk, size: Float, lines: In
     Text(
         card.title,
         maxLines = lines,
-        style = if (card.titled) serif(ink.ink, size) else widgetText(ink.ink, size.sp, FontWeight.Medium),
+        // written or not, the title is in the sans, as on All Memories' cards
+        style = widgetText(ink.ink, size.sp, FontWeight.Medium),
     )
 }
 

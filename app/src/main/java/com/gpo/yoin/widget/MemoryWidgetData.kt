@@ -33,7 +33,7 @@ internal data class MemoryCard(
     val albumId: MediaId,
     /** The proposed (AI or the user's own) title; the album name when there is none. */
     val title: String,
-    /** True when [title] is a written title (serif), not the album name standing in. */
+    /** True when [title] is a written title, not the album name standing in (the album line then names the album). */
     val titled: Boolean,
     val albumName: String,
     val artistName: String?,

@@ -536,11 +536,8 @@ private fun MonthSection(
                 Column {
                     Text(
                         text = memory.headline,
-                        style = if (memory.title != null) {
-                            style(deck.serif, FontWeight.SemiBold, if (big) 17f else 13.5f, 1.25f)
-                        } else {
-                            style(GoogleSansFlex, FontWeight.SemiBold, if (big) 16f else 13f, 1.25f)
-                        },
+                        // written or not, a title is in the sans (the serif is for the listener's words)
+                        style = style(GoogleSansFlex, FontWeight.SemiBold, if (big) 16f else 13f, 1.25f),
                         color = onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
