@@ -53,7 +53,11 @@ class ShareToInboxTest {
     private val spotify = FakeMusicSource(id = MediaId.PROVIDER_SPOTIFY, capabilities = ServiceFeatureCatalog.spotify.capabilities)
     private val profiles = listOf(testProfile(id = "sp", provider = MediaId.PROVIDER_SPOTIFY, displayName = "Spotify"))
     private val lookup = FakeLookup()
-    private var retries = 0
+    // Booked from the coordinator's scope (Dispatchers.Default) after the sheet already shows Kept: count it
+    // thread-safely and wait for the booking itself rather than reading a plain var right after Kept.
+    private val retried = java.util.concurrent.atomic.AtomicInteger()
+    private val retries: Int get() = retried.get()
+    private val firstRetry = CompletableDeferred<Unit>()
     private val enabled = YoinMusicLinkService.entries.toMutableSet()
 
     @Before
@@ -97,7 +101,10 @@ class ShareToInboxTest {
             lookup = lookup,
             serviceName = { it.name },
             serviceEnabled = { it in enabled },
-            scheduleRetry = { retries++ },
+            scheduleRetry = {
+                retried.incrementAndGet()
+                firstRetry.complete(Unit)
+            },
         )
     }
 
@@ -177,6 +184,8 @@ class ShareToInboxTest {
         assertEquals(InboxOrigin.Shared, entry.origin)
         assertEquals("Spotify", entry.originService)
         assertEquals("https://open.spotify.com/track/2takcwOaAZWiXQijPHIx7B", entry.linkUrl)
+        // ShareToInbox.run shows Kept, then books the retry: wait for the booking, it lands just after.
+        withTimeout(5_000) { firstRetry.await() }
         assertEquals(1, retries)
 
         gate.complete(Unit)

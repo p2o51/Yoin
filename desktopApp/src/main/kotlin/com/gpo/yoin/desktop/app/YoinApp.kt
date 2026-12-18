@@ -238,6 +238,12 @@ class YoinApp(
     val inboxReadingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
     val inboxLookingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
 
+    /** An entry Search found, to be opened in the Inbox ([revealInInbox]); the Inbox clears it once shown. */
+    var inboxReveal by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    /** Pictures whose songs are being gathered for 全部收进歌单 (YOI-97). */
+    val inboxAddingAllIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
     var bringToFront: () -> Unit = {}
@@ -429,17 +435,21 @@ class YoinApp(
     /** A confirm dialog over everything (clear album scores, sign out, cloud sync's start fresh). */
     var dialog by mutableStateOf<ConfirmSpec?>(null)
 
-    /** The first-run tip, anchored to what it explains. */
-    var tip by mutableStateOf<RichTipSpec?>(null)
-
     /** Toasts, oldest first; at most three show (newest at the bottom). */
     val toasts = androidx.compose.runtime.mutableStateListOf<Snack>()
 
     /** The newest toast, if any. */
     val snack: Snack? get() = toasts.lastOrNull()
 
-    fun showSnack(text: String, action: String? = null, coverUrl: String? = null, holdMs: Long? = null, onAction: (() -> Unit)? = null) {
-        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs)
+    fun showSnack(
+        text: String,
+        action: String? = null,
+        coverUrl: String? = null,
+        holdMs: Long? = null,
+        badge: ScoreBadge? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs, badge = badge)
         while (toasts.size > MAX_TOASTS) toasts.removeAt(0)
     }
 

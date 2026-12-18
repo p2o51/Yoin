@@ -15,5 +15,4 @@
     <string name="settings_sing_cache">Sing cache</string>
     <string name="settings_sing_cache_clear">Clear</string>
     <string name="settings_sing_cache_cleared">Sing cache cleared</string>
-    <string name="settings_sing_cache_note">Vocals are separated on this Mac and never leave it. A song sung before is kept here, so it's ready at once.</string>
 </resources>

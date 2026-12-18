@@ -311,10 +311,24 @@ internal fun InboxPane(
     onListen: (() -> Unit)? = null,
     // A picture opened: its own page (its songs, 选词搜索, Google Lens).
     onOpenImage: (rowId: String) -> Unit = {},
+    // An entry Library search found (YOI-97: the Inbox is searched there, with everything else), opened here: a listed
+    // one opens in place, an archived one opens the archive. [onRevealed] once taken.
+    reveal: String? = null,
+    onRevealed: () -> Unit = {},
 ) {
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val expandedId = expandedOverride?.invoke() ?: ownExpanded
     var archiveOpen by rememberSaveable { mutableStateOf(initiallyArchiveOpen) }
+    var revealArchive by remember { mutableStateOf(false) }
+    LaunchedEffect(reveal, state.loaded) {
+        val id = reveal ?: return@LaunchedEffect
+        if (!state.loaded) return@LaunchedEffect
+        when {
+            state.rows.any { it.id == id } -> ownExpanded = id
+            state.archived.any { it.id == id } -> revealArchive = true
+        }
+        onRevealed()
+    }
     val bottom = floatingBottomGroupContentPadding()
     val ids = remember(state.rows) { state.rows.mapTo(HashSet()) { it.id } }
     LaunchedEffect(ids) { swipeStates.retain(ids) }
@@ -380,6 +394,8 @@ internal fun InboxPane(
                         InboxDropArea(onPaste = onPaste, onPick = onPickImages, onListen = onListen, onMore = onAddClick, modifier = it)
                     },
                     onOpenImage = onOpenImage,
+                    revealArchive = revealArchive,
+                    onArchiveRevealed = { revealArchive = false },
                 )
             }
         }
@@ -435,6 +451,8 @@ private fun InboxList(
     kindFilter: InboxKind?,
     drop: @Composable (Modifier) -> Unit,
     onOpenImage: (String) -> Unit,
+    revealArchive: Boolean = false,
+    onArchiveRevealed: () -> Unit = {},
 ) {
     // The kind picked in the chip's pill (YOI-92): the rows and the archive narrowed to it. The cap and the
     // footnote still count every row, and the oldest row still dissolves only when it is the Inbox's oldest.
@@ -487,6 +505,20 @@ private fun InboxList(
             gridState.animateScrollToItem(index)
         }
     }
+    // 已归档: the archive opened at the list's end, and gone to (its header: after the tools line, the drop area, the
+    // note, the days and their pieces, and the footnote). From the tools line, or for an archived entry search found.
+    val goToArchive = {
+        onArchiveOpenChange(true)
+        val footnote = (limit != null || debugCapacityLink) && rows.isNotEmpty()
+        val header = 2 + (if (state.archiveNote) 1 else 0) + days.size + rows.size + (if (footnote) 1 else 0)
+        scope.launch { gridState.animateScrollToItem(header) }
+        Unit
+    }
+    LaunchedEffect(revealArchive) {
+        if (!revealArchive) return@LaunchedEffect
+        if (archived.isNotEmpty()) goToArchive()
+        onArchiveRevealed()
+    }
     LazyVerticalStaggeredGrid(
         columns = if (wide) StaggeredGridCells.Adaptive(ScrapLaneMin) else StaggeredGridCells.Fixed(2),
         state = gridState,
@@ -499,17 +531,7 @@ private fun InboxList(
         // keeps one.
         if (archived.isNotEmpty()) {
             item(key = "tools", span = StaggeredGridItemSpan.FullLine) {
-                InboxToolsRow(
-                    onArchive = {
-                        onArchiveOpenChange(true)
-                        // The archive's header: after this line, the drop area, the note, the days and their
-                        // pieces, and the footnote.
-                        val footnote = (limit != null || debugCapacityLink) && rows.isNotEmpty()
-                        val header = 2 + (if (state.archiveNote) 1 else 0) + days.size + rows.size + (if (footnote) 1 else 0)
-                        scope.launch { gridState.animateScrollToItem(header) }
-                    },
-                    modifier = Modifier.animateItem(),
-                )
+                InboxToolsRow(onArchive = goToArchive, modifier = Modifier.animateItem())
             }
         }
         item(key = "drop", span = StaggeredGridItemSpan.FullLine) {
@@ -1654,9 +1676,11 @@ internal fun originIcon(origin: InboxOrigin): ImageVector = when (origin) {
     InboxOrigin.Pasted -> YoinSymbols.Copy
 }
 
+/** How long ago something was listed: "Just now" under a minute (never "1 min ago" for something just in). */
 @Composable
 internal fun ageLabel(minutes: Int): String = when {
-    minutes < 60 -> stringResource(R.string.inbox_time_minutes, minutes.coerceAtLeast(1))
+    minutes < 1 -> stringResource(R.string.inbox_time_now)
+    minutes < 60 -> stringResource(R.string.inbox_time_minutes, minutes)
     minutes < 60 * 24 -> stringResource(R.string.inbox_time_hours, minutes / 60)
     minutes < 60 * 48 -> stringResource(R.string.inbox_time_yesterday)
     minutes < 60 * 24 * 7 -> stringResource(R.string.inbox_time_days, minutes / (60 * 24))

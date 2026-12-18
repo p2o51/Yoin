@@ -8,8 +8,6 @@ import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.local.MemoryLedgerDao
 import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.memory.MemoryGrid
-import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
-import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.data.memory.MemoryLedgerRows
 import com.gpo.yoin.data.memory.MemoryLedgerStats
 import com.gpo.yoin.data.memory.buildMemoryGrid
@@ -24,13 +22,12 @@ import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.data.remote.ServerCredentials
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.memory.MemoryLedgerEntry
+import com.gpo.yoin.shared.memory.MemoryLedgerKind
 import com.gpo.yoin.ui.memories.otherProfileCoverUrl
 import com.gpo.yoin.ui.settings.ProfileCard
 import com.gpo.yoin.ui.settings.profileCardsFlow
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.temporal.WeekFields
-import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +40,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.WeekFields
+import java.util.Locale
 
 /** An account the ledger has memories from: what its filter chip and an entry's "from" line show. */
 @Immutable
@@ -68,6 +69,12 @@ data class MemoryLedgerState(
     val activeProfileId: String?,
     val today: LocalDate,
     val zone: ZoneId,
+    /**
+     * All Memories' cards only (empty for Home): album key → its songs' ids in album order, for the albums whose
+     * detail is cached (a card's coverage and groove rings), and → Yoin's own title for an album, where it has one.
+     */
+    val albumTracks: Map<String, List<String>> = emptyMap(),
+    val yoinTitles: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = entries.isEmpty()
 
@@ -88,6 +95,10 @@ class MemoryLedgerViewModel internal constructor(
     // Returns once the album link enricher is between passes: it asks a streaming service the same songs.
     serviceFree: suspend () -> Unit = {},
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** The size covers are read at: Home's thumbnails, or All Memories' cards (their covers run edge to edge). */
+    private val coverSize: Int = CoverSize,
+    /** All Memories' cards: Yoin's own title for an album of the account in use (null: none, or not asked). */
+    private val yoinTitle: (suspend (MemoryLedgerAlbum) -> String?)? = null,
 ) : ViewModel() {
 
     private val tracks = LedgerTrackResolver(profiles, serviceFree = serviceFree)
@@ -162,6 +173,9 @@ class MemoryLedgerViewModel internal constructor(
             .map { card -> LedgerProfile(card.id, card.title, card.avatarShape, card.provider, card.isActive) }
         val zone = zone()
         val today = today()
+        val albums = entries.mapNotNull { it.album }.distinctBy { it.key }
+        val activeId = cards.firstOrNull { it.isActive }?.id
+        val titled = entries.filter { it.kind == MemoryLedgerKind.Title }.mapNotNullTo(HashSet()) { it.album?.key }
         return MemoryLedgerState(
             entries = entries,
             stats = linkedLedgerKeys(dao.albumLinks()).let { linked ->
@@ -175,9 +189,24 @@ class MemoryLedgerViewModel internal constructor(
             ),
             coverUrls = coverUrls(entries, cards),
             profiles = ledgerProfiles,
-            activeProfileId = cards.firstOrNull { it.isActive }?.id,
+            activeProfileId = activeId,
             today = today,
             zone = zone,
+            albumTracks = if (yoinTitle == null) {
+                emptyMap()
+            } else {
+                albums.mapNotNull { album ->
+                    cachedAlbum(album.profileId, album.provider, album.albumId)?.tracks
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { tracks -> album.key to tracks.map { it.id.rawId } }
+                }.toMap()
+            },
+            // Yoin's titles follow the account in use (as the Memories deck's do); a title of the listener's wins
+            yoinTitles = yoinTitle?.let { titleOf ->
+                albums.filter { it.profileId == activeId && it.key !in titled }
+                    .mapNotNull { album -> titleOf(album)?.let { album.key to it } }
+                    .toMap()
+            }.orEmpty(),
         )
     }
 
@@ -193,7 +222,7 @@ class MemoryLedgerViewModel internal constructor(
             } else {
                 null
             }
-            otherProfileCoverUrl(ref, CoverSize, server)?.let { out[album.key] = it }
+            otherProfileCoverUrl(ref, coverSize, server)?.let { out[album.key] = it }
         }
         return out
     }
@@ -204,7 +233,8 @@ class MemoryLedgerViewModel internal constructor(
         return ServerCredentials(credentials.serverUrl, credentials.username, credentials.password)
     }
 
-    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+    /** [cards]: for All Memories' cards (large covers, track lists, Yoin's titles); else Home's grid. */
+    class Factory(private val container: AppContainer, private val cards: Boolean = false) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = MemoryLedgerViewModel(
             dao = container.database.memoryLedgerDao(),
@@ -212,11 +242,22 @@ class MemoryLedgerViewModel internal constructor(
             profileCards = profileCardsFlow(container),
             repository = container.repository,
             serviceFree = { container.trackAlbumLinkEnricher.awaitIdle() },
+            coverSize = if (cards) CardCoverSize else CoverSize,
+            yoinTitle = if (cards) {
+                { album ->
+                    container.albumMemoryTitleResolver.resolve(MediaId(album.provider, album.albumId)).generatedText
+                }
+            } else {
+                null
+            },
         ) as T
     }
 
     private companion object {
         /** The size covers are read at for their colours and the page's thumbnails. */
         const val CoverSize = 200
+
+        /** All Memories' cards: a cover edge to edge on a tablet's card. */
+        const val CardCoverSize = 800
     }
 }

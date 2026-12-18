@@ -181,7 +181,12 @@ struct LibraryView: View {
                 // The Inbox chip on (Android #472): the collection's place takes the Inbox's own view.
                 if memory.inbox {
                     InboxPane(width: width, scheme: scheme, kindFilter: inboxKindShown,
-                              onShowArchive: { withAnimation(Yoin.spatial) { position.scrollTo(edge: .bottom) } }) {
+                              onShowArchive: { withAnimation(Yoin.spatial) { position.scrollTo(edge: .bottom) } },
+                              onAddWay: { way in
+                                  inboxWay = way
+                                  inboxSheetSerial += 1
+                                  inboxAdding = true
+                              }) {
                         inboxCapacity = true
                     }
                         .transition(.opacity)
@@ -278,10 +283,8 @@ struct LibraryView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if memory.inbox {
-                InboxAddButton(scheme: scheme) { inboxAdding = true }
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            } else if filter == .playlists && canCreatePlaylist {
+            // The Inbox's way in is its drop area now (YOI-97, Android: in place of the "+").
+            if !memory.inbox && filter == .playlists && canCreatePlaylist {
                 newPlaylistButton.transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
@@ -509,6 +512,7 @@ struct LibraryView: View {
         case .album: String(localized: "Albums")
         case .playlist: String(localized: "Playlists")
         case .artist: String(localized: "Artists")
+        case .image: InboxImageCopy.filter
         }
     }
 

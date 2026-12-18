@@ -66,12 +66,9 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_artists
 import com.gpo.yoin.desktop.res.filter_songs
-import com.gpo.yoin.desktop.res.mention_keys
 import com.gpo.yoin.desktop.res.mention_none
 import com.gpo.yoin.desktop.res.mention_recent
 import com.gpo.yoin.desktop.res.mention_searching
-import com.gpo.yoin.desktop.res.mention_title
-import com.gpo.yoin.desktop.res.mention_type_to_search
 import com.gpo.yoin.desktop.shell.AnchoredSurface
 import com.gpo.yoin.desktop.shell.KeyLayerEffect
 import com.gpo.yoin.desktop.shell.PopAlign
@@ -323,16 +320,20 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
         modifier = Modifier.testTag(MentionPickerTags.SURFACE),
     ) {
         Column(Modifier.padding(vertical = 8.dp)) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(YoinSymbols.At, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (query.isEmpty()) stringResource(Res.string.mention_title) else "@$query",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (searching) Text(stringResource(Res.string.mention_searching), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isNotEmpty() || searching) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (query.isNotEmpty()) {
+                        Icon(YoinSymbols.At, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "@$query",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (searching) Text(stringResource(Res.string.mention_searching), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (accounts.size > 1 && account != null) {
                 LazyRow(
@@ -344,7 +345,7 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
                 }
             }
             when {
-                all.isEmpty() && query.isEmpty() -> Hint(stringResource(Res.string.mention_type_to_search, account?.label.orEmpty()))
+                all.isEmpty() && query.isEmpty() -> Unit
                 all.isEmpty() && searching -> Hint(stringResource(Res.string.mention_searching))
                 all.isEmpty() -> Hint(stringResource(Res.string.mention_none, account?.label.orEmpty(), query))
                 else -> {
@@ -377,11 +378,6 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
                     }
                 }
             }
-            Text(
-                stringResource(Res.string.mention_keys), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
-            )
         }
     }
 }

@@ -72,7 +72,6 @@ object ShellLayout {
         val mainWidth: Float,
         val search: Search,
         val searchWidth: Float,
-        val showGreeting: Boolean,
         /** Bottom bar: the wave's length (prototype dkBar3: 20 % of the window, 200…340). */
         val waveWidth: Float,
         /** Bottom bar: the volume slider beside the speaker key (else the key alone mutes). */
@@ -81,14 +80,12 @@ object ShellLayout {
         val barTitleWidth: Float,
     )
 
-    /** The top row's end group without the greeting: shortcuts, settings, avatar, their gaps and the end margin. */
+    /** The top row's end group: shortcuts, settings, avatar, their gaps and the end margin. */
     const val TITLE_END_KEYS = 150f
-    /** The greeting and its margin, at its longest ("Good afternoon"). */
-    const val TITLE_GREETING = 116f
 
     /**
      * [titleEndInset]: what the system's caption buttons take at the top row's end (Windows' minimise / maximise /
-     * close, 51 YOI-75); the centred search and the greeting give way so the end group never runs under them.
+     * close, 51 YOI-75); the centred search gives way so the end group never runs under them.
      */
     fun compute(
         windowWidth: Float,
@@ -118,11 +115,6 @@ object ShellLayout {
             w >= 1040f && endRoom(COMPACT_HALF) >= TITLE_END_KEYS -> Search.COMPACT
             else -> Search.ICON
         }
-        val searchHalf = when (search) {
-            Search.FIELD -> FIELD_HALF
-            Search.COMPACT -> COMPACT_HALF
-            Search.ICON -> ICON_HALF
-        }
         val wave = (w * 0.2f).coerceIn(200f, 340f)
         val titleRoom = { slider: Boolean -> w - 2 * BAR_FRAME - barFixedWidth(wave, slider, tools = 4) - 12f }
         val volumeSlider = titleRoom(true) >= BAR_TITLE_MIN
@@ -140,7 +132,6 @@ object ShellLayout {
                 Search.COMPACT -> 240f
                 Search.ICON -> 44f
             },
-            showGreeting = w >= 1120f && endRoom(searchHalf) >= TITLE_END_KEYS + TITLE_GREETING,
             waveWidth = wave,
             barVolumeSlider = volumeSlider,
             barTitleWidth = titleRoom(volumeSlider).coerceIn(0f, BAR_TITLE_MAX),
@@ -160,7 +151,6 @@ object ShellLayout {
     // Home (44) + 8 + the search field, halved.
     private const val FIELD_HALF = (44f + 8f + 420f) / 2
     private const val COMPACT_HALF = (44f + 8f + 240f) / 2
-    private const val ICON_HALF = (44f + 8f + 44f) / 2
 
     /** Everything in the bar but the title block and the spacer: [tools] round keys on the right. */
     fun barFixedWidth(wave: Float, slider: Boolean, tools: Int): Float =
