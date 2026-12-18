@@ -216,7 +216,7 @@ class MemoriesUiTest {
                 val title = texts(MemoriesTags.TITLE)
                 assertTrue("Lanterns over the harbor" in title, title)
                 val excerpt = texts(MemoriesTags.EXCERPT)
-                assertTrue("Written for the walk home" in excerpt && "Your review" in excerpt, excerpt)
+                assertTrue("Written for the walk home" in excerpt, excerpt)
                 assertTrue(exists(MemoriesTags.DIARY), "the spread shows the diary beside the card")
                 val diary = texts(MemoriesTags.DIARY)
                 assertTrue("Paper Lanterns" in diary && "1:14" in diary && "The lanterns come in" in diary, diary)

@@ -109,7 +109,6 @@ import com.gpo.yoin.desktop.res.about_track
 import com.gpo.yoin.desktop.res.about_year
 import com.gpo.yoin.desktop.res.lyrics_loading
 import com.gpo.yoin.desktop.res.lyrics_translate
-import com.gpo.yoin.desktop.res.note_empty
 import com.gpo.yoin.desktop.res.note_placeholder
 import com.gpo.yoin.desktop.res.note_save
 import com.gpo.yoin.desktop.res.nothing_playing
@@ -332,9 +331,6 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     val playingHere = playingId == item.track.id
     Column(modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (notes.isEmpty()) {
-                item { Text(com.gpo.yoin.desktop.shell.platformText(stringResource(Res.string.note_empty)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
             items(notes, key = { it.id }) { n ->
                 val ref = NoteRef(item.key, n.id)
                 if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {

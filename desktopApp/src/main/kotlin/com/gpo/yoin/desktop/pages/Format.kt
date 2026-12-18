@@ -31,9 +31,9 @@ fun timeAgo(atMs: Long?, nowMs: Long = System.currentTimeMillis()): String? {
 fun shortDate(ms: Long): String =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
 
-/** Mmm d, the Jump Back In date stamp. */
-fun monthDay(ms: Long): String =
-    DateTimeFormatter.ofPattern("MMM d").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
+/** Mmm d (12月17日 in Chinese: "MMM d" would give "12月 17"), the Jump Back In date stamp. */
+fun monthDay(ms: Long, locale: java.util.Locale = java.util.Locale.getDefault()): String =
+    DateTimeFormatter.ofPattern(if (locale.language == "zh") "M月d日" else "MMM d", locale).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
 
 /**
  * A release date as the service gave it (ISO at its precision: "2021-05-03", "2021-05", "2021") in [locale]'s style:
