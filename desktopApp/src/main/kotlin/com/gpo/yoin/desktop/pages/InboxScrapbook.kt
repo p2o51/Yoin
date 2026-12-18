@@ -63,6 +63,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +78,7 @@ import com.gpo.yoin.desktop.app.copyToClipboard
 import com.gpo.yoin.desktop.app.inboxArchive
 import com.gpo.yoin.desktop.app.inboxClearPicture
 import com.gpo.yoin.desktop.app.inboxCopyPictureText
+import com.gpo.yoin.desktop.app.inboxImageAddAll
 import com.gpo.yoin.desktop.app.inboxImageCanPlay
 import com.gpo.yoin.desktop.app.inboxImageConfirm
 import com.gpo.yoin.desktop.app.inboxImagePlay
@@ -147,6 +151,7 @@ import com.gpo.yoin.desktop.res.inbox_image_search_hint
 import com.gpo.yoin.desktop.res.inbox_image_search_none
 import com.gpo.yoin.desktop.res.inbox_image_search_prompt
 import com.gpo.yoin.desktop.res.inbox_image_search_this
+import com.gpo.yoin.desktop.res.inbox_image_add_all
 import com.gpo.yoin.desktop.res.inbox_image_section_found
 import com.gpo.yoin.desktop.res.inbox_image_section_not_found
 import com.gpo.yoin.desktop.res.inbox_image_section_review
@@ -166,6 +171,7 @@ import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.WordTiles
+import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.symbols.YoinSymbols
 import java.time.Instant
 import java.time.LocalDate
@@ -442,7 +448,15 @@ internal fun InboxSongSticker(app: YoinApp, e: InboxEntryRecord, lean: ScrapLean
  * A photo sits like a Polaroid. A click opens it.
  */
 @Composable
-internal fun InboxImagePiece(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, lean: ScrapLean, onOpen: () -> Unit, menu: (androidx.compose.ui.geometry.Offset) -> MenuSpec?) {
+internal fun InboxImagePiece(
+    app: YoinApp,
+    e: InboxEntryRecord,
+    image: InboxImageRecord,
+    lean: ScrapLean,
+    onOpen: () -> Unit,
+    menu: (androidx.compose.ui.geometry.Offset) -> MenuSpec?,
+    snippet: SearchFragment? = null,
+) {
     val c = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -468,6 +482,7 @@ internal fun InboxImagePiece(app: YoinApp, e: InboxEntryRecord, image: InboxImag
             )
             Spacer(Modifier.height(if (polaroid) 10.dp else 7.dp))
             ImageCaption(app, e, image, name)
+            if (snippet != null) ImageSnippet(snippet)
         }
         if (lean.tape) ScrapTape(e.id, Modifier.align(Alignment.TopCenter).offset(y = (-10).dp))
         if (image.stuck.isNotEmpty()) ImageStickers(app, image, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp))
@@ -506,6 +521,26 @@ private fun ImageCaption(app: YoinApp, e: InboxEntryRecord, image: InboxImageRec
         maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 2.dp, top = 2.dp),
     )
+}
+
+/** Under a picture the search found by its words: the line that holds them, the words lit (Android `ImageSnippet`). */
+@Composable
+private fun ImageSnippet(snippet: SearchFragment) {
+    val c = MaterialTheme.colorScheme
+    val text = remember(snippet, c) {
+        buildAnnotatedString {
+            append(snippet.text)
+            val hit = snippet.highlight
+            if (!hit.isEmpty() && hit.last < snippet.text.length) {
+                addStyle(SpanStyle(color = c.onTertiaryContainer, background = c.tertiaryContainer, fontWeight = FontWeight.SemiBold), hit.first, hit.last + 1)
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(start = 2.dp, top = 6.dp)) {
+        Icon(YoinSymbols.Article, null, Modifier.padding(top = 1.dp).size(14.dp), tint = c.onSurfaceVariant)
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** The cover of a song stuck on a picture: its account's when that's the one in use, else a public one. */
@@ -601,7 +636,18 @@ internal fun InboxPicturePanel(app: YoinApp, e: InboxEntryRecord, image: InboxIm
             val stuck = image.stuck
             val review = image.songs.filter { it.verdict == ImageVerdict.Review && !it.dismissed }
             val notFound = image.songs.filter { it.verdict == ImageVerdict.NotFound && !it.dismissed }
-            PictureSection(stringResource(Res.string.inbox_image_section_found))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f)) { PictureSection(stringResource(Res.string.inbox_image_section_found)) }
+                // 全部收进歌单 (YOI-97): only with songs found, and where the account in use's playlists take songs. As tall
+                // as the title's line (40), so its coming never moves the rows below.
+                if (stuck.isNotEmpty() && app.playlistWritesHere) {
+                    val subtitle = pluralStringResource(Res.plurals.inbox_image_found, stuck.size, stuck.size)
+                    TonalPill(
+                        stringResource(Res.string.inbox_image_add_all), YoinSymbols.Playlist,
+                        Modifier.popAnchor(app, Anchors.INBOX_PICTURE_ADD_ALL).testTag(InboxTags.pictureAddAll(e.id)),
+                    ) { app.inboxImageAddAll(e, name, subtitle, Anchors.INBOX_PICTURE_ADD_ALL) }
+                }
+            }
             if (stuck.isEmpty()) PictureNote(pictureEmptyNote(app, image, reading || looking))
             stuck.forEach { song -> PictureSongRow(app, e, song) }
             if (review.isNotEmpty()) {

@@ -67,6 +67,8 @@ data class PlaylistPickerUiState(
     val sort: PlaylistPickerSort = PlaylistPickerSort.Recent,
     val query: String = "",
     val canCreate: Boolean = false,
+    /** A short line under the title, said by whoever opened the sheet (Inbox's Add all: songs left out). */
+    val note: UiText? = null,
 ) {
     enum class ListState { Loading, Ready, Failed }
 
@@ -136,10 +138,10 @@ internal class NowPlayingPlaylistPickerController(
         emitMessage(UiText.Raw(message))
     }
 
-    fun requestAddTracksToPlaylist(trackIds: List<MediaId>) {
+    fun requestAddTracksToPlaylist(trackIds: List<MediaId>, note: UiText? = null) {
         val targets = trackIds.distinct()
         if (targets.isEmpty()) return
-        open(targets)
+        open(targets, note)
     }
 
     fun requestAddCurrentToPlaylist() {
@@ -235,7 +237,7 @@ internal class NowPlayingPlaylistPickerController(
         }
     }
 
-    private fun open(targets: List<MediaId>) {
+    private fun open(targets: List<MediaId>, note: UiText? = null) {
         // A sheet still open is left as a dismiss leaves it: its staged changes are written.
         commit()
         session?.cancel()
@@ -247,6 +249,7 @@ internal class NowPlayingPlaylistPickerController(
             targets = targets,
             sort = lastSort,
             canCreate = Capability.PLAYLISTS_WRITE in capabilities,
+            note = note,
         )
         session = scope.launch {
             launch { loadSong(targets, capabilities) }

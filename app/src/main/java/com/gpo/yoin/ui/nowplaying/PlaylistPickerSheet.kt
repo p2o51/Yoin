@@ -90,6 +90,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MorphProgressShape
@@ -182,6 +183,15 @@ internal fun PlaylistPickerContent(state: PlaylistPickerUiState, actions: Playli
     var naming by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier) {
         TitleRow(state, onNewPlaylist = { naming = true })
+        state.note?.let { note ->
+            // Said here, not on a snackbar: one shown as the sheet opens sits behind it.
+            Text(
+                text = note.asString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+            )
+        }
         val listState = rememberLazyListState()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(

@@ -1,17 +1,27 @@
 package com.gpo.yoin.ui.inbox.image
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
@@ -30,6 +40,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTiles
+import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxImageUi
@@ -39,11 +50,17 @@ import com.gpo.yoin.ui.inbox.InboxRenders
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxStickerUi
 import com.gpo.yoin.ui.inbox.InboxUiState
+import com.gpo.yoin.ui.inbox.inboxSearch
 import com.gpo.yoin.ui.library.LibraryContent
 import com.gpo.yoin.ui.library.LibraryInboxChip
 import com.gpo.yoin.ui.library.LibraryInboxSlot
 import com.gpo.yoin.ui.library.LibraryTab
 import com.gpo.yoin.ui.library.LibraryUiState
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerContent
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerRow
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
+import com.gpo.yoin.ui.nowplaying.SaveHandle
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -72,7 +89,7 @@ class InboxScrapbookRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    enum class Screen { Scrapbook, Opened, Words, WordsOpen, WordsNone, Downloading, Lens }
+    enum class Screen { Scrapbook, Opened, Words, WordsOpen, WordsNone, Downloading, Unreached, Lens, Search, AddAll, Picker }
 
     private sealed interface Phase {
         data object Blank : Phase
@@ -167,7 +184,14 @@ class InboxScrapbookRenders {
                 onCopy = {},
             )
             Screen.Downloading -> InboxImageScreen(downloadingState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.Unreached -> InboxImageScreen(unreachedState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
             Screen.Lens -> InboxImageScreen(photoState(), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.Search -> Library(searchState(cover), searching = true)
+            Screen.AddAll -> InboxImageScreen(addAllState(cover), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+            Screen.Picker -> Box(Modifier.fillMaxSize()) {
+                InboxImageScreen(addAllState(cover), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+                AddAllPicker()
+            }
         }
     }
 
@@ -221,7 +245,7 @@ class InboxScrapbookRenders {
             }, origin = InboxOrigin.Picked),
             moved(base[1], 60 * 22),
             imageRow("img-reading", "weibo", 60 * 23, { p ->
-                InboxImageUi(p.path, p.width, p.height, screenshot = true, appName = "微博", reading = InboxImageReading.Working)
+                InboxImageUi(p.path, p.width, p.height, screenshot = true, appName = "微博", reading = InboxImageReading.Reading)
             }),
             moved(base[2], 60 * 26),
             moved(base[4], 60 * 24 * 3),
@@ -230,7 +254,7 @@ class InboxScrapbookRenders {
     }
 
     @Composable
-    private fun Library(state: InboxUiState) {
+    private fun Library(state: InboxUiState, searching: Boolean = false) {
         Box(Modifier.fillMaxSize()) {
             LibraryContent(
                 uiState = LibraryUiState.Content(
@@ -267,10 +291,68 @@ class InboxScrapbookRenders {
                         modifier = modifier,
                         now = InboxRenders.NOW,
                         onListen = {},
+                        initiallySearching = searching,
                     )
                 },
             )
         }
+    }
+
+    // ---- YOI-97 next: search by the words in pictures, 全部收进歌单 ----
+
+    /** "循环" typed in the Inbox's search: two screenshots hold it in their words, the line shown under each. */
+    private fun searchState(cover: (String, Int) -> String): InboxUiState {
+        val rows = scrapbookRows(cover)
+        val xhsText = (listOf("冬天循环的 5 首日文歌") + XhsSongs.map { (artist, song) -> "$song $artist" }).joinToString("\n")
+        val words = mapOf<String, String?>("img-weibo" to WeiboBody, "img-xhs" to xhsText)
+        return InboxUiState(rows, loaded = true, search = inboxSearch("循环", rows, emptyList(), words))
+    }
+
+    /** The opened screenshot with its four songs found: 全部收进歌单 by 已找到. */
+    private fun addAllState(cover: (String, Int) -> String): InboxImageScreenState =
+        xhsState(cover).let { s -> s.copy(songs = s.songs.filterNot { it.state == ImageSongState.Review }, highlight = null) }
+
+    /** The add-to-playlist sheet over the picture, for its four songs (adds only, as for an album); one left out. */
+    @Composable
+    private fun AddAllPicker() {
+        val day = 86_400_000L
+        val now = InboxRenders.NOW
+        val rows = listOf(
+            pickerRow(0, "冬夜循环", 23, now - day),
+            pickerRow(1, "通勤日语", 41, now - 4 * day),
+            pickerRow(2, "Night Drive", 18, now - 20 * day),
+            pickerRow(3, "Yoin(2026)", 12, null),
+        )
+        val keys = rows.map { it.key }
+        val state = PlaylistPickerUiState(
+            targets = XhsSongs.filter { it.second != "糸" }.mapIndexed { i, _ -> MediaId.spotify("x$i") },
+            rows = rows.associateBy { it.key },
+            order = keys,
+            list = PlaylistPickerUiState.ListState.Ready,
+            picks = PlaylistPicks(holding = keys.associateWith { false }).toggle(keys[0]),
+            canCreate = true,
+            // One of the picture's songs isn't in the account in use: said here, under the title.
+            note = InboxImageViewModel.leftOutNote(1),
+        )
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).padding(top = 120.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SaveHandle(onClick = {})
+                PlaylistPickerContent(state = state, actions = PlaylistPickerActions({}, {}, {}, {}, {}, {}, {}))
+            }
+        }
+    }
+
+    private fun pickerRow(i: Int, name: String, songs: Int, at: Long?): PlaylistPickerRow {
+        val id = MediaId.spotify("pl$i")
+        return PlaylistPickerRow(id.toString(), id, name, songs, null, at, i, false)
     }
 
     // ---- The opened picture ----
@@ -368,6 +450,26 @@ class InboxScrapbookRenders {
             screenshot = true,
             appName = "微博",
             reading = InboxImageReading.Downloading,
+        )
+    }
+
+    /** Nano named the two songs, but the account in use needs signing in again: the names, and Reconnect. */
+    private fun unreachedState(): InboxImageScreenState {
+        val p = pictures.getValue("weibo")
+        fun unlooked(title: String, artist: String) =
+            ImageSongUi(title, ImageSongState.Unlooked, "$title $artist", title, artist, null, null, null, saved = false, fixed = false, lines = emptyList())
+        return InboxImageScreenState(
+            loaded = true,
+            filePath = p.path,
+            mimeType = "image/png",
+            width = p.width,
+            height = p.height,
+            screenshot = true,
+            appName = "微博",
+            reading = InboxImageReading.Unreached,
+            songs = listOf(unlooked("さよーならまたいつか！", "米津玄師"), unlooked("アイドル", "YOASOBI")),
+            namesBy = NamesBy.Device,
+            lookupTrouble = ImageLookupTrouble.Reconnect,
         )
     }
 

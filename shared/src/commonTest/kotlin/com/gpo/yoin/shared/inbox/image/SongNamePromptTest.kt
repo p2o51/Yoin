@@ -47,7 +47,7 @@ class SongNamePromptTest {
                 {"title":"カタオモイ","artist":"Aimer"}
             ]}""",
         )!!
-        assertEquals(listOf("アイドル", "糸", "First Love", "踊り子", "満ちてゆく"), names.map { it.title })
+        assertEquals(listOf("アイドル", "糸", "First Love", "踊り子", "満ちてゆく", "カタオモイ"), names.map { it.title })
         assertNull(names[1].artist, "\"null\" is no artist")
     }
 

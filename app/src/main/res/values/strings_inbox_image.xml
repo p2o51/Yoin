@@ -6,7 +6,6 @@
     <string name="inbox_source_picked">From your photos</string>
     <string name="inbox_source_pasted">Pasted</string>
     <string name="inbox_drop_title">Drop anything in here</string>
-    <string name="inbox_drop_body">Screenshots, photos, links and songs you hear. Song names in a screenshot are found for you.</string>
     <string name="inbox_drop_paste">Paste</string>
     <string name="inbox_drop_pick">Pick pictures</string>
     <string name="inbox_drop_listen">Identify song</string>
@@ -37,7 +36,6 @@
     <string name="inbox_image_screenshot_from">%1$s screenshot</string>
     <string name="inbox_image_open">Open picture</string>
     <string name="inbox_image_more_songs">+%1$d</string>
-    <string name="inbox_image_privacy">Words are read on this device and never uploaded</string>
     <string name="inbox_image_privacy_cloud">The words read here go to the AI service you set up</string>
     <string name="inbox_image_google_search">Search Google</string>
     <string name="inbox_image_yoin_search">Search in Yoin</string>
@@ -45,7 +43,6 @@
     <string name="inbox_image_google_failed">No app here can open a web search</string>
     <string name="inbox_image_section_found">Songs in it</string>
     <string name="inbox_image_section_review">Check these</string>
-    <string name="inbox_image_section_review_body">The name matches, but it may be another song by that name.</string>
     <string name="inbox_image_section_not_found">Not found</string>
     <string name="inbox_image_save">Save to library</string>
     <string name="inbox_image_saved">In your library</string>
@@ -84,7 +81,6 @@
     <string name="inbox_image_save_failed">Couldn\'t save it to your library.</string>
     <string name="inbox_image_in_account">In %1$s</string>
     <string name="inbox_bigbang_characters">One by one</string>
-    <string name="inbox_bigbang_hint">Tap words, or slide across them to join them.</string>
     <string name="inbox_bigbang_all">Select all</string>
     <string name="inbox_bigbang_none">Clear</string>
     <string name="inbox_bigbang_copy">Copy</string>
@@ -94,7 +90,17 @@
         <item quantity="one">Picture kept</item>
         <item quantity="other">%d pictures kept</item>
     </plurals>
-    <string name="share_inbox_image_body">Song names in it are found on this device.</string>
     <string name="share_inbox_not_image">Not a picture</string>
     <string name="share_inbox_not_image_body">Screenshots and photos can be kept.</string>
+    <!-- YOI-97: searching the Inbox, pictures by the words in them; all of a picture's songs into a playlist. -->
+    <string name="inbox_search">Search</string>
+    <string name="inbox_search_hint">Titles, artists, words in pictures</string>
+    <string name="inbox_search_close">Close search</string>
+    <string name="inbox_search_none">Nothing in your Inbox has “%1$s”</string>
+    <string name="inbox_image_add_all">Add all to a playlist</string>
+    <string name="inbox_image_add_all_none">These songs aren\'t in the account in use</string>
+    <plurals name="inbox_image_add_all_left_out">
+        <item quantity="one">%d song isn\'t in this account and won\'t be added</item>
+        <item quantity="other">%d songs aren\'t in this account and won\'t be added</item>
+    </plurals>
 </resources>

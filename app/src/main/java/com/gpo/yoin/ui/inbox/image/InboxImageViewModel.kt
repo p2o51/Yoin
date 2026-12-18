@@ -15,6 +15,9 @@ import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.playlist.PlaylistPickerBackend
+import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
+import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrText
@@ -24,6 +27,12 @@ import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxPlayback
+import com.gpo.yoin.ui.inbox.imageReadingOf
+import com.gpo.yoin.ui.nowplaying.NowPlayingPlaylistPickerController
+import com.gpo.yoin.ui.nowplaying.PlaylistNotice
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
+import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +64,15 @@ class InboxImageViewModel internal constructor(
     private val searchInYoin: (String) -> Unit,
     private val archiveEntry: suspend () -> Boolean,
     private val notices: AppNotices,
+    /** The account in use needs signing in again (Home's Reconnect). */
+    needsReconnect: StateFlow<Boolean> = MutableStateFlow(false),
+    /** One more try at the account in use (Home's Reconnect); true when it works now. */
+    private val retryAccount: suspend () -> Boolean = { false },
+    /** The account in use's playlists (全部收进歌单 opens the app's Add to playlist sheet); null: none here. */
+    pickerBackend: PlaylistPickerBackend? = null,
+    /** Where the sheet's writes and Undo run: outlives this page (the app's scope). */
+    playlistWriteScope: CoroutineScope? = null,
+    onPlaylistMutated: () -> Unit = {},
 ) : ViewModel(), InboxImageActions {
 
     internal constructor(container: AppContainer, entryId: String) : this(
@@ -69,6 +87,11 @@ class InboxImageViewModel internal constructor(
         searchInYoin = container.openInCoordinator::searchLibrary,
         archiveEntry = { container.inboxCoordinator.archive(entryId) != null },
         notices = container.appNotices,
+        needsReconnect = container.profileManager.activeNeedsReconnect,
+        retryAccount = container.profileManager::retryActiveSource,
+        pickerBackend = RepositoryPlaylistPickerBackend(container.repository),
+        playlistWriteScope = container.backgroundScope,
+        onPlaylistMutated = container::notifyPlaylistMutation,
     )
 
     private data class Local(
@@ -78,6 +101,7 @@ class InboxImageViewModel internal constructor(
         val fix: ImageFixUi? = null,
         val clipboardPrompt: String? = null,
         val savedHits: Set<String> = emptySet(),
+        val addingAll: Boolean = false,
     )
 
     private val local = MutableStateFlow(Local())
@@ -92,9 +116,9 @@ class InboxImageViewModel internal constructor(
         repository.observeImage(entryId),
         profiles,
         activeProfileId,
-        activeSource,
+        combine(activeSource, needsReconnect, ::Pair),
         local,
-    ) { image, accounts, active, source, l ->
+    ) { image, accounts, active, (source, reconnect), l ->
         row = image
         if (image == null) return@combine InboxImageScreenState(loaded = true, gone = true)
         val names = accounts.associate { it.id to it.displayName }
@@ -105,6 +129,7 @@ class InboxImageViewModel internal constructor(
                 state = when (song.state) {
                     ImageSong.FOUND -> ImageSongState.Found
                     ImageSong.REVIEW -> ImageSongState.Review
+                    ImageSong.UNLOOKED -> ImageSongState.Unlooked
                     else -> ImageSongState.NotFound
                 },
                 candidate = song.query,
@@ -118,13 +143,7 @@ class InboxImageViewModel internal constructor(
                 lines = song.lines,
             )
         }
-        val reading = when (image.textState) {
-            InboxImageRow.TEXT_PENDING -> InboxImageReading.Working
-            InboxImageRow.TEXT_WAITING -> InboxImageReading.Downloading
-            InboxImageRow.TEXT_NONE -> InboxImageReading.NoText
-            InboxImageRow.TEXT_FAILED, InboxImageRow.TEXT_CLEARED -> InboxImageReading.NotRead
-            else -> if (image.songsState == InboxImageRow.SONGS_PENDING) InboxImageReading.Working else InboxImageReading.Done
-        }
+        val reading = imageReadingOf(image)
         fun ImageSearchUi.marked() = copy(hits = hits.map { it.copy(saved = it.key in l.savedHits) })
         InboxImageScreenState(
             loaded = true,
@@ -146,6 +165,9 @@ class InboxImageViewModel internal constructor(
             fix = l.fix?.let { it.copy(search = it.search.marked()) },
             clipboardPrompt = l.clipboardPrompt,
             namesBy = NamesBy.of(image.namesBy),
+            lookupTrouble = if (reading == InboxImageReading.Unreached) lookupTrouble(accounts.isEmpty(), reconnect) else null,
+            addingAll = l.addingAll,
+            canAddAll = canAddAll(pickerBackend != null, source),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 
@@ -225,6 +247,66 @@ class InboxImageViewModel internal constructor(
     override fun searchElsewhere(query: String) {
         searchInYoin(query)
         _leave.tryEmit(Unit)
+    }
+
+    // ---- 全部收进歌单 (YOI-97) ----
+
+    /** The app's Add to playlist sheet, as every song menu opens it, here for the picture's songs. */
+    private val playlists: NowPlayingPlaylistPickerController? = pickerBackend?.let { backend ->
+        NowPlayingPlaylistPickerController(
+            scope = viewModelScope,
+            writeScope = playlistWriteScope ?: viewModelScope,
+            currentSongId = MutableStateFlow(null),
+            currentTrack = { null },
+            backend = backend,
+            onPlaylistMutated = onPlaylistMutated,
+        )
+    }
+
+    val playlistPicker: StateFlow<PlaylistPickerUiState?> = playlists?.picker ?: MutableStateFlow(null)
+
+    /** Done's line (with Undo) and any playlist that couldn't be written. */
+    val playlistNotices: SharedFlow<PlaylistNotice> = playlists?.playlistNotices ?: MutableSharedFlow()
+
+    val playlistPickerActions: PlaylistPickerActions? = playlists?.let { c ->
+        PlaylistPickerActions(
+            onToggle = c::toggle,
+            onToggleLiked = c::toggleLiked,
+            onNewPlaylist = c::stageNewPlaylist,
+            onUnstageNew = c::unstageNewPlaylist,
+            onQuery = c::setQuery,
+            onSort = c::setSort,
+            onDismiss = c::commit,
+        )
+    }
+
+    /**
+     * 全部收进歌单: every song found on the picture, into a playlist of the account in use (picked, or made, in the
+     * Add to playlist sheet). A song found in another account is looked for in this one; those it hasn't are left
+     * out, and the sheet says how many.
+     */
+    override fun addAllToPlaylist() {
+        val picker = playlists ?: return
+        if (local.value.addingAll || !canAddAll(true, activeSource.value)) return
+        val profileId = activeProfileId.value
+        if (profileId == null) {
+            notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
+            return
+        }
+        local.update { it.copy(addingAll = true) }
+        viewModelScope.launch {
+            try {
+                val found = images.foundIn(entryId, profileId)
+                if (found.ids.isEmpty()) {
+                    notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
+                    return@launch
+                }
+                // What's left out is said in the sheet, under its title: a snackbar now would sit behind it.
+                picker.requestAddTracksToPlaylist(found.ids, note = leftOutNote(found.missing))
+            } finally {
+                local.update { it.copy(addingAll = false) }
+            }
+        }
     }
 
     // ---- 改 ----
@@ -431,6 +513,22 @@ class InboxImageViewModel internal constructor(
         viewModelScope.launch { images.recheck(entryId) }
     }
 
+    private val _openAccount = MutableSharedFlow<Profile>(extraBufferCapacity = 1)
+
+    /** Reconnect didn't fix the account in use: its own page opens (as Home's Reconnect does). */
+    val openAccount: SharedFlow<Profile> = _openAccount.asSharedFlow()
+
+    override fun reconnect() {
+        viewModelScope.launch {
+            if (retryAccount()) {
+                images.recheck(entryId)
+            } else {
+                val active = activeProfileId.value
+                profilesNow.firstOrNull { it.id == active }?.let(_openAccount::tryEmit)
+            }
+        }
+    }
+
     override fun archive() {
         viewModelScope.launch {
             if (archiveEntry()) {
@@ -451,6 +549,24 @@ class InboxImageViewModel internal constructor(
         const val MAX_HITS = 3
         const val FIX_HITS = 8
         const val MAX_CLIP = 60
+
+        /**
+         * 全部收进歌单 shows only where the account in use writes playlists — the rule every Add to playlist uses
+         * (DetailMenu, the song sheet, the player bar): Apple Music here reads playlists but can't add to them.
+         */
+        /** Why the names couldn't be looked for: no account here, the one in use needs signing in again, or else. */
+        fun lookupTrouble(noAccount: Boolean, needsReconnect: Boolean): ImageLookupTrouble = when {
+            noAccount -> ImageLookupTrouble.NoAccount
+            needsReconnect -> ImageLookupTrouble.Reconnect
+            else -> ImageLookupTrouble.Unreachable
+        }
+
+        fun canAddAll(hasPicker: Boolean, source: MusicSource?): Boolean =
+            hasPicker && source != null && Capability.PLAYLISTS_WRITE in source.capabilities
+
+        /** The sheet's line under its title when [missing] songs aren't in the account in use. */
+        fun leftOutNote(missing: Int): UiText? =
+            missing.takeIf { it > 0 }?.let { UiText.Plural(R.plurals.inbox_image_add_all_left_out, it, listOf(it)) }
 
         // Version words as catalogues spell them, matched, never shown.
         fun tagsOf(tags: Set<String>): List<ImageVersionTag> = buildList {

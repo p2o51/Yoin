@@ -1,8 +1,10 @@
 package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.shared.inbox.InboxWords
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.OcrLine
+import com.gpo.yoin.shared.search.SearchFragment
 import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
@@ -294,5 +296,25 @@ object InboxEntries {
 
     /** Archived entries whose title, artist or album hold every word of [query] (the unlimited Inbox's search). */
     fun searchArchived(all: List<InboxEntryRecord>, query: String): List<InboxEntryRecord> =
-        archived(all).filter { matches(query, it.title, it.artist, it.album) }
+        archived(all).filter { matches(query, it.title, it.artist, it.album) || holds(it, query) }
+
+    /**
+     * Listed entries that hold [query] (YOI-97, Android `inboxSearch`): by title, artist, album, where it came from, the
+     * songs on a picture, or the words read in a picture ([InboxWords]: the same reading as Android's full-text index).
+     */
+    fun search(all: List<InboxEntryRecord>, query: String): List<InboxEntryRecord> =
+        if (query.isBlank()) emptyList() else listed(all).filter { holds(it, query) }
+
+    fun holds(e: InboxEntryRecord, query: String): Boolean {
+        val image = e.image
+        val stuck = image?.stuck.orEmpty().flatMap { listOf(it.title, it.artist) }
+        return InboxWords.matchesAny(query, e.title, e.artist, e.album, e.originService, *stuck.toTypedArray()) ||
+            InboxWords.matches(query, image?.text)
+    }
+
+    /** The line of a picture's words that holds [query], the words lit; null when only its name or songs hold it. */
+    fun snippet(e: InboxEntryRecord, query: String): SearchFragment? {
+        val text = e.image?.text?.takeIf { InboxWords.matches(query, it) } ?: return null
+        return InboxWords.snippet(query, text)
+    }
 }

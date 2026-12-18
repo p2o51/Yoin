@@ -37,6 +37,9 @@ object Anchors {
     /** An opened Inbox picture's ⋯ key (its menu hangs under it). */
     const val INBOX_PICTURE_MORE = "inbox.picture.more"
 
+    /** An opened Inbox picture's Add all to a playlist key (the Add to playlist popover hangs under it). */
+    const val INBOX_PICTURE_ADD_ALL = "inbox.picture.addAll"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
 
@@ -109,14 +112,16 @@ data class PlaylistTarget(
     val subtitle: String,
     val coverUrl: String?,
     val single: TrackItem?,
+    /** A short line under the header, said by whoever opened it (an Inbox picture's Add all: songs left out). */
+    val note: String? = null,
     val load: suspend () -> List<TrackItem>,
 ) {
     companion object {
         fun of(item: TrackItem) = PlaylistTarget(
             item.track.title,
             listOfNotNull(item.track.title, item.track.artist.ifBlank { null }).joinToString(" · "),
-            item.track.coverUrl, item, { listOf(item) },
-        )
+            item.track.coverUrl, item,
+        ) { listOf(item) }
     }
 }
 
